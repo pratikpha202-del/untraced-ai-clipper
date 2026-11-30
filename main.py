@@ -7,7 +7,7 @@ from config import (
     MAX_CLIP_DURATION,
     OUTPUT_FOLDER
 )
-from services.yt import get_video_info
+from services.youtube import get_video_info
 
 st.set_page_config(
     page_title="UNTRACED AI CLIPPER",
