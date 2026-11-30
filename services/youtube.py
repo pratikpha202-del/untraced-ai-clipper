@@ -72,45 +72,49 @@ def ensure_deno():
             check=True
         )
 
-    if not provider_is_running():
-        provider_process = subprocess.Popen(
-            [
-                deno_path,
-                "run",
-                "--no-prompt",
-                "--allow-env",
-                "--allow-net",
-                "--allow-ffi=.",
-                "--allow-read=.",
-                "--allow-sys",
-                "../src/main.ts",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                "4416"
-            ],
-            cwd=node_modules,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT,
-            env=os.environ.copy()
-        )
+    if provider_is_running():
+        return
+
+    log_path = "/tmp/bgutil-provider.log"
+    log_file = open(log_path, "a")
+
+    provider_process = subprocess.Popen(
+        [
+            deno_path,
+            "run",
+            "--allow-env",
+            "--allow-net",
+            "--allow-ffi=.",
+            "--allow-read=.",
+            "../src/main.ts",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "4416"
+        ],
+        cwd=node_modules,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        env=os.environ.copy()
+    )
 
     for _ in range(30):
         if provider_is_running():
             return
 
-        if (
-            provider_process is not None
-            and provider_process.poll() is not None
-        ):
-            raise RuntimeError(
-                "BGUTIL Provider server stopped during startup."
-            )
+        if provider_process.poll() is not None:
+            break
 
         time.sleep(0.5)
 
+    try:
+        with open(log_path, "r") as log_file:
+            server_log = log_file.read()[-4000:]
+    except Exception:
+        server_log = "Server log not available."
+
     raise RuntimeError(
-        "BGUTIL Provider server did not start on port 4416."
+        "BGUTIL startup failed:\n" + server_log
     )
 
 
