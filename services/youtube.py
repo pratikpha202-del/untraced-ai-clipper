@@ -120,8 +120,7 @@ def ensure_deno():
 
 def get_video_info(url):
     options = {
-        "quiet": False,
-"verbose": True,
+        "quiet": True,
         "skip_download": True,
         "noplaylist": True
     }
@@ -141,10 +140,16 @@ def download_video(url, output_folder="downloads"):
             output_folder,
             "%(title).80s.%(ext)s"
         ),
-        "quiet": True,
+        "quiet": False,
+        "verbose": True,
         "noplaylist": True,
         "retries": 5,
-        "fragment_retries": 5
+        "fragment_retries": 5,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["mweb"]
+            }
+        }
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
