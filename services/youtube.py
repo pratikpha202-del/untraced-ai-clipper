@@ -19,7 +19,7 @@ def download_video(url, output_folder="downloads"):
 
     options = {
        "format": "best/bestvideo+bestaudio",
-"extractor_args": {"youtube": {"player_client": ["android_vr"]}} ,
+"extractor_args": {"youtube": {"player_client": ["android_vr"]}},
         "outtmpl": os.path.join(
             output_folder,
             "%(title).80s.%(ext)s"
