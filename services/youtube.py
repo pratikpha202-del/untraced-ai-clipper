@@ -1,6 +1,29 @@
 
 import os
 import yt_dlp
+import shutil
+import subprocess
+
+
+def ensure_deno():
+    if shutil.which("deno"):
+        return
+
+    deno_folder = os.path.expanduser("~/.deno")
+    env = os.environ.copy()
+    env["DENO_INSTALL"] = deno_folder
+
+    subprocess.run(
+        ["sh", "-c", "curl -fsSL https://deno.land/install.sh | sh"],
+        check=True,
+        env=env
+    )
+
+    os.environ["PATH"] = (
+        os.path.join(deno_folder, "bin")
+        + os.pathsep
+        + os.environ.get("PATH", "")
+    )
 
 
 def get_video_info(url):
@@ -15,6 +38,8 @@ def get_video_info(url):
 
 
 def download_video(url, output_folder="downloads"):
+    ensure_deno()
+
     os.makedirs(output_folder, exist_ok=True)
 
     options = {
