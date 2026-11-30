@@ -20,6 +20,44 @@ st.set_page_config(
 st.title("🎬 UNTRACED AI CLIPPER")
 st.caption("Download videos and create vertical clips in separate workflows.")
 
+@st.cache_data(ttl=3600)
+def get_cloud_runtime_diagnostics():
+    """Read the current Streamlit Cloud runtime's public egress IP."""
+    import platform
+    import socket
+    import urllib.request
+
+    result = {
+        "hostname": socket.gethostname(),
+        "python": platform.python_version(),
+        "egress_ip": "unavailable",
+        "ip_check": "not completed"
+    }
+    try:
+        request = urllib.request.Request(
+            "https://api.ipify.org",
+            headers={"User-Agent": "UNTRACED-AI-CLIPPER/1.0"}
+        )
+        with urllib.request.urlopen(request, timeout=6) as response:
+            result["egress_ip"] = response.read().decode("utf-8").strip()
+            result["ip_check"] = "success"
+    except Exception as error:
+        result["ip_check"] = f"failed: {type(error).__name__}: {error}"
+    return result
+
+
+# Log runtime details to Streamlit Cloud logs (not to the public app UI).
+_cloud_diag = get_cloud_runtime_diagnostics()
+print(
+    "[UNTRACED CLOUD DIAGNOSTICS] "
+    f"hostname={_cloud_diag['hostname']} "
+    f"python={_cloud_diag['python']} "
+    f"egress_ip={_cloud_diag['egress_ip']} "
+    f"ip_check={_cloud_diag['ip_check']}",
+    flush=True
+)
+
+
 download_tab, reels_tab = st.tabs([
     "⬇️ YouTube Video Download",
     "🎬 Reels Generator"
