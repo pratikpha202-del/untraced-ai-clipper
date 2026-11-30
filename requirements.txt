@@ -1,5 +1,5 @@
 streamlit
-yt-dlp
+yt-dlp[default]
 moviepy
 faster-whisper
 flask
