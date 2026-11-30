@@ -6,23 +6,51 @@ import subprocess
 
 
 def ensure_deno():
-    if shutil.which("deno"):
-        return
-
     deno_folder = os.path.expanduser("~/.deno")
-    env = os.environ.copy()
-    env["DENO_INSTALL"] = deno_folder
+    deno_path = os.path.join(deno_folder, "bin", "deno")
 
-    subprocess.run(
-        ["sh", "-c", "curl -fsSL https://deno.land/install.sh | sh"],
-        check=True,
-        env=env
-    )
+    if not os.path.exists(deno_path):
+        env = os.environ.copy()
+        env["DENO_INSTALL"] = deno_folder
+
+        subprocess.run(
+            ["sh", "-c", "curl -fsSL https://deno.land/install.sh | sh"],
+            check=True,
+            env=env
+        )
 
     os.environ["PATH"] = (
-        os.path.join(deno_folder, "bin")
+        os.path.dirname(deno_path)
         + os.pathsep
         + os.environ.get("PATH", "")
+    )
+
+    provider_folder = os.path.expanduser(
+        "~/bgutil-ytdlp-pot-provider"
+    )
+    server_folder = os.path.join(provider_folder, "server")
+
+    if not os.path.isdir(server_folder):
+        subprocess.run(
+            [
+                "git", "clone",
+                "--single-branch",
+                "--branch", "2.0.2",
+                "https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git",
+                provider_folder
+            ],
+            check=True
+        )
+
+    subprocess.run(
+        [
+            deno_path,
+            "install",
+            "--allow-scripts=npm:canvas",
+            "--frozen"
+        ],
+        cwd=server_folder,
+        check=True
     )
 
 
@@ -51,7 +79,12 @@ def download_video(url, output_folder="downloads"):
         "quiet": True,
         "noplaylist": True,
         "retries": 5,
-        "fragment_retries": 5
+        "fragment_retries": 5,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["mweb"]
+            }
+        }
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
