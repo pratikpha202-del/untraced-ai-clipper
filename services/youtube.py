@@ -1,27 +1,15 @@
 
 import os
-import time
 import subprocess
-import urllib.request
 import yt_dlp
 
-provider_process = None
-
-
-def provider_is_running():
-    try:
-        with urllib.request.urlopen(
-            "http://127.0.0.1:4416/ping",
-            timeout=2
-        ) as response:
-            return response.status == 200
-    except Exception:
-        return False
+# Disable yt-dlp plugins, including BGUTIL.
+# This follows the yt-dlp maintainer's recommendation
+# for the reported mweb + BGUTIL 403 issue.
+os.environ["YTDLP_NO_PLUGINS"] = "1"
 
 
 def ensure_deno():
-    global provider_process
-
     deno_folder = os.path.expanduser("~/.deno")
     deno_path = os.path.join(deno_folder, "bin", "deno")
 
@@ -35,90 +23,19 @@ def ensure_deno():
             env=env
         )
 
+    if not os.path.exists(deno_path):
+        raise RuntimeError("Deno installation failed.")
+
     os.environ["PATH"] = (
         os.path.dirname(deno_path)
         + os.pathsep
         + os.environ.get("PATH", "")
     )
 
-    provider_folder = os.path.expanduser(
-        "~/bgutil-ytdlp-pot-provider"
-    )
-    server_folder = os.path.join(provider_folder, "server")
-
-    if not os.path.isdir(server_folder):
-        subprocess.run(
-            [
-                "git", "clone",
-                "--single-branch",
-                "--branch", "2.0.2",
-                "https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git",
-                provider_folder
-            ],
-            check=True
-        )
-
-    node_modules = os.path.join(server_folder, "node_modules")
-
-    if not os.path.isdir(node_modules):
-        subprocess.run(
-            [
-                deno_path,
-                "install",
-                "--allow-scripts=npm:canvas",
-                "--frozen"
-            ],
-            cwd=server_folder,
-            check=True
-        )
-
-    if provider_is_running():
-        return
-
-    log_path = "/tmp/bgutil-provider.log"
-    log_file = open(log_path, "a")
-
-    provider_process = subprocess.Popen(
-        [
-            deno_path,
-            "run",
-            "--allow-env",
-            "--allow-net",
-            "--allow-ffi=.",
-            "--allow-read=.",
-            "../src/main.ts",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "4416"
-        ],
-        cwd=node_modules,
-        stdout=log_file,
-        stderr=subprocess.STDOUT,
-        env=os.environ.copy()
-    )
-
-    for _ in range(30):
-        if provider_is_running():
-            return
-
-        if provider_process.poll() is not None:
-            break
-
-        time.sleep(0.5)
-
-    try:
-        with open(log_path, "r") as log_file:
-            server_log = log_file.read()[-4000:]
-    except Exception:
-        server_log = "Server log not available."
-
-    raise RuntimeError(
-        "BGUTIL startup failed:\n" + server_log
-    )
-
 
 def get_video_info(url):
+    ensure_deno()
+
     options = {
         "quiet": True,
         "skip_download": True,
@@ -145,11 +62,7 @@ def download_video(url, output_folder="downloads"):
         "noplaylist": True,
         "retries": 5,
         "fragment_retries": 5,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["mweb"]
-            }
-        }
+        "extractor_retries": 3
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
