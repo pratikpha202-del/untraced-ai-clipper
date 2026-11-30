@@ -1,15 +1,12 @@
-
-import os
 import glob
+import os
+import re
+import subprocess
+import uuid
+
 import streamlit as st
 
-from config import (
-    CLIPS_PER_VIDEO,
-    MIN_CLIP_DURATION,
-    MAX_CLIP_DURATION,
-    OUTPUT_FOLDER
-)
-
+from config import MIN_CLIP_DURATION, MAX_CLIP_DURATION, OUTPUT_FOLDER
 from services.youtube import get_video_info, download_video
 from services.clipper import create_clip
 
@@ -21,156 +18,203 @@ st.set_page_config(
 )
 
 st.title("🎬 UNTRACED AI CLIPPER")
-st.caption("Turn YouTube videos into Shorts automatically")
+st.caption("Download videos and create vertical clips in separate workflows.")
 
-st.divider()
+download_tab, reels_tab = st.tabs([
+    "⬇️ YouTube Video Download",
+    "🎬 Reels Generator"
+])
 
-st.subheader("📹 Enter YouTube Video")
 
-video_url = st.text_input(
-    "YouTube Video URL",
-    placeholder="Paste your YouTube link here..."
-)
+def safe_filename(value):
+    cleaned = re.sub(r"[^A-Za-z0-9 _-]", "_", value)
+    return cleaned.strip(" _")[:50] or "video"
 
-col1, col2 = st.columns(2)
 
-with col1:
-    clips_count = st.selectbox(
-        "Clips per video",
-        [2, 3, 4, 5],
-        index=0
+def get_local_video_duration(video_path):
+    result = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            video_path
+        ],
+        capture_output=True,
+        text=True,
+        check=True
+    )
+    return int(float(result.stdout.strip()))
+
+
+with download_tab:
+    st.subheader("Download YouTube Video")
+    st.write("Paste a YouTube video or Shorts link. This section only downloads the source video.")
+
+    video_url = st.text_input(
+        "YouTube URL",
+        placeholder="Paste YouTube video link...",
+        key="youtube_download_url"
     )
 
-with col2:
-    clip_duration = st.selectbox(
-        "Clip duration (seconds)",
-        [30, 35, 40, 45],
-        index=0
-    )
+    if st.button("⬇️ Download Video", use_container_width=True, key="download_youtube"):
+        if not video_url.strip():
+            st.warning("Please enter a YouTube URL.")
+        else:
+            try:
+                os.makedirs("downloads", exist_ok=True)
 
-st.divider()
+                with st.spinner("Checking YouTube video..."):
+                    info = get_video_info(video_url.strip())
 
-if st.button("🚀 DOWNLOAD & GENERATE CLIPS", use_container_width=True):
+                st.write("**Title:**", info.get("title", "YouTube Video"))
+                st.write("**Duration:**", info.get("duration", "Unknown"), "seconds")
 
-    if not video_url.strip():
-        st.warning("Please enter a YouTube URL.")
+                with st.spinner("Downloading source video..."):
+                    video_path = download_video(video_url.strip())
 
-    else:
-        try:
-            with st.spinner("Checking YouTube video..."):
-                info = get_video_info(video_url.strip())
-
-            title = info.get("title", "YouTube Video")
-            video_duration = info.get("duration", 0)
-
-            st.success("Video information fetched!")
-            st.write("**Title:**", title)
-            st.write("**Duration:**", video_duration, "seconds")
-
-            if not video_duration:
-                st.error("Unable to detect video duration.")
-                st.stop()
-
-            if video_duration < MIN_CLIP_DURATION:
-                st.error("Video is too short to create clips.")
-                st.stop()
-
-            actual_clip_duration = min(
-                clip_duration,
-                MAX_CLIP_DURATION,
-                int(video_duration)
-            )
-
-            os.makedirs("downloads", exist_ok=True)
-            os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-
-            with st.spinner("Downloading video..."):
-                video_path = download_video(video_url.strip())
-
-            if not os.path.exists(video_path):
-                possible_files = glob.glob("downloads/*")
-                possible_files = [
-                    f for f in possible_files
-                    if os.path.isfile(f)
-                ]
-
-                if not possible_files:
-                    st.error("Downloaded video file was not found.")
-                    st.stop()
-
-                video_path = max(
-                    possible_files,
-                    key=os.path.getmtime
-                )
-
-            st.success("Video downloaded successfully!")
-
-            safe_title = "".join(
-                c if c.isalnum() or c in " _-" else "_"
-                for c in title
-            )[:40]
-
-            max_start = max(
-                0,
-                int(video_duration) - actual_clip_duration
-            )
-
-            if max_start < 0:
-                st.error("Video duration is insufficient.")
-                st.stop()
-
-            progress = st.progress(0)
-            generated = []
-
-            for i in range(clips_count):
-
-                if clips_count == 1:
-                    start_time = 0
+                if os.path.isfile(video_path):
+                    st.success("Video downloaded successfully.")
+                    st.video(video_path)
+                    with open(video_path, "rb") as video_file:
+                        st.download_button(
+                            "Save video to device",
+                            data=video_file.read(),
+                            file_name=os.path.basename(video_path),
+                            mime="video/mp4",
+                            key="save_downloaded_source"
+                        )
                 else:
-                    start_time = int(
-                        max_start * i / (clips_count - 1)
-                    )
-
-                output_path = os.path.join(
-                    OUTPUT_FOLDER,
-                    f"{safe_title}_clip_{i + 1}.mp4"
+                    st.error("Download finished but the video file was not found.")
+            except Exception as error:
+                st.error(f"Download failed: {error}")
+                st.info(
+                    "If YouTube returns HTTP 403, the hosting server may be blocked. "
+                    "Separating this section does not by itself remove that restriction."
                 )
 
-                with st.spinner(
-                    f"Creating clip {i + 1} of {clips_count}..."
-                ):
-                    create_clip(
-                        video_path,
-                        start_time,
-                        actual_clip_duration,
-                        output_path
+
+with reels_tab:
+    st.subheader("Create Reels / Shorts")
+    st.write("Choose a video downloaded above, or upload a video from your device.")
+
+    os.makedirs("downloads", exist_ok=True)
+    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
+
+    downloaded_videos = []
+    for pattern in ("*.mp4", "*.mkv", "*.webm", "*.mov"):
+        downloaded_videos.extend(glob.glob(os.path.join("downloads", pattern)))
+    downloaded_videos = sorted(set(downloaded_videos), key=os.path.getmtime, reverse=True)
+
+    source_type = st.radio(
+        "Choose video source",
+        ["Previously downloaded video", "Upload a video"],
+        horizontal=True,
+        key="reels_source_type"
+    )
+
+    selected_video = None
+
+    if source_type == "Previously downloaded video":
+        if downloaded_videos:
+            selected_video = st.selectbox(
+                "Select a video",
+                downloaded_videos,
+                format_func=lambda path: os.path.basename(path),
+                key="reels_downloaded_video"
+            )
+        else:
+            st.info("No downloaded videos found. First download a video or choose Upload a video.")
+    else:
+        uploaded_video = st.file_uploader(
+            "Upload source video",
+            type=["mp4", "mov", "mkv", "webm"],
+            key="reels_upload"
+        )
+        if uploaded_video is not None:
+            extension = os.path.splitext(uploaded_video.name)[1].lower() or ".mp4"
+            selected_video = os.path.join(
+                "downloads",
+                f"uploaded_{uuid.uuid4().hex}{extension}"
+            )
+            with open(selected_video, "wb") as destination:
+                destination.write(uploaded_video.getbuffer())
+
+    col1, col2 = st.columns(2)
+    with col1:
+        clips_count = st.selectbox(
+            "Number of clips",
+            [1, 2, 3, 4, 5],
+            index=1,
+            key="reels_clips_count"
+        )
+    with col2:
+        clip_duration = st.selectbox(
+            "Clip duration (seconds)",
+            [30, 35, 40, 45],
+            index=0,
+            key="reels_clip_duration"
+        )
+
+    if st.button("🎬 Generate Reels", use_container_width=True, key="generate_reels"):
+        if not selected_video or not os.path.isfile(selected_video):
+            st.warning("Please select or upload a source video.")
+        else:
+            try:
+                with st.spinner("Reading video duration..."):
+                    video_duration = get_local_video_duration(selected_video)
+
+                if video_duration < MIN_CLIP_DURATION:
+                    st.error(
+                        f"Video is too short. Minimum duration is {MIN_CLIP_DURATION} seconds."
                     )
-
-                generated.append(output_path)
-                progress.progress((i + 1) / clips_count)
-
-            st.success("🎉 Clips generated successfully!")
-
-            st.subheader("Your Generated Clips")
-
-            for i, clip_path in enumerate(generated):
-
-                st.markdown(f"### Clip {i + 1}")
-
-                st.video(clip_path)
-
-                with open(clip_path, "rb") as file:
-                    st.download_button(
-                        label=f"⬇️ Download Clip {i + 1}",
-                        data=file.read(),
-                        file_name=os.path.basename(clip_path),
-                        mime="video/mp4",
-                        key=f"download_{i}"
+                else:
+                    actual_clip_duration = min(
+                        clip_duration,
+                        MAX_CLIP_DURATION,
+                        video_duration
                     )
+                    max_start = max(0, video_duration - actual_clip_duration)
+                    title = safe_filename(os.path.splitext(os.path.basename(selected_video))[0])
 
-        except Exception as e:
-            st.error(f"Something went wrong: {e}")
+                    progress = st.progress(0)
+                    generated_clips = []
+
+                    for index in range(clips_count):
+                        start_time = (
+                            0 if clips_count == 1
+                            else int(max_start * index / (clips_count - 1))
+                        )
+                        output_path = os.path.join(
+                            OUTPUT_FOLDER,
+                            f"{title}_reel_{index + 1}.mp4"
+                        )
+
+                        with st.spinner(f"Creating reel {index + 1} of {clips_count}..."):
+                            create_clip(
+                                selected_video,
+                                start_time,
+                                actual_clip_duration,
+                                output_path
+                            )
+
+                        generated_clips.append(output_path)
+                        progress.progress((index + 1) / clips_count)
+
+                    st.success("Reels generated successfully.")
+                    for index, clip_path in enumerate(generated_clips, start=1):
+                        st.markdown(f"**Reel {index}**")
+                        st.video(clip_path)
+                        with open(clip_path, "rb") as clip_file:
+                            st.download_button(
+                                f"⬇️ Download Reel {index}",
+                                data=clip_file.read(),
+                                file_name=os.path.basename(clip_path),
+                                mime="video/mp4",
+                                key=f"download_reel_{index}"
+                            )
+            except Exception as error:
+                st.error(f"Reel generation failed: {error}")
+
 
 st.divider()
-
 st.caption("UNTRACED | AI VIDEO CLIPPER")
