@@ -4,3 +4,4 @@ moviepy
 faster-whisper
 flask
 imageio-ffmpeg
+bgutil-ytdlp-pot-provider==2.0.2
