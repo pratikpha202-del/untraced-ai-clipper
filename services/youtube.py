@@ -143,12 +143,7 @@ def download_video(url, output_folder="downloads"):
         "quiet": True,
         "noplaylist": True,
         "retries": 5,
-        "fragment_retries": 5,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["mweb"]
-            }
-        }
+        "fragment_retries": 5
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
