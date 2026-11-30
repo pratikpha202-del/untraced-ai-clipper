@@ -18,7 +18,8 @@ def download_video(url, output_folder="downloads"):
     os.makedirs(output_folder, exist_ok=True)
 
     options = {
-        "format": "best",
+       "format": "best/bestvideo+bestaudio",
+"extractor_args": {"youtube": {"player_client": ["android_vr"]}} ,
         "outtmpl": os.path.join(
             output_folder,
             "%(title).80s.%(ext)s"
