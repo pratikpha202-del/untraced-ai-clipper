@@ -1,11 +1,27 @@
 
 import os
-import yt_dlp
-import shutil
+import time
 import subprocess
+import urllib.request
+import yt_dlp
+
+provider_process = None
+
+
+def provider_is_running():
+    try:
+        with urllib.request.urlopen(
+            "http://127.0.0.1:4416/ping",
+            timeout=2
+        ) as response:
+            return response.status == 200
+    except Exception:
+        return False
 
 
 def ensure_deno():
+    global provider_process
+
     deno_folder = os.path.expanduser("~/.deno")
     deno_path = os.path.join(deno_folder, "bin", "deno")
 
@@ -42,15 +58,59 @@ def ensure_deno():
             check=True
         )
 
-    subprocess.run(
-        [
-            deno_path,
-            "install",
-            "--allow-scripts=npm:canvas",
-            "--frozen"
-        ],
-        cwd=server_folder,
-        check=True
+    node_modules = os.path.join(server_folder, "node_modules")
+
+    if not os.path.isdir(node_modules):
+        subprocess.run(
+            [
+                deno_path,
+                "install",
+                "--allow-scripts=npm:canvas",
+                "--frozen"
+            ],
+            cwd=server_folder,
+            check=True
+        )
+
+    if not provider_is_running():
+        provider_process = subprocess.Popen(
+            [
+                deno_path,
+                "run",
+                "--no-prompt",
+                "--allow-env",
+                "--allow-net",
+                "--allow-ffi=.",
+                "--allow-read=.",
+                "--allow-sys",
+                "../src/main.ts",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                "4416"
+            ],
+            cwd=node_modules,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
+            env=os.environ.copy()
+        )
+
+    for _ in range(30):
+        if provider_is_running():
+            return
+
+        if (
+            provider_process is not None
+            and provider_process.poll() is not None
+        ):
+            raise RuntimeError(
+                "BGUTIL Provider server stopped during startup."
+            )
+
+        time.sleep(0.5)
+
+    raise RuntimeError(
+        "BGUTIL Provider server did not start on port 4416."
     )
 
 
