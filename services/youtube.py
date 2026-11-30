@@ -120,7 +120,8 @@ def ensure_deno():
 
 def get_video_info(url):
     options = {
-        "quiet": True,
+        "quiet": False,
+"verbose": True,
         "skip_download": True,
         "noplaylist": True
     }
