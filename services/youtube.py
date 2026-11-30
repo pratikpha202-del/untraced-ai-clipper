@@ -1,3 +1,4 @@
+
 import os
 import yt_dlp
 
@@ -17,14 +18,15 @@ def download_video(url, output_folder="downloads"):
     os.makedirs(output_folder, exist_ok=True)
 
     options = {
-       "format": "best/bestvideo+bestaudio",
-"extractor_args": {"youtube": {"player_client": ["android_vr"]}},
+        "format": "best",
         "outtmpl": os.path.join(
             output_folder,
             "%(title).80s.%(ext)s"
         ),
         "quiet": True,
-        "noplaylist": True
+        "noplaylist": True,
+        "retries": 5,
+        "fragment_retries": 5
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
