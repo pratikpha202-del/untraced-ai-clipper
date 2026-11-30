@@ -1,4 +1,6 @@
-yt-dlp 
-moviepy 
-faster-whisper 
+streamlit
+yt-dlp
+moviepy
+faster-whisper
 flask
+imageio-ffmpeg
