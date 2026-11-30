@@ -39,7 +39,8 @@ def get_video_info(url):
     options = {
         "quiet": True,
         "skip_download": True,
-        "noplaylist": True
+        "noplaylist": True,
+        "source_address": "0.0.0.0"
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
@@ -62,7 +63,8 @@ def download_video(url, output_folder="downloads"):
         "noplaylist": True,
         "retries": 5,
         "fragment_retries": 5,
-        "extractor_retries": 3
+        "extractor_retries": 3,
+        "source_address": "0.0.0.0"
     }
 
     with yt_dlp.YoutubeDL(options) as ydl:
