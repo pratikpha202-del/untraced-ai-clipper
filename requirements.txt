@@ -4,4 +4,3 @@ moviepy
 faster-whisper
 flask
 imageio-ffmpeg
-deno
