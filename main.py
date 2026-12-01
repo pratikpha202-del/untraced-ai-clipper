@@ -20,6 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
+from services.auth_center import render_account_center
 
 
 st.set_page_config(
@@ -30,6 +31,9 @@ st.set_page_config(
 
 st.title("🎬 UNTRACED AI CLIPPER")
 st.caption("Create long-form videos, generate narration, and turn highlights into vertical Shorts/Reels.")
+
+if not render_account_center():
+    st.stop()
 
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
