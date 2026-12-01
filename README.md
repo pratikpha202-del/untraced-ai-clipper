@@ -14,7 +14,7 @@ A Streamlit-based creator workflow for long-form YouTube videos and vertical Sho
 - Transcript-guided highlight selection for vertical 9:16 Shorts/Reels. Whisper provides timestamps and Gemini ranks candidate moments when the API key is available; heuristic ranking is the fallback.
 - YouTube/Instagram publishing pack: title options, description, hashtags, thumbnail prompt, pinned comment.
 - Existing YouTube download and manual Reels workflows remain available.
-- Optional Redis/RQ background worker and Cloudflare R2 / S3-compatible artifact storage.
+- Optional Redis/RQ background worker and Cloudflare R2 / S3-compatible artifact storage for persistent script, voice, render and Shorts jobs.
 
 ## Quick start
 
@@ -55,5 +55,5 @@ The downloader now tries the `web_safari` client first and can use the BGUTIL pr
 
 - Google Flow images still require manual export/import.
 - Vertical clips are transcript-guided draft highlights, not guaranteed viral selections or subject-tracked crops; framing currently uses a centered 9:16 crop.
-- Streamlit Cloud local files are ephemeral. Use Redis + R2 and a separate worker for durable long-running jobs.
+- Streamlit Cloud local files are ephemeral. Use Redis + R2 and a separate worker for durable long-running script, voice, render and Shorts jobs.
 - Live Gemini API generation, a full media render, and an actual YouTube download from the deployed Streamlit runtime require the user's configured API key, Flow assets, and deployment environment; CI does not test those external services.
