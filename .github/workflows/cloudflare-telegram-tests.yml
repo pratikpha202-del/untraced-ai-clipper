@@ -1,0 +1,33 @@
+name: Cloudflare Telegram Worker Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/cloudflare-telegram-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/cloudflare-telegram-tests.yml"
+
+jobs:
+  worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Cloudflare worker logic tests
+        working-directory: cloudflare
+        run: node --test
+      - name: Check JavaScript syntax
+        run: |
+          node --check cloudflare/src/logic.js
+          node --check cloudflare/src/telegram.js
+          node --check cloudflare/src/index.js
+          node --check cloudflare/src/workflow.js
+          node --check cloudflare/scripts/prepare-config.mjs
+          node --check cloudflare/scripts/register-webhook.mjs
