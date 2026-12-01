@@ -1,13 +1,40 @@
 import { generateWithFallback } from "./ai.js";
 
+function extractJsonObject(source) {
+  const text = String(source || "").trim().replace(/^\\uFEFF/, "");
+  const candidates = [];
+  const fenced = text.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);
+  if (fenced) candidates.push(fenced[1]);
+  candidates.push(text);
+  for (const candidate of candidates) {
+    const first = candidate.indexOf("{");
+    if (first < 0) continue;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = first; i < candidate.length; i += 1) {
+      const ch = candidate[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\\\") escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') inString = true;
+      else if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) return candidate.slice(first, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
 export function parseJson(text, label) {
-  const value = String(text || "").trim().replace(/^\uFEFF/, "");
-  const fenced = value.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  const candidate = fenced ? fenced[1] : value;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error(`AI returned invalid ${label} JSON.`);
-  try { return JSON.parse(candidate.slice(start, end + 1)); }
+  const candidate = extractJsonObject(text);
+  if (!candidate) throw new Error(`AI returned invalid ${label} JSON.`);
+  try { return JSON.parse(candidate); }
   catch { throw new Error(`AI returned malformed ${label} JSON.`); }
 }
 
@@ -63,8 +90,12 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
     const batchStart = next;
     let batchEnd = Math.min(70, batchStart + batchSize - 1);
     while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
-    const result = await generateWithFallback(env,
-      `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
+    let parsed = null;
+    let lastBatchError = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
+      const result = await generateWithFallback(env,
+        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
 TOPIC: ${topic}
 APPROVED NARRATION (use as story source; do not rewrite):
 ${script}
@@ -72,12 +103,31 @@ ${script}
 LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
 
-Return ONLY compact valid JSON: {"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include shot framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}. Include exactly ${batchEnd - batchStart + 1} scenes, numbered ${batchStart} to ${batchEnd}. Maintain story order and character continuity. Each prompt must stand alone. Keep each prompt concise (about 45-70 words). No markdown.`,
-      { maxOutputTokens: 1000 }
-    );
-    const parsed = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
-    if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== batchEnd - batchStart + 1) {
-      throw new Error(`Scene batch ${batchStart}-${batchEnd} was incomplete. Retry /produce to continue from saved progress.`);
+Return ONLY one compact JSON object, with no markdown or explanation:
+{"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
+Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be concise (35-45 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
+        { maxOutputTokens: 1200 }
+      );
+      try {
+        const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
+        if (!Array.isArray(candidate.scenes) || candidate.scenes.length !== batchEnd - batchStart + 1) {
+          throw new Error(`Expected exactly ${batchEnd - batchStart + 1} scenes.`);
+        }
+        for (let i = 0; i < candidate.scenes.length; i += 1) {
+          const scene = candidate.scenes[i];
+          const expected = batchStart + i;
+          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim()) {
+            throw new Error(`Scene ${expected} is missing a valid prompt or has an incorrect scene number.`);
+          }
+        }
+        parsed = candidate;
+        break;
+      } catch (error) {
+        lastBatchError = error;
+      }
+    }
+    if (!parsed) {
+      throw new Error(`Scene batch ${batchStart}-${batchEnd} failed JSON/validation after 3 attempts: ${lastBatchError?.message || "unknown response error"}. Saved scenes are preserved; send /produce to retry.`);
     }
     for (let i = 0; i < parsed.scenes.length; i += 1) {
       const scene = parsed.scenes[i];
