@@ -44,6 +44,14 @@ function scriptFor(project) {
   return script;
 }
 
+export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = 70) {
+  const sentences = String(script || "").replace(/\r/g, "").split(/(?<=[.!?।])\s+/).filter(Boolean);
+  if (sentences.length <= 1) return String(script || "");
+  const start = Math.max(0, Math.floor(((startScene - 1) / totalScenes) * sentences.length) - 1);
+  const end = Math.min(sentences.length, Math.ceil((endScene / totalScenes) * sentences.length) + 1);
+  return sentences.slice(start, Math.max(start + 1, end)).join(" ");
+}
+
 export async function generateProductionPack(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   const topic = project.topic;
@@ -97,8 +105,8 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
       const result = await generateWithFallback(env,
         `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
 TOPIC: ${topic}
-APPROVED NARRATION (use as story source; do not rewrite):
-${script}
+APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
+${scriptExcerptForScenes(script, batchStart, batchEnd)}
 
 LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
