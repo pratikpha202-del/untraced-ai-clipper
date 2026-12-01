@@ -168,6 +168,7 @@ def _clear_account_permission_state(session) -> None:
         "permission_storage_notice",
         "youtube_oauth_token",
         "instagram_oauth_token",
+        "facebook_pages",
         "social_youtube_verified",
         "social_youtube_profile_url",
         "social_youtube_profile_url_input",
