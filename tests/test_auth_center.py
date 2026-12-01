@@ -12,7 +12,7 @@ class AuthCenterTests(unittest.TestCase):
             statuses = {item["service"]: item["status"] for item in integration_status()}
         self.assertEqual(statuses["Google account"], "Signed in")
         self.assertEqual(statuses["Google Flow"], "Browser session required")
-        self.assertEqual(statuses["YouTube publishing"], "Not integrated")
+        self.assertIn(statuses["YouTube publishing"], {"Needs OAuth client setup", "Ready to connect"})
 
 
     def test_permission_policy_is_least_privilege_and_has_fallbacks(self):

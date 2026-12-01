@@ -21,6 +21,9 @@ from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
 from services.auth_center import render_account_center, integration_status, permission_policy
+from services.youtube_oauth import (
+    authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
+)
 
 
 st.set_page_config(
@@ -34,6 +37,15 @@ st.caption("Create long-form videos, generate narration, and turn highlights int
 
 if not render_account_center():
     st.stop()
+
+_youtube_config = youtube_oauth_config(st.secrets)
+_youtube_callback_message = handle_oauth_callback(st.session_state, st.query_params, _youtube_config)
+if _youtube_callback_message:
+    st.query_params.clear()
+    st.session_state["youtube_oauth_notice"] = _youtube_callback_message
+_youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
+if _youtube_notice:
+    st.success(_youtube_notice)
 
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
@@ -590,6 +602,32 @@ with studio_tab:
                                        file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
                                        key="studio_download_video")
 
+                st.markdown("### 7. Publish to YouTube")
+                if st.session_state.get("youtube_oauth_token"):
+                    publish_title = st.text_input(
+                        "YouTube title", value=st.session_state.get("studio_youtube_title", ""),
+                        max_chars=100, key="studio_youtube_title"
+                    )
+                    publish_description = st.text_area(
+                        "YouTube description", key="studio_youtube_description", max_chars=5000
+                    )
+                    publish_privacy = st.selectbox(
+                        "Visibility", ["private", "unlisted", "public"], index=0,
+                        key="studio_youtube_privacy"
+                    )
+                    if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
+                        try:
+                            with st.spinner("Uploading video to your connected YouTube channel..."):
+                                result = publish_video(
+                                    video_path, publish_title, publish_description, publish_privacy,
+                                    st.session_state, _youtube_config
+                                )
+                            st.success(f"YouTube upload complete: https://youtu.be/{result['video_id']}")
+                        except Exception as error:
+                            st.error(f"YouTube upload failed: {error}")
+                else:
+                    st.info("Connect YouTube in Settings to enable publishing. Video download remains available.")
+
                 st.markdown("### 7. Create AI-selected Shorts / Instagram Reels")
                 shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
                                             key="studio_shorts_count")
@@ -637,6 +675,7 @@ with settings_tab:
 
     app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
     redirect_uri = app_url + "/oauth2callback"
+    youtube_redirect_uri = app_url + "/"
     st.markdown("### Google OAuth setup")
     st.info(
         "Google OAuth Client creation must be completed in the owner's Google Cloud account. "
@@ -644,15 +683,17 @@ with settings_tab:
     )
     st.markdown("**Authorized redirect URI**")
     st.code(redirect_uri, language="text")
+    st.markdown("**YouTube OAuth redirect URI (separate client)**")
+    st.code(youtube_redirect_uri, language="text")
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
     st.markdown(
-        "1. Open Google Cloud Console → Google Auth Platform → Clients.\\n"
-        "2. Create Client → Web application.\\n"
-        "3. Add the origin and redirect URI shown above.\\n"
-        "4. Create the client and keep its Client ID and Client Secret private.\\n"
+        "1. Open Google Cloud Console → Google Auth Platform → Clients.\n"
+        "2. Create Client → Web application.\n"
+        "3. Add the origin and redirect URI shown above.\n"
+        "4. Create the client and keep its Client ID and Client Secret private.\n"
         "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
-        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\\n"
+        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\n"
         "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
     )
     st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
@@ -676,6 +717,30 @@ with settings_tab:
         "Paid APIs, subscriptions, or storage services must not be enabled or purchased without "
         "the account owner's explicit approval. Secrets and passwords must never be entered here."
     )
+
+
+    st.markdown("### YouTube publishing connection")
+    if oauth_configured(_youtube_config):
+        st.caption("Separate YouTube authorization · upload-only scope · tokens remain in this active session.")
+        if st.session_state.get("youtube_oauth_token"):
+            st.success("YouTube connected for this session.")
+            if st.button("Disconnect YouTube", key="youtube_disconnect"):
+                st.session_state.pop("youtube_oauth_token", None)
+                st.rerun()
+        else:
+            connect_url = authorization_url(_youtube_config, st.session_state)
+            st.link_button("Connect YouTube", connect_url, type="primary", use_container_width=True)
+            st.caption("Google will ask for permission to upload videos. UNTRACED does not receive Gmail or Drive access.")
+    else:
+        st.warning("YouTube connection is not configured yet. Publishing stays disabled; all other Studio features remain available.")
+        st.caption("Add the separate [youtube_oauth] values in private Streamlit Secrets. Never paste client secrets into chat or this page.")
+        st.code(
+            '[youtube_oauth]\n'
+            'client_id = "YOUR_YOUTUBE_OAUTH_CLIENT_ID"\n'
+            'client_secret = "YOUR_YOUTUBE_OAUTH_CLIENT_SECRET"\n'
+            'redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"',
+            language="toml",
+        )
 
     st.markdown("### Current connection readiness")
     for item in integration_status():
