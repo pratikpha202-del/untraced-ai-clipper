@@ -12,6 +12,8 @@ def render_slideshow(
     output_path: str,
     aspect: str = "16:9",
     seconds_per_image: float | None = None,
+    background_music_path: str | None = None,
+    subtitle_path: str | None = None,
 ) -> str:
     """Render supplied scene images with narration into an MP4.
 
@@ -29,6 +31,12 @@ def render_slideshow(
     audio = Path(narration_path).resolve()
     if not audio.is_file():
         raise FileNotFoundError(f"Narration audio not found: {audio}")
+    music = Path(background_music_path).resolve() if background_music_path else None
+    subtitles = Path(subtitle_path).resolve() if subtitle_path else None
+    if music and not music.is_file():
+        raise FileNotFoundError(f"Background music not found: {music}")
+    if subtitles and not subtitles.is_file():
+        raise FileNotFoundError(f"Subtitle file not found: {subtitles}")
     missing = [str(p) for p in images if not p.is_file()]
     if missing:
         raise FileNotFoundError("Missing scene image(s): " + ", ".join(missing))
@@ -65,16 +73,37 @@ def render_slideshow(
             "ffmpeg", "-hide_banner", "-y",
             "-f", "concat", "-safe", "0", "-i", str(concat_file),
             "-i", str(audio),
+        ]
+        if music:
+            command.extend(["-stream_loop", "-1", "-i", str(music)])
+        if subtitles:
+            command.extend(["-i", str(subtitles)])
+
+        command.extend([
             "-vf",
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
             "fps=30,format=yuv420p",
-            "-map", "0:v:0", "-map", "1:a:0",
+            "-map", "0:v:0",
+        ])
+        if music:
+            command.extend([
+                "-filter_complex",
+                "[1:a]volume=1.0[voice];[2:a]volume=0.14[music];"
+                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+                "-map", "[aout]",
+            ])
+        else:
+            command.extend(["-map", "1:a:0"])
+        if subtitles:
+            subtitle_input_index = 3 if music else 2
+            command.extend(["-map", f"{subtitle_input_index}:s:0", "-c:s", "mov_text"])
+        command.extend([
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
             "-c:a", "aac", "-b:a", "192k",
             "-shortest", "-movflags", "+faststart",
             str(output),
-        ]
+        ])
         subprocess.run(command, check=True, capture_output=True, text=True)
 
     if not output.is_file() or output.stat().st_size == 0:
