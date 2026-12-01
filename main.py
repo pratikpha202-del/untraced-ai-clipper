@@ -53,68 +53,93 @@ if st.session_state.get("youtube_oauth_token"):
 
 @st.dialog("UNTRACED Permission Centre", width="large")
 def show_permission_centre():
-    st.caption("Choose which services UNTRACED may use. Each service stays separate from your Gmail sign-in.")
+    """Ask for one service choice at a time, then advance to the next service."""
     services = [
-        ("YouTube publishing", "Upload videos to your YouTube channel. Requests YouTube upload permission only."),
-        ("Gemini AI", "Use your separately configured Google AI API key for scripts, narration and metadata."),
-        ("Cloud storage (R2)", "Store project images, audio and rendered videos using separately configured R2 credentials."),
-        ("Google Flow", "Use your own signed-in Flow browser session to generate scene images."),
+        ("YouTube publishing", "permission_youtube_publishing",
+         "Upload finished videos to your YouTube channel. This is separate from Gmail sign-in."),
+        ("Gemini AI", "permission_gemini_ai",
+         "Use your separately configured Google AI API key for scripts, narration and metadata."),
+        ("Cloud storage (R2)", "permission_cloud_storage_r2",
+         "Store project images, audio and rendered videos using your private R2 bucket."),
+        ("Google Flow", "permission_google_flow",
+         "Use your own signed-in Google Flow browser session to generate scene images."),
     ]
-    for key, description in services:
-        state_key = "permission_" + key.lower().replace(" ", "_").replace("(", "").replace(")", "")
-        current = st.session_state.get(state_key, "pending")
-        with st.container(border=True):
-            left, right = st.columns([3, 2])
-            with left:
-                st.markdown(f"**{key}**")
-                st.caption(description)
-                st.caption("Status: " + ("Allowed" if current == "allowed" else "Denied" if current == "denied" else "Pending"))
-            with right:
-                allow_col, deny_col = st.columns(2)
-                with allow_col:
-                    if st.button("Allow", key=state_key + "_allow", use_container_width=True, type="primary"):
-                        _saved = save_permission_choice(st.session_state, state_key, "allowed")
-                        if not _saved:
-                            st.session_state["permission_notice"] = "Choice saved for this session only. Add R2 credentials to keep it across future logins."
-                        if key == "YouTube publishing":
-                            if oauth_configured(_youtube_config):
-                                st.session_state["youtube_oauth_consent_url"] = authorization_url(_youtube_config, st.session_state)
-                            else:
-                                st.session_state["permission_notice"] = "YouTube OAuth is not configured yet. Add the required private app settings first."
-                        elif key == "Gemini AI":
-                            st.session_state["permission_notice"] = "Gemini permission noted. Add GOOGLE_API_KEY in Streamlit Secrets to activate Gemini features."
-                        elif key == "Cloud storage (R2)":
-                            st.session_state["permission_notice"] = "R2 permission noted. Add R2 credentials in Streamlit Secrets to activate cloud storage."
-                        else:
-                            st.session_state["permission_notice"] = "Flow permission noted. Sign in to Google Flow in the same browser when you start image generation."
-                        st.rerun()
-                with deny_col:
-                    if st.button("Deny", key=state_key + "_deny", use_container_width=True):
-                        _saved = save_permission_choice(st.session_state, state_key, "denied")
-                        if not _saved:
-                            st.session_state["permission_notice"] = "Choice saved for this session only. Add R2 credentials to keep it across future logins."
-                        if key == "YouTube publishing":
-                            st.session_state.pop("youtube_oauth_consent_url", None)
-                        st.rerun()
-    st.divider()
-    st.caption("You can continue with some services still pending. You can change these choices later in Settings → Permissions.")
-    if st.button("Continue to Studio", key="permission_centre_continue", type="primary", use_container_width=True):
-        _saved = complete_permission_onboarding(st.session_state)
-        if not _saved:
-            st.session_state["permission_notice"] = "Onboarding completed for this session. Add R2 credentials to remember it across future logins."
-        st.session_state["show_permission_centre"] = False
+
+    step = int(st.session_state.get("permission_step", 0))
+    step = max(0, min(step, len(services) - 1))
+    service_name, state_key, description = services[step]
+    current = st.session_state.get(state_key, "pending")
+
+    st.caption(f"Permission {step + 1} of {len(services)}")
+    st.progress((step + 1) / len(services))
+    st.subheader(service_name)
+    st.write(description)
+    st.caption(
+        "Current choice: " +
+        ("Allowed" if current == "allowed" else "Denied" if current == "denied" else "Not decided")
+    )
+
+    def record_choice(choice):
+        saved = save_permission_choice(st.session_state, state_key, choice)
+        if service_name == "YouTube publishing" and choice == "allowed":
+            if oauth_configured(_youtube_config):
+                st.session_state["youtube_oauth_consent_url"] = authorization_url(
+                    _youtube_config, st.session_state
+                )
+            else:
+                st.session_state["youtube_oauth_setup_needed"] = True
+        elif service_name == "YouTube publishing" and choice == "denied":
+            st.session_state.pop("youtube_oauth_consent_url", None)
+            st.session_state.pop("youtube_oauth_setup_needed", None)
+        if not saved:
+            st.session_state["permission_storage_notice"] = (
+                "Choices are saved for this session only. Configure private R2 storage "
+                "to keep them across future logins."
+            )
+        next_step = step + 1
+        if next_step >= len(services):
+            complete_permission_onboarding(st.session_state)
+            st.session_state["show_permission_centre"] = False
+            st.session_state["permission_step"] = 0
+            st.session_state["permission_flow_finished"] = True
+        else:
+            st.session_state["permission_step"] = next_step
         st.rerun()
 
-    if st.session_state.get("youtube_oauth_consent_url"):
-        st.warning("You allowed YouTube publishing. Continue to Google's separate YouTube permission screen:")
-        st.link_button("Continue to Google YouTube permission", st.session_state["youtube_oauth_consent_url"], type="primary", use_container_width=True)
-    if st.session_state.get("permission_notice"):
-        st.info(st.session_state.pop("permission_notice"))
-    st.caption("Allow records your choice; services that need API keys, cloud credentials or a browser session still require those separate setup steps. Deny keeps that service disabled. You can change your choices here later.")
+    allow_col, deny_col = st.columns(2)
+    with allow_col:
+        if st.button("Allow", key=f"{state_key}_allow", use_container_width=True, type="primary"):
+            record_choice("allowed")
+    with deny_col:
+        if st.button("Deny", key=f"{state_key}_deny", use_container_width=True):
+            record_choice("denied")
+
+    st.caption(
+        "After you choose Allow or Deny, this card closes and the next permission appears. "
+        "Deny only disables that service; it does not block the rest of the Studio."
+    )
+
+
 
 
 if st.session_state.get("show_permission_centre"):
     show_permission_centre()
+
+if st.session_state.pop("permission_flow_finished", False):
+    st.success("Permission setup completed. You can change these choices later in Settings → Permissions.")
+if st.session_state.pop("permission_storage_notice", None):
+    st.info("Permission choices are currently session-only because private R2 storage is not configured.")
+
+if not st.session_state.get("show_permission_centre") and st.session_state.get("youtube_oauth_consent_url"):
+    st.info("You allowed YouTube publishing. Complete Google's separate YouTube consent to connect your channel.")
+    st.link_button(
+        "Continue to Google YouTube permission",
+        st.session_state["youtube_oauth_consent_url"],
+        type="primary",
+        use_container_width=True,
+    )
+elif not st.session_state.get("show_permission_centre") and st.session_state.pop("youtube_oauth_setup_needed", False):
+    st.warning("YouTube publishing was allowed in UNTRACED, but its separate OAuth client still needs setup in Settings.")
 
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
@@ -773,6 +798,7 @@ with settings_tab:
         "YouTube publishing, Gemini AI, Cloud Storage and Google Flow."
     )
     if st.button("🔐 Open Permission Centre", key="settings_open_permission_centre", type="primary", use_container_width=True):
+        st.session_state["permission_step"] = 0
         st.session_state["show_permission_centre"] = True
         st.rerun()
 
