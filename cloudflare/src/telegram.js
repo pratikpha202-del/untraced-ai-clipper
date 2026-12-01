@@ -1,7 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
+import { generateWithFallback } from "./ai.js";
 const TELEGRAM_API = "https://api.telegram.org";
-const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 
 function allowedIds(env) {
   return new Set(String(env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
@@ -45,22 +45,15 @@ async function keyboard(env, projectId) {
   ]] };
 }
 async function generateScript(env, topic, language, minutes) {
-  if (!env.GOOGLE_API_KEY) throw new Error("Gemini API key is not configured on the bot host.");
-  const model = env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
-  const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
-  url.searchParams.set("key", env.GOOGLE_API_KEY);
-  const response = await fetch(url, {
-    method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ contents: [{ parts: [{ text: buildScriptPrompt(topic, language, minutes) }] }],
-      generationConfig: { temperature: 0.65, maxOutputTokens: Math.min(4600, Math.max(3000, minutes * 400)) } })
-  });
-  let body = {}; try { body = await response.json(); } catch {}
-  const usage = body?.usageMetadata || {};
-  const metrics = { model, prompt_tokens: Number(usage.promptTokenCount || 0), output_tokens: Number(usage.candidatesTokenCount || 0), total_tokens: Number(usage.totalTokenCount || 0) };
-  if (!response.ok) { const error = new Error(body?.error?.message || `Gemini API returned HTTP ${response.status}`); error.httpStatus = response.status; error.usage = metrics; throw error; }
-  const script = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
-  if (script.split(/\\s+/).filter(Boolean).length < 500) { const error = new Error("Gemini returned a short script. Please try again."); error.usage = metrics; throw error; }
-  return { script, usage: metrics };
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes), { minWords: 500 });
+  const script = generated.text;
+  if (script.split(/\s+/).filter(Boolean).length < 500) {
+    const error = new Error(`${generated.provider} returned a short script. Please try again.`);
+    error.provider = generated.provider;
+    error.usage = generated.usage;
+    throw error;
+  }
+  return { script, usage: { ...generated.usage, provider: generated.provider } };
 }
 async function getProject(env, projectId) {
   const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -96,7 +89,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     generated = await generateScript(env, topic, language, minutes);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
-    await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || env.GEMINI_TEXT_MODEL || "gemini-3.8-flash", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
+    await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
     throw error;
   }
   const script = generated.script;
@@ -135,7 +128,7 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/usage" || command === "/admin") {
-    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\\d+$/.test(v)));
+    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
     if (!admins.has(userId)) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
     return;

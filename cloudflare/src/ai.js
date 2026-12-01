@@ -1,0 +1,114 @@
+const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
+const GROQ_API = "https://api.groq.com/openai/v1/chat/completions";
+
+export function providerOrder(env = {}) {
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq").split(",").map((v) => v.trim().toLowerCase()).filter((v) => ["gemini", "groq"].includes(v));
+  return [...new Set(configured)];
+}
+export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.now()) {
+  if (!value) return fallbackMs;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.max(1000, seconds * 1000);
+  const date = Date.parse(value);
+  if (Number.isFinite(date)) return Math.max(1000, date - now);
+  const duration = String(value).match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?$/i);
+  if (duration && duration[0]) return Math.max(1000, (Number(duration[1] || 0) * 3600 + Number(duration[2] || 0) * 60 + Number(duration[3] || 0)) * 1000);
+  return fallbackMs;
+}
+export function cooldownFor(status, retryAfter, now = Date.now()) {
+  const fallback = status === 429 ? 60 * 60 * 1000 : status >= 500 || status === 0 ? 30 * 1000 : 6 * 60 * 60 * 1000;
+  return new Date(now + parseRetryDelay(retryAfter, fallback, now)).toISOString();
+}
+function metricsFromGemini(body, model) {
+  const usage = body?.usageMetadata || {};
+  return { model, prompt_tokens: Number(usage.promptTokenCount || 0), output_tokens: Number(usage.candidatesTokenCount || 0), total_tokens: Number(usage.totalTokenCount || 0) };
+}
+function metricsFromGroq(body, model) {
+  const usage = body?.usage || {};
+  return { model, prompt_tokens: Number(usage.prompt_tokens || 0), output_tokens: Number(usage.completion_tokens || 0), total_tokens: Number(usage.total_tokens || 0) };
+}
+async function callGemini(env, prompt) {
+  if (!env.GOOGLE_API_KEY) throw Object.assign(new Error("Gemini key not configured"), { provider: "gemini", httpStatus: 401 });
+  const model = env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
+  const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
+  url.searchParams.set("key", env.GOOGLE_API_KEY);
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.65, maxOutputTokens: 4600 } } ) });
+  let body = {}; try { body = await response.json(); } catch {}
+  const usage = metricsFromGemini(body, model);
+  if (!response.ok) {
+    const error = new Error(body?.error?.message || `Gemini HTTP ${response.status}`);
+    error.provider = "gemini"; error.httpStatus = response.status; error.usage = usage;
+    error.retryAfter = body?.error?.details?.find?.((v) => v?.retryDelay)?.retryDelay || response.headers.get("retry-after");
+    throw error;
+  }
+  const text = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
+  if (!text) throw Object.assign(new Error("Gemini returned an empty response"), { provider: "gemini", httpStatus: 502, usage });
+  return { text, usage, provider: "gemini" };
+}
+async function callGroq(env, prompt) {
+  if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
+  const model = env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
+  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.65, max_tokens: 4600 }) });
+  let body = {}; try { body = await response.json(); } catch {}
+  const usage = metricsFromGroq(body, model);
+  if (!response.ok) {
+    const error = new Error(body?.error?.message || `Groq HTTP ${response.status}`);
+    error.provider = "groq"; error.httpStatus = response.status; error.usage = usage;
+    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-requests");
+    throw error;
+  }
+  const text = String(body?.choices?.[0]?.message?.content || "").trim();
+  if (!text) throw Object.assign(new Error("Groq returned an empty response"), { provider: "groq", httpStatus: 502, usage });
+  return { text, usage, provider: "groq" };
+}
+async function readCooldown(env, provider) {
+  const row = await env.DB.prepare("SELECT cooldown_until FROM ai_provider_health WHERE provider = ?").bind(provider).first();
+  return row?.cooldown_until && Date.parse(row.cooldown_until) > Date.now() ? row.cooldown_until : null;
+}
+async function setProviderHealth(env, provider, cooldownUntil, status, message) {
+  await env.DB.prepare(`INSERT INTO ai_provider_health (provider,cooldown_until,last_status,last_error,updated_at) VALUES (?,?,?,?,?)
+    ON CONFLICT(provider) DO UPDATE SET cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,last_error=excluded.last_error,updated_at=excluded.updated_at`)
+    .bind(provider, cooldownUntil, status, String(message || "").slice(0, 500), new Date().toISOString()).run();
+}
+export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
+  const available = [];
+  const cooling = [];
+  for (const provider of providerOrder(env)) {
+    const keyPresent = provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : Boolean(env.GROQ_API_KEY);
+    if (!keyPresent) continue;
+    const cooldown = await readCooldown(env, provider);
+    if (cooldown) cooling.push({ provider, cooldown });
+    else available.push(provider);
+  }
+  const failures = [];
+  const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  for (const provider of available) {
+    try {
+      const result = provider === "gemini" ? await callGemini(env, prompt) : await callGroq(env, prompt);
+      if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
+        const error = new Error(`${provider} returned a short response`);
+        error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
+        throw error;
+      }
+      await setProviderHealth(env, provider, null, "success", "");
+      return result;
+    } catch (error) {
+      const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
+      await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
+      if (error.usage) {
+        failedUsage.prompt_tokens += Number(error.usage.prompt_tokens || 0);
+        failedUsage.output_tokens += Number(error.usage.output_tokens || 0);
+        failedUsage.total_tokens += Number(error.usage.total_tokens || 0);
+      }
+      failures.push(`${provider}: ${error.message}`);
+    }
+  }
+  if (failures.length || cooling.length) {
+    const detail = [...failures, ...cooling.map((v) => `${v.provider} cooling until ${v.cooldown}`)].join("; ");
+    const error = new Error(`All configured free AI providers are unavailable. ${detail || "Add an API key for an enabled provider."}`);
+    if (failedUsage.total_tokens) error.usage = { model: "provider_rotation", ...failedUsage };
+    error.provider = "provider_rotation";
+    throw error;
+  }
+  throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
+}

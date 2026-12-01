@@ -11,7 +11,9 @@ existing Python bot.
   network waits.
 - Cloudflare D1 stores project manifests, narration text, callback references,
   and each user's latest-project pointer.
-- Gemini Developer API generates the narration.
+- A free-provider router tries Gemini first and Groq second (configurable order); quota/rate-limit failures trigger automatic fallback.
+- Provider cooldowns are persisted in D1 and providers become eligible again after their cooldown expires.
+- Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
 The current worker stores text and JSON only. It does not store generated
@@ -28,7 +30,10 @@ required for this Telegram script phase.
   permits reading/creating the workers.dev subdomain)
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_ALLOWED_USER_IDS`
-- `GOOGLE_API_KEY` — the same Google AI Studio key used by Streamlit
+- `GOOGLE_API_KEY` — optional Gemini key (same Google AI Studio key used by Streamlit)
+- `GROQ_API_KEY` — optional Groq key; add this as a GitHub Actions secret to enable the backup provider
+
+At least one of `GOOGLE_API_KEY` or `GROQ_API_KEY` is required. Both are free-tier providers, but each has its own rate and usage limits. The router observes Retry-After/reset hints where available, persists cooldown state in D1, skips cooling providers, and automatically tries them again after cooldown. No paid API is configured or called.
 
 The two Telegram secrets were already created for the first Python worker.
 Do not place any secret in source code or commit it.
