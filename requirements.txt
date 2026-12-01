@@ -9,4 +9,5 @@ google-genai
 redis
 rq
 boto3
-Authlib>=1.3.2,<2\nrequests>=2.31,<3\n
+Authlib>=1.3.2,<2
+requests>=2.31,<3
