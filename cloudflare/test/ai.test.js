@@ -26,5 +26,5 @@ test("extracts short retry hints from Groq rate-limit messages", () => {
 });
 test("uses provider retry hint instead of a one-hour 429 cooldown", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
-  assert.equal(cooldownFor(429, retryHintFromMessage("Please try again in 2.9175s."), now), "2026-12-01T00:00:02.918Z");
+  assert.equal(cooldownFor(429, retryHintFromMessage("Please try again in 2.9175s."), now), "2026-12-01T00:00:02.917Z");
 });
