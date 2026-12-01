@@ -843,7 +843,7 @@ if _app_page == "🏠 Studio":
 
 if _app_page == "⚙️ Settings":
     st.subheader("⚙️ UNTRACED Settings & Account")
-    st.caption("Secure setup checklist for Google sign-in. Secrets are never collected in this page.")
+    st.caption("Google Drive is the primary storage for Studio files. R2 is reserved for background jobs and the desktop Flow Connector. Secrets are never collected in this page.")
 
     app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
     redirect_uri = app_url + "/oauth2callback"
@@ -872,6 +872,25 @@ if _app_page == "⚙️ Settings":
     )
     st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
     st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
+    st.markdown("### ☁️ Primary file storage — Google Drive")
+    st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
+    if drive_connected(st.session_state):
+        st.success("Google Drive connected for this active session.")
+        st.caption("Connected for this active session. UNTRACED can create and update files created by this app (drive.file scope).")
+        if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
+            drive_disconnect(st.session_state)
+            st.rerun()
+    else:
+        st.caption("Connect the Gmail account you want UNTRACED to use for file storage.")
+        if not drive_oauth_configured(_drive_config):
+            st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
+        if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
+            st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
+        if st.session_state.get("google_drive_oauth_url"):
+            st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
+    st.caption("Note: Drive authorization currently lasts for the active app session; a fresh session may require reconnecting. Background worker jobs and the desktop Flow Connector continue to use R2.")
+
+
     st.markdown("### 🔐 Permissions")
     st.write(
         "Manage every service permission from one place. Open the central Permission Centre to Allow or Deny "
@@ -922,24 +941,6 @@ if _app_page == "⚙️ Settings":
         "the account owner's explicit approval. Secrets and passwords must never be entered here."
     )
 
-
-    st.markdown("### Google Drive cloud storage")
-    st.caption("Google Drive uses your connected Google account and its own Drive quota. The Drive API and drive.file OAuth scope are configured separately above.")
-    if drive_connected(st.session_state):
-        st.success("Google Drive connected for this active session.")
-        st.caption("UNTRACED can create and update only files created by this app (drive.file scope).")
-        if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
-            drive_disconnect(st.session_state)
-            st.rerun()
-    else:
-        st.caption("Connect the same Gmail account or another Google account. Files are saved to the Drive account you approve here.")
-        if not drive_oauth_configured(_drive_config):
-            st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
-        if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
-            st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
-        if st.session_state.get("google_drive_oauth_url"):
-            st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
-    st.caption("The Drive refresh token currently lives only in this active app session. A fresh app session may require reconnecting until secure per-user token storage is added. This first integration saves imported images, narration, music, rendered long videos and Shorts; background worker jobs and the desktop Flow connector still use the legacy R2 path.")
 
     st.markdown("### YouTube publishing connection")
     if st.session_state.get("youtube_oauth_token"):
