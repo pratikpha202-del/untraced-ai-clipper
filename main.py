@@ -675,12 +675,16 @@ with settings_tab:
 
     app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
     redirect_uri = app_url + "/oauth2callback"
+    youtube_redirect_uri = app_url + "/"
     st.markdown("### Google OAuth setup")
     st.info(
         "Google OAuth Client creation must be completed in the owner's Google Cloud account. "
         "This app cannot create credentials inside your account or read your private Cloud Console settings."
     )
     st.markdown("**Authorized redirect URI**")
+    st.code(redirect_uri, language="text")
+    st.markdown("**YouTube OAuth redirect URI (separate client)**")
+    st.code(youtube_redirect_uri, language="text")
     st.code(redirect_uri, language="text")
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
