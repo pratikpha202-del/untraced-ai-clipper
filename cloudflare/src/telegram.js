@@ -79,9 +79,9 @@ async function keyboard(env, projectId) {
   ]] };
 }
 async function generateScript(env, topic, language, minutes, durationLabel = String(minutes)) {
-  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel), { minWords: 250 });
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel), { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
-  if (script.split(/\s+/).filter(Boolean).length < 500) {
+  if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
     error.provider = generated.provider;
     error.usage = generated.usage;
