@@ -17,6 +17,7 @@ from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.jobs import enqueue_topic_job, get_job_status
 from services.storage import download_file, storage_configured
+from services.metadata import generate_metadata
 
 
 st.set_page_config(
@@ -328,6 +329,25 @@ with studio_tab:
         )
         if script_text.strip():
             st.caption(f"{len(script_text.split())} words")
+            if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
+                try:
+                    with st.spinner("Preparing YouTube and Instagram publishing pack..."):
+                        metadata = generate_metadata(topic, script_text, "YouTube and Instagram")
+                    metadata_path = os.path.join(project_folder, "exports", "publishing_pack.md")
+                    with open(metadata_path, "w", encoding="utf-8") as output:
+                        output.write(metadata)
+                    st.session_state["studio_metadata_path"] = metadata_path
+                    st.session_state["studio_metadata_text"] = metadata
+                except Exception as error:
+                    st.error(f"Metadata generation failed: {error}")
+            if st.session_state.get("studio_metadata_text"):
+                st.markdown(st.session_state["studio_metadata_text"])
+                metadata_path = st.session_state.get("studio_metadata_path")
+                if metadata_path and os.path.isfile(metadata_path):
+                    with open(metadata_path, "rb") as metadata_file:
+                        st.download_button("⬇️ Download publishing pack", data=metadata_file.read(),
+                                           file_name="UNTRACED_publishing_pack.md", mime="text/markdown",
+                                           key="studio_download_metadata")
 
         st.markdown("### 2. Generate images in Google Flow")
         st.write("Download the scene prompts, create/export the images in Google Flow, then upload them here. Flow website automation is not available in this build.")
