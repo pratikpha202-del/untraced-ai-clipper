@@ -23,8 +23,16 @@ def _api_key() -> str | None:
         return None
 
 
+def _overlaps_excluded(start: float, clip_seconds: int,
+                       exclude_ranges: list[tuple[float, float]] | None) -> bool:
+    end = start + clip_seconds
+    return any(start < float(block_end) and end > float(block_start)
+               for block_start, block_end in (exclude_ranges or []))
+
+
 def select_highlight_starts(video_path: str, count: int = 2,
-                            clip_seconds: int = 40) -> list[float]:
+                            clip_seconds: int = 40,
+                            exclude_ranges: list[tuple[float, float]] | None = None) -> list[float]:
     source = Path(video_path).resolve()
     if not source.is_file():
         raise FileNotFoundError(source)
@@ -123,7 +131,8 @@ def select_highlight_starts(video_path: str, count: int = 2,
     chosen = []
     for item in ranked:
         start = float(item["start"])
-        if all(abs(start - previous) >= clip_seconds * 0.75 for previous in chosen):
+        if (not _overlaps_excluded(start, clip_seconds, exclude_ranges)
+                and all(abs(start - previous) >= clip_seconds * 0.75 for previous in chosen)):
             chosen.append(start)
         if len(chosen) == count:
             break
@@ -131,8 +140,11 @@ def select_highlight_starts(video_path: str, count: int = 2,
         max_start = duration - clip_seconds
         for index in range(count):
             start = max_start * index / max(1, count - 1)
-            if all(abs(start - previous) >= clip_seconds * 0.75 for previous in chosen):
+            if (not _overlaps_excluded(start, clip_seconds, exclude_ranges)
+                    and all(abs(start - previous) >= clip_seconds * 0.75 for previous in chosen)):
                 chosen.append(start)
             if len(chosen) == count:
                 break
+    if len(chosen) < count:
+        raise ValueError("Not enough distinct moments remain after excluding the existing Shorts/Reels. Reduce the Facebook teaser count or clip length.")
     return sorted(chosen[:count])
