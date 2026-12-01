@@ -122,7 +122,7 @@ def generate_narration(
         for index, chunk in enumerate(chunks, start=1):
             response = client.models.generate_content(
                 model=model,
-                contents=chunk,
+                contents=f"{style}\n\n{chunk}",
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],
                     speech_config=types.SpeechConfig(
