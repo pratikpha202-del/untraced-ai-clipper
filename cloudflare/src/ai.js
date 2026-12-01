@@ -70,7 +70,7 @@ async function setProviderHealth(env, provider, cooldownUntil, status, message) 
     ON CONFLICT(provider) DO UPDATE SET cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,last_error=excluded.last_error,updated_at=excluded.updated_at`)
     .bind(provider, cooldownUntil, status, String(message || "").slice(0, 500), new Date().toISOString()).run();
 }
-export async function generateWithFallback(env, prompt) {
+export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
   const available = [];
   const cooling = [];
   for (const provider of providerOrder(env)) {
@@ -84,6 +84,11 @@ export async function generateWithFallback(env, prompt) {
   for (const provider of available) {
     try {
       const result = provider === "gemini" ? await callGemini(env, prompt) : await callGroq(env, prompt);
+      if (minWords > 0 && result.text.split(/\\s+/).filter(Boolean).length < minWords) {
+        const error = new Error(`${provider} returned a short response");
+        error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
+        throw error;
+      }
       await setProviderHealth(env, provider, null, "success", "");
       return result;
     } catch (error) {
