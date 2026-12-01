@@ -96,3 +96,17 @@ def delete_object(object_key: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
         raise ValueError("Invalid storage object key.")
     _client().delete_object(Bucket=_setting("R2_BUCKET"), Key=object_key)
+
+
+def create_presigned_download_url(object_key: str, expires_in: int = 3600) -> str:
+    """Create a short-lived HTTPS GET URL so Meta can fetch a private R2 video."""
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
+        raise ValueError("Invalid storage object key.")
+    if not isinstance(expires_in, int) or not 60 <= expires_in <= 86400:
+        raise ValueError("Presigned URL expiry must be between 60 and 86400 seconds.")
+    return _client().generate_presigned_url(
+        "get_object",
+        Params={"Bucket": _setting("R2_BUCKET"), "Key": object_key},
+        ExpiresIn=expires_in,
+    )
