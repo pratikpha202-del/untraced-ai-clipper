@@ -15,8 +15,8 @@ from services.video_renderer import render_slideshow
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
-from services.jobs import enqueue_topic_job, get_job_status
-from services.storage import download_file, storage_configured
+from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
+from services.storage import download_file, upload_file, storage_configured
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
 
@@ -369,6 +369,16 @@ with studio_tab:
                     with open(target, "wb") as image_file:
                         image_file.write(uploaded.getbuffer())
                 st.success(f"Imported {len(flow_uploads)} scene image(s).")
+                if storage_configured():
+                    project_id = os.path.basename(project_folder)
+                    image_keys = []
+                    for index, uploaded in enumerate(flow_uploads, start=1):
+                        extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
+                        local_image = os.path.join(image_dir, f"scene_{index:03d}{extension}")
+                        image_keys.append(upload_file(
+                            local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}"
+                        ))
+                    st.session_state["studio_image_keys"] = image_keys
 
         st.markdown("### 3. Generate narration with Google AI Studio / Gemini")
         voice = st.selectbox("Narrator voice", ["Kore", "Charon", "Aoede", "Fenrir", "Puck"], key="studio_voice")
@@ -422,6 +432,11 @@ with studio_tab:
                     with st.spinner("Generating narration..."):
                         generate_narration(script_text, audio_path, voice=voice, style=voice_style)
                     st.session_state["studio_audio_path"] = audio_path
+                    if storage_configured():
+                        project_id = os.path.basename(project_folder)
+                        st.session_state["studio_audio_key"] = upload_file(
+                            audio_path, f"projects/{project_id}/audio/narration.wav"
+                        )
                     st.success("Narration generated.")
                 except Exception as error:
                     st.error(f"Voice generation failed: {error}")
@@ -460,6 +475,11 @@ with studio_tab:
                 with open(music_path, "wb") as music_file:
                     music_file.write(music_upload.getbuffer())
                 st.caption("Background music is mixed quietly under narration.")
+                if storage_configured():
+                    project_id = os.path.basename(project_folder)
+                    st.session_state["studio_music_key"] = upload_file(
+                        music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}"
+                    )
 
             st.markdown("### 6. Render YouTube video")
             if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
@@ -487,6 +507,50 @@ with studio_tab:
                         st.success("YouTube video rendered.")
                     except Exception as error:
                         st.error(f"Video rendering failed: {error}")
+
+            st.markdown("### Optional: persistent background rendering")
+            if storage_configured() and st.session_state.get("studio_image_keys") and st.session_state.get("studio_audio_key"):
+                if st.button("☁️ Queue full render on background worker", key="studio_queue_render"):
+                    try:
+                        project_id = os.path.basename(project_folder)
+                        render_job_id = enqueue_render_job(
+                            project_id,
+                            st.session_state["studio_image_keys"],
+                            st.session_state["studio_audio_key"],
+                            music_key=st.session_state.get("studio_music_key"),
+                            shorts_count=2,
+                            shorts_seconds=40,
+                        )
+                        st.session_state["studio_render_job_id"] = render_job_id
+                        st.success(f"Render job queued: {render_job_id}")
+                    except Exception as error:
+                        st.error(f"Could not queue background render: {error}")
+
+            render_job_id = st.session_state.get("studio_render_job_id")
+            if render_job_id and st.button("🔄 Check render job", key="studio_check_render_job"):
+                try:
+                    render_status = get_job_status(render_job_id)
+                    st.write("Background render status:", str(render_status["status"]))
+                    if render_status["status"] == "finished" and render_status["result"]:
+                        result = render_status["result"]
+                        video_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
+                        download_file(result["video_key"], video_path)
+                        st.session_state["studio_video_path"] = video_path
+                        subtitle_path = os.path.join(project_folder, "exports", "captions.srt")
+                        download_file(result["subtitle_key"], subtitle_path)
+                        st.session_state["studio_srt_path"] = subtitle_path
+                        local_shorts = []
+                        for index, key in enumerate(result["short_keys"], start=1):
+                            local_path = os.path.join(project_folder, "exports", "vertical", f"short_{index:02d}.mp4")
+                            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+                            download_file(key, local_path)
+                            local_shorts.append(local_path)
+                        st.session_state["studio_short_paths"] = local_shorts
+                        st.success("Background render and Shorts are ready in R2.")
+                    elif render_status["status"] == "failed":
+                        st.error(render_status["error"] or "Background render failed.")
+                except Exception as error:
+                    st.error(f"Could not check render job: {error}")
 
             video_path = st.session_state.get("studio_video_path")
             if video_path and os.path.isfile(video_path):
