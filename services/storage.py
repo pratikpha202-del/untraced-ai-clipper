@@ -88,3 +88,11 @@ def get_json(object_key: str) -> dict | None:
     if not isinstance(value, dict):
         raise ValueError("Stored JSON document must be an object.")
     return value
+
+
+def delete_object(object_key: str) -> None:
+    """Delete one private object from the configured R2 bucket."""
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
+        raise ValueError("Invalid storage object key.")
+    _client().delete_object(Bucket=_setting("R2_BUCKET"), Key=object_key)
