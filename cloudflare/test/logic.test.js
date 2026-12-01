@@ -28,3 +28,11 @@ test("builds the existing target-duration prompt", () => {
   assert.match(buildScriptPrompt("Lost city", "English", 8), /approximately 1080 spoken words/);
 });
 test("slugifies project topics", () => assert.equal(slugify("My First Video!"), "my-first-video"));
+
+test("story duration ranges and script length are parsed correctly", () => {
+  assert.deepEqual(parseStoryRequest("/story Haunted room | Marathi | 2-3").durationRange, [2,3]);
+  assert.deepEqual(parseStoryRequest("/story Haunted room | Hindi | 5-7").durationRange, [5,7]);
+  assert.deepEqual(parseStoryRequest("/story Haunted room | English | 7-15").durationRange, [7,15]);
+  assert.equal(parseStoryRequest("/story Haunted room | English | 8").minutes, 8);
+  assert.match(buildScriptPrompt("Haunted room","Marathi",6,"5-7"),/Target duration: 5-7 minutes/);
+});
