@@ -33,9 +33,9 @@ function extractJsonObject(source) {
 
 export function parseJson(text, label) {
   const candidate = extractJsonObject(text);
-  if (!candidate) throw new Error(\`AI returned invalid \${label} JSON.\`);
+  if (!candidate) throw new Error("AI returned invalid " + label + " JSON.");
   try { return JSON.parse(candidate); }
-  catch { throw new Error(\`AI returned malformed \${label} JSON.\`); }
+  catch { throw new Error("AI returned malformed " + label + " JSON."); }
 }
 
 function scriptFor(project) {
