@@ -5,6 +5,7 @@ TELEGRAM_ALLOWED_USER_IDS and GOOGLE_API_KEY in its environment.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -63,6 +64,12 @@ class TelegramStudioBot:
         self.base_url = f"{API_ROOT}/bot{token}"
         self.offset = 0
         self.last_project_by_user: dict[int, str] = {}
+        self.project_refs_path = Path("projects") / ".telegram_refs.json"
+        self.project_refs_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self.project_refs = json.loads(self.project_refs_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.project_refs = {}
         self.http = requests.Session()
 
     def _api(self, method: str, payload: dict[str, Any] | None = None,
@@ -86,11 +93,20 @@ class TelegramStudioBot:
                 payload["reply_markup"] = reply_markup
             self._api("sendMessage", payload)
 
+    def _register_project_ref(self, project_id: str) -> str:
+        short_ref = hashlib.sha256(project_id.encode("utf-8")).hexdigest()[:16]
+        self.project_refs[short_ref] = project_id
+        self.project_refs_path.write_text(
+            json.dumps(self.project_refs, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        return short_ref
+
     def _keyboard(self, project_id: str) -> dict:
+        short_ref = self._register_project_ref(project_id)
         return {"inline_keyboard": [[
-            {"text": "Approve script", "callback_data": f"approve:{project_id}"},
-            {"text": "Regenerate", "callback_data": f"regen:{project_id}"},
-            {"text": "Reject", "callback_data": f"reject:{project_id}"},
+            {"text": "Approve script", "callback_data": f"approve:{short_ref}"},
+            {"text": "Regenerate", "callback_data": f"regen:{short_ref}"},
+            {"text": "Reject", "callback_data": f"reject:{short_ref}"},
         ]]}
 
     @staticmethod
@@ -160,7 +176,10 @@ class TelegramStudioBot:
             })
             return
         try:
-            action, project_id = data.split(":", 1)
+            action, short_ref = data.split(":", 1)
+            project_id = self.project_refs.get(short_ref)
+            if not project_id:
+                raise ValueError("This action reference is unknown. Generate the script again.")
             manifest_path = self._manifest_path(project_id)
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             if action in {"approve", "reject"}:
@@ -196,8 +215,8 @@ class TelegramStudioBot:
         sender = message.get("from", {})
         chat_id = int(chat.get("id", 0))
         user_id = int(sender.get("id", 0))
-        if user_id not in self.allowed_user_ids:
-            self.send_text(chat_id, "This UNTRACED bot is private. Your Telegram account is not authorized.")
+        if user_id not in self.allowed_user_ids or chat.get("type") != "private":
+            self.send_text(chat_id, "This UNTRACED bot is private. Use the bot in a private chat from an authorized Telegram account.")
             return
         text = str(message.get("text", "")).strip()
         if not text:
