@@ -387,7 +387,21 @@ with studio_tab:
                                        file_name="UNTRACED_captions.srt", mime="text/plain",
                                        key="studio_download_srt")
 
-            st.markdown("### 5. Render YouTube video")
+            st.markdown("### 5. Add optional background music")
+            music_upload = st.file_uploader(
+                "Upload royalty-free / licensed background music",
+                type=["mp3", "wav", "m4a", "aac"],
+                key="studio_music_upload",
+            )
+            music_path = None
+            if music_upload is not None:
+                music_extension = os.path.splitext(music_upload.name)[1].lower() or ".mp3"
+                music_path = os.path.join(project_folder, "audio", "background_music" + music_extension)
+                with open(music_path, "wb") as music_file:
+                    music_file.write(music_upload.getbuffer())
+                st.caption("Background music is mixed quietly under narration.")
+
+            st.markdown("### 6. Render YouTube video")
             if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
                 image_dir = os.path.join(project_folder, "flow_images")
                 image_paths = sorted(
@@ -401,7 +415,14 @@ with studio_tab:
                     output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                     try:
                         with st.spinner("Rendering long-form video with FFmpeg..."):
-                            render_slideshow(image_paths, audio_path, output_path, aspect="16:9")
+                            render_slideshow(
+                                image_paths,
+                                audio_path,
+                                output_path,
+                                aspect="16:9",
+                                background_music_path=music_path,
+                                subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
+                            )
                         st.session_state["studio_video_path"] = output_path
                         st.success("YouTube video rendered.")
                     except Exception as error:
@@ -415,7 +436,7 @@ with studio_tab:
                                        file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
                                        key="studio_download_video")
 
-                st.markdown("### 6. Create Shorts / Instagram Reels")
+                st.markdown("### 7. Create Shorts / Instagram Reels")
                 shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
                                             key="studio_shorts_count")
                 shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
