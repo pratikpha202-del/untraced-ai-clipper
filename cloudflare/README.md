@@ -16,11 +16,7 @@ existing Python bot.
 - Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
-The current worker stores text and JSON only. It does not store generated
-images, audio, or rendered video. The existing Google Drive OAuth implementation
-is tied to the active Streamlit session and cannot safely be reused by a
-separate worker without a separate durable authorization design. R2 is not
-required for this Telegram script phase.
+The Telegram worker now creates a production pack after script approval: a locked character bible, visual style guide, recurring locations, and 70 sequential image prompts. `/voice` uses the Gemini TTS model to create a WAV narration and sends it back to the Telegram chat. Audio is delivered to Telegram rather than persisted in R2. The existing Google Drive OAuth implementation remains tied to the active Streamlit session and is not reused by this Worker.
 
 ## Required GitHub repository secrets
 
@@ -56,11 +52,10 @@ Do not place any secret in source code or commit it.
 - Plain text topic messages
 - `/status`
 - Inline Approve / Regenerate / Reject
+- `/produce` — after approval, generate a character bible, visual style lock, locations, and 70 scene-by-scene image prompts
+- `/voice` — generate narration audio with Gemini TTS and send the WAV to Telegram
 
-The current production stage generates and stores the script and a 70-scene
-project manifest. Approval records state; narration, Google Flow image
-generation, rendering, Shorts, and publishing are not yet triggered by this
-first Telegram worker milestone.
+`/produce` creates and stores the character bible and 70 scene prompts. `/voice` generates and delivers the narration WAV. Google Flow image/video generation, automatic asset downloads, full video rendering, Shorts packaging, and publishing are still separate future stages and are not claimed as complete.
 
 ## Local checks
 
