@@ -1054,17 +1054,16 @@ graph_version = "v25.0" """, language="toml")
         if ig_result and ig_result.get("profile_url") == instagram_profile_url.strip():
             if ig_result.get("verified"):
                 st.success(
-                    f"Instagram account verified: @{ig_result['username']} · {ig_result['account_type']}"
+                    f"🟢 Instagram link verified and Meta ownership confirmed: "
+                    f"@{ig_result['username']} · {ig_result['account_type']}"
                 )
-                st.caption("Meta-verified Instagram profile.")
+                st.caption("This Instagram profile is connected and verified.")
             else:
-                st.warning(
-                    f"URL format is valid for @{ig_result['username']}, but Meta account verification "
-                    "is pending. Connect your Instagram account with Meta below."
-                )
+                st.success(f"🟢 Instagram profile link is valid: @{ig_result['username']}")
+                st.warning("Meta ownership is not verified yet. Connect the same Instagram Professional account below.")
                 _ig_connection = st.session_state.get("instagram_oauth_token") or {}
                 if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
-                    st.info("Meta is connected. Run Verify Instagram profile again to complete ownership verification.")
+                    st.info("Meta login is connected. Tap Verify Instagram profile again to confirm this profile matches.")
                 elif meta_instagram_oauth_configured(_meta_instagram_config):
                     if st.button(
                         "🔐 Connect with Meta",
