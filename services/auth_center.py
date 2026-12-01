@@ -130,6 +130,10 @@ def render_account_center() -> bool:
     require_login = _setting("UNTRACED_REQUIRE_LOGIN", "true").strip().lower() in {"1", "true", "yes"}
 
     if logged_in:
+        # Show the permissions onboarding once after the user's first successful sign-in.
+        # The user can reopen it any time from Settings → Permissions.
+        if not st.session_state.get("permission_onboarding_complete", False):
+            st.session_state["show_permission_centre"] = True
         with st.sidebar:
             email = getattr(st.user, "email", None) or "Google account"
             st.success(f"Signed in: {email}")

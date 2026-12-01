@@ -92,6 +92,13 @@ def show_permission_centre():
                         if key == "YouTube publishing":
                             st.session_state.pop("youtube_oauth_consent_url", None)
                         st.rerun()
+    st.divider()
+    st.caption("You can continue with some services still pending. You can change these choices later in Settings → Permissions.")
+    if st.button("Continue to Studio", key="permission_centre_continue", type="primary", use_container_width=True):
+        st.session_state["permission_onboarding_complete"] = True
+        st.session_state["show_permission_centre"] = False
+        st.rerun()
+
     if st.session_state.get("youtube_oauth_consent_url"):
         st.warning("You allowed YouTube publishing. Continue to Google's separate YouTube permission screen:")
         st.link_button("Continue to Google YouTube permission", st.session_state["youtube_oauth_consent_url"], type="primary", use_container_width=True)
@@ -762,6 +769,18 @@ with settings_tab:
     if st.button("🔐 Open Permission Centre", key="settings_open_permission_centre", type="primary", use_container_width=True):
         st.session_state["show_permission_centre"] = True
         st.rerun()
+
+    st.markdown("#### Current permission choices")
+    _permission_services = [
+        ("YouTube publishing", "permission_youtube_publishing"),
+        ("Gemini AI", "permission_gemini_ai"),
+        ("Cloud storage (R2)", "permission_cloud_storage_r2"),
+        ("Google Flow", "permission_google_flow"),
+    ]
+    for _service_name, _state_key in _permission_services:
+        _choice = st.session_state.get(_state_key, "pending")
+        _status_label = {"allowed": "Allowed", "denied": "Denied", "pending": "Pending"}.get(_choice, "Pending")
+        st.write(f"**{_service_name}:** {_status_label}")
 
     st.markdown("### Permission Centre information")
     st.write(
