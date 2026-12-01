@@ -49,8 +49,8 @@ st.set_page_config(
     layout="wide"
 )
 
-st.title("🎬 UNTRACED AI CLIPPER")
-st.caption("Create long-form videos, generate narration, and turn highlights into vertical Shorts/Reels.")
+st.title("✦ UNTRACED")
+st.caption("AI Creator Workspace · Create. Edit. Publish.")
 
 if not render_account_center():
     st.stop()
@@ -219,16 +219,22 @@ print(
 
 
 _app_page = st.sidebar.radio(
-    "Navigation",
-    ["🏠 Studio", "⚙️ Settings"],
+    "WORKSPACE",
+    ["📊 Dashboard", "🏠 Studio", "⚙️ Settings"],
+    index=0,
     key="untraced_main_navigation"
 )
 if _app_page == "🏠 Studio":
-    download_tab, reels_tab, studio_tab = st.tabs([
-        "⬇️ YouTube Video Download",
-        "🎬 Reels Generator",
-        "✨ AI Content Studio"
-    ])
+    # Stateful tabs let Dashboard shortcuts open the correct Studio workspace.
+    download_tab, reels_tab, studio_tab = st.tabs(
+        [
+            "⬇️ YouTube Video Download",
+            "🎬 Reels Generator",
+            "✨ AI Content Studio"
+        ],
+        key="untraced_studio_tabs",
+        on_change="rerun",
+    )
 
 
 def safe_filename(value):
@@ -249,6 +255,142 @@ def get_local_video_duration(video_path):
         check=True
     )
     return int(float(result.stdout.strip()))
+
+
+def _go_to_studio(section="✨ AI Content Studio"):
+    st.session_state["untraced_studio_tabs"] = section
+    st.session_state["untraced_main_navigation"] = "🏠 Studio"
+
+
+def _go_to_clipper():
+    _go_to_studio("🎬 Reels Generator")
+
+
+def _go_to_settings():
+    st.session_state["untraced_main_navigation"] = "⚙️ Settings"
+
+
+if _app_page == "📊 Dashboard":
+    st.markdown(
+        """
+        <style>
+        .block-container {padding-top: 1.5rem; padding-bottom: 2.5rem; max-width: 1440px;}
+        [data-testid="stAppViewContainer"] {background: radial-gradient(ellipse at 12% 0%, #18233d 0%, #0b1020 42%, #080c16 100%);}
+        [data-testid="stMetric"] {background: linear-gradient(145deg, rgba(28,39,66,.88), rgba(15,23,42,.92)); border: 1px solid rgba(148,163,184,.16); padding: 16px 18px; border-radius: 16px;}
+        .untraced-hero {background: linear-gradient(115deg, rgba(35,48,82,.96), rgba(32,24,68,.92) 58%, rgba(19,42,64,.92)); border: 1px solid rgba(148,163,184,.2); border-radius: 22px; padding: 28px 30px; margin: 6px 0 22px 0; box-shadow: 0 16px 44px rgba(0,0,0,.22);}
+        .untraced-eyebrow {color:#a5b4fc; font-size:11px; font-weight:800; letter-spacing:2.2px; text-transform:uppercase;}
+        .untraced-hero h2 {color:#f8fafc; font-size:clamp(25px,4vw,38px); line-height:1.15; margin:9px 0 8px 0; font-weight:750;}
+        .untraced-hero p {color:#cbd5e1; font-size:15px; margin:0; max-width:720px;}
+        .untraced-section {font-size:19px; font-weight:700; color:#f1f5f9; margin:22px 0 10px 0;}
+        .untraced-mini {color:#94a3b8; font-size:12px;}
+        div.stButton > button {border-radius:12px; min-height:46px; font-weight:650;}
+        @media (max-width: 700px) {.untraced-hero {padding:22px 18px; border-radius:16px;} .block-container {padding-left:1rem; padding-right:1rem;}}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        """
+        <div class="untraced-hero">
+          <div class="untraced-eyebrow">Your creator command centre</div>
+          <h2>Make something worth watching.</h2>
+          <p>One workspace for AI stories, long videos, Shorts and social publishing. Pick up where you left off and keep every project moving.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    project_manifests = glob.glob(os.path.join("projects", "*", "project.json"))
+    project_video_files = glob.glob(os.path.join("projects", "*", "video", "*.mp4"))
+    project_short_files = glob.glob(os.path.join("projects", "*", "exports", "vertical", "*.mp4"))
+    output_short_files = glob.glob(os.path.join(OUTPUT_FOLDER, "*.mp4"))
+    downloaded_files = []
+    for _pattern in ("*.mp4", "*.mkv", "*.webm", "*.mov"):
+        downloaded_files.extend(glob.glob(os.path.join("downloads", _pattern)))
+    youtube_connected = bool(st.session_state.get("youtube_oauth_token"))
+    instagram_connected = bool(
+        (st.session_state.get("instagram_oauth_token") or {}).get("access_token")
+    )
+    drive_is_connected = drive_connected(st.session_state)
+
+    metric_cols = st.columns(4)
+    metrics = [
+        ("Projects", len(project_manifests), "Your saved workspaces"),
+        ("Long videos", len(project_video_files), "Rendered MP4 videos"),
+        ("Shorts & Reels", len(project_short_files) + len(output_short_files), "Vertical exports"),
+        ("Source videos", len(downloaded_files), "Available in this session"),
+    ]
+    for _col, (_label, _value, _hint) in zip(metric_cols, metrics):
+        with _col:
+            st.metric(_label, _value)
+            st.caption(_hint)
+
+    st.markdown('<div class="untraced-section">Quick create</div>', unsafe_allow_html=True)
+    quick_cols = st.columns(3)
+    with quick_cols[0]:
+        st.markdown("**🎥 AI Video Studio**")
+        st.caption("Turn a topic into a script, voice and video.")
+        st.button("Open Video Studio  →", key="dashboard_open_studio", type="primary",
+                  use_container_width=True, on_click=_go_to_studio,
+                  args=("✨ AI Content Studio",))
+    with quick_cols[1]:
+        st.markdown("**✂️ AI Clipper**")
+        st.caption("Create vertical clips from your source videos.")
+        st.button("Open AI Clipper  →", key="dashboard_open_clipper",
+                  use_container_width=True, on_click=_go_to_clipper)
+    with quick_cols[2]:
+        st.markdown("**🔗 Social & Accounts**")
+        st.caption("Check publishing connections and permissions.")
+        st.button("Manage Connections  →", key="dashboard_open_connections",
+                  use_container_width=True, on_click=_go_to_settings)
+
+    st.markdown('<div class="untraced-section">Recent projects</div>', unsafe_allow_html=True)
+    recent_projects = sorted(
+        project_manifests, key=lambda _path: os.path.getmtime(_path), reverse=True
+    )[:5]
+    if recent_projects:
+        for _manifest in recent_projects:
+            _folder = os.path.dirname(_manifest)
+            _project_name = os.path.basename(_folder)
+            _has_video = bool(glob.glob(os.path.join(_folder, "video", "*.mp4")))
+            _has_script = os.path.isfile(os.path.join(_folder, "scripts", "narration.txt"))
+            _status = "Video ready" if _has_video else ("Script ready" if _has_script else "In progress")
+            _left, _right = st.columns([4, 1])
+            with _left:
+                st.markdown(f"**📁 {_project_name.replace('-', ' ')}**")
+                st.caption(_folder)
+            with _right:
+                st.caption(_status)
+    else:
+        st.info("No projects yet. Start your first creation from AI Video Studio.")
+
+    st.markdown('<div class="untraced-section">Connected accounts</div>', unsafe_allow_html=True)
+    account_cols = st.columns(3)
+    account_states = [
+        ("YouTube", youtube_connected, "Publishing access"),
+        ("Instagram", instagram_connected, "Meta professional account"),
+        ("Google Drive", drive_is_connected, "Project file storage"),
+    ]
+    for _col, (_service, _connected, _description) in zip(account_cols, account_states):
+        with _col:
+            if _connected:
+                st.success(f"{_service} · Connected")
+            else:
+                st.warning(f"{_service} · Not connected")
+            st.caption(_description)
+
+    st.markdown('<div class="untraced-section">Plan & payments</div>', unsafe_allow_html=True)
+    plan_cols = st.columns([1, 1])
+    with plan_cols[0]:
+        st.markdown("**🆓 UNTRACED Free**")
+        st.metric("Current plan", "FREE")
+        st.caption("No subscription payment is active.")
+    with plan_cols[1]:
+        st.markdown("**💳 Creator Pro**")
+        st.caption("Paid plans and Razorpay checkout are not activated yet.")
+        st.info("Billing stays disabled until merchant setup, test-mode verification and your explicit approval. No automatic charge or paid API is enabled.")
+
+    st.caption("Dashboard figures are based on files available in the current Streamlit session. Cloud Drive quota and cross-session analytics are not reported unless the connected provider exposes them.")
 
 
 if _app_page == "🏠 Studio":
@@ -796,7 +938,8 @@ if _app_page == "🏠 Studio":
                             "Visibility", ["private", "unlisted", "public"], index=0,
                             key="studio_youtube_privacy"
                         )
-                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):                            try:
+                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
+                            try:
                                 with st.spinner("Uploading video to your connected YouTube channel..."):
                                     result = publish_video(
                                         video_path, publish_title, publish_description, publish_privacy,
