@@ -4,11 +4,17 @@ import { parseJson, pcmToWav, splitForSpeech } from "../src/production.js";
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
-  assert.deepEqual(parseJson('```json\n{"ok":true}\n```', "test"), { ok: true });
+  assert.deepEqual(parseJson('```json\\n{"ok":true}\\n```', "test"), { ok: true });
+});
+
+test("extracts one balanced JSON object when the model adds surrounding prose", () => {
+  assert.deepEqual(parseJson('Here is the result:\\n{"scenes":[{"scene":19,"image_prompt":"door {old}"}]}\\nDone.', "test"),
+    { scenes: [{ scene: 19, image_prompt: "door {old}" }] });
 });
 
 test("rejects malformed JSON instead of saving an invalid production pack", () => {
   assert.throws(() => parseJson("not json", "test"), /invalid test JSON/);
+  assert.throws(() => parseJson('{"broken":}', "test"), /malformed test JSON/);
 });
 
 test("splits narration into bounded chunks without dropping text", () => {
