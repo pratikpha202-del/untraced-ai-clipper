@@ -1,16 +1,17 @@
 export function parseStoryRequest(input) {
-  const value = String(input || "").trim().replace(/^\\/(?:story|script)(?:@\\w+)?\\s*/i, "");
+  const value = String(input || "").trim().replace(/^\/(?:story|script)(?:@\w+)?\s*/i, "");
   const parts = value.split("|").map((part) => part.trim());
   const topic = parts[0] || "";
   if (!topic) throw new Error("Topic missing. Example: /story The haunted room | English | 5-7");
   const languages = { english: "English", hindi: "Hindi", marathi: "Marathi" };
   const language = languages[(parts[1] || "English").toLowerCase()] || "English";
   const ranges = { "2-3": [2, 3], "5-7": [5, 7], "7-15": [7, 15] };
-  const requested = (parts[2] || "5-7").replace(/\\s/g, "");
+  const requested = (parts[2] || "5-7").replace(/\s/g, "");
   const legacy = Number.parseInt(requested, 10);
-  const durationRange = ranges[requested] || [Math.min(15, Math.max(2, Number.isFinite(legacy) ? legacy : 6)), Math.min(15, Math.max(2, Number.isFinite(legacy) ? legacy : 6))];
+  const fixed = Math.min(15, Math.max(2, Number.isFinite(legacy) ? legacy : 6));
+  const durationRange = ranges[requested] || [fixed, fixed];
   const minutes = (durationRange[0] + durationRange[1]) / 2;
-  const durationLabel = durationRange[0] === durationRange[1] ? String(durationRange[0]) : `${durationRange[0]}-${durationRange[1]}`;
+  const durationLabel = durationRange[0] === durationRange[1] ? String(durationRange[0]) : String(durationRange[0]) + "-" + String(durationRange[1]);
   return { topic, language, minutes, durationRange, durationLabel };
 }
 export function slugify(value) {
