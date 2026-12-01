@@ -1054,8 +1054,31 @@ graph_version = "v25.0" """, language="toml")
                 else:
                     st.warning(
                         f"URL format is valid for @{result['username']}, but Meta account verification "
-                        "is pending. Connect Instagram with Meta Unified Login in Settings."
+                        "is pending. Complete Meta Unified Login below to verify ownership."
                     )
+                    if not _ig_connection.get("access_token"):
+                        if meta_instagram_oauth_configured(_meta_instagram_config):
+                            if st.button(
+                                "🔐 Connect Instagram with Meta now",
+                                key="social_verify_instagram_connect",
+                                type="primary",
+                            ):
+                                st.session_state["meta_instagram_oauth_url"] = (
+                                    meta_instagram_authorization_url(
+                                        _meta_instagram_config, st.session_state
+                                    )
+                                )
+                            if st.session_state.get("meta_instagram_oauth_url"):
+                                st.link_button(
+                                    "Continue with Meta Instagram permission",
+                                    st.session_state["meta_instagram_oauth_url"],
+                                    use_container_width=True,
+                                )
+                        else:
+                            st.error(
+                                "Meta Unified Login settings are incomplete. "
+                                "Check the [meta_instagram] block in Streamlit Secrets."
+                            )
             except Exception as error:
                 st.session_state.pop("social_instagram_verified", None)
                 st.error(f"Instagram verification failed: {error}")
