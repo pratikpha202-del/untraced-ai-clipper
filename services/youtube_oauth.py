@@ -215,6 +215,7 @@ def publish_video(
             upload_uri,
             data=video_file,
             headers={
+                "Authorization": f"Bearer {token}",
                 "Content-Type": "video/mp4",
                 "Content-Length": str(path.stat().st_size),
             },
