@@ -37,9 +37,9 @@ Drive, Gmail, Calendar, and other APIs are **not requested by default**. Add an 
 
 ## Current implementation boundary
 
-The app currently has master Google OIDC sign-in and readiness reporting. Gemini and R2 use separately configured credentials. Google Flow uses a browser-session/manual asset workflow. YouTube publishing is not yet integrated.
+The app has master Google OIDC sign-in, a separate YouTube upload-only OAuth flow, and readiness reporting. Gemini and R2 use separately configured credentials. Google Flow uses a browser-session/manual asset workflow. YouTube publishing becomes available only after the owner configures its separate OAuth client and approves consent.
 
-**Important:** the policy above defines the required behavior. A separate provider OAuth flow must be implemented and tested before the app can actually show a YouTube (or other API) consent screen. Do not display a connected/authorized status until the provider confirms it.
+**Important:** do not display a connected/authorized status until the provider confirms consent. The YouTube flow is separate from master sign-in and is not considered connected until Google returns the upload scope.
 
 ## YouTube publishing OAuth setup
 
