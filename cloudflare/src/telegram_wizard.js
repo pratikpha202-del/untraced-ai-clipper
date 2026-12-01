@@ -58,7 +58,16 @@ export async function handleWizardText(env, chatId, userId, text) {
     await send(env, chatId, "A number is not a command. Send /start and use the option buttons.");
     return true;
   }
-  if (!s) return false;
+  if (!s) {
+    if (text.length < 3) {
+      await send(env, chatId, "Please send a topic with at least 3 characters, or send /start.");
+      return true;
+    }
+    const first = { step:"options", topic:text.slice(0,300), language:"Marathi", minutes:8, shorts_count:3, facebook_teasers:3 };
+    await stateSet(env, userId, first);
+    await options(env, chatId, first);
+    return true;
+  }
   if (s.step === "topic") {
     if (text.length < 3 || /^\d+$/.test(text)) {
       await send(env, chatId, "Please send a topic with at least 3 characters.");
