@@ -1,0 +1,244 @@
+"""Per-user Google Drive storage using the narrow drive.file OAuth scope.
+
+Tokens are held only in the active Streamlit session. A durable encrypted token
+store is intentionally not implemented until the app has a secure per-user
+backend; reconnect may therefore be required in a fresh browser session.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import secrets
+import time
+from pathlib import Path
+from urllib.parse import urlencode
+
+AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+TOKEN_URL = "https://oauth2.googleapis.com/token"
+API_ROOT = "https://www.googleapis.com/drive/v3"
+UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
+DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+IDENTITY_SCOPES = "openid email"
+USERINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
+FOLDER_MIME = "application/vnd.google-apps.folder"
+
+
+def _requests():
+    import requests
+    return requests
+
+
+def drive_oauth_config(secrets_obj) -> dict[str, str]:
+    try:
+        auth = secrets_obj.get("auth", {})
+        block = secrets_obj.get("google_drive_oauth", {})
+        return {
+            "client_id": str(block.get("client_id") or auth.get("client_id") or "").strip(),
+            "client_secret": str(block.get("client_secret") or auth.get("client_secret") or "").strip(),
+            "redirect_uri": str(block.get("redirect_uri") or "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/").strip(),
+        }
+    except Exception:
+        return {"client_id": "", "client_secret": "", "redirect_uri": ""}
+
+
+def oauth_configured(config: dict[str, str]) -> bool:
+    return all(config.get(k) for k in ("client_id", "client_secret", "redirect_uri"))
+
+
+def authorization_url(config: dict[str, str], session: dict) -> str:
+    if not oauth_configured(config):
+        raise RuntimeError("Google Drive OAuth client settings are not configured.")
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = "drive_" + secrets.token_urlsafe(32)
+    session["drive_oauth_state"] = state
+    session["drive_pkce_verifier"] = verifier
+    params = {
+        "client_id": config["client_id"],
+        "redirect_uri": config["redirect_uri"],
+        "response_type": "code",
+        "scope": IDENTITY_SCOPES + " " + DRIVE_SCOPE,
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "false",
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    return AUTHORIZE_URL + "?" + urlencode(params)
+
+
+def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -> str | None:
+    state = str(query_params.get("state") or "")
+    if not state.startswith("drive_"):
+        return None
+    expected = session.pop("drive_oauth_state", None)
+    verifier = session.pop("drive_pkce_verifier", None)
+    error = query_params.get("error")
+    code = query_params.get("code")
+    if error:
+        return "Google Drive access was not approved. Other Studio features remain available."
+    if not code or not expected or not secrets.compare_digest(state, str(expected)):
+        return "Google Drive connection could not be verified. Please connect Drive again."
+    if not oauth_configured(config) or not verifier:
+        return "Google Drive OAuth settings are incomplete."
+    try:
+        response = _requests().post(TOKEN_URL, data={
+            "code": str(code), "client_id": config["client_id"],
+            "client_secret": config["client_secret"], "redirect_uri": config["redirect_uri"],
+            "grant_type": "authorization_code", "code_verifier": verifier,
+        }, timeout=25)
+        response.raise_for_status()
+        payload = response.json()
+        granted = set(str(payload.get("scope", "")).split())
+        if DRIVE_SCOPE not in granted or not payload.get("access_token") or not payload.get("id_token"):
+            return "Google did not grant the required Drive file and identity permissions."
+        identity_response = _requests().get(
+            USERINFO_URL, params={"id_token": payload["id_token"]}, timeout=20
+        )
+        identity_response.raise_for_status()
+        identity = identity_response.json()
+        drive_email = str(identity.get("email", "")).strip().lower()
+        try:
+            import streamlit as st
+            master_email = str(getattr(st.user, "email", "") or "").strip().lower()
+        except Exception:
+            master_email = ""
+        if str(identity.get("email_verified", "")).lower() != "true" or not master_email or drive_email != master_email:
+            return "The Google Drive account must match the Gmail account currently signed in to UNTRACED."
+        session["google_drive_token"] = {
+            "access_token": payload["access_token"],
+            "refresh_token": payload.get("refresh_token"),
+            "expires_at": time.time() + int(payload.get("expires_in", 3600)),
+            "scope": DRIVE_SCOPE,
+            "account_email": drive_email,
+        }
+        session.pop("google_drive_folder_id", None)
+        return "Google Drive connected for this account and active session."
+    except Exception as exc:
+        return f"Google Drive connection failed: {type(exc).__name__}. Please retry."
+
+
+def connected(session: dict) -> bool:
+    token = session.get("google_drive_token", {})
+    try:
+        import streamlit as st
+        master_email = str(getattr(st.user, "email", "") or "").strip().lower()
+    except Exception:
+        master_email = ""
+    return bool(token.get("access_token") and master_email and
+                token.get("account_email") == master_email)
+
+
+def disconnect(session: dict) -> None:
+    session.pop("google_drive_token", None)
+    session.pop("google_drive_folder_id", None)
+    session.pop("google_drive_oauth_url", None)
+
+
+def _access_token(session: dict, config: dict[str, str]) -> str:
+    token = session.get("google_drive_token")
+    if not isinstance(token, dict):
+        raise RuntimeError("Connect Google Drive in Settings first.")
+    if token.get("access_token") and float(token.get("expires_at", 0)) > time.time() + 60:
+        return str(token["access_token"])
+    refresh = token.get("refresh_token")
+    if not refresh:
+        raise RuntimeError("Google Drive session expired. Reconnect Drive in Settings.")
+    response = _requests().post(TOKEN_URL, data={
+        "client_id": config["client_id"], "client_secret": config["client_secret"],
+        "refresh_token": refresh, "grant_type": "refresh_token",
+    }, timeout=25)
+    response.raise_for_status()
+    updated = response.json()
+    token["access_token"] = updated["access_token"]
+    token["expires_at"] = time.time() + int(updated.get("expires_in", 3600))
+    session["google_drive_token"] = token
+    return str(token["access_token"])
+
+
+def _request(session: dict, config: dict[str, str], method: str, url: str, **kwargs):
+    headers = dict(kwargs.pop("headers", {}) or {})
+    headers["Authorization"] = "Bearer " + _access_token(session, config)
+    response = _requests().request(method, url, headers=headers, timeout=90, **kwargs)
+    response.raise_for_status()
+    return response
+
+
+def _root_folder(session: dict, config: dict[str, str]) -> str:
+    cached = session.get("google_drive_folder_id")
+    if cached:
+        return str(cached)
+    query = "name = 'UNTRACED Studio' and mimeType = '" + FOLDER_MIME + "' and trashed = false"
+    data = _request(session, config, "GET", API_ROOT + "/files", params={
+        "q": query, "spaces": "drive", "fields": "files(id,name)", "pageSize": 10,
+    }).json()
+    folders = data.get("files", [])
+    if folders:
+        folder_id = folders[0]["id"]
+    else:
+        created = _request(session, config, "POST", API_ROOT + "/files", json={
+            "name": "UNTRACED Studio", "mimeType": FOLDER_MIME,
+        }, params={"fields": "id"}).json()
+        folder_id = created["id"]
+    session["google_drive_folder_id"] = folder_id
+    return str(folder_id)
+
+
+def _find_file(session: dict, config: dict[str, str], object_key: str) -> str | None:
+    safe_key = object_key.replace("\\", "\\\\").replace("'", "\\'")
+    query = "appProperties has { key='untraced_key' and value='" + safe_key + "' } and trashed = false"
+    data = _request(session, config, "GET", API_ROOT + "/files", params={
+        "q": query, "spaces": "drive", "fields": "files(id,name)", "pageSize": 10,
+    }).json()
+    files = data.get("files", [])
+    return str(files[0]["id"]) if files else None
+
+
+def upload_file(local_path: str, object_key: str, session: dict, config: dict[str, str]) -> str:
+    path = Path(local_path)
+    if not path.is_file() or path.stat().st_size == 0:
+        raise RuntimeError("Cannot upload a missing or empty file to Google Drive.")
+    existing_id = _find_file(session, config, object_key)
+    metadata = {
+        "name": path.name,
+        "appProperties": {"untraced_key": object_key},
+    }
+    if not existing_id:
+        metadata["parents"] = [_root_folder(session, config)]
+    url = UPLOAD_URL + ("/" + existing_id if existing_id else "")
+    headers = {
+        "X-Upload-Content-Type": "application/octet-stream",
+        "X-Upload-Content-Length": str(path.stat().st_size),
+        "Content-Type": "application/json; charset=UTF-8",
+    }
+    start = _request(
+        session, config, "PATCH" if existing_id else "POST", url,
+        params={"uploadType": "resumable", "fields": "id,name"},
+        headers=headers, json=metadata,
+    )
+    upload_url = start.headers.get("Location")
+    if not upload_url or not upload_url.startswith("https://www.googleapis.com/upload/drive/v3/files"):
+        raise RuntimeError("Google Drive did not return a valid resumable upload URL.")
+    with path.open("rb") as source:
+        result = _request(
+            session, config, "PUT", upload_url,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(path.stat().st_size),
+            },
+            data=source,
+        ).json()
+    if not result.get("id"):
+        raise RuntimeError("Google Drive upload completed without returning a file ID.")
+    return str(result["id"])
+
+
+def download_file(file_id: str, local_path: str, session: dict, config: dict[str, str]) -> str:
+    import os
+    os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
+    response = _request(session, config, "GET", API_ROOT + "/files/" + file_id,
+                        params={"alt": "media"})
+    with open(local_path, "wb") as destination:
+        destination.write(response.content)
+    return local_path

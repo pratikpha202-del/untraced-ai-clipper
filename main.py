@@ -24,6 +24,15 @@ from services.auth_center import render_account_center, integration_status, perm
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
 )
+from services.google_drive import (
+    authorization_url as drive_authorization_url,
+    drive_oauth_config,
+    handle_oauth_callback as handle_drive_oauth_callback,
+    oauth_configured as drive_oauth_configured,
+    connected as drive_connected,
+    disconnect as drive_disconnect,
+    upload_file as drive_upload_file,
+)
 
 
 st.set_page_config(
@@ -39,10 +48,19 @@ if not render_account_center():
     st.stop()
 
 _youtube_config = youtube_oauth_config(st.secrets)
-_youtube_callback_message = handle_oauth_callback(st.session_state, st.query_params, _youtube_config)
-if _youtube_callback_message:
+_drive_config = drive_oauth_config(st.secrets)
+_drive_callback_message = handle_drive_oauth_callback(st.session_state, st.query_params, _drive_config)
+if _drive_callback_message:
     st.query_params.clear()
-    st.session_state["youtube_oauth_notice"] = _youtube_callback_message
+    st.session_state["google_drive_notice"] = _drive_callback_message
+else:
+    _youtube_callback_message = handle_oauth_callback(st.session_state, st.query_params, _youtube_config)
+    if _youtube_callback_message:
+        st.query_params.clear()
+        st.session_state["youtube_oauth_notice"] = _youtube_callback_message
+_drive_notice = st.session_state.pop("google_drive_notice", None)
+if _drive_notice:
+    st.success(_drive_notice)
 _youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
 if _youtube_notice:
     st.success(_youtube_notice)
@@ -59,8 +77,8 @@ def show_permission_centre():
          "Upload finished videos to your YouTube channel. This is separate from Gmail sign-in."),
         ("Gemini AI", "permission_gemini_ai",
          "Use your separately configured Google AI API key for scripts, narration and metadata."),
-        ("Cloud storage (R2)", "permission_cloud_storage_r2",
-         "Store project images, audio and rendered videos using your private R2 bucket."),
+        ("Google Drive storage", "permission_cloud_storage_r2",
+         "Save project images, narration, music and finished exports to the Google Drive account you connect in Settings."),
         ("Google Flow", "permission_google_flow",
          "Use your own signed-in Google Flow browser session to generate scene images."),
     ]
@@ -464,22 +482,19 @@ with studio_tab:
 
         st.markdown("### 2. Generate images in Google Flow")
         st.write(
-            "Run the UNTRACED local Flow Connector on a desktop to generate, download, "
-            "and upload scene images to your R2 cloud bucket. Then sync the cloud assets here."
+            "Run the UNTRACED local Flow Connector on a desktop to generate and download scene images. "
+            "Import them here; when Google Drive is connected, UNTRACED saves the imported images to that account."
         )
-        if st.button("☁️ Sync Flow images from cloud", key="studio_sync_flow_cloud"):
+        if st.button("☁️ Sync legacy Flow images from R2", key="studio_sync_flow_cloud"):
             if not storage_configured():
-                st.error("R2 is not configured in this Studio app.")
+                st.error("Legacy Flow connector sync still requires R2 credentials.")
             else:
                 try:
                     with st.spinner("Downloading the Flow manifest and scene images from R2..."):
                         sync_result = sync_flow_assets(project_folder)
                     st.session_state["studio_image_keys"] = sync_result["image_keys"]
                     st.session_state["studio_flow_sync_paths"] = sync_result["image_paths"]
-                    st.success(
-                        f"Synced {sync_result['scene_count']} scene image(s) from cloud. "
-                        "You can now render the long-form video."
-                    )
+                    st.success(f"Synced {sync_result['scene_count']} scene image(s) from R2.")
                 except Exception as error:
                     st.error(f"Flow cloud sync failed: {error}")
 
@@ -501,6 +516,21 @@ with studio_tab:
                     with open(target, "wb") as image_file:
                         image_file.write(uploaded.getbuffer())
                 st.success(f"Imported {len(flow_uploads)} scene image(s).")
+                if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                    project_id = os.path.basename(project_folder)
+                    try:
+                        drive_ids = []
+                        for index, uploaded in enumerate(flow_uploads, start=1):
+                            extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
+                            local_image = os.path.join(image_dir, f"scene_{index:03d}{extension}")
+                            drive_ids.append(drive_upload_file(
+                                local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}",
+                                st.session_state, _drive_config
+                            ))
+                        st.session_state["studio_drive_image_ids"] = drive_ids
+                        st.success(f"Saved {len(drive_ids)} scene image(s) to your Google Drive.")
+                    except Exception as error:
+                        st.error(f"Google Drive image save failed: {error}")
                 if storage_configured():
                     project_id = os.path.basename(project_folder)
                     image_keys = []
@@ -568,6 +598,16 @@ with studio_tab:
                     with st.spinner("Generating narration..."):
                         generate_narration(script_text, audio_path, voice=voice, style=voice_style)
                     st.session_state["studio_audio_path"] = audio_path
+                    if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                        try:
+                            project_id = os.path.basename(project_folder)
+                            st.session_state["studio_drive_audio_id"] = drive_upload_file(
+                                audio_path, f"projects/{project_id}/audio/narration.wav",
+                                st.session_state, _drive_config
+                            )
+                            st.success("Narration saved to your Google Drive.")
+                        except Exception as error:
+                            st.error(f"Google Drive narration save failed: {error}")
                     if storage_configured():
                         project_id = os.path.basename(project_folder)
                         st.session_state["studio_audio_key"] = upload_file(
@@ -611,6 +651,16 @@ with studio_tab:
                 with open(music_path, "wb") as music_file:
                     music_file.write(music_upload.getbuffer())
                 st.caption("Background music is mixed quietly under narration.")
+                if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                    try:
+                        project_id = os.path.basename(project_folder)
+                        st.session_state["studio_drive_music_id"] = drive_upload_file(
+                            music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}",
+                            st.session_state, _drive_config
+                        )
+                        st.success("Background music saved to your Google Drive.")
+                    except Exception as error:
+                        st.error(f"Google Drive music save failed: {error}")
                 if storage_configured():
                     project_id = os.path.basename(project_folder)
                     st.session_state["studio_music_key"] = upload_file(
@@ -640,6 +690,13 @@ with studio_tab:
                                 subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
                             )
                         st.session_state["studio_video_path"] = output_path
+                        if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                            project_id = os.path.basename(project_folder)
+                            st.session_state["studio_drive_video_id"] = drive_upload_file(
+                                output_path, f"projects/{project_id}/video/youtube_long_form.mp4",
+                                st.session_state, _drive_config
+                            )
+                            st.success("Rendered video saved to your Google Drive.")
                         st.success("YouTube video rendered.")
                     except Exception as error:
                         st.error(f"Video rendering failed: {error}")
@@ -744,6 +801,16 @@ with studio_tab:
                                 start_times=highlight_starts,
                             )
                         st.session_state["studio_short_paths"] = paths
+                        if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                            project_id = os.path.basename(project_folder)
+                            saved_ids = []
+                            for index, short_path in enumerate(paths, start=1):
+                                saved_ids.append(drive_upload_file(
+                                    short_path, f"projects/{project_id}/exports/vertical/{os.path.basename(short_path)}",
+                                    st.session_state, _drive_config
+                                ))
+                            st.session_state["studio_drive_short_ids"] = saved_ids
+                            st.success(f"Saved {len(saved_ids)} Shorts to Google Drive.")
                         st.success(f"Created {len(paths)} vertical clips.")
                     except Exception as error:
                         st.error(f"Shorts generation failed: {error}")
@@ -777,7 +844,9 @@ with settings_tab:
     )
     st.markdown("**Authorized redirect URI**")
     st.code(redirect_uri, language="text")
-    st.markdown("**YouTube OAuth redirect URI (separate client)**")
+    st.markdown("**YouTube OAuth redirect URI**")
+    st.code(youtube_redirect_uri, language="text")
+    st.markdown("**Google Drive OAuth redirect URI**")
     st.code(youtube_redirect_uri, language="text")
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
@@ -804,9 +873,9 @@ with settings_tab:
 
     _persistent_choices = st.session_state.get("permission_choices_persistent", False)
     if _persistent_choices:
-        st.success("Permission choices are being stored in your private R2 bucket.")
+        st.success("Permission choices are being stored in the configured private backend.")
     else:
-        st.warning("Permission choices are currently session-only. Add R2 credentials to enable permanent storage.")
+        st.warning("Permission choices are currently session-only; Google Drive file storage does not yet persist OAuth tokens or permission settings across fresh sessions.")
     if st.session_state.get("permission_store_error"):
         st.caption("Permission storage diagnostic: " + st.session_state["permission_store_error"])
 
@@ -814,7 +883,7 @@ with settings_tab:
     _permission_services = [
         ("YouTube publishing", "permission_youtube_publishing"),
         ("Gemini AI", "permission_gemini_ai"),
-        ("Cloud storage (R2)", "permission_cloud_storage_r2"),
+        ("Google Drive storage", "permission_cloud_storage_r2"),
         ("Google Flow", "permission_google_flow"),
     ]
     for _service_name, _state_key in _permission_services:
@@ -843,6 +912,24 @@ with settings_tab:
     )
 
 
+    st.markdown("### Google Drive cloud storage")
+    st.caption("In Google Cloud Console → Google Auth Platform → Data Access, enable the Google Drive API and add these scopes for the OAuth consent screen: openid, email, and https://www.googleapis.com/auth/drive.file. Add the root redirect URI shown above to the Web OAuth client.")
+    if drive_connected(st.session_state):
+        st.success("Google Drive connected for this active session.")
+        st.caption("UNTRACED can create and update only files created by this app (drive.file scope).")
+        if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
+            drive_disconnect(st.session_state)
+            st.rerun()
+    else:
+        st.caption("Connect the same Gmail account or another Google account. Files are saved to the Drive account you approve here.")
+        if not drive_oauth_configured(_drive_config):
+            st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
+        if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
+            st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
+        if st.session_state.get("google_drive_oauth_url"):
+            st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
+    st.caption("The Drive refresh token currently lives only in this active app session. A fresh app session may require reconnecting until secure per-user token storage is added. This first integration saves imported images, narration, music, rendered long videos and Shorts; background worker jobs and the desktop Flow connector still use the legacy R2 path.")
+
     st.markdown("### YouTube publishing connection")
     if st.session_state.get("youtube_oauth_token"):
         st.success("YouTube connected for this session.")
@@ -856,10 +943,23 @@ with settings_tab:
     st.markdown("### Gemini and Cloud Storage setup")
     st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub.")
     st.code("""GOOGLE_API_KEY = "your-Google-AI-Studio-key"
-R2_ENDPOINT_URL = "https://<account-id>.r2.cloudflarestorage.com"
-R2_BUCKET = "your-private-bucket"
-R2_ACCESS_KEY_ID = "your-R2-access-key"
-R2_SECRET_ACCESS_KEY = "your-R2-secret-key" """, language="toml")
+
+[auth]
+# Existing Google Web OAuth client settings stay here.
+client_id = "your-client-id"
+client_secret = "your-client-secret"
+redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/oauth2callback"
+cookie_secret = "your-cookie-secret"
+server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
+
+[google_drive_oauth]
+# Optional: use a separate Web OAuth client; root redirect URI must be authorized.
+client_id = "your-drive-client-id"
+client_secret = "your-drive-client-secret"
+redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
+
+# Legacy R2 keys are only needed for the desktop Flow connector and background worker.
+""", language="toml")
     st.markdown("[Open Google AI Studio API keys](https://aistudio.google.com/app/apikey) · [Open Cloudflare R2](https://dash.cloudflare.com/)")
     st.markdown("### Google Flow local connector")
     st.write("Flow automation runs on a computer with Node.js 20+ and desktop Google Chrome. It cannot run inside Streamlit Cloud or iPhone Chrome because it must control your own signed-in desktop Chrome session.")

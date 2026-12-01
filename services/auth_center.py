@@ -56,10 +56,10 @@ def permission_policy() -> list[dict[str, str]]:
             "fallback": "Disable Gemini-powered actions and keep other tools available.",
         },
         {
-            "service": "Cloud storage (R2)",
-            "access": "R2 bucket credentials; no Google permission",
-            "when": "When cloud upload, sync, or background jobs are used",
-            "fallback": "Use supported local/manual workflows where possible.",
+            "service": "Google Drive storage",
+            "access": "Separate Google OAuth consent with the drive.file scope; access is limited to files created by UNTRACED",
+            "when": "When the user connects Drive in Settings and saves project assets",
+            "fallback": "Keep files in the active project and allow manual downloads.",
         },
         {
             "service": "Google Flow",
@@ -102,16 +102,26 @@ def integration_status() -> list[dict[str, str]]:
     except Exception:
         r2_ready = False
 
+    try:
+        import streamlit as st
+        from services.google_drive import connected as drive_connected
+        drive_ready = drive_connected(st.session_state)
+    except Exception:
+        drive_ready = False
+
     return [
         {"service": "Google account",
          "status": "Signed in" if _logged_in() else ("Login setup required" if _auth_configured() else "Not configured"),
-         "detail": "Master sign-in only. It does not grant access to other Google APIs."},
+         "detail": "Master sign-in only. It does not grant access to Google Drive APIs."},
         {"service": "Gemini API",
          "status": "Configured" if _setting("GOOGLE_API_KEY") else "Needs API key",
          "detail": "Uses a separate API key; no additional Gmail permissions are requested."},
-        {"service": "Cloud storage (R2)",
-         "status": "Configured" if r2_ready else "Needs R2 credentials",
-         "detail": "Uses separately configured R2 credentials, not Google account permissions."},
+        {"service": "Google Drive storage",
+         "status": "Connected for this session" if drive_ready else "Ready to connect",
+         "detail": "Uses separate drive.file consent for files created by UNTRACED; does not read the user's whole Drive."},
+        {"service": "Background object storage (R2)",
+         "status": "Configured" if r2_ready else "Not configured",
+         "detail": "Legacy worker and local Flow connector still require R2; Drive connection does not replace those worker credentials yet."},
         {"service": "Google Flow",
          "status": "Browser session required",
          "detail": "Use the user's own Flow browser session when this feature is run; master sign-in does not sign Flow in."},
@@ -159,6 +169,9 @@ def _clear_account_permission_state(session) -> None:
         "youtube_oauth_token",
         "youtube_oauth_consent_url",
         "youtube_oauth_setup_needed",
+        "google_drive_token",
+        "google_drive_folder_id",
+        "google_drive_oauth_url",
     ):
         session.pop(key, None)
     session["show_permission_centre"] = True
