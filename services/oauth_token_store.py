@@ -22,7 +22,7 @@ def _email() -> str:
     except Exception: return ""
 
 def _object_key(service: str, email: str) -> str:
-    if service not in {"youtube", "instagram", "youtube_verification", "instagram_verification"}:
+    if service not in {"youtube", "instagram", "facebook_pages", "youtube_verification", "instagram_verification"}:
         raise ValueError("Unsupported OAuth service.")
     digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
     area = "verification" if service.endswith("_verification") else "oauth"
@@ -70,7 +70,7 @@ def save_oauth_token(service: str, token: dict, *, email: str | None = None) -> 
 
 def restore_oauth_tokens(session: dict) -> dict[str, bool]:
     restored = {}
-    for service, session_key in (("youtube", "youtube_oauth_token"), ("instagram", "instagram_oauth_token")):
+    for service, session_key in (("youtube", "youtube_oauth_token"), ("instagram", "instagram_oauth_token"), ("facebook_pages", "facebook_pages")):
         if not session.get(session_key):
             try:
                 token = load_oauth_token_data(service)
