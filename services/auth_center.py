@@ -287,10 +287,9 @@ def initialize_permission_onboarding(session) -> None:
     Do not reset the active step on every Streamlit rerun: button clicks trigger
     reruns, and resetting here would send users back to permission 1 repeatedly.
     """
-    if "permission_onboarding_version" not in session:
-        if int(session.get("permission_onboarding_version", 0) or 0) < 2:
-            session["permission_onboarding_complete"] = False
-            session["permission_step"] = 0
+    if int(session.get("permission_onboarding_version", 0) or 0) < 2:
+        session["permission_onboarding_complete"] = False
+        session["permission_step"] = 0
         session["permission_onboarding_version"] = 2
 
 
