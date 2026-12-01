@@ -1,0 +1,62 @@
+export function parseStoryRequest(input) {
+  const value = String(input || "").trim().replace(/^\/(?:story|script)(?:@\w+)?\s*/i, "");
+  const parts = value.split("|").map((part) => part.trim());
+  const topic = parts[0] || "";
+  if (!topic) throw new Error("Topic missing. Example: /story The haunted room | English | 8");
+  const languages = { english: "English", hindi: "Hindi", marathi: "Marathi" };
+  const language = languages[(parts[1] || "English").toLowerCase()] || "English";
+  const parsedMinutes = Number.parseInt(parts[2] || "8", 10);
+  const minutes = Math.min(10, Math.max(7, Number.isFinite(parsedMinutes) ? parsedMinutes : 8));
+  return { topic, language, minutes };
+}
+export function slugify(value) {
+  return String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "untitled-project";
+}
+export function createProjectManifest(topic, now = new Date()) {
+  const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const projectId = `${stamp}-${slugify(topic)}`;
+  const sceneCount = 70;
+  const scenes = Array.from({ length: sceneCount }, (_, index) => {
+    const number = index + 1;
+    return {
+      scene: number,
+      filename: `scene_${String(number).padStart(3, "0")}.png`,
+      prompt: `Create a cinematic 2D illustrated scene for a YouTube documentary about: ${topic}. Scene ${number} of ${sceneCount}. Maintain one consistent visual art direction, coherent character design, detailed environment, clean composition, no text, no logos. 16:9 landscape image.`,
+      status: "waiting_for_google_flow_export"
+    };
+  });
+  return {
+    project_id: projectId, topic, created_at: now.toISOString(), status: "assets_pending",
+    fixed_providers: {
+      images: "Google Flow via local connector (download + R2 upload)",
+      voice: "Google AI Studio / Gemini TTS API"
+    },
+    scenes
+  };
+}
+export function splitMessage(text, maxLength = 3500) {
+  let rest = String(text || "");
+  if (!rest) return [" "];
+  const chunks = [];
+  while (rest.length > maxLength) {
+    let cut = rest.lastIndexOf("\n", maxLength);
+    if (cut < Math.floor(maxLength * 0.55)) cut = rest.lastIndexOf(" ", maxLength);
+    if (cut < Math.floor(maxLength * 0.55)) cut = maxLength;
+    chunks.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) chunks.push(rest);
+  return chunks;
+}
+export function buildScriptPrompt(topic, language, minutes) {
+  const words = minutes * 135;
+  return `Write a complete, original YouTube narration script about: ${topic}
+Language: ${language}. Style: engaging documentary.
+Target duration: ${minutes} minutes, approximately ${words} spoken words.
+Output ONLY the narration, with a compelling opening hook, clear story progression,
+natural transitions, useful factual context, and a satisfying ending with a subtle
+subscribe call-to-action. Do not include camera directions, markdown tables,
+timestamps, unsupported statistics, invented quotations, or claims presented as
+facts without qualification. Keep it natural to speak aloud. Use paragraph breaks
+between scenes. Avoid repetitive filler. Aim for the requested length.`;
+}
