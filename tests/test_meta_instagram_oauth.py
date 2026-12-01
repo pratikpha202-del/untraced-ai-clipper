@@ -1,0 +1,86 @@
+import unittest
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlparse
+
+from services.meta_instagram_oauth import (
+    authorization_url, configured, handle_callback, meta_instagram_config,
+)
+
+
+class MetaInstagramOAuthTests(unittest.TestCase):
+    def setUp(self):
+        self.config = {
+            "app_id": "app-123",
+            "app_secret": "private",
+            "config_id": "config-456",
+            "redirect_uri": "https://example.streamlit.app/",
+            "graph_version": "v25.0",
+        }
+
+    def test_config_reads_private_meta_block(self):
+        config = meta_instagram_config({"meta_instagram": self.config})
+        self.assertTrue(configured(config))
+        self.assertEqual(config["config_id"], "config-456")
+
+    def test_authorization_url_uses_config_id_and_csrf_state(self):
+        session = {}
+        url = authorization_url(self.config, session)
+        query = parse_qs(urlparse(url).query)
+        self.assertEqual(urlparse(url).hostname, "www.facebook.com")
+        self.assertEqual(query["client_id"], ["app-123"])
+        self.assertEqual(query["config_id"], ["config-456"])
+        self.assertEqual(query["redirect_uri"], [self.config["redirect_uri"]])
+        self.assertEqual(query["response_type"], ["code"])
+        self.assertEqual(query["state"], [session["meta_instagram_oauth_state"]])
+
+    def test_meta_handler_ignores_unrelated_oauth_callback(self):
+        self.assertIsNone(handle_callback({}, {"code": "google-code", "state": "google-state"}, self.config))
+
+    def test_callback_validates_state_then_resolves_assigned_instagram(self):
+        session = {}
+        authorization_url(self.config, session)
+        state = session["meta_instagram_oauth_state"]
+        token_response = Mock()
+        token_response.json.return_value = {"access_token": "system-user-token"}
+        token_response.raise_for_status = Mock()
+        accounts_response = Mock()
+        accounts_response.json.return_value = {"data": [{
+            "id": "17840000000000000", "username": "untraced", "account_type": "BUSINESS"
+        }]}
+        accounts_response.raise_for_status = Mock()
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, accounts_response]) as get:
+            message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
+        self.assertIn("@untraced", message)
+        self.assertEqual(session["instagram_oauth_token"]["access_token"], "system-user-token")
+        self.assertEqual(session["instagram_oauth_token"]["user_id"], "17840000000000000")
+        self.assertEqual(get.call_count, 2)
+        self.assertTrue(get.call_args_list[1].args[0].endswith("/me/assigned_instagram_accounts"))
+
+    def test_callback_rejects_invalid_state_without_network_call(self):
+        session = {"meta_instagram_oauth_state": "expected"}
+        with patch("services.meta_instagram_oauth.requests.get") as get:
+            message = handle_callback(session, {"code": "meta-code", "state": "wrong"}, self.config)
+        self.assertIn("could not be verified", message)
+        get.assert_not_called()
+
+    def test_callback_requires_exactly_one_assigned_instagram_account(self):
+        session = {}
+        authorization_url(self.config, session)
+        state = session["meta_instagram_oauth_state"]
+        token_response = Mock()
+        token_response.json.return_value = {"access_token": "system-user-token"}
+        token_response.raise_for_status = Mock()
+        accounts_response = Mock()
+        accounts_response.json.return_value = {"data": [
+            {"id": "1", "username": "one"},
+            {"id": "2", "username": "two"},
+        ]}
+        accounts_response.raise_for_status = Mock()
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, accounts_response]):
+            message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
+        self.assertIn("multiple Instagram accounts", message)
+        self.assertNotIn("instagram_oauth_token", session)
+
+
+if __name__ == "__main__":
+    unittest.main()
