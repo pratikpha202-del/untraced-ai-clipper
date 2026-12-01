@@ -96,3 +96,43 @@ def delete_object(object_key: str) -> None:
     if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
         raise ValueError("Invalid storage object key.")
     _client().delete_object(Bucket=_setting("R2_BUCKET"), Key=object_key)
+
+
+def upload_social_media(local_path: str, *, expires_in: int = 3600) -> tuple[str, str]:
+    """Upload one MP4 to private R2 and return a short-lived signed HTTPS URL.
+
+    Meta fetches the URL during Reel processing. The caller must delete the
+    returned object key after publishing has completed or failed.
+    """
+    import os
+    import uuid
+    from pathlib import Path
+
+    path = Path(local_path)
+    if not path.is_file() or path.stat().st_size <= 0:
+        raise ValueError("The video file is missing or empty.")
+    if path.suffix.lower() not in {".mp4", ".mov"}:
+        raise ValueError("Social publishing supports MP4 or MOV files.")
+    if not 300 <= int(expires_in) <= 7200:
+        raise ValueError("Signed media URL expiry must be between 5 minutes and 2 hours.")
+    bucket = _setting("R2_BUCKET")
+    key = f"temporary/social-publish/{uuid.uuid4().hex}{path.suffix.lower()}"
+    client = _client()
+    client.upload_file(
+        str(path), bucket, key,
+        ExtraArgs={"ContentType": "video/mp4" if path.suffix.lower() == ".mp4" else "video/quicktime"},
+    )
+    try:
+        url = client.generate_presigned_url(
+            "get_object",
+            Params={"Bucket": bucket, "Key": key},
+            ExpiresIn=int(expires_in),
+            HttpMethod="GET",
+        )
+    except Exception:
+        client.delete_object(Bucket=bucket, Key=key)
+        raise
+    if not isinstance(url, str) or not url.startswith("https://"):
+        client.delete_object(Bucket=bucket, Key=key)
+        raise RuntimeError("R2 did not return a secure HTTPS media URL.")
+    return url, key
