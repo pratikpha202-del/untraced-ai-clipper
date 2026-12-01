@@ -865,10 +865,10 @@ if _app_page == "⚙️ Settings":
         st.markdown("**Authorized JavaScript origin**")
         st.code(app_url, language="text")
         st.markdown(
-            "1. Open Google Cloud Console → Google Auth Platform → Clients.\\n"
-            "2. Create Client → Web application.\\n"
-            "3. Add the origin and redirect URI shown above.\\n"
-            "4. Create the client and keep its Client ID and Client Secret private.\\n"
+            "1. Open Google Cloud Console → Google Auth Platform → Clients.\n"
+            "2. Create Client → Web application.\n"
+            "3. Add the origin and redirect URI shown above.\n"
+            "4. Create the client and keep its Client ID and Client Secret private.\n"
             "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
             "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\\n"
             "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
