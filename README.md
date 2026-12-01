@@ -13,6 +13,7 @@ A Streamlit-based creator workflow for long-form YouTube videos and vertical Sho
 - Whisper SRT subtitle generation; subtitles can be embedded as a selectable subtitle track.
 - Transcript-guided highlight selection for vertical 9:16 Shorts/Reels. Whisper provides timestamps and Gemini ranks candidate moments when the API key is available; heuristic ranking is the fallback.
 - YouTube/Instagram publishing pack: title options, description, hashtags, thumbnail prompt, pinned comment.
+- Instagram Reels publishing through Meta's Graph API for configured professional accounts; requires a public video URL. See [Instagram Reels publishing setup](docs/INSTAGRAM_REELS_PUBLISHING.md).
 - Existing YouTube download and manual Reels workflows remain available.
 - Optional Redis/RQ background worker and Cloudflare R2 / S3-compatible artifact storage for persistent script, voice, render and Shorts jobs.
 
