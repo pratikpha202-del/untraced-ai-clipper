@@ -25,6 +25,7 @@ jobs:
         run: node --test
       - name: Check JavaScript syntax
         run: |
+          node --check cloudflare/src/ai.js
           node --check cloudflare/src/logic.js
           node --check cloudflare/src/telegram.js
           node --check cloudflare/src/index.js
