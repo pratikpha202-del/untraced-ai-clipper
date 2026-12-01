@@ -61,6 +61,37 @@ class AuthCenterTests(unittest.TestCase):
         self.assertEqual(session["permission_gemini_ai"], "allowed")
         get_json.assert_not_called()
 
+    def test_onboarding_migration_does_not_reset_permission_step_on_rerun(self):
+        from services.auth_center import initialize_permission_onboarding
+
+        session = {
+            "permission_onboarding_version": 1,
+            "permission_onboarding_complete": True,
+            "permission_step": 2,
+        }
+        initialize_permission_onboarding(session)
+        self.assertFalse(session["permission_onboarding_complete"])
+        self.assertEqual(session["permission_step"], 0)
+        self.assertEqual(session["permission_onboarding_version"], 2)
+
+        # Simulate the user choosing Allow and Streamlit rerunning the app.
+        session["permission_step"] = 3
+        initialize_permission_onboarding(session)
+        self.assertEqual(session["permission_step"], 3)
+
+    def test_completed_onboarding_is_not_reopened_by_session_rerun(self):
+        from services.auth_center import initialize_permission_onboarding
+
+        session = {
+            "permission_onboarding_version": 2,
+            "permission_onboarding_complete": True,
+            "permission_step": 0,
+            "show_permission_centre": False,
+        }
+        initialize_permission_onboarding(session)
+        self.assertTrue(session["permission_onboarding_complete"])
+        self.assertFalse(session["show_permission_centre"])
+
     def test_permission_policy_is_least_privilege_and_has_fallbacks(self):
         from services.auth_center import permission_policy
 
