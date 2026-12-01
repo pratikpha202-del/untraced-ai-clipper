@@ -122,13 +122,18 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
             return "Google did not grant the required YouTube upload permission. Publishing remains disabled."
         if not token.get("access_token"):
             return "Google did not return a usable YouTube access token."
-        session["youtube_oauth_token"] = {
+        saved_token = {
             "access_token": token["access_token"],
             "refresh_token": token.get("refresh_token"),
             "expires_at": __import__("time").time() + int(token.get("expires_in", 3600)),
             "scope": YOUTUBE_UPLOAD_SCOPE,
         }
-        return "YouTube connected. Publishing is available for this active Studio session."
+        from services.oauth_token_store import save_oauth_token
+        persisted = save_oauth_token("youtube", saved_token)
+        session["youtube_oauth_token"] = saved_token
+        if persisted:
+            return "YouTube connected. Encrypted account connection saved for future sessions."
+        return "YouTube connected for this session. Add private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session."
     except requests.RequestException:
         return "YouTube connection failed while contacting Google. Please retry; no publishing occurred."
     except (ValueError, TypeError):
@@ -137,6 +142,11 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
 
 def _access_token(session: dict, config: dict[str, str]) -> str:
     token = session.get("youtube_oauth_token")
+    if not isinstance(token, dict):
+        from services.oauth_token_store import load_oauth_token_data
+        token = load_oauth_token_data("youtube")
+        if token:
+            session["youtube_oauth_token"] = token
     if not isinstance(token, dict):
         raise RuntimeError("Connect YouTube before publishing.")
     access = token.get("access_token")
@@ -162,6 +172,8 @@ def _access_token(session: dict, config: dict[str, str]) -> str:
     token["access_token"] = updated["access_token"]
     token["expires_at"] = __import__("time").time() + int(updated.get("expires_in", 3600))
     session["youtube_oauth_token"] = token
+    from services.oauth_token_store import save_oauth_token
+    save_oauth_token("youtube", token)
     return str(token["access_token"])
 
 
