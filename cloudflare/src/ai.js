@@ -74,45 +74,87 @@ async function setProviderHealth(env, provider, cooldownUntil, status, message) 
     ON CONFLICT(provider) DO UPDATE SET cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,last_error=excluded.last_error,updated_at=excluded.updated_at`)
     .bind(provider, cooldownUntil, status, String(message || "").slice(0, 500), new Date().toISOString()).run();
 }
-export async function generateWithFallback(env, prompt, { minWords = 0, maxOutputTokens = 4600 } = {}) {
-  const available = [];
-  const cooling = [];
-  for (const provider of providerOrder(env)) {
-    const keyPresent = provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : Boolean(env.GROQ_API_KEY);
-    if (!keyPresent) continue;
-    const cooldown = await readCooldown(env, provider);
-    if (cooldown) cooling.push({ provider, cooldown });
-    else available.push(provider);
-  }
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function generateWithFallback(env, prompt, {
+  minWords = 0,
+  maxOutputTokens = 4600,
+  maxAutoWaitMs = 120000,
+  maxRetryRounds = 4,
+  onWait = async () => {}
+} = {}) {
+  const configured = providerOrder(env).filter((provider) =>
+    provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : Boolean(env.GROQ_API_KEY)
+  );
+  if (!configured.length) throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
+
   const failures = [];
   const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
-  for (const provider of available) {
-    try {
-      const result = provider === "gemini" ? await callGemini(env, prompt, maxOutputTokens) : await callGroq(env, prompt, maxOutputTokens);
-      if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
-        const error = new Error(`${provider} returned a short response`);
-        error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
-        throw error;
-      }
-      await setProviderHealth(env, provider, null, "success", "");
-      return result;
-    } catch (error) {
-      const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
-      await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
-      if (error.usage) {
-        failedUsage.prompt_tokens += Number(error.usage.prompt_tokens || 0);
-        failedUsage.output_tokens += Number(error.usage.output_tokens || 0);
-        failedUsage.total_tokens += Number(error.usage.total_tokens || 0);
-      }
-      failures.push(`${provider}: ${error.message}`);
+  let totalWaitMs = 0;
+
+  for (let round = 0; round < maxRetryRounds; round += 1) {
+    const available = [];
+    const cooling = [];
+    for (const provider of configured) {
+      const cooldown = await readCooldown(env, provider);
+      if (cooldown) cooling.push({ provider, cooldown });
+      else available.push(provider);
     }
+
+    for (const provider of available) {
+      try {
+        const result = provider === "gemini"
+          ? await callGemini(env, prompt, maxOutputTokens)
+          : await callGroq(env, prompt, maxOutputTokens);
+        if (minWords > 0 && result.text.split(/\\s+/).filter(Boolean).length < minWords) {
+          const error = new Error(`${provider} returned a short response`);
+          error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
+          throw error;
+        }
+        await setProviderHealth(env, provider, null, "success", "");
+        return result;
+      } catch (error) {
+        const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
+        await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
+        if (error.usage) {
+          failedUsage.prompt_tokens += Number(error.usage.prompt_tokens || 0);
+          failedUsage.output_tokens += Number(error.usage.output_tokens || 0);
+          failedUsage.total_tokens += Number(error.usage.total_tokens || 0);
+        }
+        failures.push(`${provider}: ${error.message}`);
+      }
+    }
+
+    const refreshedCooling = [];
+    for (const provider of configured) {
+      const cooldown = await readCooldown(env, provider);
+      if (cooldown) refreshedCooling.push({ provider, cooldown });
+    }
+    if (!refreshedCooling.length || round === maxRetryRounds - 1) break;
+
+    const earliest = Math.min(...refreshedCooling.map((item) => Date.parse(item.cooldown)));
+    const waitMs = Math.max(0, earliest - Date.now() + 250);
+    if (waitMs <= 0) continue;
+    if (totalWaitMs + waitMs > maxAutoWaitMs) break;
+
+    const providerNames = refreshedCooling
+      .filter((item) => Date.parse(item.cooldown) === earliest)
+      .map((item) => item.provider)
+      .join(", ");
+    await onWait(waitMs, providerNames);
+    await sleep(waitMs);
+    totalWaitMs += waitMs;
   }
-  if (failures.length || cooling.length) {
-    const detail = [...failures, ...cooling.map((v) => `${v.provider} cooling until ${v.cooldown}`)].join("; ");
-    const error = new Error(`All configured free AI providers are unavailable. ${detail || "Add an API key for an enabled provider."}`);
-    if (failedUsage.total_tokens) error.usage = { model: "provider_rotation", ...failedUsage };
-    error.provider = "provider_rotation";
-    throw error;
+
+  const cooling = [];
+  for (const provider of configured) {
+    const cooldown = await readCooldown(env, provider);
+    if (cooldown) cooling.push(`${provider} cooling until ${cooldown}`);
   }
-  throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
+  const detail = [...new Set([...failures, ...cooling])].join("; ");
+  const error = new Error(`AI providers unavailable after automatic retry. ${detail || "Please retry shortly."}`);
+  if (failedUsage.total_tokens) error.usage = { model: "provider_rotation", ...failedUsage };
+  error.provider = "provider_rotation";
+  error.retryAfter = cooling[0] || null;
+  throw error;
 }
