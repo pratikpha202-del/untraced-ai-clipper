@@ -131,7 +131,7 @@ def run_scene(
         command = [
             gflow_command, "image",
             "--id", scene_id,
-            "--prompt", str(scene["prompt"]),
+            "--prompt", (str(scene["prompt"]) + (". Avoid: " + str(scene.get("negative_prompt", "")).strip() if str(scene.get("negative_prompt", "")).strip() else "")),
             "--model", "Nano Banana 2",
             "--ratio", "16:9",
             "--outputs", "1",
