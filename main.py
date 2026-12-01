@@ -12,6 +12,9 @@ from services.clipper import create_clip
 from services.studio_project import create_project
 from services.gemini_tts import generate_narration
 from services.video_renderer import render_slideshow
+from services.gemini_script import generate_video_script
+from services.subtitles import create_srt
+from services.shorts import create_vertical_shorts
 
 
 st.set_page_config(
@@ -261,17 +264,24 @@ with reels_tab:
 
 with studio_tab:
     st.subheader("✨ UNTRACED AI Content Studio")
-    st.caption("Topic → Google Flow scene prompts → narration → MP4 render")
+    st.caption("Topic → script → Google Flow images → Gemini voice → YouTube video + Shorts")
 
     topic = st.text_input(
         "Video topic",
         placeholder="Example: 7 mysterious places on Earth",
         key="studio_topic",
     )
+    col_a, col_b = st.columns(2)
+    with col_a:
+        target_minutes = st.selectbox("Long video duration", [7, 8, 9, 10], index=1, key="studio_minutes")
+    with col_b:
+        script_language = st.selectbox("Script language", ["English", "Hindi", "Marathi"], key="studio_language")
+
     if st.button("📁 Create Studio Project", key="studio_create_project"):
         try:
             project = create_project(topic)
             st.session_state["studio_project_folder"] = project["folder"]
+            st.session_state.pop("studio_generated_script", None)
             st.success(f"Project created: {project['project_id']}")
         except Exception as error:
             st.error(f"Project creation failed: {error}")
@@ -282,24 +292,42 @@ with studio_tab:
         manifest_path = os.path.join(project_folder, "project.json")
         guide_path = os.path.join(project_folder, "FLOW_IMPORT_GUIDE.md")
         with open(manifest_path, "rb") as manifest_file:
-            st.download_button(
-                "⬇️ Download scene prompts (JSON)",
-                data=manifest_file.read(),
-                file_name="project.json",
-                mime="application/json",
-                key="studio_download_manifest",
-            )
+            st.download_button("⬇️ Download 70 scene prompts (JSON)", data=manifest_file.read(),
+                               file_name="project.json", mime="application/json", key="studio_download_manifest")
         with open(guide_path, "rb") as guide_file:
-            st.download_button(
-                "⬇️ Download Google Flow import guide",
-                data=guide_file.read(),
-                file_name="FLOW_IMPORT_GUIDE.md",
-                mime="text/markdown",
-                key="studio_download_flow_guide",
-            )
+            st.download_button("⬇️ Google Flow import guide", data=guide_file.read(),
+                               file_name="FLOW_IMPORT_GUIDE.md", mime="text/markdown", key="studio_download_flow_guide")
 
-        st.markdown("**Step 1 — Generate images in Google Flow**")
-        st.write("Use the prompts in the JSON file inside Google Flow, export the images, then upload them below. Flow generation itself is not automated by a public API in this version.")
+        st.markdown("### 1. Generate your video script")
+        if st.button("✍️ Write full script with Gemini", key="studio_generate_script"):
+            if not topic.strip():
+                st.warning("Enter the topic first.")
+            else:
+                try:
+                    with st.spinner("Gemini is writing your long-form narration..."):
+                        generated_script = generate_video_script(
+                            topic, language=script_language, target_minutes=target_minutes
+                        )
+                    st.session_state["studio_generated_script"] = generated_script
+                    script_file = os.path.join(project_folder, "scripts", "narration.txt")
+                    with open(script_file, "w", encoding="utf-8") as output:
+                        output.write(generated_script)
+                    st.success(f"Script generated ({len(generated_script.split())} words).")
+                except Exception as error:
+                    st.error(f"Script generation failed: {error}")
+
+        script_text = st.text_area(
+            "Narration script — edit before voice generation",
+            value=st.session_state.get("studio_generated_script", ""),
+            height=260,
+            placeholder="Generate a script above or paste your own...",
+            key="studio_script_text",
+        )
+        if script_text.strip():
+            st.caption(f"{len(script_text.split())} words")
+
+        st.markdown("### 2. Generate images in Google Flow")
+        st.write("Download the scene prompts, create/export the images in Google Flow, then upload them here. Flow website automation is not available in this build.")
         flow_uploads = st.file_uploader(
             "Upload exported Google Flow scene images",
             type=["png", "jpg", "jpeg", "webp"],
@@ -318,36 +346,49 @@ with studio_tab:
                         image_file.write(uploaded.getbuffer())
                 st.success(f"Imported {len(flow_uploads)} scene image(s).")
 
-        st.markdown("**Step 2 — Add your narration script**")
-        script_text = st.text_area(
-            "Narration script",
-            height=220,
-            placeholder="Paste your completed 7–10 minute narration script here...",
-            key="studio_script_text",
+        st.markdown("### 3. Generate narration with Google AI Studio / Gemini")
+        voice = st.selectbox("Narrator voice", ["Kore", "Charon", "Aoede", "Fenrir", "Puck"], key="studio_voice")
+        voice_style = st.text_input(
+            "Voice direction",
+            value="Warm, clear documentary narrator. Natural pace, expressive but not exaggerated.",
+            key="studio_voice_style",
         )
-        voice = st.selectbox(
-            "Narrator voice",
-            ["Kore", "Charon", "Aoede", "Fenrir", "Puck"],
-            key="studio_voice",
-        )
-        if st.button("🎙️ Generate narration with Gemini", key="studio_generate_voice"):
+        if st.button("🎙️ Generate narration", key="studio_generate_voice"):
             if not script_text.strip():
-                st.warning("Add a narration script first.")
+                st.warning("Generate or paste a script first.")
             else:
                 try:
                     audio_path = os.path.join(project_folder, "audio", "narration.wav")
-                    with st.spinner("Generating narration with Gemini TTS..."):
-                        generate_narration(script_text, audio_path, voice=voice)
+                    with st.spinner("Generating narration..."):
+                        generate_narration(script_text, audio_path, voice=voice, style=voice_style)
                     st.session_state["studio_audio_path"] = audio_path
                     st.success("Narration generated.")
-                    st.audio(audio_path)
                 except Exception as error:
                     st.error(f"Voice generation failed: {error}")
 
         audio_path = st.session_state.get("studio_audio_path")
         if audio_path and os.path.isfile(audio_path):
-            st.markdown("**Step 3 — Render the long-form video**")
-            if st.button("🎬 Render YouTube video", key="studio_render_video"):
+            st.audio(audio_path)
+            st.markdown("### 4. Generate subtitles")
+            if st.button("💬 Create subtitles (SRT)", key="studio_make_subtitles"):
+                try:
+                    srt_path = os.path.join(project_folder, "exports", "captions.srt")
+                    with st.spinner("Transcribing narration with Whisper..."):
+                        create_srt(audio_path, srt_path)
+                    st.session_state["studio_srt_path"] = srt_path
+                    st.success("Subtitles created.")
+                except Exception as error:
+                    st.error(f"Subtitle generation failed: {error}")
+
+            srt_path = st.session_state.get("studio_srt_path")
+            if srt_path and os.path.isfile(srt_path):
+                with open(srt_path, "rb") as subtitle_file:
+                    st.download_button("⬇️ Download subtitles (.srt)", data=subtitle_file.read(),
+                                       file_name="UNTRACED_captions.srt", mime="text/plain",
+                                       key="studio_download_srt")
+
+            st.markdown("### 5. Render YouTube video")
+            if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
                 image_dir = os.path.join(project_folder, "flow_images")
                 image_paths = sorted(
                     os.path.join(image_dir, name)
@@ -359,27 +400,48 @@ with studio_tab:
                 else:
                     output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                     try:
-                        with st.spinner("Rendering video with FFmpeg..."):
-                            render_slideshow(
-                                image_paths,
-                                audio_path,
-                                output_path,
-                                aspect="16:9",
-                            )
-                        st.success("Long-form video rendered.")
-                        st.video(output_path)
-                        with open(output_path, "rb") as output_file:
-                            st.download_button(
-                                "⬇️ Download YouTube MP4",
-                                data=output_file.read(),
-                                file_name="UNTRACED_youtube_video.mp4",
-                                mime="video/mp4",
-                                key="studio_download_video",
-                            )
+                        with st.spinner("Rendering long-form video with FFmpeg..."):
+                            render_slideshow(image_paths, audio_path, output_path, aspect="16:9")
+                        st.session_state["studio_video_path"] = output_path
+                        st.success("YouTube video rendered.")
                     except Exception as error:
                         st.error(f"Video rendering failed: {error}")
 
-    st.caption("This first Studio build handles project setup, Flow image import, Gemini narration, and long-form rendering. Automatic script writing, Shorts/Reels extraction, persistent background jobs, and cloud storage are still pending.")
+            video_path = st.session_state.get("studio_video_path")
+            if video_path and os.path.isfile(video_path):
+                st.video(video_path)
+                with open(video_path, "rb") as output_file:
+                    st.download_button("⬇️ Download YouTube MP4", data=output_file.read(),
+                                       file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
+                                       key="studio_download_video")
+
+                st.markdown("### 6. Create Shorts / Instagram Reels")
+                shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
+                                            key="studio_shorts_count")
+                shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
+                                             key="studio_shorts_length")
+                if st.button("📱 Generate Shorts & Reels", key="studio_generate_shorts"):
+                    try:
+                        shorts_dir = os.path.join(project_folder, "exports", "vertical")
+                        with st.spinner("Cutting vertical clips from the finished video..."):
+                            paths = create_vertical_shorts(
+                                video_path, shorts_dir, count=shorts_count, clip_seconds=shorts_length
+                            )
+                        st.session_state["studio_short_paths"] = paths
+                        st.success(f"Created {len(paths)} vertical clips.")
+                    except Exception as error:
+                        st.error(f"Shorts generation failed: {error}")
+
+                for index, clip_path in enumerate(st.session_state.get("studio_short_paths", []), start=1):
+                    if os.path.isfile(clip_path):
+                        st.markdown(f"**Vertical clip {index}**")
+                        st.video(clip_path)
+                        with open(clip_path, "rb") as clip_file:
+                            st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
+                                               file_name=os.path.basename(clip_path), mime="video/mp4",
+                                               key=f"studio_download_short_{index}")
+
+        st.caption("This workflow now generates scripts, narration, subtitles, a long-form MP4 and vertical draft clips. Shorts are evenly spaced draft cuts, not AI-selected semantic highlights. Google Flow images still require export/import. Streamlit Cloud local files are temporary; durable cloud storage/background jobs are not yet configured.")
 
 st.divider()
 st.caption("UNTRACED | AI CONTENT STUDIO")
