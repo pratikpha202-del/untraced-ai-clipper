@@ -104,7 +104,7 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
             master_email = str(getattr(st.user, "email", "") or "").strip().lower()
         except Exception:
             master_email = ""
-        if not identity.get("email_verified") or not master_email or drive_email != master_email:
+        if str(identity.get("email_verified", "")).lower() != "true" or not master_email or drive_email != master_email:
             return "The Google Drive account must match the Gmail account currently signed in to UNTRACED."
         session["google_drive_token"] = {
             "access_token": payload["access_token"],
