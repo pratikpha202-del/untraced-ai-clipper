@@ -2,6 +2,7 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest } from "./production.js";
+import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 function allowedIds(env) {
@@ -111,7 +112,7 @@ async function getLatestProject(env, userId) {
   const row = await env.DB.prepare("SELECT project_id FROM user_latest_projects WHERE user_id = ?").bind(String(userId)).first();
   return row?.project_id || null;
 }
-async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null) {
+async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null) {
   const { topic, language, minutes } = parseStoryRequest(requestText);
   await sendText(env, chatId, `UNTRACED is writing your ${minutes}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
   const project = existingProject || createProjectManifest(topic);
@@ -132,6 +133,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     usage: generated.usage, generation_request_id: requestId
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
+  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_suspense_teasers: distribution.facebook_teasers }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "Planning metadata only. Rendering and platform publishing are separate stages." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
@@ -154,10 +156,11 @@ async function handleMessage(env, update) {
   const text = String(message.text || "").trim();
   if (!text) return;
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
-  if (command === "/start" || command === "/help") {
-    await sendText(env, chatId,
-      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - selected project status\n/useproject PROJECT_ID - select a saved approved project\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/prompts - send saved character bible and all scene prompts\n/flowpack - export Flow-ready JSON with character references\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
-    );
+  if (command === "/start") { await beginWizard(env, chatId, userId); return; }
+  if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
+  if (command === "/back") { await backWizard(env, chatId, userId); return; }
+  if (command === "/help") {
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status\n/produce - character bible + 70 scene prompts after approval\n/voice - narration audio\n/prompts - saved prompts\n/flowpack - Flow JSON\n/usage - admin report\n\nOne shared clip set goes to YouTube Shorts + Instagram Reels. Facebook teasers are separate suspense hooks directing viewers to the full YouTube story. UNTRACED branding and platform CTA rules are included in the content plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -278,13 +281,16 @@ async function handleMessage(env, update) {
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
-  await createOrUpdateScript(env, chatId, userId, `/story ${text}`);
+  if (await handleWizardText(env, chatId, userId, text)) return;
+  await beginWizard(env, chatId, userId);
 }
 async function handleCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
   const callbackId = callback?.id;
   const chatId = Number(callback?.message?.chat?.id || userId);
   if (!allowedIds(env).has(userId)) { await answerCallback(env, callbackId, "You are not authorized to control this bot."); return; }
+  const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
+  if (handled) return;
   const [action, ref] = String(callback?.data || "").split(":", 2);
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
   const projectId = refRow?.project_id || null;
