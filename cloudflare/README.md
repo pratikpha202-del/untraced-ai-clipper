@@ -25,7 +25,7 @@ required for this Telegram script phase.
 - `CLOUDFLARE_ACCOUNT_ID`
 - `CLOUDFLARE_API_TOKEN` — account-scoped token with Workers Admin and D1 Write
   permissions (needed to create the Worker and D1 database; Workers Admin also
-  permits reading the workers.dev subdomain)
+  permits reading/creating the workers.dev subdomain)
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_ALLOWED_USER_IDS`
 - `GOOGLE_API_KEY` — the same Google AI Studio key used by Streamlit
@@ -37,14 +37,11 @@ Do not place any secret in source code or commit it.
 
 1. Add the Cloudflare account ID, Cloudflare API token, and Google API key as
    GitHub Actions secrets. Existing Telegram secrets are reused.
-2. Run the repository workflow **Deploy UNTRACED Telegram Bot (Cloudflare Free)**.
-3. The workflow creates/reuses the D1 database, applies its schema, deploys the
-   Worker and Workflow, installs runtime secrets, and registers Telegram's
-   webhook automatically.
-4. Verify the public health endpoint `/health` and send `/start` to the bot.
-
-If workers.dev has not been enabled on the Cloudflare account, enable the free
-workers.dev subdomain once before running deployment.
+2. The deployment workflow automatically creates/reuses the D1 database,
+   applies its schema, deploys the Worker and Workflow, installs runtime
+   secrets, creates a free workers.dev subdomain if needed, and registers
+   Telegram's webhook.
+3. Verify the public health endpoint `/health` and send `/start` to the bot.
 
 ## Bot commands
 
