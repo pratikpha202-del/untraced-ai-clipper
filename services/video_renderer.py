@@ -1,0 +1,70 @@
+"""FFmpeg-based slideshow renderer for UNTRACED AI Content Studio."""
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def render_slideshow(
+    image_paths: list[str],
+    narration_path: str,
+    output_path: str,
+    aspect: str = "16:9",
+    seconds_per_image: float = 6.0,
+) -> str:
+    """Render supplied scene images with narration into an MP4.
+
+    Images are expected to have been exported from Google Flow and imported
+    into the project. This function does not automate the Google Flow website.
+    """
+    if not image_paths:
+        raise ValueError("Add at least one Google Flow image.")
+    if aspect not in {"16:9", "9:16"}:
+        raise ValueError("aspect must be '16:9' or '9:16'.")
+    if seconds_per_image <= 0:
+        raise ValueError("seconds_per_image must be positive.")
+
+    images = [Path(p).resolve() for p in image_paths]
+    audio = Path(narration_path).resolve()
+    if not audio.is_file():
+        raise FileNotFoundError(f"Narration audio not found: {audio}")
+    missing = [str(p) for p in images if not p.is_file()]
+    if missing:
+        raise FileNotFoundError("Missing scene image(s): " + ", ".join(missing))
+
+    width, height = (1920, 1080) if aspect == "16:9" else (1080, 1920)
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="untraced_render_") as temp_dir:
+        concat_file = Path(temp_dir) / "images.txt"
+        lines = []
+        for image in images:
+            escaped = str(image).replace("'", "'\\''")
+            lines.append(f"file '{escaped}'")
+            lines.append(f"duration {seconds_per_image}")
+        escaped_last = str(images[-1]).replace("'", "'\\''")
+        lines.append(f"file '{escaped_last}'")
+        concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        command = [
+            "ffmpeg", "-hide_banner", "-y",
+            "-f", "concat", "-safe", "0", "-i", str(concat_file),
+            "-i", str(audio),
+            "-vf",
+            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
+            "fps=30,format=yuv420p",
+            "-map", "0:v:0", "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+            "-c:a", "aac", "-b:a", "192k",
+            "-shortest", "-movflags", "+faststart",
+            str(output),
+        ]
+        subprocess.run(command, check=True, capture_output=True, text=True)
+
+    if not output.is_file() or output.stat().st_size == 0:
+        raise RuntimeError("FFmpeg finished without producing a valid video.")
+    return str(output)
