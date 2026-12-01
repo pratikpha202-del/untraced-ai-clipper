@@ -1,6 +1,7 @@
 name: UNTRACED Studio Tests
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, studio-foundation]
   pull_request:
