@@ -1,7 +1,6 @@
 """FFmpeg-based slideshow renderer for UNTRACED AI Content Studio."""
 from __future__ import annotations
 
-import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -12,7 +11,7 @@ def render_slideshow(
     narration_path: str,
     output_path: str,
     aspect: str = "16:9",
-    seconds_per_image: float = 6.0,
+    seconds_per_image: float | None = None,
 ) -> str:
     """Render supplied scene images with narration into an MP4.
 
@@ -23,8 +22,8 @@ def render_slideshow(
         raise ValueError("Add at least one Google Flow image.")
     if aspect not in {"16:9", "9:16"}:
         raise ValueError("aspect must be '16:9' or '9:16'.")
-    if seconds_per_image <= 0:
-        raise ValueError("seconds_per_image must be positive.")
+    if seconds_per_image is not None and seconds_per_image <= 0:
+        raise ValueError("seconds_per_image must be positive when provided.")
 
     images = [Path(p).resolve() for p in image_paths]
     audio = Path(narration_path).resolve()
@@ -33,6 +32,19 @@ def render_slideshow(
     missing = [str(p) for p in images if not p.is_file()]
     if missing:
         raise FileNotFoundError("Missing scene image(s): " + ", ".join(missing))
+
+    if seconds_per_image is None:
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(audio),
+            ],
+            check=True, capture_output=True, text=True,
+        )
+        audio_duration = float(probe.stdout.strip())
+        seconds_per_image = audio_duration / len(images) + 0.25
 
     width, height = (1920, 1080) if aspect == "16:9" else (1080, 1920)
     output = Path(output_path)
