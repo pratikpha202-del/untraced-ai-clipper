@@ -138,8 +138,28 @@ async function handleMessage(env, update) {
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start" || command === "/help") {
     await sendText(env, chatId,
-      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - latest project status\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/prompts - send saved character bible and all 70 scene prompts\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
+      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - selected project status\n/useproject PROJECT_ID - select a saved approved project\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/prompts - send saved character bible and all 70 scene prompts\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
     );
+    return;
+  }
+  if (command === "/useproject" || command === "/selectproject") {
+    const requestedId = text.split(/\\s+/)[1] || "";
+    if (!requestedId) {
+      await sendText(env, chatId, "Usage: /useproject PROJECT_ID\\nSelect the original approved project using its full project ID.");
+      return;
+    }
+    const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(requestedId).first();
+    const project = await getProject(env, requestedId);
+    if (!project || !row || String(row.user_id) !== userId || String(project.owner_user_id || "") !== userId) {
+      await sendText(env, chatId, "Project not found or it does not belong to your Telegram account. Nothing was changed.");
+      return;
+    }
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+      await sendText(env, chatId, "This project does not have an approved script, so it cannot be selected for production. Current status: " + project.status);
+      return;
+    }
+    await setLatestProject(env, userId, requestedId);
+    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nNext: send /status to verify, then /produce to continue.");
     return;
   }
   if (command === "/produce") {
