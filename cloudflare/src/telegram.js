@@ -150,13 +150,6 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Production pack requires an approved script. Current status: " + project.status);
       return;
     }
-    if (project.status === "production_pack_generating") {
-      const startedAt = Date.parse(project.production?.started_at || project.updated_at || 0);
-      if (Number.isFinite(startedAt) && Date.now() - startedAt < 14 * 60 * 1000) {
-        await sendText(env, chatId, "UNTRACED production is already running for this project. Use /status; do not send /produce again.");
-        return;
-      }
-    }
     project.status = "production_pack_generating";
     project.production = { ...(project.production || {}), status: "generating", started_at: new Date().toISOString() };
     await saveProject(env, project);
