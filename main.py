@@ -35,6 +35,15 @@ st.caption("Create long-form videos, generate narration, and turn highlights int
 if not render_account_center():
     st.stop()
 
+_youtube_config = youtube_oauth_config(st.secrets)
+_youtube_callback_message = handle_oauth_callback(st.session_state, st.query_params, _youtube_config)
+if _youtube_callback_message:
+    st.query_params.clear()
+    st.session_state["youtube_oauth_notice"] = _youtube_callback_message
+_youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
+if _youtube_notice:
+    st.success(_youtube_notice)
+
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
     """Read the current Streamlit Cloud runtime's public egress IP."""
