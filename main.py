@@ -61,12 +61,12 @@ restore_oauth_tokens(st.session_state)
 
 _youtube_config = youtube_oauth_config(st.secrets)
 _drive_config = drive_oauth_config(st.secrets)
+_meta_instagram_config = meta_instagram_config(st.secrets)
 _drive_callback_message = handle_drive_oauth_callback(st.session_state, st.query_params, _drive_config)
 if _drive_callback_message:
     st.query_params.clear()
     st.session_state["google_drive_notice"] = _drive_callback_message
 else:
-    _meta_instagram_config = meta_instagram_config(st.secrets)
     _meta_instagram_callback_message = handle_meta_instagram_callback(
         st.session_state, st.query_params, _meta_instagram_config
     )
