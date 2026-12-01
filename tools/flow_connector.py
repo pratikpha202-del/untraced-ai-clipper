@@ -72,6 +72,7 @@ def run_scene(
             gflow_command, "image",
             "--id", scene_id,
             "--prompt", str(scene["prompt"]),
+            "--model", "Nano Banana 2",
             "--ratio", "16:9",
             "--outputs", "1",
             "--out", temp_output,
