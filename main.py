@@ -68,7 +68,7 @@ def show_permission_centre():
             with left:
                 st.markdown(f"**{key}**")
                 st.caption(description)
-                st.caption("Status: " + ("Allowed in this session" if current == "allowed" else "Denied" if current == "denied" else "Pending"))
+                st.caption("Status: " + ("Allowed" if current == "allowed" else "Denied" if current == "denied" else "Pending"))
             with right:
                 allow_col, deny_col = st.columns(2)
                 with allow_col:
