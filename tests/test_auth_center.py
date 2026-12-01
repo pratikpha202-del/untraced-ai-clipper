@@ -25,6 +25,7 @@ class AuthCenterTests(unittest.TestCase):
             "permission_gemini_ai": "denied",
             "youtube_oauth_token": {"access_token": "old-user-token"},
             "instagram_oauth_token": {"access_token": "old-instagram-token"},
+            "facebook_pages": {"pages": [{"id": "old-page", "access_token": "old-page-token"}]},
             "social_youtube_verified": {"channel_id": "old-channel"},
             "social_youtube_profile_url": "https://youtube.com/@old",
             "social_youtube_profile_url_input": "https://youtube.com/@old",
@@ -43,6 +44,7 @@ class AuthCenterTests(unittest.TestCase):
         self.assertNotIn("permission_gemini_ai", session)
         self.assertNotIn("youtube_oauth_token", session)
         self.assertNotIn("instagram_oauth_token", session)
+        self.assertNotIn("facebook_pages", session)
         for key in ("social_youtube_verified", "social_youtube_profile_url", "social_youtube_profile_url_input",
                     "social_instagram_verified", "social_instagram_profile_url", "social_instagram_profile_url_input"):
             self.assertNotIn(key, session)
