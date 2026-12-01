@@ -4,7 +4,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tools.flow_connector import (\n    read_manifest, _image_files, _ensure_flow_characters,\n    _scene_flow_characters, _flow_character_name,\n)
+from tools.flow_connector import (
+    read_manifest, _image_files, _ensure_flow_characters,
+    _scene_flow_characters, _flow_character_name,
+)
 
 
 class FlowConnectorTests(unittest.TestCase):
