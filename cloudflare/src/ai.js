@@ -81,6 +81,7 @@ export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
     else available.push(provider);
   }
   const failures = [];
+  const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
   for (const provider of available) {
     try {
       const result = provider === "gemini" ? await callGemini(env, prompt) : await callGroq(env, prompt);
@@ -94,12 +95,20 @@ export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
     } catch (error) {
       const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
       await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
+      if (error.usage) {
+        failedUsage.prompt_tokens += Number(error.usage.prompt_tokens || 0);
+        failedUsage.output_tokens += Number(error.usage.output_tokens || 0);
+        failedUsage.total_tokens += Number(error.usage.total_tokens || 0);
+      }
       failures.push(`${provider}: ${error.message}`);
     }
   }
   if (failures.length || cooling.length) {
     const detail = [...failures, ...cooling.map((v) => `${v.provider} cooling until ${v.cooldown}`)].join("; ");
-    throw new Error(`All configured free AI providers are unavailable. ${detail || "Add an API key for an enabled provider."}`);
+    const error = new Error(`All configured free AI providers are unavailable. ${detail || "Add an API key for an enabled provider."}`);
+    if (failedUsage.total_tokens) error.usage = { model: "provider_rotation", ...failedUsage };
+    error.provider = "provider_rotation";
+    throw error;
   }
   throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
 }
