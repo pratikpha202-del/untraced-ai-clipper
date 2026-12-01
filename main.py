@@ -20,7 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.social_publisher import publish_all_platforms
+from services.instagram import publish_all_platforms
 from services.meta_instagram_oauth import (
     authorization_url as meta_instagram_authorization_url,
     configured as meta_instagram_oauth_configured,
@@ -977,7 +977,8 @@ if _app_page == "🏠 Studio":
                         try:
                             with st.spinner("Publishing now. Each platform is processed separately; this may take several minutes..."):
                                 publish_results = publish_all_platforms(video_path, short_paths, publish_title, publish_description,
-                                                                       publish_privacy, st.session_state, _youtube_config, facebook_page)
+                                                                       publish_privacy, st.session_state, _youtube_config, facebook_page,
+                                                                       graph_version=_meta_instagram_config.get("graph_version", "v25.0"))
                             st.session_state["studio_last_publish_results"] = publish_results
                             published = sum(1 for item in publish_results if item["status"] == "published")
                             failed = sum(1 for item in publish_results if item["status"] == "failed")
