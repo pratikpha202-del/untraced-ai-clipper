@@ -2,6 +2,11 @@ name: Deploy UNTRACED Telegram Bot (Cloudflare Free)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/deploy-cloudflare-telegram.yml"
 
 permissions:
   contents: read
@@ -19,27 +24,37 @@ jobs:
       TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
     steps:
+      - name: Check deployment credentials
+        id: gate
+        working-directory: .
+        run: |
+          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ALLOWED_USER_IDS" ] && [ -n "$GOOGLE_API_KEY" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Deployment safely skipped: add the required GitHub Actions secrets first."
+          fi
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.ready == 'true'
       - uses: actions/setup-node@v4
+        if: steps.gate.outputs.ready == 'true'
         with:
           node-version: "22"
-      - name: Validate required secrets
-        run: |
-          test -n "$CLOUDFLARE_ACCOUNT_ID" || (echo "Missing CLOUDFLARE_ACCOUNT_ID repository secret" && exit 1)
-          test -n "$CLOUDFLARE_API_TOKEN" || (echo "Missing CLOUDFLARE_API_TOKEN repository secret" && exit 1)
-          test -n "$TELEGRAM_BOT_TOKEN" || (echo "Missing TELEGRAM_BOT_TOKEN repository secret" && exit 1)
-          test -n "$TELEGRAM_ALLOWED_USER_IDS" || (echo "Missing TELEGRAM_ALLOWED_USER_IDS repository secret" && exit 1)
-          test -n "$GOOGLE_API_KEY" || (echo "Missing GOOGLE_API_KEY repository secret" && exit 1)
       - name: Prepare D1 database and Wrangler configuration
+        if: steps.gate.outputs.ready == 'true'
         run: node scripts/prepare-config.mjs
       - name: Apply D1 schema
+        if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0001_create_projects.sql
       - name: Deploy Worker and Workflow
+        if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy
       - name: Install private runtime secrets
+        if: steps.gate.outputs.ready == 'true'
         run: |
           printf '%s' "$TELEGRAM_BOT_TOKEN" | npx --yes wrangler@4.50.0 secret put TELEGRAM_BOT_TOKEN
           printf '%s' "$TELEGRAM_ALLOWED_USER_IDS" | npx --yes wrangler@4.50.0 secret put TELEGRAM_ALLOWED_USER_IDS
           printf '%s' "$GOOGLE_API_KEY" | npx --yes wrangler@4.50.0 secret put GOOGLE_API_KEY
       - name: Register Telegram webhook
+        if: steps.gate.outputs.ready == 'true'
         run: node scripts/register-webhook.mjs
