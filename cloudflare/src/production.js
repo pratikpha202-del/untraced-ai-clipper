@@ -1,0 +1,128 @@
+import { generateWithFallback } from "./ai.js";
+
+function parseJson(text, label) {
+  const value = String(text || "").trim().replace(/^\uFEFF/, "");
+  const fenced = value.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fenced ? fenced[1] : value;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error(`AI returned invalid ${label} JSON.`);
+  try { return JSON.parse(candidate.slice(start, end + 1)); }
+  catch { throw new Error(`AI returned malformed ${label} JSON.`); }
+}
+
+function scriptFor(project) {
+  const script = project?.files?.["scripts/narration.txt"];
+  if (!script) throw new Error("Approved narration script is missing from this project.");
+  return script;
+}
+
+export async function generateProductionPack(env, project, onProgress = async () => {}) {
+  const script = scriptFor(project);
+  const topic = project.topic;
+  await onProgress("Creating the character bible and visual style lock...");
+  const bibleResult = await generateWithFallback(env,
+    `You are a professional 2D animation production designer. Build a continuity bible for this approved story.\nTOPIC: ${topic}\nAPPROVED SCRIPT:\n${script}\n\nReturn ONLY valid JSON with this exact shape: {"visual_style":"...","global_negative_prompt":"...","characters":[{"id":"CHAR_01","name":"...","age_range":"...","role":"...","face_and_hair":"...","body_and_posture":"...","fixed_costume":"...","distinctive_details":"...","personality_and_expression":"..."}],"locations":[{"id":"LOC_01","name":"...","fixed_visual_details":"..."}]}. Include every recurring speaking or visually important character. Keep descriptions concrete and repeatable. Do not invent characters not supported by the story. Use a coherent cinematic 2D illustrated style. No markdown.`
+  );
+  const characterBible = parseJson(bibleResult.text, "character bible");
+  if (!Array.isArray(characterBible.characters) || !characterBible.characters.length || !characterBible.visual_style) {
+    throw new Error("Character bible is incomplete; no production pack was saved.");
+  }
+
+  const scenes = [];
+  const batchSize = 10;
+  for (let start = 1; start <= 70; start += batchSize) {
+    const end = Math.min(70, start + batchSize - 1);
+    await onProgress(`Writing scene prompts ${start}-${end} of 70...`);
+    const result = await generateWithFallback(env,
+      `You are a senior storyboard artist. Create exactly ${end - start + 1} sequential image prompts for scenes ${start} through ${end} of a 70-scene 2D animated story.\nTOPIC: ${topic}\nAPPROVED NARRATION:\n${script}\n\nLOCKED CHARACTER BIBLE AND STYLE:\n${JSON.stringify(characterBible)}\n\nReturn ONLY valid JSON: {"scenes":[{"scene":${start},"narration_beat":"short beat from the approved story","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Detailed standalone image-generation prompt. Repeat exact character appearance and fixed costume details needed in this shot. Include framing, action, emotion, lighting, environment, and composition. 16:9 landscape, cinematic 2D illustration, no text, no logos.","negative_prompt":"..."}]}. Number every scene exactly from ${start} to ${end}. Keep events in story order. Do not add dialogue or alter the story. Keep all recurring characters visually identical to the bible. Each prompt must stand alone. No markdown.`
+    );
+    const parsed = parseJson(result.text, `scene batch ${start}-${end}`);
+    if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== end - start + 1) {
+      throw new Error(`Scene batch ${start}-${end} was incomplete. Retry /produce to continue safely.`);
+    }
+    for (let i = 0; i < parsed.scenes.length; i += 1) {
+      const scene = parsed.scenes[i];
+      const expected = start + i;
+      if (Number(scene.scene) !== expected || !scene.image_prompt) {
+        throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce.`);
+      }
+      scenes.push({ ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
+    }
+    project.production = { ...(project.production || {}), character_bible: characterBible, scenes, scene_count: scenes.length, status: "generating" };
+    project.status = "production_pack_generating";
+    project.updated_at = new Date().toISOString();
+    await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
+  }
+  project.production = { character_bible: characterBible, scenes, scene_count: scenes.length, status: "ready" };
+  project.status = "production_pack_ready";
+  return project;
+}
+
+function splitForSpeech(text, maxChars = 2200) {
+  const sentences = String(text).replace(/\r/g, "").split(/(?<=[.!?।])\s+/);
+  const chunks = [];
+  let current = "";
+  for (const sentence of sentences) {
+    if (sentence.length > maxChars) {
+      if (current) { chunks.push(current); current = ""; }
+      for (let i = 0; i < sentence.length; i += maxChars) chunks.push(sentence.slice(i, i + maxChars));
+      continue;
+    }
+    if (current && current.length + sentence.length + 1 > maxChars) {
+      chunks.push(current);
+      current = sentence;
+    } else current += (current ? " " : "") + sentence;
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+  const write = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
+  write(0, "RIFF"); view.setUint32(4, 36 + pcm.length, true); write(8, "WAVE");
+  write(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true); view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * channels * bitsPerSample / 8, true);
+  view.setUint16(32, channels * bitsPerSample / 8, true); view.setUint16(34, bitsPerSample, true);
+  write(36, "data"); view.setUint32(40, pcm.length, true);
+  const output = new Uint8Array(44 + pcm.length);
+  output.set(new Uint8Array(header), 0); output.set(pcm, 44);
+  return output;
+}
+
+export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
+  const script = scriptFor(project);
+  if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
+  const chunks = splitForSpeech(script);
+  const pcmParts = [];
+  for (let i = 0; i < chunks.length; i += 1) {
+    await onProgress(`Generating narration audio part ${i + 1} of ${chunks.length}...`);
+    const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Read this narration naturally in ${project.script?.language || "English"}, with clear pacing, expressive storytelling, and consistent voice. Do not add or omit words:\n\n${chunks[i]}` }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.GEMINI_TTS_VOICE || "Kore" } } } }
+      })
+    });
+    let body = {};
+    try { body = await response.json(); } catch {}
+    if (!response.ok) throw new Error(body?.error?.message || `Gemini TTS failed with HTTP ${response.status}`);
+    const part = body?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
+    if (!part) throw new Error(`Gemini TTS returned no audio for part ${i + 1}. Check TTS model access/quota.`);
+    const binary = atob(part.inlineData.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
+    pcmParts.push(bytes);
+  }
+  const total = pcmParts.reduce((sum, part) => sum + part.length, 0);
+  const pcm = new Uint8Array(total);
+  let offset = 0;
+  for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
+  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44 };
+}
