@@ -156,7 +156,22 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, "PRODUCTION PACK READY\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/70\nProject: " + updated.project_id + "\n\nNext command: /voice");
     return;
   }
-  if (command === "/prompts") {\n    const projectId = await getLatestProject(env, userId);\n    const project = projectId ? await getProject(env, projectId) : null;\n    if (!project?.production?.character_bible || !project.production.scenes?.length) { await sendText(env, chatId, "No production prompts saved yet. Run /produce after approving a script."); return; }\n    const bible = project.production.character_bible;\n    let output = "UNTRACED CHARACTER BIBLE\\nProject: " + project.project_id + "\\nVisual style: " + bible.visual_style + "\\nNegative prompt: " + (bible.global_negative_prompt || "") + "\\n\\nCHARACTERS\\n" + JSON.stringify(bible.characters, null, 2) + "\\n\\nLOCATIONS\\n" + JSON.stringify(bible.locations || [], null, 2);\n    for (const scene of project.production.scenes) output += "\\n\\nSCENE " + scene.scene + " | " + scene.filename + "\\n" + (scene.narration_beat || "") + "\\n" + scene.image_prompt + "\\nNegative: " + (scene.negative_prompt || "");\n    await sendText(env, chatId, output);\n    return;\n  }\n  if (command === "/voice") {
+  if (command === "/prompts") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project?.production?.character_bible || !project.production.scenes?.length) {
+      await sendText(env, chatId, "No production prompts saved yet. Run /produce after approving a script.");
+      return;
+    }
+    const bible = project.production.character_bible;
+    let output = "UNTRACED CHARACTER BIBLE\nProject: " + project.project_id + "\nVisual style: " + bible.visual_style + "\nNegative prompt: " + (bible.global_negative_prompt || "") + "\n\nCHARACTERS\n" + JSON.stringify(bible.characters, null, 2) + "\n\nLOCATIONS\n" + JSON.stringify(bible.locations || [], null, 2);
+    for (const scene of project.production.scenes) {
+      output += "\n\nSCENE " + scene.scene + " | " + scene.filename + "\n" + (scene.narration_beat || "") + "\n" + scene.image_prompt + "\nNegative: " + (scene.negative_prompt || "");
+    }
+    await sendText(env, chatId, output);
+    return;
+  }
+  if (command === "/voice") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || !["production_pack_ready", "voice_failed", "voice_ready"].includes(project.status)) {
