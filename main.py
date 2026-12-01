@@ -733,15 +733,12 @@ with settings_tab:
             st.caption("Google will ask for permission to upload videos. UNTRACED does not receive Gmail or Drive access.")
     else:
         st.warning("YouTube connection is not configured yet. Publishing stays disabled; all other Studio features remain available.")
-        st.caption("Add the separate [youtube_oauth] values in private Streamlit Secrets. Never paste client secrets into chat or this page.")
+        st.caption("The existing master Web OAuth client is reused for a separate YouTube-only consent flow. Add this callback URI to that client; no second client secret is needed.")
         st.code(
             '[youtube_oauth]\n'
-            'client_id = "YOUR_YOUTUBE_OAUTH_CLIENT_ID"\n'
-            'client_secret = "YOUR_YOUTUBE_OAUTH_CLIENT_SECRET"\n'
             'redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"',
             language="toml",
         )
-
     st.markdown("### Current connection readiness")
     for item in integration_status():
         status = item["status"]

@@ -25,14 +25,18 @@ def _requests_module():
     return requests
 
 
+DEFAULT_YOUTUBE_REDIRECT_URI = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
+
+
 def youtube_oauth_config(secrets_obj) -> dict[str, str]:
-    """Read a separate [youtube_oauth] block without exposing its secret."""
+    """Reuse master Web OAuth client credentials while keeping YouTube consent separate."""
     try:
         block = secrets_obj.get("youtube_oauth", {})
+        auth = secrets_obj.get("auth", {})
         return {
-            "client_id": str(block.get("client_id", "")).strip(),
-            "client_secret": str(block.get("client_secret", "")).strip(),
-            "redirect_uri": str(block.get("redirect_uri", "")).strip(),
+            "client_id": str(block.get("client_id") or auth.get("client_id") or "").strip(),
+            "client_secret": str(block.get("client_secret") or auth.get("client_secret") or "").strip(),
+            "redirect_uri": str(block.get("redirect_uri") or DEFAULT_YOUTUBE_REDIRECT_URI).strip(),
         }
     except Exception:
         return {"client_id": "", "client_secret": "", "redirect_uri": ""}
