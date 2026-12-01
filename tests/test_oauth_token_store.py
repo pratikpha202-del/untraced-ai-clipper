@@ -59,6 +59,9 @@ class OAuthTokenStoreTests(unittest.TestCase):
             oauth_token_store._object_key("instagram", "two@example.com"),
         )
 
+    def test_facebook_page_tokens_have_separate_encrypted_storage_key(self):
+        self.assertIn("/oauth/facebook_pages.json", oauth_token_store._object_key("facebook_pages", "owner@example.com"))
+
     def test_rejects_unknown_service(self):
         with self.assertRaises(ValueError):
             oauth_token_store._object_key("drive", "owner@example.com")
