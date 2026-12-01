@@ -20,7 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice
+from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice, complete_permission_onboarding
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
 )
@@ -99,7 +99,9 @@ def show_permission_centre():
     st.divider()
     st.caption("You can continue with some services still pending. You can change these choices later in Settings → Permissions.")
     if st.button("Continue to Studio", key="permission_centre_continue", type="primary", use_container_width=True):
-        st.session_state["permission_onboarding_complete"] = True
+        _saved = complete_permission_onboarding(st.session_state)
+        if not _saved:
+            st.session_state["permission_notice"] = "Onboarding completed for this session. Add R2 credentials to remember it across future logins."
         st.session_state["show_permission_centre"] = False
         st.rerun()
 
