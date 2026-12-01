@@ -66,7 +66,6 @@ def put_json(object_key: str, payload: dict) -> str:
         Key=object_key,
         Body=body,
         ContentType="application/json",
-        ServerSideEncryption="AES256",
     )
     return object_key
 
