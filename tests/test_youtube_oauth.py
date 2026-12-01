@@ -31,6 +31,17 @@ class YouTubeOAuthTests(unittest.TestCase):
             "client_id": "", "client_secret": "", "redirect_uri": ""
         })
 
+    def test_youtube_uses_master_client_credentials_without_expanding_master_scopes(self):
+        config = youtube_oauth_config({
+            "auth": {"client_id": "master-id", "client_secret": "master-secret"},
+            "youtube_oauth": {"redirect_uri": "https://studio.example.com/"},
+        })
+        self.assertEqual(config, {
+            "client_id": "master-id",
+            "client_secret": "master-secret",
+            "redirect_uri": "https://studio.example.com/",
+        })
+
     def test_authorization_uses_only_youtube_upload_scope_and_pkce(self):
         session = {}
         url = authorization_url(self.config, session)
