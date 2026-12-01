@@ -66,3 +66,31 @@ test("automatic retry waits for a provider cooldown then retries", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("retries a transient empty Groq response instead of cooling it for a long outage", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = {
+    prepare(sql) {
+      return { bind(...values) {
+        return {
+          async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
+          async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
+        };
+      }};
+    }
+  };
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return new Response(JSON.stringify({ choices: [{ message: { content: "" } }] }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "recovered response" } }], usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "test", { maxOutputTokens: 50, maxAutoWaitMs: 5000, maxRetryRounds: 3 });
+    assert.equal(result.text, "recovered response");
+    assert.equal(calls, 2);
+  } finally { globalThis.fetch = originalFetch; }
+});
