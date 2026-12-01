@@ -17,6 +17,7 @@ from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.storage import download_file, upload_file, storage_configured
+from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
 
@@ -351,7 +352,27 @@ with studio_tab:
                                            key="studio_download_metadata")
 
         st.markdown("### 2. Generate images in Google Flow")
-        st.write("Download the scene prompts, create/export the images in Google Flow, then upload them here. Flow website automation is not available in this build.")
+        st.write(
+            "Run the UNTRACED local Flow Connector on a desktop to generate, download, "
+            "and upload scene images to your R2 cloud bucket. Then sync the cloud assets here."
+        )
+        if st.button("☁️ Sync Flow images from cloud", key="studio_sync_flow_cloud"):
+            if not storage_configured():
+                st.error("R2 is not configured in this Studio app.")
+            else:
+                try:
+                    with st.spinner("Downloading the Flow manifest and scene images from R2..."):
+                        sync_result = sync_flow_assets(project_folder)
+                    st.session_state["studio_image_keys"] = sync_result["image_keys"]
+                    st.session_state["studio_flow_sync_paths"] = sync_result["image_paths"]
+                    st.success(
+                        f"Synced {sync_result['scene_count']} scene image(s) from cloud. "
+                        "You can now render the long-form video."
+                    )
+                except Exception as error:
+                    st.error(f"Flow cloud sync failed: {error}")
+
+        st.caption("Optional fallback: manual image import (not required when using the connector).")
         flow_uploads = st.file_uploader(
             "Upload exported Google Flow scene images",
             type=["png", "jpg", "jpeg", "webp"],
