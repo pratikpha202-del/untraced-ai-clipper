@@ -14,8 +14,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import requests
-
 from services.gemini_script import generate_video_script
 from services.studio_project import create_project
 
@@ -70,6 +68,7 @@ class TelegramStudioBot:
             self.project_refs = json.loads(self.project_refs_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             self.project_refs = {}
+        import requests
         self.http = requests.Session()
 
     def _api(self, method: str, payload: dict[str, Any] | None = None,
