@@ -55,6 +55,10 @@ st.caption("AI Creator Workspace · Create. Edit. Publish.")
 if not render_account_center():
     st.stop()
 
+# Restore this signed-in user's encrypted social connections before handling callbacks.
+from services.oauth_token_store import restore_oauth_tokens
+restore_oauth_tokens(st.session_state)
+
 _youtube_config = youtube_oauth_config(st.secrets)
 _drive_config = drive_oauth_config(st.secrets)
 _drive_callback_message = handle_drive_oauth_callback(st.session_state, st.query_params, _drive_config)
@@ -1096,9 +1100,11 @@ if _app_page == "⚙️ Settings":
 
         st.markdown("### YouTube publishing connection")
         if st.session_state.get("youtube_oauth_token"):
-            st.success("YouTube connected for this session.")
+            st.success("YouTube connected. Saved connection is restored automatically when encrypted storage is configured.")
             if st.button("Disconnect YouTube", key="youtube_disconnect"):
                 st.session_state.pop("youtube_oauth_token", None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("youtube")
                 st.rerun()
         else:
             st.caption("Allow YouTube publishing in Settings → Permissions to enable the separate Google consent flow.")
@@ -1112,6 +1118,8 @@ if _app_page == "⚙️ Settings":
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
             if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
                 st.session_state.pop("instagram_oauth_token", None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("instagram")
                 st.rerun()
         else:
             st.write(
@@ -1135,7 +1143,12 @@ if _app_page == "⚙️ Settings":
                     st.session_state["meta_instagram_oauth_url"],
                     use_container_width=True,
                 )
-        st.caption("The access token is held only in the active Streamlit session. Reconnect after a fresh session. Video publishing still requires a public HTTPS media URL.")
+        from services.oauth_token_store import persistence_ready
+        if persistence_ready():
+            st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
+        else:
+            st.warning("Connections currently last only for this session. To keep them across sessions, configure private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets.")
+        st.caption("Instagram may still require reconnection if Meta revokes or expires the token. Reel publishing also requires a public HTTPS media URL.")
         st.code("""[meta_instagram]
 app_id = "your-meta-app-id"
 app_secret = "your-meta-app-secret"
@@ -1161,11 +1174,20 @@ graph_version = "v25.0" """, language="toml")
                 with st.spinner("Looking up the public YouTube channel..."):
                     result = verify_youtube_channel_url(youtube_profile_url, st.secrets)
                 st.session_state["social_youtube_verified"] = result
+                st.session_state["social_youtube_profile_url"] = youtube_profile_url.strip()
+                from services.oauth_token_store import save_verification
+                save_verification("youtube", {
+                    "profile_url": youtube_profile_url.strip(),
+                    "result": result,
+                })
                 st.success(
                     f"Channel verified: {result['title']} · {result['channel_id']}"
                 )
             except Exception as error:
                 st.session_state.pop("social_youtube_verified", None)
+                st.session_state.pop("social_youtube_profile_url", None)
+                from services.oauth_token_store import delete_verification
+                delete_verification("youtube")
                 st.error(f"YouTube verification failed: {error}")
         if st.session_state.get("social_youtube_verified"):
             verified = st.session_state["social_youtube_verified"]
@@ -1189,8 +1211,17 @@ graph_version = "v25.0" """, language="toml")
                     )
                 result["profile_url"] = instagram_profile_url.strip()
                 st.session_state["social_instagram_verified"] = result
+                st.session_state["social_instagram_profile_url"] = instagram_profile_url.strip()
+                from services.oauth_token_store import save_verification
+                save_verification("instagram", {
+                    "profile_url": instagram_profile_url.strip(),
+                    "result": result,
+                })
             except Exception as error:
                 st.session_state.pop("social_instagram_verified", None)
+                st.session_state.pop("social_instagram_profile_url", None)
+                from services.oauth_token_store import delete_verification
+                delete_verification("instagram")
                 st.error(f"Instagram verification failed: {error}")
 
         ig_result = st.session_state.get("social_instagram_verified")

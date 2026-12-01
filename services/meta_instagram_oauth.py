@@ -1,7 +1,7 @@
 """Meta Unified Login OAuth for Instagram professional accounts.
 
-Uses Facebook Login for Business configuration IDs and system-user tokens.
-Tokens are kept in the active Streamlit session only; never log or persist them.
+Uses Meta Login for Business configuration IDs. Tokens are encrypted in private
+per-user R2 storage when configured; never log or store them in plaintext.
 """
 from __future__ import annotations
 
@@ -126,13 +126,20 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
         username = str(account.get("username") or "").strip()
         if not account_id or not username:
             return "Meta returned an incomplete Instagram account record. No publishing was enabled."
-        session["instagram_oauth_token"] = {
+        instagram_token = {
             "access_token": access_token,
             "user_id": account_id,
             "username": username,
             "account_type": str(account.get("account_type") or "Professional"),
+            "expires_at": __import__("time").time() + int(token_data.get("expires_in", 0))
+            if token_data.get("expires_in") else None,
         }
-        return f"Instagram connected successfully: @{username}. Publishing is enabled for this session."
+        from services.oauth_token_store import save_oauth_token
+        persisted = save_oauth_token("instagram", instagram_token)
+        session["instagram_oauth_token"] = instagram_token
+        if persisted:
+            return f"Instagram connected successfully: @{username}. Encrypted account connection saved for future sessions."
+        return f"Instagram connected successfully: @{username} for this session. Add private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session."
     except requests.RequestException as exc:
         response = getattr(exc, "response", None)
         detail = _meta_error_message(response) if response is not None else "network request failed"
