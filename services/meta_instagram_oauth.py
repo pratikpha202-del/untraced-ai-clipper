@@ -57,9 +57,13 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
         return None
 
     expected_state = session.pop("meta_instagram_oauth_state", None)
+    # This shared Streamlit root also receives Google OAuth callbacks.
+    # Only claim a callback when this session started a Meta login.
+    if not expected_state:
+        return None
     if error:
         return "Instagram connection was cancelled or not approved. No post was published."
-    if not code or not expected_state or not secrets.compare_digest(
+    if not code or not secrets.compare_digest(
         str(returned_state or ""), str(expected_state)
     ):
         return "Instagram connection could not be verified. Start Connect Instagram again."
