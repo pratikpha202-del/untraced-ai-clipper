@@ -23,12 +23,13 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
       - name: Check deployment credentials
         id: gate
         working-directory: .
         run: |
-          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ALLOWED_USER_IDS" ] && [ -n "$GOOGLE_API_KEY" ]; then
+          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ALLOWED_USER_IDS" ] && { [ -n "$GOOGLE_API_KEY" ] || [ -n "$GROQ_API_KEY" ]; }; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -49,6 +50,9 @@ jobs:
       - name: Apply usage tracking schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0002_usage_events.sql
+      - name: Apply AI provider health schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0003_ai_provider_health.sql
       - name: Deploy Worker and Workflow
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy
@@ -57,7 +61,8 @@ jobs:
         run: |
           printf '%s' "$TELEGRAM_BOT_TOKEN" | npx --yes wrangler@4.50.0 secret put TELEGRAM_BOT_TOKEN
           printf '%s' "$TELEGRAM_ALLOWED_USER_IDS" | npx --yes wrangler@4.50.0 secret put TELEGRAM_ALLOWED_USER_IDS
-          printf '%s' "$GOOGLE_API_KEY" | npx --yes wrangler@4.50.0 secret put GOOGLE_API_KEY
+          if [ -n "$GOOGLE_API_KEY" ]; then printf '%s' "$GOOGLE_API_KEY" | npx --yes wrangler@4.50.0 secret put GOOGLE_API_KEY; fi
+          if [ -n "$GROQ_API_KEY" ]; then printf '%s' "$GROQ_API_KEY" | npx --yes wrangler@4.50.0 secret put GROQ_API_KEY; fi
       - name: Register Telegram webhook
         if: steps.gate.outputs.ready == 'true'
         run: node scripts/register-webhook.mjs
