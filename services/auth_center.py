@@ -115,8 +115,8 @@ def integration_status() -> list[dict[str, str]]:
          "status": "Browser session required",
          "detail": "Use the user's own Flow browser session when this feature is run; master sign-in does not sign Flow in."},
         {"service": "YouTube publishing",
-         "status": "Not integrated",
-         "detail": "A separate, narrowly scoped YouTube OAuth consent flow is required before publishing can be enabled."},
+         "status": "Connected for this session" if _youtube_session_connected() else ("Ready to connect" if _youtube_oauth_configured() else "Needs OAuth client setup"),
+         "detail": "Separate OAuth uses only the YouTube upload scope; it does not reuse master Gmail sign-in."},
     ]
 
 
