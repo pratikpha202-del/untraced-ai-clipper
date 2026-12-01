@@ -81,6 +81,16 @@ def show_permission_centre():
 
     def record_choice(choice):
         saved = save_permission_choice(st.session_state, state_key, choice)
+        if service_name == "YouTube publishing" and choice == "allowed":
+            if oauth_configured(_youtube_config):
+                st.session_state["youtube_oauth_consent_url"] = authorization_url(
+                    _youtube_config, st.session_state
+                )
+            else:
+                st.session_state["youtube_oauth_setup_needed"] = True
+        elif service_name == "YouTube publishing" and choice == "denied":
+            st.session_state.pop("youtube_oauth_consent_url", None)
+            st.session_state.pop("youtube_oauth_setup_needed", None)
         if not saved:
             st.session_state["permission_storage_notice"] = (
                 "Choices are saved for this session only. Configure private R2 storage "
@@ -119,6 +129,17 @@ if st.session_state.pop("permission_flow_finished", False):
     st.success("Permission setup completed. You can change these choices later in Settings → Permissions.")
 if st.session_state.pop("permission_storage_notice", None):
     st.info("Permission choices are currently session-only because private R2 storage is not configured.")
+
+if not st.session_state.get("show_permission_centre") and st.session_state.get("youtube_oauth_consent_url"):
+    st.info("You allowed YouTube publishing. Complete Google's separate YouTube consent to connect your channel.")
+    st.link_button(
+        "Continue to Google YouTube permission",
+        st.session_state["youtube_oauth_consent_url"],
+        type="primary",
+        use_container_width=True,
+    )
+elif not st.session_state.get("show_permission_centre") and st.session_state.pop("youtube_oauth_setup_needed", False):
+    st.warning("YouTube publishing was allowed in UNTRACED, but its separate OAuth client still needs setup in Settings.")
 
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
