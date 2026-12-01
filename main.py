@@ -947,9 +947,9 @@ if _app_page == "⚙️ Settings":
             "The access token must include the required Instagram publishing permissions. "
             "Store credentials only in Streamlit Community Cloud → App → Settings → Secrets."
         )
-        st.code(`INSTAGRAM_USER_ID = "your-instagram-professional-account-id"
+        st.code("""INSTAGRAM_USER_ID = "your-instagram-professional-account-id"
 INSTAGRAM_ACCESS_TOKEN = "your-meta-access-token"
-INSTAGRAM_GRAPH_API_VERSION = "v25.0"`, language="toml")
+INSTAGRAM_GRAPH_API_VERSION = "v25.0" """, language="toml")
         st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
 
         st.markdown("### Gemini API setup")
