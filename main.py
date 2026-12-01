@@ -46,6 +46,9 @@ if _youtube_callback_message:
 _youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
 if _youtube_notice:
     st.success(_youtube_notice)
+if st.session_state.get("youtube_oauth_token"):
+    st.session_state["show_permission_centre"] = False
+    st.session_state.pop("youtube_oauth_consent_url", None)
 
 
 @st.dialog("UNTRACED Permission Centre", width="large")
