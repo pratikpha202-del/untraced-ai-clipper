@@ -2,12 +2,17 @@ export function parseStoryRequest(input) {
   const value = String(input || "").trim().replace(/^\/(?:story|script)(?:@\w+)?\s*/i, "");
   const parts = value.split("|").map((part) => part.trim());
   const topic = parts[0] || "";
-  if (!topic) throw new Error("Topic missing. Example: /story The haunted room | English | 8");
+  if (!topic) throw new Error("Topic missing. Example: /story The haunted room | English | 5-7");
   const languages = { english: "English", hindi: "Hindi", marathi: "Marathi" };
   const language = languages[(parts[1] || "English").toLowerCase()] || "English";
-  const parsedMinutes = Number.parseInt(parts[2] || "8", 10);
-  const minutes = Math.min(10, Math.max(7, Number.isFinite(parsedMinutes) ? parsedMinutes : 8));
-  return { topic, language, minutes };
+  const ranges = { "2-3": [2, 3], "5-7": [5, 7], "7-15": [7, 15] };
+  const requested = (parts[2] || "5-7").replace(/\s/g, "");
+  const legacy = Number.parseInt(requested, 10);
+  const fixed = Math.min(15, Math.max(2, Number.isFinite(legacy) ? legacy : 6));
+  const durationRange = ranges[requested] || [fixed, fixed];
+  const minutes = (durationRange[0] + durationRange[1]) / 2;
+  const durationLabel = durationRange[0] === durationRange[1] ? String(durationRange[0]) : String(durationRange[0]) + "-" + String(durationRange[1]);
+  return { topic, language, minutes, durationRange, durationLabel };
 }
 export function slugify(value) {
   return String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "untitled-project";
@@ -49,15 +54,15 @@ export function splitMessage(text, maxLength = 3500) {
   if (rest) chunks.push(rest);
   return chunks;
 }
-export function buildScriptPrompt(topic, language, minutes) {
-  const words = minutes * 135;
-  return `Write a complete, original YouTube narration script about: ${topic}
-Language: ${language}. Style: engaging documentary.
-Target duration: ${minutes} minutes, approximately ${words} spoken words.
-Output ONLY the narration, with a compelling opening hook, clear story progression,
-natural transitions, useful factual context, and a satisfying ending with a subtle
-subscribe call-to-action. Do not include camera directions, markdown tables,
-timestamps, unsupported statistics, invented quotations, or claims presented as
-facts without qualification. Keep it natural to speak aloud. Use paragraph breaks
-between scenes. Avoid repetitive filler. Aim for the requested length.`;
+export function buildScriptPrompt(topic, language, minutes, durationLabel = String(minutes)) {
+  const words = Math.round(minutes * 135);
+  return "Write a complete, original YouTube narration script about: " + topic +
+    "\nLanguage: " + language + ". Style: engaging documentary." +
+    "\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
+    "\nOutput ONLY the narration, with a compelling opening hook, clear story progression," +
+    "\nnatural transitions, useful factual context, and a satisfying ending with a subtle" +
+    "\nsubscribe call-to-action. Do not include camera directions, markdown tables," +
+    "\ntimestamps, unsupported statistics, invented quotations, or claims presented as" +
+    "\nfacts without qualification. Keep it natural to speak aloud. Use paragraph breaks" +
+    "\nbetween scenes. Avoid repetitive filler. Aim for the requested length.";
 }

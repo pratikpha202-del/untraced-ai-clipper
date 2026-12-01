@@ -78,10 +78,10 @@ async function keyboard(env, projectId) {
     { text: "Reject", callback_data: `reject:${ref}` }
   ]] };
 }
-async function generateScript(env, topic, language, minutes) {
-  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes), { minWords: 500 });
+async function generateScript(env, topic, language, minutes, durationLabel = String(minutes)) {
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel), { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
-  if (script.split(/\s+/).filter(Boolean).length < 500) {
+  if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
     error.provider = generated.provider;
     error.usage = generated.usage;
@@ -113,14 +113,14 @@ async function getLatestProject(env, userId) {
   return row?.project_id || null;
 }
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null) {
-  const { topic, language, minutes } = parseStoryRequest(requestText);
-  await sendText(env, chatId, `UNTRACED is writing your ${minutes}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
+  const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
+  await sendText(env, chatId, `UNTRACED is writing your ${durationLabel}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
   const requestId = crypto.randomUUID();
   let generated;
   try {
-    generated = await generateScript(env, topic, language, minutes);
+    generated = await generateScript(env, topic, language, minutes, durationLabel);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
@@ -128,17 +128,17 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   }
   const script = generated.script;
   project.script = {
-    file: "scripts/narration.txt", language, target_minutes: minutes,
+    file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
     usage: generated.usage, generation_request_id: requestId
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
-  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_suspense_teasers: distribution.facebook_teasers }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "Planning metadata only. Rendering and platform publishing are separate stages." };
+  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
   await sendText(env, chatId,
-    `UNTRACED SCRIPT READY\nTopic: ${topic}\nLanguage: ${language}\nTarget: ${minutes} minutes\nWords: ${project.script.word_count}\nProject: ${project.project_id}\n\n${script}`,
+    `UNTRACED SCRIPT READY\nTopic: ${topic}\nLanguage: ${language}\nTarget: ${durationLabel} minutes\nWords: ${project.script.word_count}\nProject: ${project.project_id}\n\n${script}`,
     await keyboard(env, project.project_id)
   );
 }
@@ -160,7 +160,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status\n/produce - character bible + 70 scene prompts after approval\n/voice - narration audio\n/prompts - saved prompts\n/flowpack - Flow JSON\n/usage - admin report\n\nOne shared clip set goes to YouTube Shorts + Instagram Reels. Facebook teasers are separate suspense hooks directing viewers to the full YouTube story. UNTRACED branding and platform CTA rules are included in the content plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status\n/produce - character bible + 70 scene prompts after approval\n/voice - narration audio\n/prompts - saved prompts\n/flowpack - Flow JSON\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -310,8 +310,8 @@ async function handleCallback(env, callback) {
   if (action === "regen") {
     await answerCallback(env, callbackId, "Regenerating script...");
     const language = project.script?.language || "English";
-    const minutes = project.script?.target_minutes || 8;
-    await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${minutes}`, project);
+    const duration = project.script?.target_duration || String(project.script?.target_minutes || 8);
+    await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${duration}`, project);
     return;
   }
   await answerCallback(env, callbackId, "Unknown action.");
