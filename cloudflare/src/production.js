@@ -1,9 +1,9 @@
 import { generateWithFallback } from "./ai.js";
 
 function extractJsonObject(source) {
-  const text = String(source || "").trim().replace(/^\\uFEFF/, "");
+  const text = String(source || "").trim().replace(/^\uFEFF/, "");
   const candidates = [];
-  const fenced = text.match(/```(?:json)?\\s*([\\s\\S]*?)\\s*```/i);
+  const fenced = text.match(new RegExp("\\x60{3}(?:json)?\\s*([\\s\\S]*?)\\s*\\x60{3}", "i"));
   if (fenced) candidates.push(fenced[1]);
   candidates.push(text);
   for (const candidate of candidates) {
@@ -16,7 +16,7 @@ function extractJsonObject(source) {
       const ch = candidate[i];
       if (inString) {
         if (escaped) escaped = false;
-        else if (ch === "\\\\") escaped = true;
+        else if (ch === "\\") escaped = true;
         else if (ch === '"') inString = false;
         continue;
       }
@@ -33,9 +33,9 @@ function extractJsonObject(source) {
 
 export function parseJson(text, label) {
   const candidate = extractJsonObject(text);
-  if (!candidate) throw new Error(`AI returned invalid ${label} JSON.`);
+  if (!candidate) throw new Error(\`AI returned invalid \${label} JSON.\`);
   try { return JSON.parse(candidate); }
-  catch { throw new Error(`AI returned malformed ${label} JSON.`); }
+  catch { throw new Error(\`AI returned malformed \${label} JSON.\`); }
 }
 
 function scriptFor(project) {
