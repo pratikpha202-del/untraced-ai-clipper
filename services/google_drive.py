@@ -207,16 +207,31 @@ def upload_file(local_path: str, object_key: str, session: dict, config: dict[st
     if not existing_id:
         metadata["parents"] = [_root_folder(session, config)]
     url = UPLOAD_URL + ("/" + existing_id if existing_id else "")
-    params = {"uploadType": "multipart", "fields": "id,name"}
+    headers = {
+        "X-Upload-Content-Type": "application/octet-stream",
+        "X-Upload-Content-Length": str(path.stat().st_size),
+        "Content-Type": "application/json; charset=UTF-8",
+    }
+    start = _request(
+        session, config, "PATCH" if existing_id else "POST", url,
+        params={"uploadType": "resumable", "fields": "id,name"},
+        headers=headers, json=metadata,
+    )
+    upload_url = start.headers.get("Location")
+    if not upload_url or not upload_url.startswith("https://www.googleapis.com/upload/drive/v3/files"):
+        raise RuntimeError("Google Drive did not return a valid resumable upload URL.")
     with path.open("rb") as source:
-        response = _request(
-            session, config, "PATCH" if existing_id else "POST", url,
-            params=params, files={
-                "metadata": (None, __import__("json").dumps(metadata), "application/json; charset=UTF-8"),
-                "file": (path.name, source, "application/octet-stream"),
+        result = _request(
+            session, config, "PUT", upload_url,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(path.stat().st_size),
             },
-        )
-    return str(response.json()["id"])
+            data=source,
+        ).json()
+    if not result.get("id"):
+        raise RuntimeError("Google Drive upload completed without returning a file ID.")
+    return str(result["id"])
 
 
 def download_file(file_id: str, local_path: str, session: dict, config: dict[str, str]) -> str:
