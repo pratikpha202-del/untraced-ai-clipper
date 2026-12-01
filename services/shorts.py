@@ -34,11 +34,11 @@ def _to_seconds(value: str) -> float:
 
 def clip_srt_content(raw: str, start: float, duration: float) -> str:
     """Trim SRT cues to a clip window and shift timestamps to clip-relative time."""
-    blocks = re.split(r"\\n\\s*\\n", raw.strip())
+    blocks = re.split(r"\n\s*\n", raw.strip())
     output_blocks = []
     pattern = re.compile(
-        r"(\\d{2}:\\d{2}:\\d{2},\\d{3})\\s*-->\\s*"
-        r"(\\d{2}:\\d{2}:\\d{2},\\d{3})"
+        r"(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*"
+        r"(\d{2}:\d{2}:\d{2},\d{3})"
     )
     for block in blocks:
         lines = block.splitlines()
@@ -53,12 +53,12 @@ def clip_srt_content(raw: str, start: float, duration: float) -> str:
         if clipped_end <= clipped_start:
             continue
         output_blocks.append(
-            f"{len(output_blocks) + 1}\\n"
+            f"{len(output_blocks) + 1}\n"
             f"{_format_timestamp(clipped_start - start)} --> "
-            f"{_format_timestamp(clipped_end - start)}\\n"
-            + "\\n".join(lines[2:])
+            f"{_format_timestamp(clipped_end - start)}\n"
+            + "\n".join(lines[2:])
         )
-    return ("\\n\\n".join(output_blocks) + "\\n") if output_blocks else ""
+    return ("\n\n".join(output_blocks) + "\n") if output_blocks else ""
 
 
 def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
