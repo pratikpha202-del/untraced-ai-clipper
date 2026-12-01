@@ -225,11 +225,16 @@ _app_page = st.sidebar.radio(
     key="untraced_main_navigation"
 )
 if _app_page == "🏠 Studio":
-    download_tab, reels_tab, studio_tab = st.tabs([
-        "⬇️ YouTube Video Download",
-        "🎬 Reels Generator",
-        "✨ AI Content Studio"
-    ])
+    # Stateful tabs let Dashboard shortcuts open the correct Studio workspace.
+    download_tab, reels_tab, studio_tab = st.tabs(
+        [
+            "⬇️ YouTube Video Download",
+            "🎬 Reels Generator",
+            "✨ AI Content Studio"
+        ],
+        key="untraced_studio_tabs",
+        on_change="rerun",
+    )
 
 
 def safe_filename(value):
@@ -252,8 +257,13 @@ def get_local_video_duration(video_path):
     return int(float(result.stdout.strip()))
 
 
-def _go_to_studio():
+def _go_to_studio(section="✨ AI Content Studio"):
+    st.session_state["untraced_studio_tabs"] = section
     st.session_state["untraced_main_navigation"] = "🏠 Studio"
+
+
+def _go_to_clipper():
+    _go_to_studio("🎬 Reels Generator")
 
 
 def _go_to_settings():
@@ -321,12 +331,13 @@ if _app_page == "📊 Dashboard":
         st.markdown("**🎥 AI Video Studio**")
         st.caption("Turn a topic into a script, voice and video.")
         st.button("Open Video Studio  →", key="dashboard_open_studio", type="primary",
-                  use_container_width=True, on_click=_go_to_studio)
+                  use_container_width=True, on_click=_go_to_studio,
+                  args=("✨ AI Content Studio",))
     with quick_cols[1]:
         st.markdown("**✂️ AI Clipper**")
         st.caption("Create vertical clips from your source videos.")
         st.button("Open AI Clipper  →", key="dashboard_open_clipper",
-                  use_container_width=True, on_click=_go_to_studio)
+                  use_container_width=True, on_click=_go_to_clipper)
     with quick_cols[2]:
         st.markdown("**🔗 Social & Accounts**")
         st.caption("Check publishing connections and permissions.")
