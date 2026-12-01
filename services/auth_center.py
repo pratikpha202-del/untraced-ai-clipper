@@ -66,37 +66,49 @@ def integration_status() -> list[dict[str, str]]:
 
 
 def render_account_center() -> bool:
-    """Render sign-in and connection status. Return False only when access is gated."""
+    """Render a centered first-login screen; reveal the workspace only after sign-in."""
     import streamlit as st
 
     configured = _auth_configured()
     logged_in = _logged_in()
-    require_login = _setting("UNTRACED_REQUIRE_LOGIN", "false").strip().lower() in {"1", "true", "yes"}
+    # Login-first flow requested for the UNTRACED Studio workspace.
+    require_login = _setting("UNTRACED_REQUIRE_LOGIN", "true").strip().lower() in {"1", "true", "yes"}
 
-    with st.sidebar:
-        st.markdown("## 🔐 UNTRACED Account")
-        if configured and logged_in:
+    if logged_in:
+        with st.sidebar:
             email = getattr(st.user, "email", None) or "Google account"
             st.success(f"Signed in: {email}")
             if st.button("Sign out", key="untraced_sign_out"):
                 st.logout()
-        elif configured:
-            st.info("Sign in once to access your UNTRACED workspace.")
-            if st.button("Continue with Google", key="untraced_google_login", use_container_width=True):
+            with st.expander("Connected services"):
+                for item in integration_status():
+                    st.markdown(f"**{item['service']}** — {item['status']}")
+                    st.caption(item["detail"])
+        return True
+
+    if configured and require_login:
+        st.markdown(
+            "<style>.block-container {max-width: 900px; padding-top: 8vh;}</style>",
+            unsafe_allow_html=True,
+        )
+        left, center, right = st.columns([1, 2, 1])
+        with center:
+            st.markdown("<div style='text-align:center'>", unsafe_allow_html=True)
+            st.markdown("# 🔐 UNTRACED")
+            st.subheader("Welcome to your AI Content Studio")
+            st.write("Sign in with Google to open your workspace.")
+            if st.button(
+                "Continue with Google",
+                key="untraced_google_login",
+                use_container_width=True,
+                type="primary",
+            ):
                 st.login()
-        else:
-            st.warning("Master login is not configured yet.")
-            st.caption("Add the Google OIDC settings listed in docs/MASTER_LOGIN_SETUP.md.")
-
-        with st.expander("Connected services", expanded=True):
-            for item in integration_status():
-                st.markdown(f"**{item['service']}** — {item['status']}")
-                st.caption(item["detail"])
-
-    if require_login and not configured:
-        st.error("UNTRACED access is gated, but Google OIDC is not configured. Set up docs/MASTER_LOGIN_SETUP.md first.")
+            st.caption("Secure Google sign-in · Studio tabs appear after login.")
+            st.markdown("</div>", unsafe_allow_html=True)
         return False
-    if require_login and not logged_in:
-        st.info("Sign in with Google from the sidebar to continue.")
-        return False
+
+    if not configured:
+        st.warning("Google login is not configured yet. Add the [auth] settings in Streamlit Secrets.")
+        st.caption("Workspace access remains open until Google sign-in is configured.")
     return True
