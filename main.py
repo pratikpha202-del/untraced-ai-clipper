@@ -913,7 +913,7 @@ with settings_tab:
 
 
     st.markdown("### Google Drive cloud storage")
-    st.caption("In Google Cloud Console → Google Auth Platform → Data Access, enable the Google Drive API and add these scopes for the OAuth consent screen: openid, email, and https://www.googleapis.com/auth/drive.file. Add the root redirect URI shown above to the Web OAuth client.")
+    st.caption("Google Drive uses your connected Google account and its own Drive quota. The Drive API and drive.file OAuth scope are configured separately above.")
     if drive_connected(st.session_state):
         st.success("Google Drive connected for this active session.")
         st.caption("UNTRACED can create and update only files created by this app (drive.file scope).")
@@ -940,8 +940,8 @@ with settings_tab:
         st.caption("Manage YouTube access from Settings → Permissions → Open Permission Centre.")
         if not oauth_configured(_youtube_config):
             st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
-    st.markdown("### Gemini and Cloud Storage setup")
-    st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub.")
+    st.markdown("### Gemini API setup")
+    st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub. Google Drive uses the existing Web OAuth client unless a separate Drive client is configured.")
     st.code("""GOOGLE_API_KEY = "your-Google-AI-Studio-key"
 
 [auth]
@@ -967,7 +967,7 @@ redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app
 gflow auth login
 gflow doctor
 python tools/flow_connector.py /path/to/project.json --profile default""", language="bash")
-    st.caption("After local Flow login, the connector generates each scene image and uploads it to R2. R2 credentials must also be available on that computer.")
+    st.caption("Legacy limitation: the desktop Flow connector still uploads generated images to the old R2 storage path. It has not yet been migrated to each user’s Google Drive.")
 
     st.markdown("### Current connection readiness")
     for item in integration_status():
