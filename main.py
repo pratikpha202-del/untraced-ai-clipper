@@ -20,7 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.auth_center import render_account_center, integration_status
+from services.auth_center import render_account_center, integration_status, permission_policy
 
 
 st.set_page_config(
@@ -657,6 +657,26 @@ with settings_tab:
     )
     st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
     st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
+    st.markdown("### Permission Centre")
+    st.write(
+        "UNTRACED uses your Gmail account only to sign in. Each other service is handled separately. "
+        "We will request access only when you choose to connect or use a feature that needs it."
+    )
+    st.info(
+        "No extra Google permissions are requested by the master Gmail login. "
+        "If a service is not connected or you decline its permission, that feature stays unavailable "
+        "and the rest of the Studio remains usable."
+    )
+    for item in permission_policy():
+        with st.expander(f"{item['service']} — access policy", expanded=False):
+            st.markdown(f"**Access needed:** {item['access']}")
+            st.markdown(f"**When it is needed:** {item['when']}")
+            st.markdown(f"**If permission/access is unavailable:** {item['fallback']}")
+    st.caption(
+        "Paid APIs, subscriptions, or storage services must not be enabled or purchased without "
+        "the account owner's explicit approval. Secrets and passwords must never be entered here."
+    )
+
     st.markdown("### Current connection readiness")
     for item in integration_status():
         status = item["status"]
