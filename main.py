@@ -844,7 +844,9 @@ with settings_tab:
     )
     st.markdown("**Authorized redirect URI**")
     st.code(redirect_uri, language="text")
-    st.markdown("**YouTube OAuth redirect URI (separate client)**")
+    st.markdown("**YouTube OAuth redirect URI**")
+    st.code(youtube_redirect_uri, language="text")
+    st.markdown("**Google Drive OAuth redirect URI**")
     st.code(youtube_redirect_uri, language="text")
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
@@ -911,6 +913,7 @@ with settings_tab:
 
 
     st.markdown("### Google Drive cloud storage")
+    st.caption("In Google Cloud Console → Google Auth Platform → Data Access, enable the Google Drive API and add these scopes for the OAuth consent screen: openid, email, and https://www.googleapis.com/auth/drive.file. Add the root redirect URI shown above to the Web OAuth client.")
     if drive_connected(st.session_state):
         st.success("Google Drive connected for this active session.")
         st.caption("UNTRACED can create and update only files created by this app (drive.file scope).")
@@ -925,7 +928,7 @@ with settings_tab:
             st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
         if st.session_state.get("google_drive_oauth_url"):
             st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
-    st.caption("The Drive refresh token currently lives only in this active app session. A fresh session may require reconnecting until secure per-user token storage is added.")
+    st.caption("The Drive refresh token currently lives only in this active app session. A fresh app session may require reconnecting until secure per-user token storage is added. This first integration saves imported images, narration, music, rendered long videos and Shorts; background worker jobs and the desktop Flow connector still use the legacy R2 path.")
 
     st.markdown("### YouTube publishing connection")
     if st.session_state.get("youtube_oauth_token"):
