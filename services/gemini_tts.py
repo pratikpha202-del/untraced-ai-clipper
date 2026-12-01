@@ -104,7 +104,13 @@ def generate_narration(
     """Generate narration WAV using Gemini TTS; returns the output path."""
     api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     if not api_key:
-        raise RuntimeError("Set GOOGLE_API_KEY in the app's deployment secrets.")
+        try:
+            import streamlit as st
+            api_key = st.secrets.get("GOOGLE_API_KEY") or st.secrets.get("GEMINI_API_KEY")
+        except Exception:
+            api_key = None
+    if not api_key:
+        raise RuntimeError("Set GOOGLE_API_KEY in Streamlit Cloud Secrets.")
 
     try:
         from google import genai
@@ -122,7 +128,7 @@ def generate_narration(
         for index, chunk in enumerate(chunks, start=1):
             response = client.models.generate_content(
                 model=model,
-                contents=f"{style}\n\n{chunk}",
+                contents=f"Read the following narration aloud. Direction: {style}\n\nNarration:\n{chunk}",
                 config=types.GenerateContentConfig(
                     response_modalities=["AUDIO"],
                     speech_config=types.SpeechConfig(
