@@ -15,7 +15,8 @@ def _duration(path: str) -> float:
 
 
 def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
-                           clip_seconds: int = 40) -> list[str]:
+                           clip_seconds: int = 40,
+                           subtitle_path: str | None = None) -> list[str]:
     if not 1 <= count <= 5:
         raise ValueError("count must be between 1 and 5.")
     if not 20 <= clip_seconds <= 60:
@@ -27,6 +28,9 @@ def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
     duration = _duration(str(source))
     if duration < clip_seconds:
         raise ValueError("The source video is shorter than the requested Short.")
+    subtitles = Path(subtitle_path).resolve() if subtitle_path else None
+    if subtitles and not subtitles.is_file():
+        raise FileNotFoundError(f"Subtitle file not found: {subtitles}")
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     # Spread clip windows across the video. These are reliable draft cuts,
@@ -41,13 +45,20 @@ def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
         command = [
             "ffmpeg", "-hide_banner", "-y", "-ss", f"{start:.3f}",
             "-i", str(source), "-t", str(clip_seconds),
+        ]
+        if subtitles:
+            command.extend(["-i", str(subtitles)])
+        command.extend([
             "-vf",
             "scale=1080:1920:force_original_aspect_ratio=increase,"
             "crop=1080:1920,setsar=1,fps=30,format=yuv420p",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart",
-            str(target),
-        ]
+            "-c:a", "aac", "-b:a", "160k",
+        ])
+        if subtitles:
+            command.extend(["-map", "0:v:0", "-map", "0:a:0", "-map", "1:s:0",
+                            "-c:s", "mov_text"])
+        command.extend(["-movflags", "+faststart", str(target)])
         subprocess.run(command, check=True, capture_output=True, text=True)
         if not target.is_file() or target.stat().st_size == 0:
             raise RuntimeError(f"FFmpeg did not create {target.name}.")
