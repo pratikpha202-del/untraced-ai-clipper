@@ -24,6 +24,13 @@ class AuthCenterTests(unittest.TestCase):
             "permission_youtube_publishing": "allowed",
             "permission_gemini_ai": "denied",
             "youtube_oauth_token": {"access_token": "old-user-token"},
+            "instagram_oauth_token": {"access_token": "old-instagram-token"},
+            "social_youtube_verified": {"channel_id": "old-channel"},
+            "social_youtube_profile_url": "https://youtube.com/@old",
+            "social_youtube_profile_url_input": "https://youtube.com/@old",
+            "social_instagram_verified": {"user_id": "old-profile"},
+            "social_instagram_profile_url": "https://instagram.com/old",
+            "social_instagram_profile_url_input": "https://instagram.com/old",
             "google_drive_token": {"access_token": "old-drive-token"},
         }
         with patch("services.auth_center._current_user_email", return_value="new@example.com"), \
@@ -35,6 +42,10 @@ class AuthCenterTests(unittest.TestCase):
         self.assertNotIn("permission_youtube_publishing", session)
         self.assertNotIn("permission_gemini_ai", session)
         self.assertNotIn("youtube_oauth_token", session)
+        self.assertNotIn("instagram_oauth_token", session)
+        for key in ("social_youtube_verified", "social_youtube_profile_url", "social_youtube_profile_url_input",
+                    "social_instagram_verified", "social_instagram_profile_url", "social_instagram_profile_url_input"):
+            self.assertNotIn(key, session)
         self.assertNotIn("google_drive_token", session)
         self.assertTrue(session["show_permission_centre"])
         self.assertEqual(
