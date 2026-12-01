@@ -15,8 +15,12 @@ export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.n
   if (duration && duration[0]) return Math.max(1000, (Number(duration[1] || 0) * 3600 + Number(duration[2] || 0) * 60 + Number(duration[3] || 0)) * 1000);
   return fallbackMs;
 }
+export function retryHintFromMessage(message) {
+  const match = String(message || "").match(/(?:try again in|retry after)\s+(\d+(?:\.\d+)?\s*(?:ms|s|m|h)(?:\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h))?)/i);
+  return match ? match[1].replace(/\s+/g, "") : null;
+}
 export function cooldownFor(status, retryAfter, now = Date.now()) {
-  const fallback = status === 429 ? 60 * 60 * 1000 : status >= 500 || status === 0 ? 30 * 1000 : 6 * 60 * 60 * 1000;
+  const fallback = status === 429 ? 60 * 1000 : status >= 500 || status === 0 ? 30 * 1000 : 6 * 60 * 60 * 1000;
   return new Date(now + parseRetryDelay(retryAfter, fallback, now)).toISOString();
 }
 function metricsFromGemini(body, model) {
@@ -27,12 +31,12 @@ function metricsFromGroq(body, model) {
   const usage = body?.usage || {};
   return { model, prompt_tokens: Number(usage.prompt_tokens || 0), output_tokens: Number(usage.completion_tokens || 0), total_tokens: Number(usage.total_tokens || 0) };
 }
-async function callGemini(env, prompt) {
+async function callGemini(env, prompt, maxOutputTokens = 4600) {
   if (!env.GOOGLE_API_KEY) throw Object.assign(new Error("Gemini key not configured"), { provider: "gemini", httpStatus: 401 });
   const model = env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
   const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
   url.searchParams.set("key", env.GOOGLE_API_KEY);
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.65, maxOutputTokens: 4600 } } ) });
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.65, maxOutputTokens } } ) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGemini(body, model);
   if (!response.ok) {
@@ -45,16 +49,16 @@ async function callGemini(env, prompt) {
   if (!text) throw Object.assign(new Error("Gemini returned an empty response"), { provider: "gemini", httpStatus: 502, usage });
   return { text, usage, provider: "gemini" };
 }
-async function callGroq(env, prompt) {
+async function callGroq(env, prompt, maxOutputTokens = 4600) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
   const model = env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
-  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.65, max_tokens: 4600 }) });
+  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.65, max_tokens: maxOutputTokens }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
   if (!response.ok) {
     const error = new Error(body?.error?.message || `Groq HTTP ${response.status}`);
     error.provider = "groq"; error.httpStatus = response.status; error.usage = usage;
-    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-requests");
+    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-requests") || retryHintFromMessage(error.message);
     throw error;
   }
   const text = String(body?.choices?.[0]?.message?.content || "").trim();
@@ -70,7 +74,7 @@ async function setProviderHealth(env, provider, cooldownUntil, status, message) 
     ON CONFLICT(provider) DO UPDATE SET cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,last_error=excluded.last_error,updated_at=excluded.updated_at`)
     .bind(provider, cooldownUntil, status, String(message || "").slice(0, 500), new Date().toISOString()).run();
 }
-export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
+export async function generateWithFallback(env, prompt, { minWords = 0, maxOutputTokens = 4600 } = {}) {
   const available = [];
   const cooling = [];
   for (const provider of providerOrder(env)) {
@@ -84,7 +88,7 @@ export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
   const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
   for (const provider of available) {
     try {
-      const result = provider === "gemini" ? await callGemini(env, prompt) : await callGroq(env, prompt);
+      const result = provider === "gemini" ? await callGemini(env, prompt, maxOutputTokens) : await callGroq(env, prompt, maxOutputTokens);
       if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
         const error = new Error(`${provider} returned a short response`);
         error.provider = provider; error.httpStatus = 502; error.usage = result.usage;

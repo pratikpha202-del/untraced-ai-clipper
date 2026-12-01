@@ -20,42 +20,84 @@ function scriptFor(project) {
 export async function generateProductionPack(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   const topic = project.topic;
-  await onProgress("Creating the character bible and visual style lock...");
-  const bibleResult = await generateWithFallback(env,
-    `You are a professional 2D animation production designer. Build a continuity bible for this approved story.\nTOPIC: ${topic}\nAPPROVED SCRIPT:\n${script}\n\nReturn ONLY valid JSON with this exact shape: {"visual_style":"...","global_negative_prompt":"...","characters":[{"id":"CHAR_01","name":"...","age_range":"...","role":"...","face_and_hair":"...","body_and_posture":"...","fixed_costume":"...","distinctive_details":"...","personality_and_expression":"..."}],"locations":[{"id":"LOC_01","name":"...","fixed_visual_details":"..."}]}. Include every recurring speaking or visually important character. Keep descriptions concrete and repeatable. Do not invent characters not supported by the story. Use a coherent cinematic 2D illustrated style. No markdown.`
-  );
-  const characterBible = parseJson(bibleResult.text, "character bible");
-  if (!Array.isArray(characterBible.characters) || !characterBible.characters.length || !characterBible.visual_style) {
-    throw new Error("Character bible is incomplete; no production pack was saved.");
-  }
+  let characterBible = project.production?.character_bible || null;
+  const scenesByNumber = new Map((project.production?.scenes || [])
+    .filter((scene) => Number.isInteger(Number(scene.scene)) && scene.image_prompt)
+    .map((scene) => [Number(scene.scene), scene]));
 
-  const scenes = [];
-  const batchSize = 10;
-  for (let start = 1; start <= 70; start += batchSize) {
-    const end = Math.min(70, start + batchSize - 1);
-    await onProgress(`Writing scene prompts ${start}-${end} of 70...`);
-    const result = await generateWithFallback(env,
-      `You are a senior storyboard artist. Create exactly ${end - start + 1} sequential image prompts for scenes ${start} through ${end} of a 70-scene 2D animated story.\nTOPIC: ${topic}\nAPPROVED NARRATION:\n${script}\n\nLOCKED CHARACTER BIBLE AND STYLE:\n${JSON.stringify(characterBible)}\n\nReturn ONLY valid JSON: {"scenes":[{"scene":${start},"narration_beat":"short beat from the approved story","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Detailed standalone image-generation prompt. Repeat exact character appearance and fixed costume details needed in this shot. Include framing, action, emotion, lighting, environment, and composition. 16:9 landscape, cinematic 2D illustration, no text, no logos.","negative_prompt":"..."}]}. Number every scene exactly from ${start} to ${end}. Keep events in story order. Do not add dialogue or alter the story. Keep all recurring characters visually identical to the bible. Each prompt must stand alone. No markdown.`
-    );
-    const parsed = parseJson(result.text, `scene batch ${start}-${end}`);
-    if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== end - start + 1) {
-      throw new Error(`Scene batch ${start}-${end} was incomplete. Retry /produce to continue safely.`);
-    }
-    for (let i = 0; i < parsed.scenes.length; i += 1) {
-      const scene = parsed.scenes[i];
-      const expected = start + i;
-      if (Number(scene.scene) !== expected || !scene.image_prompt) {
-        throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce.`);
-      }
-      scenes.push({ ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
-    }
-    project.production = { ...(project.production || {}), character_bible: characterBible, scenes, scene_count: scenes.length, status: "generating" };
+  const persistProgress = async () => {
+    project.production = {
+      ...(project.production || {}),
+      character_bible: characterBible,
+      scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
+      scene_count: scenesByNumber.size,
+      status: "generating"
+    };
     project.status = "production_pack_generating";
     project.updated_at = new Date().toISOString();
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
+  };
+
+  if (!characterBible) {
+    await onProgress("Creating the character bible and visual style lock...");
+    const bibleResult = await generateWithFallback(env,
+      `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
+TOPIC: ${topic}
+APPROVED SCRIPT:
+${script}
+
+Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"...","characters":[{"id":"CHAR_01","name":"...","age_range":"...","role":"...","face_and_hair":"...","body_and_posture":"...","fixed_costume":"...","distinctive_details":"...","personality_and_expression":"..."}],"locations":[{"id":"LOC_01","name":"...","fixed_visual_details":"..."}]}. Include every recurring or visually important character. Be concise but specific. Do not invent characters. Cinematic 2D illustrated style. No markdown.`,
+      { maxOutputTokens: 1500 }
+    );
+    characterBible = parseJson(bibleResult.text, "character bible");
+    if (!Array.isArray(characterBible.characters) || !characterBible.characters.length || !characterBible.visual_style) {
+      throw new Error("Character bible is incomplete; no production pack was saved.");
+    }
+    await persistProgress();
   }
-  project.production = { character_bible: characterBible, scenes, scene_count: scenes.length, status: "ready" };
+
+  const batchSize = 4;
+  let next = 1;
+  while (next <= 70) {
+    if (scenesByNumber.has(next)) { next += 1; continue; }
+    const batchStart = next;
+    let batchEnd = Math.min(70, batchStart + batchSize - 1);
+    while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
+    await onProgress(`Writing scene prompts ${batchStart}-${batchEnd} of 70...`);
+    const result = await generateWithFallback(env,
+      `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
+TOPIC: ${topic}
+APPROVED NARRATION (use as story source; do not rewrite):
+${script}
+
+LOCKED CHARACTER BIBLE:
+${JSON.stringify(characterBible)}
+
+Return ONLY compact valid JSON: {"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include shot framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}. Include exactly ${batchEnd - batchStart + 1} scenes, numbered ${batchStart} to ${batchEnd}. Maintain story order and character continuity. Each prompt must stand alone. Keep each prompt concise (about 45-70 words). No markdown.`,
+      { maxOutputTokens: 1800 }
+    );
+    const parsed = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
+    if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== batchEnd - batchStart + 1) {
+      throw new Error(`Scene batch ${batchStart}-${batchEnd} was incomplete. Retry /produce to continue from saved progress.`);
+    }
+    for (let i = 0; i < parsed.scenes.length; i += 1) {
+      const scene = parsed.scenes[i];
+      const expected = batchStart + i;
+      if (Number(scene.scene) !== expected || !scene.image_prompt) {
+        throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce to continue from saved progress.`);
+      }
+      scenesByNumber.set(expected, { ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
+    }
+    await persistProgress();
+    next = batchEnd + 1;
+  }
+  project.production = {
+    character_bible: characterBible,
+    scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
+    scene_count: scenesByNumber.size,
+    status: "ready"
+  };
   project.status = "production_pack_ready";
   return project;
 }
