@@ -167,6 +167,7 @@ def _clear_account_permission_state(session) -> None:
         "permission_store_error",
         "permission_storage_notice",
         "youtube_oauth_token",
+        "instagram_oauth_token",
         "youtube_oauth_consent_url",
         "youtube_oauth_setup_needed",
         "google_drive_token",
