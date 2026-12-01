@@ -21,6 +21,7 @@ from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
 from services.instagram import publish_reel
+from services.social_accounts import verify_youtube_channel_url, verify_instagram_profile_url
 from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice, complete_permission_onboarding
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
@@ -951,6 +952,79 @@ if _app_page == "⚙️ Settings":
 INSTAGRAM_ACCESS_TOKEN = "your-meta-access-token"
 INSTAGRAM_GRAPH_API_VERSION = "v25.0" """, language="toml")
         st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
+
+        st.markdown("### 🔗 Social Account Link & Verify")
+        st.write(
+            "Paste your public profile links. UNTRACED checks the YouTube channel through the YouTube Data API "
+            "and checks Instagram against your connected Meta professional account when credentials are configured. "
+            "A valid public URL alone does not grant publishing permission."
+        )
+        youtube_profile_url = st.text_input(
+            "YouTube channel URL",
+            value=st.session_state.get("social_youtube_profile_url", "https://youtube.com/@pratikuntraced"),
+            placeholder="https://youtube.com/@yourhandle",
+            key="social_youtube_profile_url_input",
+        )
+        if st.button("🔎 Verify YouTube channel", key="social_verify_youtube"):
+            try:
+                with st.spinner("Looking up the public YouTube channel..."):
+                    result = verify_youtube_channel_url(youtube_profile_url, st.secrets)
+                st.session_state["social_youtube_verified"] = result
+                st.success(
+                    f"Channel verified: {result['title']} · {result['channel_id']}"
+                )
+            except Exception as error:
+                st.session_state.pop("social_youtube_verified", None)
+                st.error(f"YouTube verification failed: {error}")
+        if st.session_state.get("social_youtube_verified"):
+            verified = st.session_state["social_youtube_verified"]
+            st.caption(f"Verified public channel URL: {verified['canonical_url']}")
+
+        instagram_profile_url = st.text_input(
+            "Instagram profile URL",
+            value=st.session_state.get("social_instagram_profile_url", "https://instagram.com/pratik.untraced/"),
+            placeholder="https://instagram.com/yourhandle/",
+            key="social_instagram_profile_url_input",
+        )
+        if st.button("🔎 Verify Instagram profile", key="social_verify_instagram"):
+            try:
+                with st.spinner("Checking the Instagram profile against Meta..."):
+                    result = verify_instagram_profile_url(instagram_profile_url, st.secrets)
+                st.session_state["social_instagram_verified"] = result
+                if result["verified"]:
+                    st.success(
+                        f"Instagram account verified: @{result['username']} · {result['account_type']}"
+                    )
+                else:
+                    st.warning(
+                        f"URL format is valid for @{result['username']}, but Meta account verification "
+                        "is pending. Add the professional account ID and access token in private Secrets."
+                    )
+            except Exception as error:
+                st.session_state.pop("social_instagram_verified", None)
+                st.error(f"Instagram verification failed: {error}")
+        if st.session_state.get("social_instagram_verified"):
+            ig_result = st.session_state["social_instagram_verified"]
+            st.caption(
+                "Meta-verified Instagram profile." if ig_result["verified"]
+                else "URL format checked only — account ownership/profile match not yet verified."
+            )
+
+        if st.session_state.get("youtube_oauth_token"):
+            st.success("YouTube OAuth permission is active in this app session.")
+        elif oauth_configured(_youtube_config):
+            if st.button("🔐 Connect YouTube publishing", key="social_connect_youtube", type="primary"):
+                st.session_state["youtube_oauth_consent_url"] = authorization_url(
+                    _youtube_config, st.session_state
+                )
+            if st.session_state.get("youtube_oauth_consent_url"):
+                st.link_button(
+                    "Continue with Google permission",
+                    st.session_state["youtube_oauth_consent_url"],
+                    use_container_width=True,
+                )
+        else:
+            st.info("YouTube channel URL can be verified publicly; publishing still needs Google OAuth setup.")
 
         st.markdown("### Gemini API setup")
         st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub. Google Drive uses the existing Web OAuth client unless a separate Drive client is configured.")
