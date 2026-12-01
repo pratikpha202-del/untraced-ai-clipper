@@ -7,6 +7,7 @@ them. Never treat the master sign-in as a universal Google API grant.
 from __future__ import annotations
 
 import os
+import hashlib
 
 
 def _setting(name: str, default: str = "") -> str:
@@ -120,6 +121,85 @@ def integration_status() -> list[dict[str, str]]:
     ]
 
 
+
+
+PERMISSION_KEYS = (
+    "permission_youtube_publishing",
+    "permission_gemini_ai",
+    "permission_cloud_storage_r2",
+    "permission_google_flow",
+)
+
+
+def _permission_object_key(email: str) -> str:
+    digest = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest()
+    return f"users/{digest}/settings/permissions.json"
+
+
+def load_permission_choices(session) -> bool:
+    """Load the signed-in user's durable permission choices from private R2 once."""
+    if session.get("permission_choices_loaded"):
+        return bool(session.get("permission_choices_persistent", False))
+    session["permission_choices_loaded"] = True
+    email = ""
+    try:
+        import streamlit as st
+        email = str(getattr(st.user, "email", "") or "").strip()
+    except Exception:
+        pass
+    if not email:
+        session["permission_choices_persistent"] = False
+        return False
+    try:
+        from services.storage import get_json, storage_configured
+        if not storage_configured():
+            session["permission_choices_persistent"] = False
+            return False
+        saved = get_json(_permission_object_key(email)) or {}
+        for key in PERMISSION_KEYS:
+            value = saved.get(key)
+            if value in {"allowed", "denied", "pending"}:
+                session[key] = value
+        session["permission_choices_persistent"] = True
+        return True
+    except Exception as exc:
+        session["permission_choices_persistent"] = False
+        session["permission_store_error"] = f"{type(exc).__name__}: {exc}"
+        return False
+
+
+def save_permission_choice(session, state_key: str, choice: str) -> bool:
+    """Save one permission choice to R2; return False when durable storage is unavailable."""
+    if state_key not in PERMISSION_KEYS or choice not in {"allowed", "denied", "pending"}:
+        raise ValueError("Invalid permission choice.")
+    session[state_key] = choice
+    email = ""
+    try:
+        import streamlit as st
+        email = str(getattr(st.user, "email", "") or "").strip()
+    except Exception:
+        pass
+    if not email:
+        session["permission_choices_persistent"] = False
+        return False
+    try:
+        from services.storage import get_json, put_json, storage_configured
+        if not storage_configured():
+            session["permission_choices_persistent"] = False
+            return False
+        key = _permission_object_key(email)
+        saved = get_json(key) or {}
+        saved[state_key] = choice
+        put_json(key, saved)
+        session["permission_choices_persistent"] = True
+        session.pop("permission_store_error", None)
+        return True
+    except Exception as exc:
+        session["permission_choices_persistent"] = False
+        session["permission_store_error"] = f"{type(exc).__name__}: {exc}"
+        return False
+
+
 def render_account_center() -> bool:
     """Render a centered first-login screen; reveal the workspace only after sign-in."""
     import streamlit as st
@@ -130,6 +210,7 @@ def render_account_center() -> bool:
     require_login = _setting("UNTRACED_REQUIRE_LOGIN", "true").strip().lower() in {"1", "true", "yes"}
 
     if logged_in:
+        load_permission_choices(st.session_state)
         # Show the permissions onboarding once after the user's first successful sign-in.
         # The user can reopen it any time from Settings → Permissions.
         if not st.session_state.get("permission_onboarding_complete", False):
