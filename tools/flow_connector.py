@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -34,6 +35,63 @@ def read_manifest(path: Path) -> dict:
     return data
 
 
+
+def _character_description(character: dict) -> str:
+    fields = ("name", "age_range", "role", "face_and_hair", "body_and_posture",
+              "fixed_costume", "distinctive_details", "personality_and_expression")
+    return ". ".join(
+        f"{label.replace('_', ' ')}: {str(character.get(label, '')).strip()}"
+        for label in fields if str(character.get(label, "")).strip()
+    )
+
+
+def _flow_character_name(project_id: str, character: dict) -> str:
+    raw = str(character.get("id") or character.get("name") or "character")
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("_")[:28] or "character"
+    project = re.sub(r"[^A-Za-z0-9_-]+", "_", project_id).strip("_")[-20:]
+    return f"ut_{project}_{safe}"[:64]
+
+
+def _scene_flow_characters(scene: dict, character_map: dict) -> list[str]:
+    references = scene.get("characters") or []
+    names = []
+    for reference in references:
+        key = str(reference.get("id") or reference.get("name") or "") if isinstance(reference, dict) else str(reference)
+        if key in character_map:
+            names.append(character_map[key])
+    return list(dict.fromkeys(names))
+
+
+def _ensure_flow_characters(data: dict, profile: str, gflow_command: str, run: Callable) -> dict:
+    """Create each bible character once in the matching Flow project."""
+    bible = data.get("character_bible") or data.get("production", {}).get("character_bible") or {}
+    characters = bible.get("characters") or []
+    if not characters:
+        return {}
+    project_id = str(data["project_id"])
+    saved = data.setdefault("flow_characters", {})
+    mapping = {}
+    for character in characters:
+        if not isinstance(character, dict):
+            continue
+        character_id = str(character.get("id") or character.get("name") or "").strip()
+        description = _character_description(character)
+        if not character_id or not description:
+            raise ValueError("Each Flow character needs an id/name and a detailed character description.")
+        flow_name = str(saved.get(character_id) or _flow_character_name(project_id, character))
+        if not saved.get(character_id):
+            command = [gflow_command, "character", "create", "--name", flow_name,
+                       "--prompt", description, "--project", project_id,
+                       "--profile", profile, "--headed"]
+            completed = run(command, check=False, capture_output=True, text=True)
+            if completed.returncode != 0:
+                detail = (completed.stderr or completed.stdout or "Flow character creation failed").strip()
+                raise RuntimeError(f"Could not create Flow reference for {character_id}: {detail[-1000:]}")
+            saved[character_id] = flow_name
+        mapping[character_id] = flow_name
+    return mapping
+
+
 def _image_files(folder: Path) -> list[Path]:
     return sorted(
         (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_SUFFIXES),
@@ -48,6 +106,8 @@ def run_scene(
     profile: str,
     gflow_command: str = "gflow",
     run: Callable = subprocess.run,
+    flow_characters: list[str] | None = None,
+    flow_project: str | None = None,
 ) -> tuple[Path, str]:
     """Generate one image in Flow, copy it to the canonical project filename, upload it."""
     scene_number = int(scene["scene"])
@@ -80,6 +140,10 @@ def run_scene(
             "--timeout", "900",
             "--headed",
         ]
+        if flow_project:
+            command.extend(["--project", flow_project])
+        if flow_characters:
+            command.extend(["--character", *flow_characters])
         completed = run(command, check=False, capture_output=True, text=True)
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "gflow command failed").strip()
@@ -140,10 +204,18 @@ def process_manifest(
         )
 
     failures = []
+    try:
+        character_map = _ensure_flow_characters(data, profile, gflow_command, subprocess.run)
+        manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as exc:
+        raise RuntimeError(f"Flow character setup failed before image generation: {exc}") from exc
+
     for scene in pending:
         try:
             local_path, object_key = run_scene(
-                scene, data["project_id"], image_root, profile, gflow_command
+                scene, data["project_id"], image_root, profile, gflow_command,
+                flow_characters=_scene_flow_characters(scene, character_map),
+                flow_project=data["project_id"],
             )
             scene["status"] = "uploaded"
             scene["image_key"] = object_key
