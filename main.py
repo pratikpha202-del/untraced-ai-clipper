@@ -18,6 +18,7 @@ from services.shorts import create_vertical_shorts
 from services.jobs import enqueue_topic_job, get_job_status
 from services.storage import download_file, storage_configured
 from services.metadata import generate_metadata
+from services.highlights import select_highlight_starts
 
 
 st.set_page_config(
@@ -495,7 +496,7 @@ with studio_tab:
                                        file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
                                        key="studio_download_video")
 
-                st.markdown("### 7. Create Shorts / Instagram Reels")
+                st.markdown("### 7. Create AI-selected Shorts / Instagram Reels")
                 shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
                                             key="studio_shorts_count")
                 shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
@@ -503,13 +504,18 @@ with studio_tab:
                 if st.button("📱 Generate Shorts & Reels", key="studio_generate_shorts"):
                     try:
                         shorts_dir = os.path.join(project_folder, "exports", "vertical")
-                        with st.spinner("Cutting vertical clips from the finished video..."):
+                        with st.spinner("Transcribing the video and selecting strong moments..."):
+                            highlight_starts = select_highlight_starts(
+                                video_path, count=shorts_count, clip_seconds=shorts_length
+                            )
+                        with st.spinner("Rendering vertical clips with subtitles..."):
                             paths = create_vertical_shorts(
                                 video_path,
                                 shorts_dir,
                                 count=shorts_count,
                                 clip_seconds=shorts_length,
                                 subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
+                                start_times=highlight_starts,
                             )
                         st.session_state["studio_short_paths"] = paths
                         st.success(f"Created {len(paths)} vertical clips.")
