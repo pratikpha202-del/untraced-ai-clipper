@@ -1,0 +1,69 @@
+# UNTRACED Telegram Control — Cloudflare Free
+
+This is the webhook-based Telegram runtime for the existing UNTRACED Studio.
+It is intentionally separate from the Streamlit process and does not replace
+or delete the existing Python bot.
+
+## Free-plan architecture
+
+- Cloudflare Workers Free receives Telegram HTTPS webhooks.
+- Cloudflare Workflows runs script generation durably, including long Gemini API
+  network waits.
+- Cloudflare Workers KV stores project manifests, narration text, callback
+  references, and each user's latest-project pointer.
+- Gemini Developer API generates the narration.
+- Telegram receives the script and Approve / Regenerate / Reject controls.
+
+The current worker stores text and JSON only. It does not store generated
+images, audio, or rendered video. The existing Google Drive OAuth implementation
+is tied to the active Streamlit session and cannot safely be reused by a
+separate worker without a separate durable authorization design. R2 is not
+required for this Telegram script phase.
+
+## Required GitHub repository secrets
+
+The deployment workflow reads these repository Actions secrets:
+
+- `CLOUDFLARE_ACCOUNT_ID`
+- `CLOUDFLARE_API_TOKEN` — account-scoped token with Workers Scripts:Edit and
+  Workers KV Storage:Edit permissions
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_ALLOWED_USER_IDS`
+- `GOOGLE_API_KEY` — the same Google AI Studio key used by Streamlit
+
+The two Telegram secrets were already created for the first Python worker.
+Do not place any secret in source code or commit it.
+
+## Deploy
+
+1. Add the Cloudflare account ID, Cloudflare API token, and Google API key as
+   GitHub Actions secrets. Existing Telegram secrets are reused.
+2. Run the repository workflow **Deploy UNTRACED Telegram Bot (Cloudflare Free)**.
+3. The workflow creates/reuses the KV namespace, deploys the Worker and
+   Workflow, installs the three runtime secrets, and registers Telegram's
+   webhook automatically.
+4. Verify the public health endpoint `/health` and send `/start` to the bot.
+
+If workers.dev has not been enabled on the Cloudflare account, enable the free
+workers.dev subdomain once before running deployment.
+
+## Bot commands
+
+- `/start`, `/help`
+- `/story topic | English | 8`
+- `/script topic | Marathi | 10`
+- Plain text topic messages
+- `/status`
+- Inline Approve / Regenerate / Reject
+
+The current production stage generates and stores the script and 70-scene
+project manifest. Approval records state; narration, Google Flow image
+generation, rendering, Shorts, and publishing are not yet triggered by this
+first Telegram worker milestone.
+
+## Local checks
+
+```sh
+cd cloudflare
+npm test
+```
