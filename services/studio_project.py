@@ -12,7 +12,7 @@ def slugify(value: str) -> str:
     return value[:60] or "untitled-project"
 
 
-def create_project(topic: str, root: str = "projects", scene_count: int = 12) -> dict:
+def create_project(topic: str, root: str = "projects", scene_count: int = 70) -> dict:
     """Create a non-destructive project folder and a Flow image prompt manifest."""
     topic = topic.strip()
     if not topic:
