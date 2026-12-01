@@ -121,7 +121,7 @@ def generate_narration(
     destination = Path(output_path)
     destination.parent.mkdir(parents=True, exist_ok=True)
     chunks = split_text(text)
-    client = genai.Client(api_key=api_key)
+    client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
     generated: list[Path] = []
 
     try:
