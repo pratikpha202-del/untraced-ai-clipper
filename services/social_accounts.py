@@ -59,15 +59,16 @@ def verify_youtube_channel_url(url: str, secrets_obj) -> dict:
     }
 
 
-def verify_instagram_profile_url(url: str, secrets_obj) -> dict:
-    """Validate an Instagram profile URL and, when configured, match it to Meta's IG user."""
+def verify_instagram_profile_url(url: str, secrets_obj, *, user_id: str | None = None,
+                                 access_token: str | None = None) -> dict:
+    """Validate an Instagram profile URL and, when connected, match it to Meta's IG user."""
     path = _https_url(url, {"instagram.com", "www.instagram.com"})
     match = re.fullmatch(r"/([A-Za-z0-9._]{1,30})", path)
     if not match or match.group(1).lower() in {"p", "reel", "reels", "stories", "explore", "accounts"}:
         raise ValueError("Use a profile URL like https://instagram.com/yourhandle/")
     username = match.group(1).lstrip("@")
-    user_id = _secret(secrets_obj, "INSTAGRAM_USER_ID")
-    token = _secret(secrets_obj, "INSTAGRAM_ACCESS_TOKEN")
+    user_id = str(user_id or _secret(secrets_obj, "INSTAGRAM_USER_ID")).strip()
+    token = str(access_token or _secret(secrets_obj, "INSTAGRAM_ACCESS_TOKEN")).strip()
     if not user_id or not token:
         return {"verified": False, "username": username, "account_type": "unknown"}
     version = _secret(secrets_obj, "INSTAGRAM_GRAPH_API_VERSION") or "v25.0"
