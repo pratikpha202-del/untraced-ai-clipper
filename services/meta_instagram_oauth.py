@@ -160,10 +160,18 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
                     persisted = persisted and pages_persisted
                 else:
                     session["facebook_pages"] = []
+                    from services.oauth_token_store import delete_oauth_token
+                    delete_oauth_token("facebook_pages")
                     page_notice = " No Facebook Page with publishing access was returned. Check Page role and Meta permissions."
             else:
+                session["facebook_pages"] = []
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("facebook_pages")
                 page_notice = " Facebook Page publishing still needs Meta Page permissions (pages_show_list, pages_read_engagement, pages_manage_posts)."
         except requests.RequestException:
+            session["facebook_pages"] = []
+            from services.oauth_token_store import delete_oauth_token
+            delete_oauth_token("facebook_pages")
             page_notice = " Facebook Page lookup could not be completed; reconnect after checking Meta Page permissions."
 
         if persisted:
