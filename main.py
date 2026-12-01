@@ -966,7 +966,8 @@ if _app_page == "🏠 Studio":
                     _fb_pages = _fb_saved.get("pages", []) if isinstance(_fb_saved, dict) else _fb_saved
                     facebook_page = None
                     if _fb_pages:
-                        facebook_page = st.selectbox("Facebook Page", _fb_pages, format_func=lambda page: page.get("name", "Facebook Page"), key="studio_facebook_page")
+                        facebook_page_index = st.selectbox("Facebook Page", list(range(len(_fb_pages))), format_func=lambda index: _fb_pages[index].get("name", "Facebook Page"), key="studio_facebook_page")
+                        facebook_page = _fb_pages[facebook_page_index]
                     else:
                         st.info("Facebook publishing needs a connected Page. Meta Login must grant pages_show_list, pages_read_engagement and pages_manage_posts; reconnect Instagram after enabling these permissions.")
                     _yt_ready = bool(st.session_state.get("youtube_oauth_token"))
