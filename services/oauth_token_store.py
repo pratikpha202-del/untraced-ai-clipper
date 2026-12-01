@@ -80,3 +80,14 @@ def restore_oauth_tokens(session: dict) -> dict[str, bool]:
             else: restored[service] = False
         except Exception: restored[service] = False
     return restored
+
+def delete_oauth_token(service: str, *, email: str | None = None) -> bool:
+    """Delete a user's encrypted token record when they explicitly disconnect."""
+    address = (email or _email()).strip().lower()
+    if not address:
+        return False
+    from services.storage import delete_object, storage_configured
+    if not storage_configured():
+        return False
+    delete_object(_object_key(service, address))
+    return True
