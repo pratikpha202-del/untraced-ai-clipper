@@ -54,15 +54,15 @@ export function splitMessage(text, maxLength = 3500) {
   if (rest) chunks.push(rest);
   return chunks;
 }
-export function buildScriptPrompt(topic, language, minutes) {
-  const words = minutes * 135;
-  return `Write a complete, original YouTube narration script about: ${topic}
-Language: ${language}. Style: engaging documentary.
-Target duration: ${durationLabel} minutes, approximately ${words} spoken words.
+export function buildScriptPrompt(topic, language, minutes, durationLabel = String(minutes)) {
+  const words = Math.round(minutes * 135);
+  return \`Write a complete, original YouTube narration script about: \${topic}
+Language: \${language}. Style: engaging documentary.
+Target duration: \${durationLabel} minutes, approximately \${words} spoken words.
 Output ONLY the narration, with a compelling opening hook, clear story progression,
 natural transitions, useful factual context, and a satisfying ending with a subtle
 subscribe call-to-action. Do not include camera directions, markdown tables,
 timestamps, unsupported statistics, invented quotations, or claims presented as
 facts without qualification. Keep it natural to speak aloud. Use paragraph breaks
-between scenes. Avoid repetitive filler. Aim for the requested length.`;
+between scenes. Avoid repetitive filler. Aim for the requested length.\`;
 }
