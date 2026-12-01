@@ -128,7 +128,7 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/usage" || command === "/admin") {
-    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\\d+$/.test(v)));
+    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
     if (!admins.has(userId)) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
     return;
