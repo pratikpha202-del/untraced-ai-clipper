@@ -1113,12 +1113,13 @@ if _app_page == "🏠 Studio":
                                 if st.button(
                                     f"🚀 Publish clip {clip_index}",
                                     key=f"studio_crosspost_publish_{clip_index}",
-                                    disabled=not (send_youtube or send_instagram) or not storage_configured(),
+                                    disabled=not (send_youtube or send_instagram) or (send_instagram and not storage_configured()),
                                 ):
                                     temporary_key = None
                                     try:
-                                        with st.spinner("Uploading the clip securely for the selected platforms..."):
-                                            temporary_url, temporary_key = upload_social_media(clip_path)
+                                        if send_instagram:
+                                            with st.spinner("Uploading the clip securely for Instagram..."):
+                                                temporary_url, temporary_key = upload_social_media(clip_path)
                                         if send_youtube:
                                             with st.spinner("Uploading to your connected YouTube channel..."):
                                                 yt_result = publish_video(
