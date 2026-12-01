@@ -1,6 +1,6 @@
 import unittest
 
-from services.highlights import _overlaps_excluded
+from services.highlights import _overlaps_excluded, _fallback_starts
 
 
 class HighlightExclusionTests(unittest.TestCase):
@@ -13,6 +13,12 @@ class HighlightExclusionTests(unittest.TestCase):
 
     def test_no_exclusions(self):
         self.assertFalse(_overlaps_excluded(0, 30, None))
+
+    def test_fallback_respects_excluded_ranges(self):
+        starts = _fallback_starts(180, 3, 25, [(0, 50), (80, 110)])
+        self.assertEqual(len(starts), 3)
+        for start in starts:
+            self.assertFalse(_overlaps_excluded(start, 25, [(0, 50), (80, 110)]))
 
 
 if __name__ == "__main__":
