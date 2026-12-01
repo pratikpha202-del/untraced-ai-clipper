@@ -173,7 +173,7 @@ def publish_video(
     token = _access_token(session, config)
     metadata = {
         "snippet": {"title": clean_title, "description": description.strip()[:5000]},
-        "status": {"privacyStatus": privacy_status, "selfDeclaredMadeForKids": False},
+        "status": {"privacyStatus": privacy_status},
     }
     start = requests.post(
         UPLOAD_URL,
