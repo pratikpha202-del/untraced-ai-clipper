@@ -64,11 +64,11 @@ def select_highlight_starts(video_path: str, count: int = 2,
         return [max_start * i / max(1, count - 1) for i in range(count)]
 
     # Candidate windows begin near spoken segments, not arbitrary file offsets.
-    step = max(8, clip_seconds // 4)
+    candidate_stride = max(1, len(transcript) // 40)
     candidate_starts = sorted({
         round(max(0.0, min(duration - clip_seconds, item["start"] - 3.0)), 2)
         for index, item in enumerate(transcript)
-        if index % max(1, step // 4) == 0
+        if index % candidate_stride == 0
     })
     candidates = []
     hook_words = {
