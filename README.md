@@ -45,7 +45,23 @@ Never commit real secrets. See [background worker deployment](docs/BACKGROUND_WO
 
 ## Google Flow image workflow
 
-This project intentionally uses Google Flow for images. The app creates prompts and accepts Flow-exported images; it does not claim to automate the Flow website or use an undocumented Flow API.
+The repository includes a **local desktop connector** (`tools/flow_connector.py`) that drives the user's own signed-in Google Chrome through the unofficial `@swissmarley/gflow-cli` project. It is not a Google API and does not bypass login, CAPTCHA, quotas, or account restrictions.
+
+Requirements: Node.js 20+, desktop Google Chrome, a Google account with Flow access, and configured R2 credentials on the desktop. Install and authenticate once:
+
+```bash
+npm install -g @swissmarley/gflow-cli
+gflow auth login
+gflow doctor
+```
+
+Keep the local Chrome profile available. Download the Studio project's `project.json`, then run:
+
+```bash
+python tools/flow_connector.py /path/to/project.json --profile default
+```
+
+The connector checks `gflow doctor` before generating, processes pending scenes, downloads generated images, uploads them to the project's R2 folder, and uploads a completion manifest. Streamlit Cloud cannot control the user's local Chrome session; run this connector on a desktop computer. iPhone Chrome alone cannot host local Node/Chrome automation.
 
 ## YouTube HTTP 403
 
@@ -53,7 +69,7 @@ The downloader now tries the `web_safari` client first and can use the BGUTIL pr
 
 ## Important limitations
 
-- Google Flow images still require manual export/import.
+- Google Flow automation requires the local desktop connector and a signed-in Chrome profile; it is not executed inside the Streamlit Cloud process.
 - Vertical clips are transcript-guided draft highlights, not guaranteed viral selections or subject-tracked crops; framing currently uses a centered 9:16 crop.
 - Streamlit Cloud local files are ephemeral. Use Redis + R2 and a separate worker for durable long-running script, voice, render and Shorts jobs.
 - Live Gemini API generation, a full media render, and an actual YouTube download from the deployed Streamlit runtime require the user's configured API key, Flow assets, and deployment environment; CI does not test those external services.
