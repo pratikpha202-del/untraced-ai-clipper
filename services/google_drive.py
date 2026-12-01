@@ -18,6 +18,8 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_ROOT = "https://www.googleapis.com/drive/v3"
 UPLOAD_URL = "https://www.googleapis.com/upload/drive/v3/files"
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.file"
+IDENTITY_SCOPES = "openid email"
+USERINFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 
 
@@ -55,7 +57,7 @@ def authorization_url(config: dict[str, str], session: dict) -> str:
         "client_id": config["client_id"],
         "redirect_uri": config["redirect_uri"],
         "response_type": "code",
-        "scope": DRIVE_SCOPE,
+        "scope": IDENTITY_SCOPES + " " + DRIVE_SCOPE,
         "access_type": "offline",
         "prompt": "consent",
         "include_granted_scopes": "false",
@@ -89,13 +91,27 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         response.raise_for_status()
         payload = response.json()
         granted = set(str(payload.get("scope", "")).split())
-        if DRIVE_SCOPE not in granted or not payload.get("access_token"):
-            return "Google did not grant the required Drive file permission."
+        if DRIVE_SCOPE not in granted or not payload.get("access_token") or not payload.get("id_token"):
+            return "Google did not grant the required Drive file and identity permissions."
+        identity_response = _requests().get(
+            USERINFO_URL, params={"id_token": payload["id_token"]}, timeout=20
+        )
+        identity_response.raise_for_status()
+        identity = identity_response.json()
+        drive_email = str(identity.get("email", "")).strip().lower()
+        try:
+            import streamlit as st
+            master_email = str(getattr(st.user, "email", "") or "").strip().lower()
+        except Exception:
+            master_email = ""
+        if not identity.get("email_verified") or not master_email or drive_email != master_email:
+            return "The Google Drive account must match the Gmail account currently signed in to UNTRACED."
         session["google_drive_token"] = {
             "access_token": payload["access_token"],
             "refresh_token": payload.get("refresh_token"),
             "expires_at": time.time() + int(payload.get("expires_in", 3600)),
             "scope": DRIVE_SCOPE,
+            "account_email": drive_email,
         }
         session.pop("google_drive_folder_id", None)
         return "Google Drive connected for this account and active session."
@@ -104,7 +120,14 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
 
 
 def connected(session: dict) -> bool:
-    return bool(session.get("google_drive_token", {}).get("access_token"))
+    token = session.get("google_drive_token", {})
+    try:
+        import streamlit as st
+        master_email = str(getattr(st.user, "email", "") or "").strip().lower()
+    except Exception:
+        master_email = ""
+    return bool(token.get("access_token") and master_email and
+                token.get("account_email") == master_email)
 
 
 def disconnect(session: dict) -> None:
