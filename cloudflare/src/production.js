@@ -1,6 +1,6 @@
 import { generateWithFallback } from "./ai.js";
 
-function parseJson(text, label) {
+export function parseJson(text, label) {
   const value = String(text || "").trim().replace(/^\uFEFF/, "");
   const fenced = value.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   const candidate = fenced ? fenced[1] : value;
@@ -60,7 +60,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
   return project;
 }
 
-function splitForSpeech(text, maxChars = 2200) {
+export function splitForSpeech(text, maxChars = 2200) {
   const sentences = String(text).replace(/\r/g, "").split(/(?<=[.!?।])\s+/);
   const chunks = [];
   let current = "";
@@ -79,7 +79,7 @@ function splitForSpeech(text, maxChars = 2200) {
   return chunks;
 }
 
-function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
+export function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 16) {
   const header = new ArrayBuffer(44);
   const view = new DataView(header);
   const write = (offset, value) => { for (let i = 0; i < value.length; i += 1) view.setUint8(offset + i, value.charCodeAt(i)); };
