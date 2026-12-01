@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, splitForSpeech } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech } from "../src/production.js";
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
@@ -33,4 +33,14 @@ test("wraps PCM narration bytes in a valid mono 16-bit WAV header", () => {
   assert.equal(new TextDecoder().decode(wav.slice(8, 12)), "WAVE");
   assert.equal(new DataView(wav.buffer).getUint32(24, true), 24000);
   assert.equal(new DataView(wav.buffer).getUint32(40, true), 4);
+});
+
+ 
+test("uses only the relevant narration excerpt for a scene batch", () => {
+  const script = Array.from({ length: 70 }, (_, i) => `Sentence ${i + 1}.`).join(" ");
+  const excerpt = scriptExcerptForScenes(script, 21, 22, 70);
+  assert.match(excerpt, /Sentence 20\./);
+  assert.match(excerpt, /Sentence 22\./);
+  assert.doesNotMatch(excerpt, /Sentence 1\./);
+  assert.doesNotMatch(excerpt, /Sentence 70\./);
 });
