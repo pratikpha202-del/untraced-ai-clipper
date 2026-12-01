@@ -14,7 +14,7 @@ from services.storage import upload_file
 
 
 def generate_script_and_voice(topic: str, language: str, target_minutes: int,
-                              voice: str, voice_style: str, job_id: str) -> dict:
+                              voice: str, voice_style: str, project_job_id: str) -> dict:
     """Generate script + voice in worker and persist artifacts to object storage."""
     with tempfile.TemporaryDirectory(prefix="untraced_job_") as temp:
         script_path = Path(temp) / "narration.txt"
@@ -26,11 +26,11 @@ def generate_script_and_voice(topic: str, language: str, target_minutes: int,
         generate_narration(
             script, str(audio_path), voice=voice, style=voice_style
         )
-        prefix = f"projects/{job_id}"
+        prefix = f"projects/{project_job_id}"
         script_key = upload_file(str(script_path), f"{prefix}/narration.txt")
         audio_key = upload_file(str(audio_path), f"{prefix}/narration.wav")
         return {
-            "job_id": job_id,
+            "job_id": project_job_id,
             "script_key": script_key,
             "audio_key": audio_key,
             "word_count": len(script.split()),
