@@ -15,6 +15,8 @@ from services.video_renderer import render_slideshow
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
+from services.jobs import enqueue_topic_job, get_job_status
+from services.storage import download_file, storage_configured
 
 
 st.set_page_config(
@@ -309,6 +311,7 @@ with studio_tab:
                             topic, language=script_language, target_minutes=target_minutes
                         )
                     st.session_state["studio_generated_script"] = generated_script
+                    st.session_state["studio_script_text"] = generated_script
                     script_file = os.path.join(project_folder, "scripts", "narration.txt")
                     with open(script_file, "w", encoding="utf-8") as output:
                         output.write(generated_script)
@@ -353,6 +356,42 @@ with studio_tab:
             value="Warm, clear documentary narrator. Natural pace, expressive but not exaggerated.",
             key="studio_voice_style",
         )
+
+        st.markdown("**Optional: run script + voice on a background worker**")
+        if st.button("⚙️ Queue background generation", key="studio_queue_job"):
+            try:
+                job_id = enqueue_topic_job(
+                    topic, script_language, target_minutes, voice, voice_style
+                )
+                st.session_state["studio_background_job_id"] = job_id
+                st.success(f"Background job queued: {job_id}")
+            except Exception as error:
+                st.error(f"Background queue unavailable: {error}")
+
+        background_job_id = st.session_state.get("studio_background_job_id")
+        if background_job_id:
+            if st.button("🔄 Check background job", key="studio_check_job"):
+                try:
+                    job_status = get_job_status(background_job_id)
+                    st.write("Job status:", str(job_status["status"]))
+                    if job_status["status"] == "finished" and job_status["result"]:
+                        result = job_status["result"]
+                        if not storage_configured():
+                            st.error("Job finished, but R2 credentials are not configured in this app.")
+                        else:
+                            script_path = os.path.join(project_folder, "scripts", "narration.txt")
+                            audio_path = os.path.join(project_folder, "audio", "narration.wav")
+                            download_file(result["script_key"], script_path)
+                            download_file(result["audio_key"], audio_path)
+                            script_value = open(script_path, encoding="utf-8").read()
+                            st.session_state["studio_generated_script"] = script_value
+                            st.session_state["studio_script_text"] = script_value
+                            st.session_state["studio_audio_path"] = audio_path
+                            st.success("Background script and voice downloaded from R2.")
+                    elif job_status["status"] == "failed":
+                        st.error(job_status["error"] or "Background job failed.")
+                except Exception as error:
+                    st.error(f"Could not read background job: {error}")
         if st.button("🎙️ Generate narration", key="studio_generate_voice"):
             if not script_text.strip():
                 st.warning("Generate or paste a script first.")
