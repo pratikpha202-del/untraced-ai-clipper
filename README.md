@@ -7,7 +7,7 @@ A Streamlit-based creator workflow for long-form YouTube videos and vertical Sho
 - Topic-based project creation and a 70-scene Google Flow prompt manifest.
 - Gemini 3.8 Flash script generation for 7–10 minute narration.
 - Gemini 3.8 Flash TTS narration with selectable voice and direction.
-- Google Flow image import (generate/export in Flow, then upload to the Studio).
+- Local Google Flow connector: generates images through the user's own Chrome session, downloads them, and uploads images plus a status manifest to R2. The Studio can sync the cloud assets for rendering.
 - FFmpeg long-form MP4 rendering in 16:9.
 - Optional royalty-free/licensed background music mix.
 - Whisper SRT subtitle generation; subtitles can be embedded as a selectable subtitle track.

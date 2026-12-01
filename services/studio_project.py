@@ -47,7 +47,7 @@ def create_project(topic: str, root: str = "projects", scene_count: int = 70) ->
         "created_at": datetime.now(timezone.utc).isoformat(),
         "status": "assets_pending",
         "fixed_providers": {
-            "images": "Google Flow (manual export/import hand-off)",
+            "images": "Google Flow via local connector (download + R2 upload)",
             "voice": "Google AI Studio / Gemini TTS API",
         },
         "scenes": scenes,
@@ -56,16 +56,21 @@ def create_project(topic: str, root: str = "projects", scene_count: int = 70) ->
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     (folder / "FLOW_IMPORT_GUIDE.md").write_text(
-        "# Google Flow image hand-off\n\n"
-        "1. Open Google Flow and create/open a project.\n"
-        "2. Generate each prompt from project.json as a 16:9 image.\n"
-        "3. Export each image as PNG.\n"
-        "4. Save files into flow_images using the exact scene filename "
-        "(scene_001.png, scene_002.png, ...).\n"
-        "5. Keep reference images/characters attached as Flow ingredients for "
-        "visual continuity.\n\n"
-        "This hand-off is intentional: this repository does not currently have "
-        "a documented public Google Flow image-generation API integration.\n",
+        "# UNTRACED Google Flow Connector\n\n"
+        "1. Download project.json to a desktop with Google Chrome, Node.js 20+, "
+        "and Python 3.11+.\n"
+        "2. Install the local connector: npm install -g @swissmarley/gflow-cli\n"
+        "3. Run gflow auth login, complete Google sign-in in the ordinary Chrome "
+        "window, then run gflow doctor.\n"
+        "4. Configure the existing R2 credentials as local environment variables "
+        "(never upload Google cookies or browser profiles).\n"
+        "5. From the UNTRACED repository root, run: "
+        "python tools/flow_connector.py /path/to/project.json --max-scenes 1\n"
+        "6. Verify the test image in R2, then run the command without --max-scenes "
+        "to process all remaining scenes.\n"
+        "7. Return to Studio and select Sync Flow images from cloud.\n\n"
+        "This is an unofficial community connector, not a Google-supported API. "
+        "It requires a desktop Chrome session and respects Flow's own quotas.\n",
         encoding="utf-8",
     )
     return manifest | {"folder": str(folder)}
