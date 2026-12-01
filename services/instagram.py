@@ -295,20 +295,25 @@ def publish_all_platforms(long_video_path: str, short_paths: list[str], title: s
                                 "message": "Configure private R2 storage to create a temporary signed video URL for Meta."})
             else:
                 object_key = f"publishing/tmp/{uuid.uuid4().hex}/{path.name}"
+                published_successfully = False
                 try:
-                    upload_file(str(path), object_key)
+                    upload_file(str(path), object_key, content_type="video/mp4")
                     video_url = create_presigned_download_url(object_key, expires_in=3600)
                     result = publish_reel(video_url, instagram_caption, ig_user_id=instagram["user_id"],
                                           access_token=instagram["access_token"], share_to_feed=True)
                     results.append({"platform": "Instagram", "item": label, "status": "published", "result": result})
+                    published_successfully = True
                 except Exception as exc:
                     results.append({"platform": "Instagram", "item": label, "status": "failed",
                                     "message": f"{type(exc).__name__}: {exc}"})
                 finally:
-                    try:
-                        delete_object(object_key)
-                    except Exception:
-                        pass
+                    # Keep the private object if Meta is still processing after a timeout;
+                    # its signed URL expires after one hour and can then be safely cleaned up.
+                    if published_successfully:
+                        try:
+                            delete_object(object_key)
+                        except Exception:
+                            pass
         else:
             results.append({"platform": "Instagram", "item": label, "status": "skipped",
                             "message": "Instagram is not connected."})
