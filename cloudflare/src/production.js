@@ -224,3 +224,37 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
   for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
   return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44 };
 }
+
+
+export function buildFlowManifest(project) {
+  const bible = project?.production?.character_bible;
+  const scenes = project?.production?.scenes;
+  if (!bible || !Array.isArray(bible.characters) || !bible.characters.length) {
+    throw new Error("The saved character bible is missing. Run /produce first.");
+  }
+  if (!Array.isArray(scenes) || !scenes.length) {
+    throw new Error("No saved scene prompts are available. Run /produce first.");
+  }
+  const mapped = scenes
+    .slice()
+    .sort((a, b) => Number(a.scene) - Number(b.scene))
+    .map((scene) => ({
+      scene: Number(scene.scene),
+      filename: `scene_${String(Number(scene.scene)).padStart(3, "0")}.png`,
+      prompt: [bible.visual_style, scene.image_prompt].filter(Boolean).join(". "),
+      negative_prompt: [bible.global_negative_prompt, scene.negative_prompt].filter(Boolean).join(", "),
+      characters: Array.isArray(scene.characters) ? scene.characters : [],
+      status: "pending",
+    }));
+  if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
+    throw new Error("A saved scene has an invalid number or empty image prompt.");
+  }
+  return {
+    project_id: project.project_id,
+    topic: project.topic,
+    created_at: new Date().toISOString(),
+    character_bible: bible,
+    scenes: mapped,
+    status: "assets_pending",
+  };
+}
