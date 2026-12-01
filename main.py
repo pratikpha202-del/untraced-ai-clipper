@@ -485,7 +485,11 @@ with studio_tab:
                         shorts_dir = os.path.join(project_folder, "exports", "vertical")
                         with st.spinner("Cutting vertical clips from the finished video..."):
                             paths = create_vertical_shorts(
-                                video_path, shorts_dir, count=shorts_count, clip_seconds=shorts_length
+                                video_path,
+                                shorts_dir,
+                                count=shorts_count,
+                                clip_seconds=shorts_length,
+                                subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
                             )
                         st.session_state["studio_short_paths"] = paths
                         st.success(f"Created {len(paths)} vertical clips.")
