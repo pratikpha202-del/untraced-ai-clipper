@@ -188,8 +188,10 @@ def upload_file(local_path: str, object_key: str, session: dict, config: dict[st
     with path.open("rb") as source:
         response = _request(
             session, config, "PATCH" if existing_id else "POST", url,
-            params=params, data={"metadata": __import__("json").dumps(metadata)},
-            files={"file": (path.name, source, "application/octet-stream")},
+            params=params, files={
+                "metadata": (None, __import__("json").dumps(metadata), "application/json; charset=UTF-8"),
+                "file": (path.name, source, "application/octet-stream"),
+            },
         )
     return str(response.json()["id"])
 
