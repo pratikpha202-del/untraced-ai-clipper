@@ -15,6 +15,7 @@ from services.video_renderer import render_slideshow
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
+from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
@@ -977,6 +978,8 @@ if _app_page == "🏠 Studio":
                                     start_times=highlight_starts,
                                 )
                             st.session_state["studio_short_paths"] = paths
+                            st.session_state["studio_short_starts"] = highlight_starts
+                            st.session_state["studio_shorts_length"] = shorts_length
                             if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
                                 project_id = os.path.basename(project_folder)
                                 saved_ids = []
@@ -999,6 +1002,68 @@ if _app_page == "🏠 Studio":
                                 st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
                                                    file_name=os.path.basename(clip_path), mime="video/mp4",
                                                    key=f"studio_download_short_{index}")
+
+                    st.markdown("### 8. Create separate Facebook suspense teasers")
+                    st.caption("These are separate clips, not copies of the YouTube Shorts / Instagram Reels. Each ends with a YouTube full-story CTA and the UNTRACED wordmark.")
+                    facebook_count = st.selectbox(
+                        "Facebook teaser count", [1, 2, 3, 5], index=2,
+                        key="studio_facebook_teaser_count",
+                    )
+                    facebook_length = st.selectbox(
+                        "Facebook teaser length", [20, 25, 30, 35, 40], index=1,
+                        key="studio_facebook_teaser_length",
+                    )
+                    if st.button("🎞️ Generate Facebook suspense teasers", key="studio_generate_facebook_teasers"):
+                        try:
+                            existing_starts = st.session_state.get("studio_short_starts", [])
+                            existing_length = int(st.session_state.get("studio_shorts_length", 40))
+                            excluded = [
+                                (float(start), float(start) + existing_length)
+                                for start in existing_starts
+                            ]
+                            with st.spinner("Finding suspense moments that are different from your Shorts/Reels..."):
+                                teaser_starts = select_highlight_starts(
+                                    video_path, count=facebook_count,
+                                    clip_seconds=facebook_length,
+                                    exclude_ranges=excluded,
+                                )
+                            teaser_dir = os.path.join(project_folder, "exports", "facebook")
+                            with st.spinner("Rendering separate Facebook teasers and YouTube CTA end cards..."):
+                                teaser_paths = create_facebook_teasers(
+                                    video_path, teaser_dir, count=facebook_count,
+                                    clip_seconds=facebook_length,
+                                    start_times=teaser_starts,
+                                )
+                            st.session_state["studio_facebook_teaser_paths"] = teaser_paths
+                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                                project_id = os.path.basename(project_folder)
+                                saved_ids = []
+                                for teaser_path in teaser_paths:
+                                    saved_ids.append(drive_upload_file(
+                                        teaser_path,
+                                        f"projects/{project_id}/exports/facebook/{os.path.basename(teaser_path)}",
+                                        st.session_state, _drive_config,
+                                    ))
+                                st.session_state["studio_drive_facebook_teaser_ids"] = saved_ids
+                                st.success(f"Saved {len(saved_ids)} Facebook teasers to Google Drive.")
+                            st.success(f"Created {len(teaser_paths)} separate Facebook suspense teasers.")
+                        except Exception as error:
+                            st.error(f"Facebook teaser generation failed: {error}")
+
+                    for index, teaser_path in enumerate(
+                        st.session_state.get("studio_facebook_teaser_paths", []), start=1
+                    ):
+                        if os.path.isfile(teaser_path):
+                            st.markdown(f"**Facebook suspense teaser {index}**")
+                            st.video(teaser_path)
+                            with open(teaser_path, "rb") as teaser_file:
+                                st.download_button(
+                                    f"⬇️ Download Facebook teaser {index}",
+                                    data=teaser_file.read(),
+                                    file_name=os.path.basename(teaser_path),
+                                    mime="video/mp4",
+                                    key=f"studio_download_facebook_teaser_{index}",
+                                )
 
                     with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
                         st.info(
