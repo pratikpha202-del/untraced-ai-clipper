@@ -827,11 +827,18 @@ with settings_tab:
             st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
     st.markdown("### Gemini and Cloud Storage setup")
     st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub.")
-    st.code('GOOGLE_API_KEY = "your-Google-AI-Studio-key"\nR2_ENDPOINT_URL = "https://<account-id>.r2.cloudflarestorage.com"\nR2_BUCKET = "your-private-bucket"\nR2_ACCESS_KEY_ID = "your-R2-access-key"\nR2_SECRET_ACCESS_KEY = "your-R2-secret-key"', language="toml")
+    st.code("""GOOGLE_API_KEY = "your-Google-AI-Studio-key"
+R2_ENDPOINT_URL = "https://<account-id>.r2.cloudflarestorage.com"
+R2_BUCKET = "your-private-bucket"
+R2_ACCESS_KEY_ID = "your-R2-access-key"
+R2_SECRET_ACCESS_KEY = "your-R2-secret-key" """, language="toml")
     st.markdown("[Open Google AI Studio API keys](https://aistudio.google.com/app/apikey) · [Open Cloudflare R2](https://dash.cloudflare.com/)")
     st.markdown("### Google Flow local connector")
     st.write("Flow automation runs on a computer with Node.js 20+ and desktop Google Chrome. It cannot run inside Streamlit Cloud or iPhone Chrome because it must control your own signed-in desktop Chrome session.")
-    st.code("npm install -g @swissmarley/gflow-cli\ngflow auth login\ngflow doctor\npython tools/flow_connector.py /path/to/project.json --profile default", language="bash")
+    st.code("""npm install -g @swissmarley/gflow-cli
+gflow auth login
+gflow doctor
+python tools/flow_connector.py /path/to/project.json --profile default""", language="bash")
     st.caption("After local Flow login, the connector generates each scene image and uploads it to R2. R2 credentials must also be available on that computer.")
 
     st.markdown("### Current connection readiness")
