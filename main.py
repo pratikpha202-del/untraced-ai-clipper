@@ -688,12 +688,12 @@ with settings_tab:
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
     st.markdown(
-        "1. Open Google Cloud Console → Google Auth Platform → Clients.\\n"
-        "2. Create Client → Web application.\\n"
-        "3. Add the origin and redirect URI shown above.\\n"
-        "4. Create the client and keep its Client ID and Client Secret private.\\n"
+        "1. Open Google Cloud Console → Google Auth Platform → Clients.\n"
+        "2. Create Client → Web application.\n"
+        "3. Add the origin and redirect URI shown above.\n"
+        "4. Create the client and keep its Client ID and Client Secret private.\n"
         "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
-        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\\n"
+        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\n"
         "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
     )
     st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
@@ -735,9 +735,9 @@ with settings_tab:
         st.warning("YouTube connection is not configured yet. Publishing stays disabled; all other Studio features remain available.")
         st.caption("Add the separate [youtube_oauth] values in private Streamlit Secrets. Never paste client secrets into chat or this page.")
         st.code(
-            '[youtube_oauth]\\n'
-            'client_id = "YOUR_YOUTUBE_OAUTH_CLIENT_ID"\\n'
-            'client_secret = "YOUR_YOUTUBE_OAUTH_CLIENT_SECRET"\\n'
+            '[youtube_oauth]\n'
+            'client_id = "YOUR_YOUTUBE_OAUTH_CLIENT_ID"\n'
+            'client_secret = "YOUR_YOUTUBE_OAUTH_CLIENT_SECRET"\n'
             'redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"',
             language="toml",
         )
