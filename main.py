@@ -20,7 +20,10 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.auth_center import render_account_center, integration_status, permission_policy\nfrom services.youtube_oauth import (\n    authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,\n)
+from services.auth_center import render_account_center, integration_status, permission_policy
+from services.youtube_oauth import (
+    authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
+)
 
 
 st.set_page_config(
