@@ -136,17 +136,50 @@ def _permission_object_key(email: str) -> str:
     return f"users/{digest}/settings/permissions.json"
 
 
-def load_permission_choices(session) -> bool:
-    """Load the signed-in user's durable permission choices from private R2 once."""
-    if session.get("permission_choices_loaded"):
-        return bool(session.get("permission_choices_persistent", False))
-    session["permission_choices_loaded"] = True
-    email = ""
+def _current_user_email() -> str:
+    """Return the authenticated account email without storing it in permission metadata."""
     try:
         import streamlit as st
-        email = str(getattr(st.user, "email", "") or "").strip()
+        return str(getattr(st.user, "email", "") or "").strip()
     except Exception:
-        pass
+        return ""
+
+
+def _clear_account_permission_state(session) -> None:
+    """Remove permission/onboarding state before loading a different signed-in account."""
+    for key in PERMISSION_KEYS:
+        session.pop(key, None)
+    for key in (
+        "permission_onboarding_complete",
+        "permission_onboarding_version",
+        "permission_step",
+        "permission_flow_finished",
+        "permission_store_error",
+        "permission_storage_notice",
+        "youtube_oauth_token",
+        "youtube_oauth_consent_url",
+        "youtube_oauth_setup_needed",
+    ):
+        session.pop(key, None)
+    session["show_permission_centre"] = True
+
+
+def load_permission_choices(session) -> bool:
+    """Load choices for the current signed-in account, never reusing another account's state."""
+    email = _current_user_email()
+    account_id = hashlib.sha256(email.strip().lower().encode("utf-8")).hexdigest() if email else ""
+
+    # Streamlit can preserve session_state across logout/login. Bind the cache to the
+    # authenticated email hash so a second Gmail account starts with a clean slate.
+    if session.get("permission_account_id") != account_id:
+        _clear_account_permission_state(session)
+        session["permission_account_id"] = account_id
+        session.pop("permission_choices_loaded", None)
+
+    if session.get("permission_choices_loaded"):
+        return bool(session.get("permission_choices_persistent", False))
+
+    session["permission_choices_loaded"] = True
     if not email:
         session["permission_choices_persistent"] = False
         return False
@@ -159,6 +192,7 @@ def load_permission_choices(session) -> bool:
         if saved.get("onboarding_complete") is True and saved.get("onboarding_version", 0) >= 2:
             session["permission_onboarding_complete"] = True
             session["permission_onboarding_version"] = 2
+            session["show_permission_centre"] = False
         for key in PERMISSION_KEYS:
             value = saved.get(key)
             if value in {"allowed", "denied", "pending"}:
