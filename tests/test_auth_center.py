@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from services.auth_center import integration_status
+from services.auth_center import integration_status, load_permission_choices
 
 
 class AuthCenterTests(unittest.TestCase):
@@ -14,6 +14,52 @@ class AuthCenterTests(unittest.TestCase):
         self.assertEqual(statuses["Google Flow"], "Browser session required")
         self.assertIn(statuses["YouTube publishing"], {"Needs OAuth client setup", "Ready to connect"})
 
+
+
+    def test_switching_gmail_clears_previous_account_permission_state(self):
+        import hashlib
+        session = {
+            "permission_choices_loaded": True,
+            "permission_account_id": "old-account-hash",
+            "permission_onboarding_complete": True,
+            "permission_onboarding_version": 2,
+            "permission_youtube_publishing": "allowed",
+            "permission_gemini_ai": "denied",
+            "youtube_oauth_token": {"access_token": "old-user-token"},
+        }
+        with patch("services.auth_center._current_user_email", return_value="new@example.com"), \
+             patch("services.storage.storage_configured", return_value=False):
+            persistent = load_permission_choices(session)
+
+        self.assertFalse(persistent)
+        self.assertNotIn("permission_onboarding_complete", session)
+        self.assertNotIn("permission_youtube_publishing", session)
+        self.assertNotIn("permission_gemini_ai", session)
+        self.assertNotIn("youtube_oauth_token", session)
+        self.assertTrue(session["show_permission_centre"])
+        self.assertEqual(
+            session["permission_account_id"],
+            hashlib.sha256(b"new@example.com").hexdigest(),
+        )
+
+    def test_same_gmail_reuses_loaded_permission_state_without_reprompting(self):
+        import hashlib
+        session = {
+            "permission_choices_loaded": True,
+            "permission_account_id": hashlib.sha256(b"user@example.com").hexdigest(),
+            "permission_choices_persistent": True,
+            "permission_onboarding_complete": True,
+            "permission_gemini_ai": "allowed",
+        }
+        with patch("services.auth_center._current_user_email", return_value="user@example.com"), \
+             patch("services.storage.get_json") as get_json, \
+             patch("services.storage.storage_configured", return_value=True):
+            persistent = load_permission_choices(session)
+
+        self.assertTrue(persistent)
+        self.assertTrue(session["permission_onboarding_complete"])
+        self.assertEqual(session["permission_gemini_ai"], "allowed")
+        get_json.assert_not_called()
 
     def test_permission_policy_is_least_privilege_and_has_fallbacks(self):
         from services.auth_center import permission_policy
