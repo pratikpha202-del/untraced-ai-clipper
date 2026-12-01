@@ -418,6 +418,10 @@ with studio_tab:
                             st.session_state["studio_generated_script"] = script_value
                             st.session_state["studio_script_text"] = script_value
                             st.session_state["studio_audio_path"] = audio_path
+                            project_id = os.path.basename(project_folder)
+                            st.session_state["studio_audio_key"] = upload_file(
+                                audio_path, f"projects/{project_id}/audio/narration.wav"
+                            )
                             st.success("Background script and voice downloaded from R2.")
                     elif job_status["status"] == "failed":
                         st.error(job_status["error"] or "Background job failed.")
