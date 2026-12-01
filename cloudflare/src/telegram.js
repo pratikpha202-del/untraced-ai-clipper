@@ -47,7 +47,7 @@ async function keyboard(env, projectId) {
 async function generateScript(env, topic, language, minutes) {
   const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes));
   const script = generated.text;
-  if (script.split(/\\s+/).filter(Boolean).length < 500) {
+  if (script.split(/\s+/).filter(Boolean).length < 500) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
     error.provider = generated.provider;
     error.usage = generated.usage;
