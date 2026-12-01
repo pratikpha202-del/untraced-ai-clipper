@@ -19,3 +19,22 @@ jobs:
         run: python -m compileall -q .
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+  cloudflare-worker-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Cloudflare worker tests
+        working-directory: cloudflare
+        run: node --test
+      - name: Check Cloudflare worker JavaScript syntax
+        run: |
+          node --check cloudflare/src/logic.js
+          node --check cloudflare/src/telegram.js
+          node --check cloudflare/src/index.js
+          node --check cloudflare/src/workflow.js
+          node --check cloudflare/scripts/prepare-config.mjs
+          node --check cloudflare/scripts/register-webhook.mjs
