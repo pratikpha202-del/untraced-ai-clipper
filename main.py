@@ -20,7 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.auth_center import render_account_center
+from services.auth_center import render_account_center, integration_status
 
 
 st.set_page_config(
@@ -73,10 +73,11 @@ print(
 )
 
 
-download_tab, reels_tab, studio_tab = st.tabs([
+download_tab, reels_tab, studio_tab, settings_tab = st.tabs([
     "⬇️ YouTube Video Download",
     "🎬 Reels Generator",
-    "✨ AI Content Studio"
+    "✨ AI Content Studio",
+    "⚙️ Settings"
 ])
 
 
@@ -628,3 +629,43 @@ with studio_tab:
 
 st.divider()
 st.caption("UNTRACED | AI CONTENT STUDIO")
+
+
+with settings_tab:
+    st.subheader("⚙️ UNTRACED Settings & Account")
+    st.caption("Secure setup checklist for Google sign-in. Secrets are never collected in this page.")
+
+    app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
+    redirect_uri = app_url + "/oauth2callback"
+    st.markdown("### Google OAuth setup")
+    st.info(
+        "Google OAuth Client creation must be completed in the owner's Google Cloud account. "
+        "This app cannot create credentials inside your account or read your private Cloud Console settings."
+    )
+    st.markdown("**Authorized redirect URI**")
+    st.code(redirect_uri, language="text")
+    st.markdown("**Authorized JavaScript origin**")
+    st.code(app_url, language="text")
+    st.markdown(
+        "1. Open Google Cloud Console → Google Auth Platform → Clients.\\n"
+        "2. Create Client → Web application.\\n"
+        "3. Add the origin and redirect URI shown above.\\n"
+        "4. Create the client and keep its Client ID and Client Secret private.\\n"
+        "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
+        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\\n"
+        "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
+    )
+    st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
+    st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
+    st.markdown("### Current connection readiness")
+    for item in integration_status():
+        status = item["status"]
+        if status in ("Signed in", "Configured"):
+            st.success(f"{item['service']}: {status}")
+        else:
+            st.warning(f"{item['service']}: {status}")
+        st.caption(item["detail"])
+    st.warning(
+        "For security, this page does not accept or store OAuth Client Secrets. "
+        "Add them only in Streamlit's private Secrets settings."
+    )
