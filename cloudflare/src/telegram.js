@@ -2,7 +2,6 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 const TELEGRAM_API = "https://api.telegram.org";
-const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 
 function allowedIds(env) {
   return new Set(String(env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
