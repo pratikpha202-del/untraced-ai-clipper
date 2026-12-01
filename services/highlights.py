@@ -31,9 +31,10 @@ def _overlaps_excluded(start: float, clip_seconds: int,
 
 
 def _fallback_starts(duration: float, count: int, clip_seconds: int,
-                     exclude_ranges: list[tuple[float, float]] | None = None) -> list[float]:
+                     exclude_ranges: list[tuple[float, float]] | None = None,
+                     existing_starts: list[float] | None = None) -> list[float]:
     max_start = max(0.0, duration - clip_seconds)
-    chosen: list[float] = []
+    chosen: list[float] = list(existing_starts or [])
     for index in range(101):
         start = max_start * index / 100
         if (not _overlaps_excluded(start, clip_seconds, exclude_ranges)
@@ -150,7 +151,7 @@ def select_highlight_starts(video_path: str, count: int = 2,
         if len(chosen) == count:
             break
     if len(chosen) < count:
-        for start in _fallback_starts(duration, count, clip_seconds, exclude_ranges):
+        for start in _fallback_starts(duration, count - len(chosen), clip_seconds, exclude_ranges, chosen):
             if all(abs(start - previous) >= clip_seconds * 0.75 for previous in chosen):
                 chosen.append(start)
             if len(chosen) == count:
