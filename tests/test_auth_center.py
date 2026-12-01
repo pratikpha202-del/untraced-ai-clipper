@@ -14,8 +14,6 @@ class AuthCenterTests(unittest.TestCase):
         self.assertEqual(statuses["Google Flow"], "Browser session required")
         self.assertIn(statuses["YouTube publishing"], {"Needs OAuth client setup", "Ready to connect"})
 
-
-
     def test_switching_gmail_clears_previous_account_permission_state(self):
         import hashlib
         session = {
@@ -90,7 +88,7 @@ class AuthCenterTests(unittest.TestCase):
         self.assertEqual(statuses["Google account"], "Not configured")
         self.assertEqual(statuses["Gemini API"], "Needs API key")
         self.assertEqual(statuses["Google Drive storage"], "Ready to connect")
-        self.assertEqual(statuses["Background object storage (R2)"], "Not configured")
+        self.assertEqual(statuses["Legacy background storage"], "Not configured (optional for Drive)")
 
 
 if __name__ == "__main__":

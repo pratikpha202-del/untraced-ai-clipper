@@ -119,9 +119,9 @@ def integration_status() -> list[dict[str, str]]:
         {"service": "Google Drive storage",
          "status": "Connected for this session" if drive_ready else "Ready to connect",
          "detail": "Uses separate drive.file consent for files created by UNTRACED; does not read the user's whole Drive."},
-        {"service": "Background object storage (R2)",
-         "status": "Configured" if r2_ready else "Not configured",
-         "detail": "Legacy worker and local Flow connector still require R2; Drive connection does not replace those worker credentials yet."},
+        {"service": "Legacy background storage",
+         "status": "Configured" if r2_ready else "Not configured (optional for Drive)",
+         "detail": "R2 is used only by the old background worker and desktop Flow connector. Normal Google Drive project saving does not require R2."},
         {"service": "Google Flow",
          "status": "Browser session required",
          "detail": "Use the user's own Flow browser session when this feature is run; master sign-in does not sign Flow in."},
@@ -219,7 +219,7 @@ def load_permission_choices(session) -> bool:
 
 
 def save_permission_choice(session, state_key: str, choice: str) -> bool:
-    """Save one permission choice to R2; return False when durable storage is unavailable."""
+    """Save one permission choice to the configured legacy persistence backend."""
     if state_key not in PERMISSION_KEYS or choice not in {"allowed", "denied", "pending"}:
         raise ValueError("Invalid permission choice.")
     session[state_key] = choice
