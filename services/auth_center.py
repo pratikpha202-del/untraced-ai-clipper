@@ -156,6 +156,8 @@ def load_permission_choices(session) -> bool:
             session["permission_choices_persistent"] = False
             return False
         saved = get_json(_permission_object_key(email)) or {}
+        if saved.get("onboarding_complete") is True:
+            session["permission_onboarding_complete"] = True
         for key in PERMISSION_KEYS:
             value = saved.get(key)
             if value in {"allowed", "denied", "pending"}:
@@ -193,6 +195,35 @@ def save_permission_choice(session, state_key: str, choice: str) -> bool:
         put_json(key, saved)
         session["permission_choices_persistent"] = True
         session.pop("permission_store_error", None)
+        return True
+    except Exception as exc:
+        session["permission_choices_persistent"] = False
+        session["permission_store_error"] = f"{type(exc).__name__}: {exc}"
+        return False
+
+
+def complete_permission_onboarding(session) -> bool:
+    """Persist that this user has completed the first permission review."""
+    session["permission_onboarding_complete"] = True
+    email = ""
+    try:
+        import streamlit as st
+        email = str(getattr(st.user, "email", "") or "").strip()
+    except Exception:
+        pass
+    if not email:
+        session["permission_choices_persistent"] = False
+        return False
+    try:
+        from services.storage import get_json, put_json, storage_configured
+        if not storage_configured():
+            session["permission_choices_persistent"] = False
+            return False
+        key = _permission_object_key(email)
+        saved = get_json(key) or {}
+        saved["onboarding_complete"] = True
+        put_json(key, saved)
+        session["permission_choices_persistent"] = True
         return True
     except Exception as exc:
         session["permission_choices_persistent"] = False
