@@ -30,8 +30,10 @@ jobs:
           test -n "$TELEGRAM_BOT_TOKEN" || (echo "Missing TELEGRAM_BOT_TOKEN repository secret" && exit 1)
           test -n "$TELEGRAM_ALLOWED_USER_IDS" || (echo "Missing TELEGRAM_ALLOWED_USER_IDS repository secret" && exit 1)
           test -n "$GOOGLE_API_KEY" || (echo "Missing GOOGLE_API_KEY repository secret" && exit 1)
-      - name: Prepare free KV namespace and Wrangler configuration
+      - name: Prepare D1 database and Wrangler configuration
         run: node scripts/prepare-config.mjs
+      - name: Apply D1 schema
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0001_create_projects.sql
       - name: Deploy Worker and Workflow
         run: npx --yes wrangler@4.50.0 deploy
       - name: Install private runtime secrets
