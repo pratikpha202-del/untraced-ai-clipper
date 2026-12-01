@@ -6,3 +6,6 @@ flask
 imageio-ffmpeg
 bgutil-ytdlp-pot-provider==2.0.2
 google-genai
+redis
+rq
+boto3
