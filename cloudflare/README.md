@@ -23,8 +23,9 @@ required for this Telegram script phase.
 ## Required GitHub repository secrets
 
 - `CLOUDFLARE_ACCOUNT_ID`
-- `CLOUDFLARE_API_TOKEN` — account-scoped token with Workers Scripts:Edit,
-  D1:Edit, and Workers Subdomain:Read permissions
+- `CLOUDFLARE_API_TOKEN` — account-scoped token with Workers Admin and D1 Write
+  permissions (needed to create the Worker and D1 database; Workers Admin also
+  permits reading the workers.dev subdomain)
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_ALLOWED_USER_IDS`
 - `GOOGLE_API_KEY` — the same Google AI Studio key used by Streamlit
