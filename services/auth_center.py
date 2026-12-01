@@ -281,6 +281,18 @@ def complete_permission_onboarding(session) -> bool:
         return False
 
 
+def initialize_permission_onboarding(session) -> None:
+    """Apply the sequential-permission migration once per signed-in session.
+
+    Do not reset the active step on every Streamlit rerun: button clicks trigger
+    reruns, and resetting here would send users back to permission 1 repeatedly.
+    """
+    if int(session.get("permission_onboarding_version", 0) or 0) < 2:
+        session["permission_onboarding_complete"] = False
+        session["permission_step"] = 0
+        session["permission_onboarding_version"] = 2
+
+
 def render_account_center() -> bool:
     """Render a centered first-login screen; reveal the workspace only after sign-in."""
     import streamlit as st
@@ -292,13 +304,10 @@ def render_account_center() -> bool:
 
     if logged_in:
         load_permission_choices(st.session_state)
-        # Version 2 migrates users from the previous all-at-once dialog to sequential onboarding.
-        # Previously completed onboarding is reviewed once in the new one-card flow.
-        if st.session_state.get("permission_onboarding_version", 0) < 2:
-            st.session_state["permission_onboarding_complete"] = False
-            st.session_state["permission_step"] = 0
-        # Show the permissions onboarding once after the user's first successful sign-in.
-        # The user can reopen it any time from Settings → Permissions.
+        # Migrate once only. Streamlit reruns after every Allow/Deny click.
+        initialize_permission_onboarding(st.session_state)
+        # Show the permissions onboarding only until the user completes it.
+        # Settings can reopen it explicitly through the Permission Centre button.
         if not st.session_state.get("permission_onboarding_complete", False):
             st.session_state["show_permission_centre"] = True
         with st.sidebar:
