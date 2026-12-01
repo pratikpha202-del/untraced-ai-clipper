@@ -1174,11 +1174,20 @@ graph_version = "v25.0" """, language="toml")
                 with st.spinner("Looking up the public YouTube channel..."):
                     result = verify_youtube_channel_url(youtube_profile_url, st.secrets)
                 st.session_state["social_youtube_verified"] = result
+                st.session_state["social_youtube_profile_url"] = youtube_profile_url.strip()
+                from services.oauth_token_store import save_verification
+                save_verification("youtube", {
+                    "profile_url": youtube_profile_url.strip(),
+                    "result": result,
+                })
                 st.success(
                     f"Channel verified: {result['title']} · {result['channel_id']}"
                 )
             except Exception as error:
                 st.session_state.pop("social_youtube_verified", None)
+                st.session_state.pop("social_youtube_profile_url", None)
+                from services.oauth_token_store import delete_verification
+                delete_verification("youtube")
                 st.error(f"YouTube verification failed: {error}")
         if st.session_state.get("social_youtube_verified"):
             verified = st.session_state["social_youtube_verified"]
@@ -1202,8 +1211,17 @@ graph_version = "v25.0" """, language="toml")
                     )
                 result["profile_url"] = instagram_profile_url.strip()
                 st.session_state["social_instagram_verified"] = result
+                st.session_state["social_instagram_profile_url"] = instagram_profile_url.strip()
+                from services.oauth_token_store import save_verification
+                save_verification("instagram", {
+                    "profile_url": instagram_profile_url.strip(),
+                    "result": result,
+                })
             except Exception as error:
                 st.session_state.pop("social_instagram_verified", None)
+                st.session_state.pop("social_instagram_profile_url", None)
+                from services.oauth_token_store import delete_verification
+                delete_verification("instagram")
                 st.error(f"Instagram verification failed: {error}")
 
         ig_result = st.session_state.get("social_instagram_verified")
