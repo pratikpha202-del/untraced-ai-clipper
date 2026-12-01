@@ -8,6 +8,8 @@ from services.instagram import (
     create_reel_container,
     get_reel_container_status,
     publish_reel,
+    publish_facebook_page_reel,
+    publish_all_platforms,
 )
 
 
@@ -121,3 +123,81 @@ class InstagramPublishingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FakeFacebookSession:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return self.responses.pop(0)
+
+
+class FacebookAndUnifiedPublishingTests(unittest.TestCase):
+    def test_facebook_page_reel_runs_start_upload_finish(self):
+        import tempfile
+        session = FakeFacebookSession([
+            FakeResponse({"video_id": "fb-video-1", "upload_url": "https://rupload.facebook.com/video-upload/123"}),
+            FakeResponse({"success": True}),
+            FakeResponse({"success": True, "post_id": "fb-post-1"}),
+        ])
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            video.write(b"mp4")
+            video.flush()
+            result = publish_facebook_page_reel(
+                video.name, "Title", "Caption", page_id="page-1",
+                page_access_token="page-token", session=session,
+            )
+        self.assertEqual(result["status"], "published")
+        self.assertEqual(result["post_id"], "fb-post-1")
+        self.assertEqual(len(session.calls), 3)
+        self.assertEqual(session.calls[0][1]["params"]["upload_phase"], "start")
+        self.assertEqual(session.calls[1][1]["headers"]["Authorization"], "OAuth page-token")
+        self.assertEqual(session.calls[2][1]["params"]["video_state"], "PUBLISHED")
+
+    def test_facebook_reel_rejects_untrusted_upload_url(self):
+        import tempfile
+        session = FakeFacebookSession([FakeResponse({
+            "video_id": "fb-video-1", "upload_url": "https://attacker.example/upload"
+        })])
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video:
+            video.write(b"mp4")
+            video.flush()
+            with self.assertRaisesRegex(RuntimeError, "unexpected Reel upload destination"):
+                publish_facebook_page_reel(
+                    video.name, "Title", "Caption", page_id="page-1",
+                    page_access_token="page-token", session=session,
+                )
+        self.assertEqual(len(session.calls), 1)
+
+    def test_publish_all_platforms_attempts_each_connected_destination(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as long_video, tempfile.NamedTemporaryFile(suffix=".mp4") as short:
+            long_video.write(b"long")
+            long_video.flush()
+            short.write(b"short")
+            short.flush()
+            session = {
+                "youtube_oauth_token": {"access_token": "yt-token"},
+                "instagram_oauth_token": {"user_id": "ig-1", "access_token": "ig-token"},
+            }
+            page = {"id": "page-1", "access_token": "page-token"}
+            with patch("services.youtube_oauth.publish_video", side_effect=[{"video_id": "long-1"}, {"video_id": "short-1"}]) as yt:
+                with patch("services.instagram.publish_reel", return_value={"media_id": "ig-1"}) as ig:
+                    with patch("services.instagram.publish_facebook_page_reel", return_value={"video_id": "fb-1"}) as fb:
+                        with patch("services.storage.storage_configured", return_value=True):
+                            with patch("services.storage.upload_file"):
+                                with patch("services.storage.create_presigned_download_url", return_value="https://cdn.example/short.mp4"):
+                                    with patch("services.storage.delete_object"):
+                                        results = publish_all_platforms(
+                                            long_video.name, [short.name], "UNTRACED Story", "Description",
+                                            "private", session, {"client_id": "id"}, page,
+                                        )
+        self.assertEqual(sum(x["status"] == "published" for x in results), 4)
+        self.assertEqual(yt.call_count, 2)
+        ig.assert_called_once()
+        fb.assert_called_once()
+
