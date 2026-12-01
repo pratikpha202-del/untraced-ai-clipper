@@ -21,6 +21,12 @@ from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
 from services.instagram import publish_reel
+from services.meta_instagram_oauth import (
+    authorization_url as meta_instagram_authorization_url,
+    configured as meta_instagram_oauth_configured,
+    handle_callback as handle_meta_instagram_callback,
+    meta_instagram_config,
+)
 from services.social_accounts import verify_youtube_channel_url, verify_instagram_profile_url
 from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice, complete_permission_onboarding
 from services.youtube_oauth import (
@@ -56,6 +62,13 @@ if _drive_callback_message:
     st.query_params.clear()
     st.session_state["google_drive_notice"] = _drive_callback_message
 else:
+    _meta_instagram_config = meta_instagram_config(st.secrets)
+    _meta_instagram_callback_message = handle_meta_instagram_callback(
+        st.session_state, st.query_params, _meta_instagram_config
+    )
+    if _meta_instagram_callback_message:
+        st.query_params.clear()
+        st.session_state["meta_instagram_oauth_notice"] = _meta_instagram_callback_message
     _youtube_callback_message = handle_oauth_callback(st.session_state, st.query_params, _youtube_config)
     if _youtube_callback_message:
         st.query_params.clear()
@@ -63,6 +76,12 @@ else:
 _drive_notice = st.session_state.pop("google_drive_notice", None)
 if _drive_notice:
     st.success(_drive_notice)
+_meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
+if _meta_instagram_notice:
+    if _meta_instagram_notice.startswith("Instagram connected successfully:"):
+        st.success(_meta_instagram_notice)
+    else:
+        st.warning(_meta_instagram_notice)
 _youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
 if _youtube_notice:
     st.success(_youtube_notice)
@@ -861,9 +880,12 @@ if _app_page == "🏠 Studio":
                             else:
                                 try:
                                     with st.spinner("Instagram is processing and publishing your Reel..."):
+                                        _ig_connection = st.session_state.get("instagram_oauth_token") or {}
                                         result = publish_reel(
                                             instagram_video_url.strip(),
                                             instagram_caption,
+                                            ig_user_id=_ig_connection.get("user_id"),
+                                            access_token=_ig_connection.get("access_token"),
                                             share_to_feed=instagram_share_to_feed,
                                         )
                                     st.success(
@@ -942,15 +964,43 @@ if _app_page == "⚙️ Settings":
             if not oauth_configured(_youtube_config):
                 st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
 
-        st.markdown("### Instagram Reels publishing")
-        st.write(
-            "Connect an Instagram Professional (Business or Creator) account through Meta's developer app. "
-            "The access token must include the required Instagram publishing permissions. "
-            "Store credentials only in Streamlit Community Cloud → App → Settings → Secrets."
-        )
-        st.code("""INSTAGRAM_USER_ID = "your-instagram-professional-account-id"
-INSTAGRAM_ACCESS_TOKEN = "your-meta-access-token"
-INSTAGRAM_GRAPH_API_VERSION = "v25.0" """, language="toml")
+        st.markdown("### Instagram Reels publishing — Meta Unified Login")
+        _meta_instagram_config = meta_instagram_config(st.secrets)
+        _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+        if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
+            st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
+            if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
+                st.session_state.pop("instagram_oauth_token", None)
+                st.rerun()
+        else:
+            st.write(
+                "Connect the Instagram Professional (Business or Creator) account using the Meta "
+                "Facebook Login for Business configuration created for Unified Login."
+            )
+            if not meta_instagram_oauth_configured(_meta_instagram_config):
+                st.warning("Meta OAuth setup is not complete. Add the app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
+            if st.button(
+                "🔐 Connect Instagram with Meta",
+                key="meta_instagram_connect",
+                type="primary",
+                disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
+            ):
+                st.session_state["meta_instagram_oauth_url"] = meta_instagram_authorization_url(
+                    _meta_instagram_config, st.session_state
+                )
+            if st.session_state.get("meta_instagram_oauth_url"):
+                st.link_button(
+                    "Continue with Meta Instagram permission",
+                    st.session_state["meta_instagram_oauth_url"],
+                    use_container_width=True,
+                )
+        st.caption("The access token is held only in the active Streamlit session. Reconnect after a fresh session. Video publishing still requires a public HTTPS media URL.")
+        st.code("""[meta_instagram]
+app_id = "your-meta-app-id"
+app_secret = "your-meta-app-secret"
+config_id = "your-facebook-login-for-business-configuration-id"
+redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
+graph_version = "v25.0" """, language="toml")
         st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
 
         st.markdown("### 🔗 Social Account Link & Verify")
@@ -998,7 +1048,7 @@ INSTAGRAM_GRAPH_API_VERSION = "v25.0" """, language="toml")
                 else:
                     st.warning(
                         f"URL format is valid for @{result['username']}, but Meta account verification "
-                        "is pending. Add the professional account ID and access token in private Secrets."
+                        "is pending. Connect Instagram with Meta Unified Login in Settings."
                     )
             except Exception as error:
                 st.session_state.pop("social_instagram_verified", None)
