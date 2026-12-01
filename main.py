@@ -843,118 +843,70 @@ if _app_page == "🏠 Studio":
 
 if _app_page == "⚙️ Settings":
     st.subheader("⚙️ UNTRACED Settings & Account")
-    st.caption("Google Drive is the primary storage for Studio files. R2 is reserved for background jobs and the desktop Flow Connector. Secrets are never collected in this page.")
+    settings_tab, permissions_tab = st.tabs(["⚙️ General", "🔐 Permissions"])
 
-    app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
-    redirect_uri = app_url + "/oauth2callback"
-    youtube_redirect_uri = app_url + "/"
-    st.markdown("### Google OAuth setup")
-    st.info(
-        "Google OAuth Client creation must be completed in the owner's Google Cloud account. "
-        "This app cannot create credentials inside your account or read your private Cloud Console settings."
-    )
-    st.markdown("**Authorized redirect URI**")
-    st.code(redirect_uri, language="text")
-    st.markdown("**YouTube OAuth redirect URI**")
-    st.code(youtube_redirect_uri, language="text")
-    st.markdown("**Google Drive OAuth redirect URI**")
-    st.code(youtube_redirect_uri, language="text")
-    st.markdown("**Authorized JavaScript origin**")
-    st.code(app_url, language="text")
-    st.markdown(
-        "1. Open Google Cloud Console → Google Auth Platform → Clients.\n"
-        "2. Create Client → Web application.\n"
-        "3. Add the origin and redirect URI shown above.\n"
-        "4. Create the client and keep its Client ID and Client Secret private.\n"
-        "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
-        "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\n"
-        "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
-    )
-    st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
-    st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
-    st.markdown("### ☁️ Primary file storage — Google Drive")
-    st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
-    if drive_connected(st.session_state):
-        st.success("Google Drive connected for this active session.")
-        st.caption("Connected for this active session. UNTRACED can create and update files created by this app (drive.file scope).")
-        if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
-            drive_disconnect(st.session_state)
-            st.rerun()
-    else:
-        st.caption("Connect the Gmail account you want UNTRACED to use for file storage.")
-        if not drive_oauth_configured(_drive_config):
-            st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
-        if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
-            st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
-        if st.session_state.get("google_drive_oauth_url"):
-            st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
-    st.caption("Note: Drive authorization currently lasts for the active app session; a fresh session may require reconnecting. Background worker jobs and the desktop Flow Connector continue to use R2.")
+    with settings_tab:
+        st.caption("Google Drive is the primary storage for Studio files. R2 is reserved for background jobs and the desktop Flow Connector. Secrets are never collected in this page.")
 
+        app_url = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app"
+        redirect_uri = app_url + "/oauth2callback"
+        youtube_redirect_uri = app_url + "/"
+        st.markdown("### Google OAuth setup")
+        st.info(
+            "Google OAuth Client creation must be completed in the owner's Google Cloud account. "
+            "This app cannot create credentials inside your account or read your private Cloud Console settings."
+        )
+        st.markdown("**Authorized redirect URI**")
+        st.code(redirect_uri, language="text")
+        st.markdown("**YouTube OAuth redirect URI**")
+        st.code(youtube_redirect_uri, language="text")
+        st.markdown("**Google Drive OAuth redirect URI**")
+        st.code(youtube_redirect_uri, language="text")
+        st.markdown("**Authorized JavaScript origin**")
+        st.code(app_url, language="text")
+        st.markdown(
+            "1. Open Google Cloud Console → Google Auth Platform → Clients.\n"
+            "2. Create Client → Web application.\n"
+            "3. Add the origin and redirect URI shown above.\n"
+            "4. Create the client and keep its Client ID and Client Secret private.\n"
+            "5. In Streamlit Community Cloud → app Settings → Secrets, add the [auth] values from "
+            "docs/MASTER_LOGIN_SETUP.md. Do not paste secrets into this app or chat.\\n"
+            "6. Restart the app and test Google sign-in before enabling UNTRACED_REQUIRE_LOGIN."
+        )
+        st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
+        st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
+        st.markdown("### ☁️ Primary file storage — Google Drive")
+        st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
+        if drive_connected(st.session_state):
+            st.success("Google Drive connected for this active session.")
+            st.caption("Connected for this active session. UNTRACED can create and update files created by this app (drive.file scope).")
+            if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
+                drive_disconnect(st.session_state)
+                st.rerun()
+        else:
+            st.caption("Connect the Gmail account you want UNTRACED to use for file storage.")
+            if not drive_oauth_configured(_drive_config):
+                st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
+            if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
+                st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
+            if st.session_state.get("google_drive_oauth_url"):
+                st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
+        st.caption("Drive authorization currently lasts for the active app session; a fresh session may require reconnecting. Background worker jobs and the desktop Flow Connector continue to use R2.")
 
-    st.markdown("### 🔐 Permissions")
-    st.write(
-        "Manage every service permission from one place. Open the central Permission Centre to Allow or Deny "
-        "YouTube publishing, Gemini AI, Cloud Storage and Google Flow."
-    )
-    if st.button("🔐 Open Permission Centre", key="settings_open_permission_centre", type="primary", use_container_width=True):
-        st.session_state["permission_step"] = 0
-        st.session_state["show_permission_centre"] = True
-        st.rerun()
+        st.markdown("### YouTube publishing connection")
+        if st.session_state.get("youtube_oauth_token"):
+            st.success("YouTube connected for this session.")
+            if st.button("Disconnect YouTube", key="youtube_disconnect"):
+                st.session_state.pop("youtube_oauth_token", None)
+                st.rerun()
+        else:
+            st.caption("Allow YouTube publishing in Settings → Permissions to enable the separate Google consent flow.")
+            if not oauth_configured(_youtube_config):
+                st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
 
-    _persistent_choices = st.session_state.get("permission_choices_persistent", False)
-    if _persistent_choices:
-        st.success("Permission choices are being stored in the configured private backend.")
-    else:
-        st.warning("Permission choices are currently session-only; Google Drive file storage does not yet persist OAuth tokens or permission settings across fresh sessions.")
-    if st.session_state.get("permission_store_error"):
-        st.caption("Permission storage diagnostic: " + st.session_state["permission_store_error"])
-
-    st.markdown("#### Current permission choices")
-    _permission_services = [
-        ("YouTube publishing", "permission_youtube_publishing"),
-        ("Gemini AI", "permission_gemini_ai"),
-        ("Google Drive storage", "permission_cloud_storage_r2"),
-        ("Google Flow", "permission_google_flow"),
-    ]
-    for _service_name, _state_key in _permission_services:
-        _choice = st.session_state.get(_state_key, "pending")
-        _status_label = {"allowed": "Allowed", "denied": "Denied", "pending": "Pending"}.get(_choice, "Pending")
-        st.write(f"**{_service_name}:** {_status_label}")
-
-    st.markdown("### Permission Centre information")
-    st.write(
-        "UNTRACED uses your Gmail account only to sign in. Each other service is handled separately. "
-        "We will request access only when you choose to connect or use a feature that needs it."
-    )
-    st.info(
-        "No extra Google permissions are requested by the master Gmail login. "
-        "If a service is not connected or you decline its permission, that feature stays unavailable "
-        "and the rest of the Studio remains usable."
-    )
-    for item in permission_policy():
-        with st.expander(f"{item['service']} — access policy", expanded=False):
-            st.markdown(f"**Access needed:** {item['access']}")
-            st.markdown(f"**When it is needed:** {item['when']}")
-            st.markdown(f"**If permission/access is unavailable:** {item['fallback']}")
-    st.caption(
-        "Paid APIs, subscriptions, or storage services must not be enabled or purchased without "
-        "the account owner's explicit approval. Secrets and passwords must never be entered here."
-    )
-
-
-    st.markdown("### YouTube publishing connection")
-    if st.session_state.get("youtube_oauth_token"):
-        st.success("YouTube connected for this session.")
-        if st.button("Disconnect YouTube", key="youtube_disconnect"):
-            st.session_state.pop("youtube_oauth_token", None)
-            st.rerun()
-    else:
-        st.caption("Manage YouTube access from Settings → Permissions → Open Permission Centre.")
-        if not oauth_configured(_youtube_config):
-            st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
-    st.markdown("### Gemini API setup")
-    st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub. Google Drive uses the existing Web OAuth client unless a separate Drive client is configured.")
-    st.code("""GOOGLE_API_KEY = "your-Google-AI-Studio-key"
+        st.markdown("### Gemini API setup")
+        st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub. Google Drive uses the existing Web OAuth client unless a separate Drive client is configured.")
+        st.code("""GOOGLE_API_KEY = "your-Google-AI-Studio-key"
 
 [auth]
 # Existing Google Web OAuth client settings stay here.
@@ -972,24 +924,88 @@ redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app
 
 # Legacy R2 keys are only needed for the desktop Flow connector and background worker.
 """, language="toml")
-    st.markdown("[Open Google AI Studio API keys](https://aistudio.google.com/app/apikey) · [Open Cloudflare R2](https://dash.cloudflare.com/)")
-    st.markdown("### Google Flow local connector")
-    st.write("Flow automation runs on a computer with Node.js 20+ and desktop Google Chrome. It cannot run inside Streamlit Cloud or iPhone Chrome because it must control your own signed-in desktop Chrome session.")
-    st.code("""npm install -g @swissmarley/gflow-cli
+        st.markdown("[Open Google AI Studio API keys](https://aistudio.google.com/app/apikey) · [Open Cloudflare R2](https://dash.cloudflare.com/)")
+        st.markdown("### Google Flow local connector")
+        st.write("Flow automation runs on a computer with Node.js 20+ and desktop Google Chrome. It cannot run inside Streamlit Cloud or iPhone Chrome because it must control your own signed-in desktop Chrome session.")
+        st.code("""npm install -g @swissmarley/gflow-cli
 gflow auth login
 gflow doctor
 python tools/flow_connector.py /path/to/project.json --profile default""", language="bash")
-    st.caption("Legacy limitation: the desktop Flow connector still uploads generated images to the old R2 storage path. It has not yet been migrated to each user’s Google Drive.")
+        st.caption("Legacy limitation: the desktop Flow connector still uploads generated images to the old R2 storage path. It has not yet been migrated to each user’s Google Drive.")
 
-    st.markdown("### Current connection readiness")
-    for item in integration_status():
-        status = item["status"]
-        if status in ("Signed in", "Configured"):
-            st.success(f"{item['service']}: {status}")
+        st.markdown("### Current connection readiness")
+        for item in integration_status():
+            status = item["status"]
+            if status in ("Signed in", "Configured"):
+                st.success(f"{item['service']}: {status}")
+            else:
+                st.warning(f"{item['service']}: {status}")
+            st.caption(item["detail"])
+        st.warning(
+            "For security, this page does not accept or store OAuth Client Secrets. "
+            "Add them only in Streamlit's private Secrets settings."
+        )
+
+    with permissions_tab:
+        st.caption("Tap a permission row to view its current status and change it. Changes take effect immediately in this session.")
+        if st.session_state.get("permission_choices_persistent", False):
+            st.success("Permission choices are saved in the configured private backend.")
         else:
-            st.warning(f"{item['service']}: {status}")
-        st.caption(item["detail"])
-    st.warning(
-        "For security, this page does not accept or store OAuth Client Secrets. "
-        "Add them only in Streamlit's private Secrets settings."
-    )
+            st.info("Choices are session-only at present. Google Drive file storage does not yet persist permission settings across fresh sessions.")
+
+        permission_items = [
+            ("YouTube publishing", "permission_youtube_publishing",
+             "Allow UNTRACED to publish finished videos to your YouTube channel."),
+            ("Gemini AI", "permission_gemini_ai",
+             "Allow UNTRACED to use Gemini for scripts, narration and metadata."),
+            ("Google Drive storage", "permission_cloud_storage_r2",
+             "Allow UNTRACED to save project images, audio, rendered videos and Shorts to your connected Drive."),
+            ("Google Flow", "permission_google_flow",
+             "Allow UNTRACED to use your own signed-in Flow browser session for scene images."),
+        ]
+        status_labels = {"allowed": "🟢 Allowed", "denied": "🔴 Denied", "pending": "🟡 Not decided"}
+        for service_name, state_key, description in permission_items:
+            current = st.session_state.get(state_key, "pending")
+            with st.expander(f"{service_name}  ·  {status_labels.get(current, '🟡 Not decided')}", expanded=False):
+                st.write(description)
+                allow_col, deny_col = st.columns(2)
+                with allow_col:
+                    if st.button("Allow", key=f"settings_{state_key}_allow", type="primary", use_container_width=True):
+                        save_permission_choice(st.session_state, state_key, "allowed")
+                        if state_key == "permission_youtube_publishing":
+                            if oauth_configured(_youtube_config):
+                                st.session_state["youtube_oauth_consent_url"] = authorization_url(_youtube_config, st.session_state)
+                            else:
+                                st.session_state["youtube_oauth_setup_needed"] = True
+                        st.session_state["show_permission_centre"] = False
+                        st.rerun()
+                with deny_col:
+                    if st.button("Deny", key=f"settings_{state_key}_deny", use_container_width=True):
+                        save_permission_choice(st.session_state, state_key, "denied")
+                        if state_key == "permission_youtube_publishing":
+                            st.session_state.pop("youtube_oauth_consent_url", None)
+                            st.session_state.pop("youtube_oauth_setup_needed", None)
+                        st.session_state["show_permission_centre"] = False
+                        st.rerun()
+
+        if st.session_state.get("youtube_oauth_consent_url"):
+            st.info("You allowed YouTube publishing. Complete Google's separate YouTube consent to connect your channel.")
+            st.link_button(
+                "Continue with Google YouTube permission",
+                st.session_state["youtube_oauth_consent_url"],
+                type="primary",
+                use_container_width=True,
+            )
+        elif st.session_state.get("youtube_oauth_setup_needed"):
+            st.warning("YouTube publishing is allowed in UNTRACED, but its separate OAuth client still needs setup in General settings.")
+
+        if st.session_state.get("permission_store_error"):
+            st.caption("Permission storage diagnostic: " + st.session_state["permission_store_error"])
+
+        st.markdown("### Permission policy")
+        for item in permission_policy():
+            with st.expander(f"{item['service']} — access policy", expanded=False):
+                st.markdown(f"**Access needed:** {item['access']}")
+                st.markdown(f"**When it is needed:** {item['when']}")
+                st.markdown(f"**If permission/access is unavailable:** {item['fallback']}")
+        st.caption("No extra Google permissions are requested by master Gmail sign-in. Paid services are never enabled or purchased without your explicit approval.")
