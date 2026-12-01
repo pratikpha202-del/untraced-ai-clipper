@@ -43,6 +43,7 @@ async function callGemini(env, prompt, maxOutputTokens = 4600) {
     const error = new Error(body?.error?.message || `Gemini HTTP ${response.status}`);
     error.provider = "gemini"; error.httpStatus = response.status; error.usage = usage;
     error.retryAfter = body?.error?.details?.find?.((v) => v?.retryDelay)?.retryDelay || response.headers.get("retry-after");
+    if (!error.retryAfter && /quota.*exceed|exceeded.*quota|free.?tier.*quota/i.test(error.message)) error.retryAfter = "30m";
     throw error;
   }
   const text = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
