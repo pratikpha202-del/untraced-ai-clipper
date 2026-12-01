@@ -1,8 +1,8 @@
 """Narrow-scope YouTube OAuth and resumable video publishing.
 
 The master Streamlit OIDC login is never reused as a YouTube API credential.
-OAuth tokens are kept only in the active Streamlit session; they are not written
-to source files, logs, R2, or a persistent database.
+OAuth tokens are encrypted in private per-user R2 storage when configured.
+The active Streamlit session holds only the in-memory working copy.
 """
 from __future__ import annotations
 
