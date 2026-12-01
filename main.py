@@ -28,7 +28,7 @@ st.set_page_config(
 )
 
 st.title("🎬 UNTRACED AI CLIPPER")
-st.caption("Download videos and create vertical clips in separate workflows.")
+st.caption("Create long-form videos, generate narration, and turn highlights into vertical Shorts/Reels.")
 
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
@@ -531,7 +531,7 @@ with studio_tab:
                                                file_name=os.path.basename(clip_path), mime="video/mp4",
                                                key=f"studio_download_short_{index}")
 
-        st.caption("This workflow now generates scripts, narration, subtitles, a long-form MP4 and vertical draft clips. Shorts are evenly spaced draft cuts, not AI-selected semantic highlights. Google Flow images still require export/import. Streamlit Cloud local files are temporary; durable cloud storage/background jobs are not yet configured.")
+        st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
 
 st.divider()
 st.caption("UNTRACED | AI CONTENT STUDIO")
