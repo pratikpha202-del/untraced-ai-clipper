@@ -1,14 +1,20 @@
-# YouTube HTTP 403 — diagnosis
+# YouTube HTTP 403 — current implementation and verification
 
-The current repository has an internally inconsistent setup:
+## Current behavior
 
-- `requirements.txt` installs `bgutil-ytdlp-pot-provider==2.0.2`.
-- `services/youtube.py` sets `YTDLP_NO_PLUGINS=1`, which disables that plugin.
-- The BGUTIL plugin's HTTP mode expects a provider service at `127.0.0.1:4416`; installing the Python plugin does not start that server.
-- The code does not currently select the documented `mweb` client or verify that a GVS PO token was generated.
+1. Metadata extraction uses yt-dlp and Deno for JavaScript challenge support.
+2. Download first tries the `web_safari` client, which can expose HLS formats that may not require GVS PO tokens.
+3. If `BGUTIL_BASE_URL` is configured, the downloader then tries `mweb` with the BGUTIL HTTP provider plugin.
+4. The downloader logs verbose yt-dlp diagnostics and reports each attempted client on failure.
 
-The current yt-dlp PO Token guide explains that YouTube requires GVS PO tokens for some clients and recommends a provider plugin. It also warns that a PO token does not guarantee success: datacenter IP restrictions can independently block requests.
+## Required BGUTIL setup
 
-Therefore, removing the plugin-disable environment variable alone is not a complete fix. The next implementation must choose and run one provider mode (script provider built into the worker, or a separate provider service), then verify verbose output contains a real token-generation line. Only after that should the media request be tested.
+Installing `bgutil-ytdlp-pot-provider` only installs the yt-dlp plugin. The provider itself must also be running. For HTTP mode it normally listens on port 4416. Deploy it as a private/internal service reachable by the downloader and set `BGUTIL_BASE_URL` in the app/worker environment. Keep it private; do not expose an unauthenticated token-generation endpoint to the public internet.
 
-Do not add browser cookies to the public repository. If cookies are ever needed for a user's own authorized content, keep them private and account for YouTube's warning that use of account cookies with yt-dlp can carry account risk.
+Verify verbose logs show the BGUTIL provider and a GVS token-generation line for the selected client before interpreting a later 403 as an IP restriction.
+
+## What this does not guarantee
+
+The yt-dlp PO Token guide states that missing GVS PO tokens can cause 403 responses, and that requests can also be blocked by IP reputation or other YouTube checks. A PO token is not a universal 403 bypass. The Streamlit Cloud runtime's egress IP and a real media download still need to be tested from the deployed runtime.
+
+Do not commit browser cookies. If the user chooses to use cookies for content they are authorized to access, keep them private and understand the account/session risks.
