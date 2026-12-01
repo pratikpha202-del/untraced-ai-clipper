@@ -33,11 +33,11 @@ function keyboard(s) {
   ]};
 }
 async function options(env, chatId, s) {
-  const summary = "UNTRACED CONTENT SETUP\\nTopic: " + s.topic +
-    "\\nLanguage: " + s.language + "\\nYouTube long video: " + s.duration + " min" +
-    "\\nShared vertical clips: " + s.shorts_count + " for YouTube Shorts + Instagram Reels + Facebook Reels" +
-    "\\nPublishing plan: ALL platforms (YouTube, Instagram, Facebook)" +
-    "\\n\\nTap buttons to change. No separate Facebook teaser count. UNTRACED branding and platform-specific CTA rules are included.";
+  const summary = "UNTRACED CONTENT SETUP\nTopic: " + s.topic +
+    "\nLanguage: " + s.language + "\nYouTube long video: " + s.duration + " min" +
+    "\nShared vertical clips: " + s.shorts_count + " for YouTube Shorts + Instagram Reels + Facebook Reels" +
+    "\nPublishing plan: ALL platforms (YouTube, Instagram, Facebook)" +
+    "\n\nTap buttons to change. No separate Facebook teaser count. UNTRACED branding and platform-specific CTA rules are included.";
   await send(env, chatId, summary, keyboard(s));
 }
 export async function beginWizard(env, chatId, userId) {
