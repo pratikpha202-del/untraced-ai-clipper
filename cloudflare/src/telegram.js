@@ -59,7 +59,7 @@ async function generateScript(env, topic, language, minutes) {
   const metrics = { model, prompt_tokens: Number(usage.promptTokenCount || 0), output_tokens: Number(usage.candidatesTokenCount || 0), total_tokens: Number(usage.totalTokenCount || 0) };
   if (!response.ok) { const error = new Error(body?.error?.message || `Gemini API returned HTTP ${response.status}`); error.httpStatus = response.status; error.usage = metrics; throw error; }
   const script = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
-  if (script.split(/\\s+/).filter(Boolean).length < 500) { const error = new Error("Gemini returned a short script. Please try again."); error.usage = metrics; throw error; }
+  if (script.split(/\s+/).filter(Boolean).length < 500) { const error = new Error("Gemini returned a short script. Please try again."); error.usage = metrics; throw error; }
   return { script, usage: metrics };
 }
 async function getProject(env, projectId) {
@@ -135,7 +135,7 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/usage" || command === "/admin") {
-    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\\d+$/.test(v)));
+    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
     if (!admins.has(userId)) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
     return;
