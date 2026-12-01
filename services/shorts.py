@@ -16,13 +16,13 @@ def _duration(path: str) -> float:
 
 def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
                            clip_seconds: int = 40) -> list[str]:
-    source = Path(video_path).resolve()
-    if not source.is_file():
-        raise FileNotFoundError(f"Long-form video not found: {source}")
     if not 1 <= count <= 5:
         raise ValueError("count must be between 1 and 5.")
     if not 20 <= clip_seconds <= 60:
         raise ValueError("clip_seconds must be between 20 and 60.")
+    source = Path(video_path).resolve()
+    if not source.is_file():
+        raise FileNotFoundError(f"Long-form video not found: {source}")
 
     duration = _duration(str(source))
     if duration < clip_seconds:
