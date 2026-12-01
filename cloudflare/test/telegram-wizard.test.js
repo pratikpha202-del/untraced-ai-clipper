@@ -40,7 +40,7 @@ test("topic creates selectable platform options with Shorts and Reels sharing on
     assert.equal(state.shorts_count, 3);
     assert.equal(state.duration, "5-7");
     assert.equal(state.publish_mode, "all_platforms");
-    assert.match(m.sent[1].text, /YouTube Shorts \+ Instagram Reels: 3 same clips/);
+    assert.match(m.sent[1].text, /Shared vertical clips: 3 for YouTube Shorts \+ Instagram Reels \+ Facebook Reels/);
     assert.ok(m.sent[1].reply_markup.inline_keyboard.flat().some(x => x.callback_data === "wiz:confirm:yes"));
   } finally { m.restore(); }
 });
