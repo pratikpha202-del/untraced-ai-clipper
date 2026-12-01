@@ -1100,9 +1100,11 @@ if _app_page == "⚙️ Settings":
 
         st.markdown("### YouTube publishing connection")
         if st.session_state.get("youtube_oauth_token"):
-            st.success("YouTube connected for this session.")
+            st.success("YouTube connected. Saved connection is restored automatically when encrypted storage is configured.")
             if st.button("Disconnect YouTube", key="youtube_disconnect"):
                 st.session_state.pop("youtube_oauth_token", None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("youtube")
                 st.rerun()
         else:
             st.caption("Allow YouTube publishing in Settings → Permissions to enable the separate Google consent flow.")
@@ -1116,6 +1118,8 @@ if _app_page == "⚙️ Settings":
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
             if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
                 st.session_state.pop("instagram_oauth_token", None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("instagram")
                 st.rerun()
         else:
             st.write(
@@ -1139,7 +1143,12 @@ if _app_page == "⚙️ Settings":
                     st.session_state["meta_instagram_oauth_url"],
                     use_container_width=True,
                 )
-        st.caption("The access token is held only in the active Streamlit session. Reconnect after a fresh session. Video publishing still requires a public HTTPS media URL.")
+        from services.oauth_token_store import persistence_ready
+        if persistence_ready():
+            st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
+        else:
+            st.warning("Connections currently last only for this session. To keep them across sessions, configure private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets.")
+        st.caption("Instagram may still require reconnection if Meta revokes or expires the token. Reel publishing also requires a public HTTPS media URL.")
         st.code("""[meta_instagram]
 app_id = "your-meta-app-id"
 app_secret = "your-meta-app-secret"
