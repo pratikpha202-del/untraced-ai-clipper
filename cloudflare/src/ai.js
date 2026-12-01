@@ -47,7 +47,7 @@ async function callGemini(env, prompt) {
 }
 async function callGroq(env, prompt) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
-  const model = env.GROQ_TEXT_MODEL || "llama-3.3-70b-versatile";
+  const model = env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
   const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.65, max_tokens: 4600 }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
