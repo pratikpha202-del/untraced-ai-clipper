@@ -197,12 +197,17 @@ print(
 )
 
 
-download_tab, reels_tab, studio_tab, settings_tab = st.tabs([
-    "⬇️ YouTube Video Download",
-    "🎬 Reels Generator",
-    "✨ AI Content Studio",
-    "⚙️ Settings"
-])
+_app_page = st.sidebar.radio(
+    "Navigation",
+    ["🏠 Studio", "⚙️ Settings"],
+    key="untraced_main_navigation"
+)
+if _app_page == "🏠 Studio":
+    download_tab, reels_tab, studio_tab = st.tabs([
+        "⬇️ YouTube Video Download",
+        "🎬 Reels Generator",
+        "✨ AI Content Studio"
+    ])
 
 
 def safe_filename(value):
@@ -225,612 +230,618 @@ def get_local_video_duration(video_path):
     return int(float(result.stdout.strip()))
 
 
-with download_tab:
-    st.subheader("Download YouTube Video")
-    st.write("Paste a YouTube video or Shorts link. This section only downloads the source video.")
+if _app_page == "🏠 Studio":
+    with download_tab:
+        st.subheader("Download YouTube Video")
+        st.write("Paste a YouTube video or Shorts link. This section only downloads the source video.")
 
-    video_url = st.text_input(
-        "YouTube URL",
-        placeholder="Paste YouTube video link...",
-        key="youtube_download_url"
-    )
-
-    if st.button("⬇️ Download Video", use_container_width=True, key="download_youtube"):
-        if not video_url.strip():
-            st.warning("Please enter a YouTube URL.")
-        else:
-            try:
-                os.makedirs("downloads", exist_ok=True)
-
-                with st.spinner("Checking YouTube video..."):
-                    info = get_video_info(video_url.strip())
-
-                st.write("**Title:**", info.get("title", "YouTube Video"))
-                st.write("**Duration:**", info.get("duration", "Unknown"), "seconds")
-
-                with st.spinner("Downloading source video..."):
-                    video_path = download_video(video_url.strip())
-
-                if os.path.isfile(video_path):
-                    st.success("Video downloaded successfully.")
-                    st.video(video_path)
-                    with open(video_path, "rb") as video_file:
-                        st.download_button(
-                            "Save video to device",
-                            data=video_file.read(),
-                            file_name=os.path.basename(video_path),
-                            mime="video/mp4",
-                            key="save_downloaded_source"
-                        )
-                else:
-                    st.error("Download finished but the video file was not found.")
-            except Exception as error:
-                st.error(f"Download failed: {error}")
-                st.info(
-                    "If YouTube returns HTTP 403, the hosting server may be blocked. "
-                    "Separating this section does not by itself remove that restriction."
-                )
-
-
-with reels_tab:
-    st.subheader("Create Reels / Shorts")
-    st.write("Choose a video downloaded above, or upload a video from your device.")
-
-    os.makedirs("downloads", exist_ok=True)
-    os.makedirs(OUTPUT_FOLDER, exist_ok=True)
-
-    downloaded_videos = []
-    for pattern in ("*.mp4", "*.mkv", "*.webm", "*.mov"):
-        downloaded_videos.extend(glob.glob(os.path.join("downloads", pattern)))
-    downloaded_videos = sorted(set(downloaded_videos), key=os.path.getmtime, reverse=True)
-
-    source_type = st.radio(
-        "Choose video source",
-        ["Previously downloaded video", "Upload a video"],
-        horizontal=True,
-        key="reels_source_type"
-    )
-
-    selected_video = None
-
-    if source_type == "Previously downloaded video":
-        if downloaded_videos:
-            selected_video = st.selectbox(
-                "Select a video",
-                downloaded_videos,
-                format_func=lambda path: os.path.basename(path),
-                key="reels_downloaded_video"
-            )
-        else:
-            st.info("No downloaded videos found. First download a video or choose Upload a video.")
-    else:
-        uploaded_video = st.file_uploader(
-            "Upload source video",
-            type=["mp4", "mov", "mkv", "webm"],
-            key="reels_upload"
-        )
-        if uploaded_video is not None:
-            extension = os.path.splitext(uploaded_video.name)[1].lower() or ".mp4"
-            selected_video = os.path.join(
-                "downloads",
-                f"uploaded_{uuid.uuid4().hex}{extension}"
-            )
-            with open(selected_video, "wb") as destination:
-                destination.write(uploaded_video.getbuffer())
-
-    col1, col2 = st.columns(2)
-    with col1:
-        clips_count = st.selectbox(
-            "Number of clips",
-            [1, 2, 3, 4, 5],
-            index=1,
-            key="reels_clips_count"
-        )
-    with col2:
-        clip_duration = st.selectbox(
-            "Clip duration (seconds)",
-            [30, 35, 40, 45],
-            index=0,
-            key="reels_clip_duration"
+        video_url = st.text_input(
+            "YouTube URL",
+            placeholder="Paste YouTube video link...",
+            key="youtube_download_url"
         )
 
-    if st.button("🎬 Generate Reels", use_container_width=True, key="generate_reels"):
-        if not selected_video or not os.path.isfile(selected_video):
-            st.warning("Please select or upload a source video.")
-        else:
-            try:
-                with st.spinner("Reading video duration..."):
-                    video_duration = get_local_video_duration(selected_video)
+        if st.button("⬇️ Download Video", use_container_width=True, key="download_youtube"):
+            if not video_url.strip():
+                st.warning("Please enter a YouTube URL.")
+            else:
+                try:
+                    os.makedirs("downloads", exist_ok=True)
 
-                if video_duration < MIN_CLIP_DURATION:
-                    st.error(
-                        f"Video is too short. Minimum duration is {MIN_CLIP_DURATION} seconds."
-                    )
-                else:
-                    actual_clip_duration = min(
-                        clip_duration,
-                        MAX_CLIP_DURATION,
-                        video_duration
-                    )
-                    max_start = max(0, video_duration - actual_clip_duration)
-                    title = safe_filename(os.path.splitext(os.path.basename(selected_video))[0])
+                    with st.spinner("Checking YouTube video..."):
+                        info = get_video_info(video_url.strip())
 
-                    progress = st.progress(0)
-                    generated_clips = []
+                    st.write("**Title:**", info.get("title", "YouTube Video"))
+                    st.write("**Duration:**", info.get("duration", "Unknown"), "seconds")
 
-                    for index in range(clips_count):
-                        start_time = (
-                            0 if clips_count == 1
-                            else int(max_start * index / (clips_count - 1))
-                        )
-                        output_path = os.path.join(
-                            OUTPUT_FOLDER,
-                            f"{title}_reel_{index + 1}.mp4"
-                        )
+                    with st.spinner("Downloading source video..."):
+                        video_path = download_video(video_url.strip())
 
-                        with st.spinner(f"Creating reel {index + 1} of {clips_count}..."):
-                            create_clip(
-                                selected_video,
-                                start_time,
-                                actual_clip_duration,
-                                output_path
-                            )
-
-                        generated_clips.append(output_path)
-                        progress.progress((index + 1) / clips_count)
-
-                    st.success("Reels generated successfully.")
-                    for index, clip_path in enumerate(generated_clips, start=1):
-                        st.markdown(f"**Reel {index}**")
-                        st.video(clip_path)
-                        with open(clip_path, "rb") as clip_file:
+                    if os.path.isfile(video_path):
+                        st.success("Video downloaded successfully.")
+                        st.video(video_path)
+                        with open(video_path, "rb") as video_file:
                             st.download_button(
-                                f"⬇️ Download Reel {index}",
-                                data=clip_file.read(),
-                                file_name=os.path.basename(clip_path),
+                                "Save video to device",
+                                data=video_file.read(),
+                                file_name=os.path.basename(video_path),
                                 mime="video/mp4",
-                                key=f"download_reel_{index}"
+                                key="save_downloaded_source"
                             )
-            except Exception as error:
-                st.error(f"Reel generation failed: {error}")
+                    else:
+                        st.error("Download finished but the video file was not found.")
+                except Exception as error:
+                    st.error(f"Download failed: {error}")
+                    st.info(
+                        "If YouTube returns HTTP 403, the hosting server may be blocked. "
+                        "Separating this section does not by itself remove that restriction."
+                    )
 
 
 
-with studio_tab:
-    st.subheader("✨ UNTRACED AI Content Studio")
-    st.caption("Topic → script → Google Flow images → Gemini voice → YouTube video + Shorts")
+if _app_page == "🏠 Studio":
+    with reels_tab:
+        st.subheader("Create Reels / Shorts")
+        st.write("Choose a video downloaded above, or upload a video from your device.")
 
-    topic = st.text_input(
-        "Video topic",
-        placeholder="Example: 7 mysterious places on Earth",
-        key="studio_topic",
-    )
-    col_a, col_b = st.columns(2)
-    with col_a:
-        target_minutes = st.selectbox("Long video duration", [7, 8, 9, 10], index=1, key="studio_minutes")
-    with col_b:
-        script_language = st.selectbox("Script language", ["English", "Hindi", "Marathi"], key="studio_language")
+        os.makedirs("downloads", exist_ok=True)
+        os.makedirs(OUTPUT_FOLDER, exist_ok=True)
 
-    if st.button("📁 Create Studio Project", key="studio_create_project"):
-        try:
-            project = create_project(topic)
-            st.session_state["studio_project_folder"] = project["folder"]
-            st.session_state.pop("studio_generated_script", None)
-            st.success(f"Project created: {project['project_id']}")
-        except Exception as error:
-            st.error(f"Project creation failed: {error}")
+        downloaded_videos = []
+        for pattern in ("*.mp4", "*.mkv", "*.webm", "*.mov"):
+            downloaded_videos.extend(glob.glob(os.path.join("downloads", pattern)))
+        downloaded_videos = sorted(set(downloaded_videos), key=os.path.getmtime, reverse=True)
 
-    project_folder = st.session_state.get("studio_project_folder")
-    if project_folder and os.path.isdir(project_folder):
-        st.info(f"Active project: {project_folder}")
-        manifest_path = os.path.join(project_folder, "project.json")
-        guide_path = os.path.join(project_folder, "FLOW_IMPORT_GUIDE.md")
-        with open(manifest_path, "rb") as manifest_file:
-            st.download_button("⬇️ Download 70 scene prompts (JSON)", data=manifest_file.read(),
-                               file_name="project.json", mime="application/json", key="studio_download_manifest")
-        with open(guide_path, "rb") as guide_file:
-            st.download_button("⬇️ Google Flow import guide", data=guide_file.read(),
-                               file_name="FLOW_IMPORT_GUIDE.md", mime="text/markdown", key="studio_download_flow_guide")
+        source_type = st.radio(
+            "Choose video source",
+            ["Previously downloaded video", "Upload a video"],
+            horizontal=True,
+            key="reels_source_type"
+        )
 
-        st.markdown("### 1. Generate your video script")
-        if st.button("✍️ Write full script with Gemini", key="studio_generate_script"):
-            if not topic.strip():
-                st.warning("Enter the topic first.")
+        selected_video = None
+
+        if source_type == "Previously downloaded video":
+            if downloaded_videos:
+                selected_video = st.selectbox(
+                    "Select a video",
+                    downloaded_videos,
+                    format_func=lambda path: os.path.basename(path),
+                    key="reels_downloaded_video"
+                )
+            else:
+                st.info("No downloaded videos found. First download a video or choose Upload a video.")
+        else:
+            uploaded_video = st.file_uploader(
+                "Upload source video",
+                type=["mp4", "mov", "mkv", "webm"],
+                key="reels_upload"
+            )
+            if uploaded_video is not None:
+                extension = os.path.splitext(uploaded_video.name)[1].lower() or ".mp4"
+                selected_video = os.path.join(
+                    "downloads",
+                    f"uploaded_{uuid.uuid4().hex}{extension}"
+                )
+                with open(selected_video, "wb") as destination:
+                    destination.write(uploaded_video.getbuffer())
+
+        col1, col2 = st.columns(2)
+        with col1:
+            clips_count = st.selectbox(
+                "Number of clips",
+                [1, 2, 3, 4, 5],
+                index=1,
+                key="reels_clips_count"
+            )
+        with col2:
+            clip_duration = st.selectbox(
+                "Clip duration (seconds)",
+                [30, 35, 40, 45],
+                index=0,
+                key="reels_clip_duration"
+            )
+
+        if st.button("🎬 Generate Reels", use_container_width=True, key="generate_reels"):
+            if not selected_video or not os.path.isfile(selected_video):
+                st.warning("Please select or upload a source video.")
             else:
                 try:
-                    with st.spinner("Gemini is writing your long-form narration..."):
-                        generated_script = generate_video_script(
-                            topic, language=script_language, target_minutes=target_minutes
+                    with st.spinner("Reading video duration..."):
+                        video_duration = get_local_video_duration(selected_video)
+
+                    if video_duration < MIN_CLIP_DURATION:
+                        st.error(
+                            f"Video is too short. Minimum duration is {MIN_CLIP_DURATION} seconds."
                         )
-                    st.session_state["studio_generated_script"] = generated_script
-                    st.session_state["studio_script_text"] = generated_script
-                    script_file = os.path.join(project_folder, "scripts", "narration.txt")
-                    with open(script_file, "w", encoding="utf-8") as output:
-                        output.write(generated_script)
-                    st.success(f"Script generated ({len(generated_script.split())} words).")
-                except Exception as error:
-                    st.error(f"Script generation failed: {error}")
+                    else:
+                        actual_clip_duration = min(
+                            clip_duration,
+                            MAX_CLIP_DURATION,
+                            video_duration
+                        )
+                        max_start = max(0, video_duration - actual_clip_duration)
+                        title = safe_filename(os.path.splitext(os.path.basename(selected_video))[0])
 
-        script_text = st.text_area(
-            "Narration script — edit before voice generation",
-            value=st.session_state.get("studio_generated_script", ""),
-            height=260,
-            placeholder="Generate a script above or paste your own...",
-            key="studio_script_text",
-        )
-        if script_text.strip():
-            st.caption(f"{len(script_text.split())} words")
-            if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
-                try:
-                    with st.spinner("Preparing YouTube and Instagram publishing pack..."):
-                        metadata = generate_metadata(topic, script_text, "YouTube and Instagram")
-                    metadata_path = os.path.join(project_folder, "exports", "publishing_pack.md")
-                    with open(metadata_path, "w", encoding="utf-8") as output:
-                        output.write(metadata)
-                    st.session_state["studio_metadata_path"] = metadata_path
-                    st.session_state["studio_metadata_text"] = metadata
-                except Exception as error:
-                    st.error(f"Metadata generation failed: {error}")
-            if st.session_state.get("studio_metadata_text"):
-                st.markdown(st.session_state["studio_metadata_text"])
-                metadata_path = st.session_state.get("studio_metadata_path")
-                if metadata_path and os.path.isfile(metadata_path):
-                    with open(metadata_path, "rb") as metadata_file:
-                        st.download_button("⬇️ Download publishing pack", data=metadata_file.read(),
-                                           file_name="UNTRACED_publishing_pack.md", mime="text/markdown",
-                                           key="studio_download_metadata")
+                        progress = st.progress(0)
+                        generated_clips = []
 
-        st.markdown("### 2. Generate images in Google Flow")
-        st.write(
-            "Run the UNTRACED local Flow Connector on a desktop to generate and download scene images. "
-            "Import them here; when Google Drive is connected, UNTRACED saves the imported images to that account."
-        )
-        if st.button("☁️ Sync legacy Flow images from R2", key="studio_sync_flow_cloud"):
-            if not storage_configured():
-                st.error("Legacy Flow connector sync still requires R2 credentials.")
-            else:
-                try:
-                    with st.spinner("Downloading the Flow manifest and scene images from R2..."):
-                        sync_result = sync_flow_assets(project_folder)
-                    st.session_state["studio_image_keys"] = sync_result["image_keys"]
-                    st.session_state["studio_flow_sync_paths"] = sync_result["image_paths"]
-                    st.success(f"Synced {sync_result['scene_count']} scene image(s) from R2.")
-                except Exception as error:
-                    st.error(f"Flow cloud sync failed: {error}")
+                        for index in range(clips_count):
+                            start_time = (
+                                0 if clips_count == 1
+                                else int(max_start * index / (clips_count - 1))
+                            )
+                            output_path = os.path.join(
+                                OUTPUT_FOLDER,
+                                f"{title}_reel_{index + 1}.mp4"
+                            )
 
-        st.caption("Optional fallback: manual image import (not required when using the connector).")
-        flow_uploads = st.file_uploader(
-            "Upload exported Google Flow scene images",
-            type=["png", "jpg", "jpeg", "webp"],
-            accept_multiple_files=True,
-            key="studio_flow_images",
+                            with st.spinner(f"Creating reel {index + 1} of {clips_count}..."):
+                                create_clip(
+                                    selected_video,
+                                    start_time,
+                                    actual_clip_duration,
+                                    output_path
+                                )
+
+                            generated_clips.append(output_path)
+                            progress.progress((index + 1) / clips_count)
+
+                        st.success("Reels generated successfully.")
+                        for index, clip_path in enumerate(generated_clips, start=1):
+                            st.markdown(f"**Reel {index}**")
+                            st.video(clip_path)
+                            with open(clip_path, "rb") as clip_file:
+                                st.download_button(
+                                    f"⬇️ Download Reel {index}",
+                                    data=clip_file.read(),
+                                    file_name=os.path.basename(clip_path),
+                                    mime="video/mp4",
+                                    key=f"download_reel_{index}"
+                                )
+                except Exception as error:
+                    st.error(f"Reel generation failed: {error}")
+
+
+
+
+if _app_page == "🏠 Studio":
+    with studio_tab:
+        st.subheader("✨ UNTRACED AI Content Studio")
+        st.caption("Topic → script → Google Flow images → Gemini voice → YouTube video + Shorts")
+
+        topic = st.text_input(
+            "Video topic",
+            placeholder="Example: 7 mysterious places on Earth",
+            key="studio_topic",
         )
-        if st.button("📥 Import scene images", key="studio_import_images"):
-            if not flow_uploads:
-                st.warning("Upload at least one exported scene image.")
-            else:
-                image_dir = os.path.join(project_folder, "flow_images")
-                for index, uploaded in enumerate(flow_uploads, start=1):
-                    extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
-                    target = os.path.join(image_dir, f"scene_{index:03d}{extension}")
-                    with open(target, "wb") as image_file:
-                        image_file.write(uploaded.getbuffer())
-                st.success(f"Imported {len(flow_uploads)} scene image(s).")
-                if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                    project_id = os.path.basename(project_folder)
+        col_a, col_b = st.columns(2)
+        with col_a:
+            target_minutes = st.selectbox("Long video duration", [7, 8, 9, 10], index=1, key="studio_minutes")
+        with col_b:
+            script_language = st.selectbox("Script language", ["English", "Hindi", "Marathi"], key="studio_language")
+
+        if st.button("📁 Create Studio Project", key="studio_create_project"):
+            try:
+                project = create_project(topic)
+                st.session_state["studio_project_folder"] = project["folder"]
+                st.session_state.pop("studio_generated_script", None)
+                st.success(f"Project created: {project['project_id']}")
+            except Exception as error:
+                st.error(f"Project creation failed: {error}")
+
+        project_folder = st.session_state.get("studio_project_folder")
+        if project_folder and os.path.isdir(project_folder):
+            st.info(f"Active project: {project_folder}")
+            manifest_path = os.path.join(project_folder, "project.json")
+            guide_path = os.path.join(project_folder, "FLOW_IMPORT_GUIDE.md")
+            with open(manifest_path, "rb") as manifest_file:
+                st.download_button("⬇️ Download 70 scene prompts (JSON)", data=manifest_file.read(),
+                                   file_name="project.json", mime="application/json", key="studio_download_manifest")
+            with open(guide_path, "rb") as guide_file:
+                st.download_button("⬇️ Google Flow import guide", data=guide_file.read(),
+                                   file_name="FLOW_IMPORT_GUIDE.md", mime="text/markdown", key="studio_download_flow_guide")
+
+            st.markdown("### 1. Generate your video script")
+            if st.button("✍️ Write full script with Gemini", key="studio_generate_script"):
+                if not topic.strip():
+                    st.warning("Enter the topic first.")
+                else:
                     try:
-                        drive_ids = []
+                        with st.spinner("Gemini is writing your long-form narration..."):
+                            generated_script = generate_video_script(
+                                topic, language=script_language, target_minutes=target_minutes
+                            )
+                        st.session_state["studio_generated_script"] = generated_script
+                        st.session_state["studio_script_text"] = generated_script
+                        script_file = os.path.join(project_folder, "scripts", "narration.txt")
+                        with open(script_file, "w", encoding="utf-8") as output:
+                            output.write(generated_script)
+                        st.success(f"Script generated ({len(generated_script.split())} words).")
+                    except Exception as error:
+                        st.error(f"Script generation failed: {error}")
+
+            script_text = st.text_area(
+                "Narration script — edit before voice generation",
+                value=st.session_state.get("studio_generated_script", ""),
+                height=260,
+                placeholder="Generate a script above or paste your own...",
+                key="studio_script_text",
+            )
+            if script_text.strip():
+                st.caption(f"{len(script_text.split())} words")
+                if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
+                    try:
+                        with st.spinner("Preparing YouTube and Instagram publishing pack..."):
+                            metadata = generate_metadata(topic, script_text, "YouTube and Instagram")
+                        metadata_path = os.path.join(project_folder, "exports", "publishing_pack.md")
+                        with open(metadata_path, "w", encoding="utf-8") as output:
+                            output.write(metadata)
+                        st.session_state["studio_metadata_path"] = metadata_path
+                        st.session_state["studio_metadata_text"] = metadata
+                    except Exception as error:
+                        st.error(f"Metadata generation failed: {error}")
+                if st.session_state.get("studio_metadata_text"):
+                    st.markdown(st.session_state["studio_metadata_text"])
+                    metadata_path = st.session_state.get("studio_metadata_path")
+                    if metadata_path and os.path.isfile(metadata_path):
+                        with open(metadata_path, "rb") as metadata_file:
+                            st.download_button("⬇️ Download publishing pack", data=metadata_file.read(),
+                                               file_name="UNTRACED_publishing_pack.md", mime="text/markdown",
+                                               key="studio_download_metadata")
+
+            st.markdown("### 2. Generate images in Google Flow")
+            st.write(
+                "Run the UNTRACED local Flow Connector on a desktop to generate and download scene images. "
+                "Import them here; when Google Drive is connected, UNTRACED saves the imported images to that account."
+            )
+            if st.button("☁️ Sync legacy Flow images from R2", key="studio_sync_flow_cloud"):
+                if not storage_configured():
+                    st.error("Legacy Flow connector sync still requires R2 credentials.")
+                else:
+                    try:
+                        with st.spinner("Downloading the Flow manifest and scene images from R2..."):
+                            sync_result = sync_flow_assets(project_folder)
+                        st.session_state["studio_image_keys"] = sync_result["image_keys"]
+                        st.session_state["studio_flow_sync_paths"] = sync_result["image_paths"]
+                        st.success(f"Synced {sync_result['scene_count']} scene image(s) from R2.")
+                    except Exception as error:
+                        st.error(f"Flow cloud sync failed: {error}")
+
+            st.caption("Optional fallback: manual image import (not required when using the connector).")
+            flow_uploads = st.file_uploader(
+                "Upload exported Google Flow scene images",
+                type=["png", "jpg", "jpeg", "webp"],
+                accept_multiple_files=True,
+                key="studio_flow_images",
+            )
+            if st.button("📥 Import scene images", key="studio_import_images"):
+                if not flow_uploads:
+                    st.warning("Upload at least one exported scene image.")
+                else:
+                    image_dir = os.path.join(project_folder, "flow_images")
+                    for index, uploaded in enumerate(flow_uploads, start=1):
+                        extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
+                        target = os.path.join(image_dir, f"scene_{index:03d}{extension}")
+                        with open(target, "wb") as image_file:
+                            image_file.write(uploaded.getbuffer())
+                    st.success(f"Imported {len(flow_uploads)} scene image(s).")
+                    if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                        project_id = os.path.basename(project_folder)
+                        try:
+                            drive_ids = []
+                            for index, uploaded in enumerate(flow_uploads, start=1):
+                                extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
+                                local_image = os.path.join(image_dir, f"scene_{index:03d}{extension}")
+                                drive_ids.append(drive_upload_file(
+                                    local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}",
+                                    st.session_state, _drive_config
+                                ))
+                            st.session_state["studio_drive_image_ids"] = drive_ids
+                            st.success(f"Saved {len(drive_ids)} scene image(s) to your Google Drive.")
+                        except Exception as error:
+                            st.error(f"Google Drive image save failed: {error}")
+                    if storage_configured():
+                        project_id = os.path.basename(project_folder)
+                        image_keys = []
                         for index, uploaded in enumerate(flow_uploads, start=1):
                             extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
                             local_image = os.path.join(image_dir, f"scene_{index:03d}{extension}")
-                            drive_ids.append(drive_upload_file(
-                                local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}",
-                                st.session_state, _drive_config
+                            image_keys.append(upload_file(
+                                local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}"
                             ))
-                        st.session_state["studio_drive_image_ids"] = drive_ids
-                        st.success(f"Saved {len(drive_ids)} scene image(s) to your Google Drive.")
-                    except Exception as error:
-                        st.error(f"Google Drive image save failed: {error}")
-                if storage_configured():
-                    project_id = os.path.basename(project_folder)
-                    image_keys = []
-                    for index, uploaded in enumerate(flow_uploads, start=1):
-                        extension = os.path.splitext(uploaded.name)[1].lower() or ".png"
-                        local_image = os.path.join(image_dir, f"scene_{index:03d}{extension}")
-                        image_keys.append(upload_file(
-                            local_image, f"projects/{project_id}/flow_images/{os.path.basename(local_image)}"
-                        ))
-                    st.session_state["studio_image_keys"] = image_keys
+                        st.session_state["studio_image_keys"] = image_keys
 
-        st.markdown("### 3. Generate narration with Google AI Studio / Gemini")
-        voice = st.selectbox("Narrator voice", ["Kore", "Charon", "Aoede", "Fenrir", "Puck"], key="studio_voice")
-        voice_style = st.text_input(
-            "Voice direction",
-            value="Warm, clear documentary narrator. Natural pace, expressive but not exaggerated.",
-            key="studio_voice_style",
-        )
+            st.markdown("### 3. Generate narration with Google AI Studio / Gemini")
+            voice = st.selectbox("Narrator voice", ["Kore", "Charon", "Aoede", "Fenrir", "Puck"], key="studio_voice")
+            voice_style = st.text_input(
+                "Voice direction",
+                value="Warm, clear documentary narrator. Natural pace, expressive but not exaggerated.",
+                key="studio_voice_style",
+            )
 
-        st.markdown("**Optional: run script + voice on a background worker**")
-        if st.button("⚙️ Queue background generation", key="studio_queue_job"):
-            try:
-                job_id = enqueue_topic_job(
-                    topic, script_language, target_minutes, voice, voice_style
-                )
-                st.session_state["studio_background_job_id"] = job_id
-                st.success(f"Background job queued: {job_id}")
-            except Exception as error:
-                st.error(f"Background queue unavailable: {error}")
-
-        background_job_id = st.session_state.get("studio_background_job_id")
-        if background_job_id:
-            if st.button("🔄 Check background job", key="studio_check_job"):
+            st.markdown("**Optional: run script + voice on a background worker**")
+            if st.button("⚙️ Queue background generation", key="studio_queue_job"):
                 try:
-                    job_status = get_job_status(background_job_id)
-                    st.write("Job status:", str(job_status["status"]))
-                    if job_status["status"] == "finished" and job_status["result"]:
-                        result = job_status["result"]
-                        if not storage_configured():
-                            st.error("Job finished, but R2 credentials are not configured in this app.")
-                        else:
-                            script_path = os.path.join(project_folder, "scripts", "narration.txt")
-                            audio_path = os.path.join(project_folder, "audio", "narration.wav")
-                            download_file(result["script_key"], script_path)
-                            download_file(result["audio_key"], audio_path)
-                            script_value = open(script_path, encoding="utf-8").read()
-                            st.session_state["studio_generated_script"] = script_value
-                            st.session_state["studio_script_text"] = script_value
-                            st.session_state["studio_audio_path"] = audio_path
+                    job_id = enqueue_topic_job(
+                        topic, script_language, target_minutes, voice, voice_style
+                    )
+                    st.session_state["studio_background_job_id"] = job_id
+                    st.success(f"Background job queued: {job_id}")
+                except Exception as error:
+                    st.error(f"Background queue unavailable: {error}")
+
+            background_job_id = st.session_state.get("studio_background_job_id")
+            if background_job_id:
+                if st.button("🔄 Check background job", key="studio_check_job"):
+                    try:
+                        job_status = get_job_status(background_job_id)
+                        st.write("Job status:", str(job_status["status"]))
+                        if job_status["status"] == "finished" and job_status["result"]:
+                            result = job_status["result"]
+                            if not storage_configured():
+                                st.error("Job finished, but R2 credentials are not configured in this app.")
+                            else:
+                                script_path = os.path.join(project_folder, "scripts", "narration.txt")
+                                audio_path = os.path.join(project_folder, "audio", "narration.wav")
+                                download_file(result["script_key"], script_path)
+                                download_file(result["audio_key"], audio_path)
+                                script_value = open(script_path, encoding="utf-8").read()
+                                st.session_state["studio_generated_script"] = script_value
+                                st.session_state["studio_script_text"] = script_value
+                                st.session_state["studio_audio_path"] = audio_path
+                                project_id = os.path.basename(project_folder)
+                                st.session_state["studio_audio_key"] = upload_file(
+                                    audio_path, f"projects/{project_id}/audio/narration.wav"
+                                )
+                                st.success("Background script and voice downloaded from R2.")
+                        elif job_status["status"] == "failed":
+                            st.error(job_status["error"] or "Background job failed.")
+                    except Exception as error:
+                        st.error(f"Could not read background job: {error}")
+            if st.button("🎙️ Generate narration", key="studio_generate_voice"):
+                if not script_text.strip():
+                    st.warning("Generate or paste a script first.")
+                else:
+                    try:
+                        audio_path = os.path.join(project_folder, "audio", "narration.wav")
+                        with st.spinner("Generating narration..."):
+                            generate_narration(script_text, audio_path, voice=voice, style=voice_style)
+                        st.session_state["studio_audio_path"] = audio_path
+                        if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                            try:
+                                project_id = os.path.basename(project_folder)
+                                st.session_state["studio_drive_audio_id"] = drive_upload_file(
+                                    audio_path, f"projects/{project_id}/audio/narration.wav",
+                                    st.session_state, _drive_config
+                                )
+                                st.success("Narration saved to your Google Drive.")
+                            except Exception as error:
+                                st.error(f"Google Drive narration save failed: {error}")
+                        if storage_configured():
                             project_id = os.path.basename(project_folder)
                             st.session_state["studio_audio_key"] = upload_file(
                                 audio_path, f"projects/{project_id}/audio/narration.wav"
                             )
-                            st.success("Background script and voice downloaded from R2.")
-                    elif job_status["status"] == "failed":
-                        st.error(job_status["error"] or "Background job failed.")
-                except Exception as error:
-                    st.error(f"Could not read background job: {error}")
-        if st.button("🎙️ Generate narration", key="studio_generate_voice"):
-            if not script_text.strip():
-                st.warning("Generate or paste a script first.")
-            else:
-                try:
-                    audio_path = os.path.join(project_folder, "audio", "narration.wav")
-                    with st.spinner("Generating narration..."):
-                        generate_narration(script_text, audio_path, voice=voice, style=voice_style)
-                    st.session_state["studio_audio_path"] = audio_path
+                        st.success("Narration generated.")
+                    except Exception as error:
+                        st.error(f"Voice generation failed: {error}")
+
+            audio_path = st.session_state.get("studio_audio_path")
+            if audio_path and os.path.isfile(audio_path):
+                st.audio(audio_path)
+                st.markdown("### 4. Generate subtitles")
+                if st.button("💬 Create subtitles (SRT)", key="studio_make_subtitles"):
+                    try:
+                        srt_path = os.path.join(project_folder, "exports", "captions.srt")
+                        with st.spinner("Transcribing narration with Whisper..."):
+                            create_srt(audio_path, srt_path)
+                        st.session_state["studio_srt_path"] = srt_path
+                        st.success("Subtitles created.")
+                    except Exception as error:
+                        st.error(f"Subtitle generation failed: {error}")
+
+                srt_path = st.session_state.get("studio_srt_path")
+                if srt_path and os.path.isfile(srt_path):
+                    with open(srt_path, "rb") as subtitle_file:
+                        st.download_button("⬇️ Download subtitles (.srt)", data=subtitle_file.read(),
+                                           file_name="UNTRACED_captions.srt", mime="text/plain",
+                                           key="studio_download_srt")
+
+                st.markdown("### 5. Add optional background music")
+                music_upload = st.file_uploader(
+                    "Upload royalty-free / licensed background music",
+                    type=["mp3", "wav", "m4a", "aac"],
+                    key="studio_music_upload",
+                )
+                music_path = None
+                if music_upload is not None:
+                    music_extension = os.path.splitext(music_upload.name)[1].lower() or ".mp3"
+                    music_path = os.path.join(project_folder, "audio", "background_music" + music_extension)
+                    with open(music_path, "wb") as music_file:
+                        music_file.write(music_upload.getbuffer())
+                    st.caption("Background music is mixed quietly under narration.")
                     if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
                         try:
                             project_id = os.path.basename(project_folder)
-                            st.session_state["studio_drive_audio_id"] = drive_upload_file(
-                                audio_path, f"projects/{project_id}/audio/narration.wav",
+                            st.session_state["studio_drive_music_id"] = drive_upload_file(
+                                music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}",
                                 st.session_state, _drive_config
                             )
-                            st.success("Narration saved to your Google Drive.")
+                            st.success("Background music saved to your Google Drive.")
                         except Exception as error:
-                            st.error(f"Google Drive narration save failed: {error}")
+                            st.error(f"Google Drive music save failed: {error}")
                     if storage_configured():
                         project_id = os.path.basename(project_folder)
-                        st.session_state["studio_audio_key"] = upload_file(
-                            audio_path, f"projects/{project_id}/audio/narration.wav"
+                        st.session_state["studio_music_key"] = upload_file(
+                            music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}"
                         )
-                    st.success("Narration generated.")
-                except Exception as error:
-                    st.error(f"Voice generation failed: {error}")
 
-        audio_path = st.session_state.get("studio_audio_path")
-        if audio_path and os.path.isfile(audio_path):
-            st.audio(audio_path)
-            st.markdown("### 4. Generate subtitles")
-            if st.button("💬 Create subtitles (SRT)", key="studio_make_subtitles"):
-                try:
-                    srt_path = os.path.join(project_folder, "exports", "captions.srt")
-                    with st.spinner("Transcribing narration with Whisper..."):
-                        create_srt(audio_path, srt_path)
-                    st.session_state["studio_srt_path"] = srt_path
-                    st.success("Subtitles created.")
-                except Exception as error:
-                    st.error(f"Subtitle generation failed: {error}")
-
-            srt_path = st.session_state.get("studio_srt_path")
-            if srt_path and os.path.isfile(srt_path):
-                with open(srt_path, "rb") as subtitle_file:
-                    st.download_button("⬇️ Download subtitles (.srt)", data=subtitle_file.read(),
-                                       file_name="UNTRACED_captions.srt", mime="text/plain",
-                                       key="studio_download_srt")
-
-            st.markdown("### 5. Add optional background music")
-            music_upload = st.file_uploader(
-                "Upload royalty-free / licensed background music",
-                type=["mp3", "wav", "m4a", "aac"],
-                key="studio_music_upload",
-            )
-            music_path = None
-            if music_upload is not None:
-                music_extension = os.path.splitext(music_upload.name)[1].lower() or ".mp3"
-                music_path = os.path.join(project_folder, "audio", "background_music" + music_extension)
-                with open(music_path, "wb") as music_file:
-                    music_file.write(music_upload.getbuffer())
-                st.caption("Background music is mixed quietly under narration.")
-                if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                    try:
-                        project_id = os.path.basename(project_folder)
-                        st.session_state["studio_drive_music_id"] = drive_upload_file(
-                            music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}",
-                            st.session_state, _drive_config
-                        )
-                        st.success("Background music saved to your Google Drive.")
-                    except Exception as error:
-                        st.error(f"Google Drive music save failed: {error}")
-                if storage_configured():
-                    project_id = os.path.basename(project_folder)
-                    st.session_state["studio_music_key"] = upload_file(
-                        music_path, f"projects/{project_id}/audio/{os.path.basename(music_path)}"
+                st.markdown("### 6. Render YouTube video")
+                if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
+                    image_dir = os.path.join(project_folder, "flow_images")
+                    image_paths = sorted(
+                        os.path.join(image_dir, name)
+                        for name in os.listdir(image_dir)
+                        if name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
                     )
-
-            st.markdown("### 6. Render YouTube video")
-            if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
-                image_dir = os.path.join(project_folder, "flow_images")
-                image_paths = sorted(
-                    os.path.join(image_dir, name)
-                    for name in os.listdir(image_dir)
-                    if name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-                )
-                if not image_paths:
-                    st.warning("Import Google Flow images before rendering.")
-                else:
-                    output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
-                    try:
-                        with st.spinner("Rendering long-form video with FFmpeg..."):
-                            render_slideshow(
-                                image_paths,
-                                audio_path,
-                                output_path,
-                                aspect="16:9",
-                                background_music_path=music_path,
-                                subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
-                            )
-                        st.session_state["studio_video_path"] = output_path
-                        if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                            project_id = os.path.basename(project_folder)
-                            st.session_state["studio_drive_video_id"] = drive_upload_file(
-                                output_path, f"projects/{project_id}/video/youtube_long_form.mp4",
-                                st.session_state, _drive_config
-                            )
-                            st.success("Rendered video saved to your Google Drive.")
-                        st.success("YouTube video rendered.")
-                    except Exception as error:
-                        st.error(f"Video rendering failed: {error}")
-
-            st.markdown("### Optional: persistent background rendering")
-            if storage_configured() and st.session_state.get("studio_image_keys") and st.session_state.get("studio_audio_key"):
-                if st.button("☁️ Queue full render on background worker", key="studio_queue_render"):
-                    try:
-                        project_id = os.path.basename(project_folder)
-                        render_job_id = enqueue_render_job(
-                            project_id,
-                            st.session_state["studio_image_keys"],
-                            st.session_state["studio_audio_key"],
-                            music_key=st.session_state.get("studio_music_key"),
-                            shorts_count=2,
-                            shorts_seconds=40,
-                        )
-                        st.session_state["studio_render_job_id"] = render_job_id
-                        st.success(f"Render job queued: {render_job_id}")
-                    except Exception as error:
-                        st.error(f"Could not queue background render: {error}")
-
-            render_job_id = st.session_state.get("studio_render_job_id")
-            if render_job_id and st.button("🔄 Check render job", key="studio_check_render_job"):
-                try:
-                    render_status = get_job_status(render_job_id)
-                    st.write("Background render status:", str(render_status["status"]))
-                    if render_status["status"] == "finished" and render_status["result"]:
-                        result = render_status["result"]
-                        video_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
-                        download_file(result["video_key"], video_path)
-                        st.session_state["studio_video_path"] = video_path
-                        subtitle_path = os.path.join(project_folder, "exports", "captions.srt")
-                        download_file(result["subtitle_key"], subtitle_path)
-                        st.session_state["studio_srt_path"] = subtitle_path
-                        local_shorts = []
-                        for index, key in enumerate(result["short_keys"], start=1):
-                            local_path = os.path.join(project_folder, "exports", "vertical", f"short_{index:02d}.mp4")
-                            os.makedirs(os.path.dirname(local_path), exist_ok=True)
-                            download_file(key, local_path)
-                            local_shorts.append(local_path)
-                        st.session_state["studio_short_paths"] = local_shorts
-                        st.success("Background render and Shorts are ready in R2.")
-                    elif render_status["status"] == "failed":
-                        st.error(render_status["error"] or "Background render failed.")
-                except Exception as error:
-                    st.error(f"Could not check render job: {error}")
-
-            video_path = st.session_state.get("studio_video_path")
-            if video_path and os.path.isfile(video_path):
-                st.video(video_path)
-                with open(video_path, "rb") as output_file:
-                    st.download_button("⬇️ Download YouTube MP4", data=output_file.read(),
-                                       file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
-                                       key="studio_download_video")
-
-                st.markdown("### 7. Publish to YouTube")
-                if st.session_state.get("youtube_oauth_token"):
-                    publish_title = st.text_input(
-                        "YouTube title", value=st.session_state.get("studio_youtube_title", ""),
-                        max_chars=100, key="studio_youtube_title"
-                    )
-                    publish_description = st.text_area(
-                        "YouTube description", key="studio_youtube_description", max_chars=5000
-                    )
-                    publish_privacy = st.selectbox(
-                        "Visibility", ["private", "unlisted", "public"], index=0,
-                        key="studio_youtube_privacy"
-                    )
-                    if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
+                    if not image_paths:
+                        st.warning("Import Google Flow images before rendering.")
+                    else:
+                        output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                         try:
-                            with st.spinner("Uploading video to your connected YouTube channel..."):
-                                result = publish_video(
-                                    video_path, publish_title, publish_description, publish_privacy,
-                                    st.session_state, _youtube_config
+                            with st.spinner("Rendering long-form video with FFmpeg..."):
+                                render_slideshow(
+                                    image_paths,
+                                    audio_path,
+                                    output_path,
+                                    aspect="16:9",
+                                    background_music_path=music_path,
+                                    subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
                                 )
-                            st.success(f"YouTube upload complete: https://youtu.be/{result['video_id']}")
-                        except Exception as error:
-                            st.error(f"YouTube upload failed: {error}")
-                else:
-                    st.info("Connect YouTube in Settings to enable publishing. Video download remains available.")
-
-                st.markdown("### 7. Create AI-selected Shorts / Instagram Reels")
-                shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
-                                            key="studio_shorts_count")
-                shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
-                                             key="studio_shorts_length")
-                if st.button("📱 Generate Shorts & Reels", key="studio_generate_shorts"):
-                    try:
-                        shorts_dir = os.path.join(project_folder, "exports", "vertical")
-                        with st.spinner("Transcribing the video and selecting strong moments..."):
-                            highlight_starts = select_highlight_starts(
-                                video_path, count=shorts_count, clip_seconds=shorts_length
-                            )
-                        with st.spinner("Rendering vertical clips with subtitles..."):
-                            paths = create_vertical_shorts(
-                                video_path,
-                                shorts_dir,
-                                count=shorts_count,
-                                clip_seconds=shorts_length,
-                                subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
-                                start_times=highlight_starts,
-                            )
-                        st.session_state["studio_short_paths"] = paths
-                        if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                            project_id = os.path.basename(project_folder)
-                            saved_ids = []
-                            for index, short_path in enumerate(paths, start=1):
-                                saved_ids.append(drive_upload_file(
-                                    short_path, f"projects/{project_id}/exports/vertical/{os.path.basename(short_path)}",
+                            st.session_state["studio_video_path"] = output_path
+                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                                project_id = os.path.basename(project_folder)
+                                st.session_state["studio_drive_video_id"] = drive_upload_file(
+                                    output_path, f"projects/{project_id}/video/youtube_long_form.mp4",
                                     st.session_state, _drive_config
-                                ))
-                            st.session_state["studio_drive_short_ids"] = saved_ids
-                            st.success(f"Saved {len(saved_ids)} Shorts to Google Drive.")
-                        st.success(f"Created {len(paths)} vertical clips.")
+                                )
+                                st.success("Rendered video saved to your Google Drive.")
+                            st.success("YouTube video rendered.")
+                        except Exception as error:
+                            st.error(f"Video rendering failed: {error}")
+
+                st.markdown("### Optional: persistent background rendering")
+                if storage_configured() and st.session_state.get("studio_image_keys") and st.session_state.get("studio_audio_key"):
+                    if st.button("☁️ Queue full render on background worker", key="studio_queue_render"):
+                        try:
+                            project_id = os.path.basename(project_folder)
+                            render_job_id = enqueue_render_job(
+                                project_id,
+                                st.session_state["studio_image_keys"],
+                                st.session_state["studio_audio_key"],
+                                music_key=st.session_state.get("studio_music_key"),
+                                shorts_count=2,
+                                shorts_seconds=40,
+                            )
+                            st.session_state["studio_render_job_id"] = render_job_id
+                            st.success(f"Render job queued: {render_job_id}")
+                        except Exception as error:
+                            st.error(f"Could not queue background render: {error}")
+
+                render_job_id = st.session_state.get("studio_render_job_id")
+                if render_job_id and st.button("🔄 Check render job", key="studio_check_render_job"):
+                    try:
+                        render_status = get_job_status(render_job_id)
+                        st.write("Background render status:", str(render_status["status"]))
+                        if render_status["status"] == "finished" and render_status["result"]:
+                            result = render_status["result"]
+                            video_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
+                            download_file(result["video_key"], video_path)
+                            st.session_state["studio_video_path"] = video_path
+                            subtitle_path = os.path.join(project_folder, "exports", "captions.srt")
+                            download_file(result["subtitle_key"], subtitle_path)
+                            st.session_state["studio_srt_path"] = subtitle_path
+                            local_shorts = []
+                            for index, key in enumerate(result["short_keys"], start=1):
+                                local_path = os.path.join(project_folder, "exports", "vertical", f"short_{index:02d}.mp4")
+                                os.makedirs(os.path.dirname(local_path), exist_ok=True)
+                                download_file(key, local_path)
+                                local_shorts.append(local_path)
+                            st.session_state["studio_short_paths"] = local_shorts
+                            st.success("Background render and Shorts are ready in R2.")
+                        elif render_status["status"] == "failed":
+                            st.error(render_status["error"] or "Background render failed.")
                     except Exception as error:
-                        st.error(f"Shorts generation failed: {error}")
+                        st.error(f"Could not check render job: {error}")
 
-                for index, clip_path in enumerate(st.session_state.get("studio_short_paths", []), start=1):
-                    if os.path.isfile(clip_path):
-                        st.markdown(f"**Vertical clip {index}**")
-                        st.video(clip_path)
-                        with open(clip_path, "rb") as clip_file:
-                            st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
-                                               file_name=os.path.basename(clip_path), mime="video/mp4",
-                                               key=f"studio_download_short_{index}")
+                video_path = st.session_state.get("studio_video_path")
+                if video_path and os.path.isfile(video_path):
+                    st.video(video_path)
+                    with open(video_path, "rb") as output_file:
+                        st.download_button("⬇️ Download YouTube MP4", data=output_file.read(),
+                                           file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
+                                           key="studio_download_video")
 
-        st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
+                    st.markdown("### 7. Publish to YouTube")
+                    if st.session_state.get("youtube_oauth_token"):
+                        publish_title = st.text_input(
+                            "YouTube title", value=st.session_state.get("studio_youtube_title", ""),
+                            max_chars=100, key="studio_youtube_title"
+                        )
+                        publish_description = st.text_area(
+                            "YouTube description", key="studio_youtube_description", max_chars=5000
+                        )
+                        publish_privacy = st.selectbox(
+                            "Visibility", ["private", "unlisted", "public"], index=0,
+                            key="studio_youtube_privacy"
+                        )
+                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
+                            try:
+                                with st.spinner("Uploading video to your connected YouTube channel..."):
+                                    result = publish_video(
+                                        video_path, publish_title, publish_description, publish_privacy,
+                                        st.session_state, _youtube_config
+                                    )
+                                st.success(f"YouTube upload complete: https://youtu.be/{result['video_id']}")
+                            except Exception as error:
+                                st.error(f"YouTube upload failed: {error}")
+                    else:
+                        st.info("Connect YouTube in Settings to enable publishing. Video download remains available.")
 
-st.divider()
-st.caption("UNTRACED | AI CONTENT STUDIO")
+                    st.markdown("### 7. Create AI-selected Shorts / Instagram Reels")
+                    shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
+                                                key="studio_shorts_count")
+                    shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
+                                                 key="studio_shorts_length")
+                    if st.button("📱 Generate Shorts & Reels", key="studio_generate_shorts"):
+                        try:
+                            shorts_dir = os.path.join(project_folder, "exports", "vertical")
+                            with st.spinner("Transcribing the video and selecting strong moments..."):
+                                highlight_starts = select_highlight_starts(
+                                    video_path, count=shorts_count, clip_seconds=shorts_length
+                                )
+                            with st.spinner("Rendering vertical clips with subtitles..."):
+                                paths = create_vertical_shorts(
+                                    video_path,
+                                    shorts_dir,
+                                    count=shorts_count,
+                                    clip_seconds=shorts_length,
+                                    subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
+                                    start_times=highlight_starts,
+                                )
+                            st.session_state["studio_short_paths"] = paths
+                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
+                                project_id = os.path.basename(project_folder)
+                                saved_ids = []
+                                for index, short_path in enumerate(paths, start=1):
+                                    saved_ids.append(drive_upload_file(
+                                        short_path, f"projects/{project_id}/exports/vertical/{os.path.basename(short_path)}",
+                                        st.session_state, _drive_config
+                                    ))
+                                st.session_state["studio_drive_short_ids"] = saved_ids
+                                st.success(f"Saved {len(saved_ids)} Shorts to Google Drive.")
+                            st.success(f"Created {len(paths)} vertical clips.")
+                        except Exception as error:
+                            st.error(f"Shorts generation failed: {error}")
+
+                    for index, clip_path in enumerate(st.session_state.get("studio_short_paths", []), start=1):
+                        if os.path.isfile(clip_path):
+                            st.markdown(f"**Vertical clip {index}**")
+                            st.video(clip_path)
+                            with open(clip_path, "rb") as clip_file:
+                                st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
+                                                   file_name=os.path.basename(clip_path), mime="video/mp4",
+                                                   key=f"studio_download_short_{index}")
+
+            st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
+
+    st.divider()
+    st.caption("UNTRACED | AI CONTENT STUDIO")
 
 
-with settings_tab:
+
+if _app_page == "⚙️ Settings":
     st.subheader("⚙️ UNTRACED Settings & Account")
     st.caption("Secure setup checklist for Google sign-in. Secrets are never collected in this page.")
 
