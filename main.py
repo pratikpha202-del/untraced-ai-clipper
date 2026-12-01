@@ -754,7 +754,16 @@ with settings_tab:
     )
     st.markdown("[Open Google Cloud OAuth Clients](https://console.cloud.google.com/auth/clients)")
     st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
-    st.markdown("### Permission Centre")
+    st.markdown("### 🔐 Permissions")
+    st.write(
+        "Manage every service permission from one place. Open the central Permission Centre to Allow or Deny "
+        "YouTube publishing, Gemini AI, Cloud Storage and Google Flow."
+    )
+    if st.button("🔐 Open Permission Centre", key="settings_open_permission_centre", type="primary", use_container_width=True):
+        st.session_state["show_permission_centre"] = True
+        st.rerun()
+
+    st.markdown("### Permission Centre information")
     st.write(
         "UNTRACED uses your Gmail account only to sign in. Each other service is handled separately. "
         "We will request access only when you choose to connect or use a feature that needs it."
@@ -782,10 +791,7 @@ with settings_tab:
             st.session_state.pop("youtube_oauth_token", None)
             st.rerun()
     else:
-        st.caption("YouTube publishing requires your explicit approval. The Google permission screen opens only after you choose Allow.")
-        if st.button("Manage permissions / Connect YouTube", key="open_permission_centre", type="primary", use_container_width=True):
-            st.session_state["show_permission_centre"] = True
-            st.rerun()
+        st.caption("Manage YouTube access from Settings → Permissions → Open Permission Centre.")
         if not oauth_configured(_youtube_config):
             st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
     st.markdown("### Current connection readiness")
