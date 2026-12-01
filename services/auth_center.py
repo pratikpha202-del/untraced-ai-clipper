@@ -306,10 +306,9 @@ def render_account_center() -> bool:
         load_permission_choices(st.session_state)
         # Migrate once only. Streamlit reruns after every Allow/Deny click.
         initialize_permission_onboarding(st.session_state)
-        # Show the permissions onboarding only until the user completes it.
-        # Settings can reopen it explicitly through the Permission Centre button.
-        if not st.session_state.get("permission_onboarding_complete", False):
-            st.session_state["show_permission_centre"] = True
+        # Service permissions are managed in Settings → Permissions.
+        # Keep the legacy modal closed so Streamlit reruns cannot reopen it.
+        st.session_state["show_permission_centre"] = False
         with st.sidebar:
             email = getattr(st.user, "email", None) or "Google account"
             st.success(f"Signed in: {email}")
