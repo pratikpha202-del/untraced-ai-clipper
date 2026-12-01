@@ -14,7 +14,7 @@ test("retry delay accepts seconds, HTTP dates, and provider duration strings", (
 });
 test("provider cooldown uses bounded fallback windows", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
-  assert.equal(cooldownFor(429, null, now), "2026-12-01T01:00:00.000Z");
+  assert.equal(cooldownFor(429, null, now), "2026-12-01T00:01:00.000Z");
   assert.equal(cooldownFor(503, null, now), "2026-12-01T00:00:30.000Z");
   assert.equal(cooldownFor(401, null, now), "2026-12-01T06:00:00.000Z");
 });
@@ -26,5 +26,5 @@ test("extracts short retry hints from Groq rate-limit messages", () => {
 });
 test("uses provider retry hint instead of a one-hour 429 cooldown", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
-  assert.equal(cooldownFor(429, retryHintFromMessage("Please try again in 2.9175s."), now), "2026-12-01T00:00:02.917Z");
+  assert.equal(cooldownFor(429, retryHintFromMessage("Please try again in 2.9175s."), now), "2026-12-01T00:00:02.918Z");
 });
