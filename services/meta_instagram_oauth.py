@@ -1,7 +1,7 @@
 """Meta Unified Login OAuth for Instagram professional accounts.
 
-Uses Facebook Login for Business configuration IDs and system-user tokens.
-Tokens are kept in the active Streamlit session only; never log or persist them.
+Uses Meta Login for Business configuration IDs. Tokens are encrypted in private
+per-user R2 storage when configured; never log or store them in plaintext.
 """
 from __future__ import annotations
 
