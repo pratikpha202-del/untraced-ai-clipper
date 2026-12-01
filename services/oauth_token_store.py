@@ -22,9 +22,11 @@ def _email() -> str:
     except Exception: return ""
 
 def _object_key(service: str, email: str) -> str:
-    if service not in {"youtube", "instagram"}: raise ValueError("Unsupported OAuth service.")
+    if service not in {"youtube", "instagram", "youtube_verification", "instagram_verification"}:
+        raise ValueError("Unsupported OAuth service.")
     digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
-    return f"users/{digest}/oauth/{service}.json"
+    area = "verification" if service.endswith("_verification") else "oauth"
+    return f"users/{digest}/{area}/{service}.json"
 
 def persistence_ready() -> bool:
     try:
@@ -69,16 +71,26 @@ def save_oauth_token(service: str, token: dict, *, email: str | None = None) -> 
 def restore_oauth_tokens(session: dict) -> dict[str, bool]:
     restored = {}
     for service, session_key in (("youtube", "youtube_oauth_token"), ("instagram", "instagram_oauth_token")):
-        if session.get(session_key):
+        if not session.get(session_key):
+            try:
+                token = load_oauth_token_data(service)
+                if token:
+                    session[session_key] = token
+                    restored[service] = True
+                else:
+                    restored[service] = False
+            except Exception:
+                restored[service] = False
+        else:
             restored[service] = True
-            continue
         try:
-            token = load_oauth_token_data(service)
-            if token:
-                session[session_key] = token
-                restored[service] = True
-            else: restored[service] = False
-        except Exception: restored[service] = False
+            verification = load_verification(service)
+            if verification:
+                session[f"social_{service}_verified"] = verification.get("result")
+                session[f"social_{service}_profile_url"] = verification.get("profile_url", "")
+                session[f"social_{service}_profile_url_input"] = verification.get("profile_url", "")
+        except Exception:
+            pass
     return restored
 
 def delete_oauth_token(service: str, *, email: str | None = None) -> bool:
@@ -90,4 +102,50 @@ def delete_oauth_token(service: str, *, email: str | None = None) -> bool:
     if not storage_configured():
         return False
     delete_object(_object_key(service, address))
+    return True
+
+def save_verification(service: str, payload: dict, *, email: str | None = None) -> bool:
+    """Encrypt and persist a verified profile URL and its provider identity."""
+    if service not in {"youtube", "instagram"}:
+        raise ValueError("Unsupported verification service.")
+    address = (email or _email()).strip().lower()
+    if not address or not persistence_ready():
+        return False
+    from services.storage import put_json
+    encrypted = Fernet(_setting("OAUTH_TOKEN_ENCRYPTION_KEY").encode("ascii")).encrypt(
+        json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    ).decode("ascii")
+    put_json(_object_key(service + "_verification", address), {"version": 1, "ciphertext": encrypted})
+    return True
+
+def load_verification(service: str, *, email: str | None = None) -> dict | None:
+    if service not in {"youtube", "instagram"}:
+        raise ValueError("Unsupported verification service.")
+    address = (email or _email()).strip().lower()
+    if not address or not persistence_ready():
+        return None
+    from services.storage import get_json
+    record = get_json(_object_key(service + "_verification", address))
+    if not record:
+        return None
+    if record.get("version") != 1 or not record.get("ciphertext"):
+        raise ValueError("Stored verification record has an unsupported format.")
+    raw = Fernet(_setting("OAUTH_TOKEN_ENCRYPTION_KEY").encode("ascii")).decrypt(
+        record["ciphertext"].encode("ascii")
+    )
+    value = json.loads(raw.decode("utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("Stored verification record is invalid.")
+    return value
+
+def delete_verification(service: str, *, email: str | None = None) -> bool:
+    if service not in {"youtube", "instagram"}:
+        raise ValueError("Unsupported verification service.")
+    address = (email or _email()).strip().lower()
+    if not address:
+        return False
+    from services.storage import delete_object, storage_configured
+    if not storage_configured():
+        return False
+    delete_object(_object_key(service + "_verification", address))
     return True
