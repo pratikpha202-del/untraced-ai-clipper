@@ -20,7 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.auth_center import render_account_center, integration_status, permission_policy
+from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
 )
@@ -73,7 +73,9 @@ def show_permission_centre():
                 allow_col, deny_col = st.columns(2)
                 with allow_col:
                     if st.button("Allow", key=state_key + "_allow", use_container_width=True, type="primary"):
-                        st.session_state[state_key] = "allowed"
+                        _saved = save_permission_choice(st.session_state, state_key, "allowed")
+                        if not _saved:
+                            st.session_state["permission_notice"] = "Choice saved for this session only. Add R2 credentials to keep it across future logins."
                         if key == "YouTube publishing":
                             if oauth_configured(_youtube_config):
                                 st.session_state["youtube_oauth_consent_url"] = authorization_url(_youtube_config, st.session_state)
@@ -88,7 +90,9 @@ def show_permission_centre():
                         st.rerun()
                 with deny_col:
                     if st.button("Deny", key=state_key + "_deny", use_container_width=True):
-                        st.session_state[state_key] = "denied"
+                        _saved = save_permission_choice(st.session_state, state_key, "denied")
+                        if not _saved:
+                            st.session_state["permission_notice"] = "Choice saved for this session only. Add R2 credentials to keep it across future logins."
                         if key == "YouTube publishing":
                             st.session_state.pop("youtube_oauth_consent_url", None)
                         st.rerun()
@@ -770,6 +774,14 @@ with settings_tab:
         st.session_state["show_permission_centre"] = True
         st.rerun()
 
+    _persistent_choices = st.session_state.get("permission_choices_persistent", False)
+    if _persistent_choices:
+        st.success("Permission choices are being stored in your private R2 bucket.")
+    else:
+        st.warning("Permission choices are currently session-only. Add R2 credentials to enable permanent storage.")
+    if st.session_state.get("permission_store_error"):
+        st.caption("Permission storage diagnostic: " + st.session_state["permission_store_error"])
+
     st.markdown("#### Current permission choices")
     _permission_services = [
         ("YouTube publishing", "permission_youtube_publishing"),
@@ -813,6 +825,15 @@ with settings_tab:
         st.caption("Manage YouTube access from Settings → Permissions → Open Permission Centre.")
         if not oauth_configured(_youtube_config):
             st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
+    st.markdown("### Gemini and Cloud Storage setup")
+    st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub.")
+    st.code('GOOGLE_API_KEY = "your-Google-AI-Studio-key"\\nR2_ENDPOINT_URL = "https://<account-id>.r2.cloudflarestorage.com"\\nR2_BUCKET = "your-private-bucket"\\nR2_ACCESS_KEY_ID = "your-R2-access-key"\\nR2_SECRET_ACCESS_KEY = "your-R2-secret-key"', language="toml")
+    st.markdown("[Open Google AI Studio API keys](https://aistudio.google.com/app/apikey) · [Open Cloudflare R2](https://dash.cloudflare.com/)")
+    st.markdown("### Google Flow local connector")
+    st.write("Flow automation runs on a computer with Node.js 20+ and desktop Google Chrome. It cannot run inside Streamlit Cloud or iPhone Chrome because it must control your own signed-in desktop Chrome session.")
+    st.code("npm install -g @swissmarley/gflow-cli\\ngflow auth login\\ngflow doctor\\npython tools/flow_connector.py /path/to/project.json --profile default", language="bash")
+    st.caption("After local Flow login, the connector generates each scene image and uploads it to R2. R2 credentials must also be available on that computer.")
+
     st.markdown("### Current connection readiness")
     for item in integration_status():
         status = item["status"]
