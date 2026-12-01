@@ -92,7 +92,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const script = await generateScript(env, topic, language, minutes);
   project.script = {
     file: "scripts/narration.txt", language, target_minutes: minutes,
-    word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval", text: script
+    word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval"
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
   project.status = "script_awaiting_approval";
