@@ -1075,15 +1075,24 @@ if _app_page == "⚙️ Settings":
         _ig_connection = st.session_state.get("instagram_oauth_token") or {}
         if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
-            if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
+            _saved_fb = st.session_state.get("facebook_pages") or []
+            _pages_fb = _saved_fb.get("pages", []) if isinstance(_saved_fb, dict) else _saved_fb
+            if _pages_fb:
+                st.success(f"Facebook Page publishing connected: {len(_pages_fb)} Page(s).")
+            else:
+                st.warning("Instagram is connected, but no Facebook Page token is available. Add pages_show_list, pages_read_engagement and pages_manage_posts to the Meta Login configuration, then reconnect Meta.")
+            if st.button("Disconnect Meta (Instagram + Facebook Pages)", key="meta_instagram_disconnect"):
                 st.session_state.pop("instagram_oauth_token", None)
+                st.session_state.pop("facebook_pages", None)
                 from services.oauth_token_store import delete_oauth_token
                 delete_oauth_token("instagram")
+                delete_oauth_token("facebook_pages")
                 st.rerun()
         else:
             st.write(
-                "Connect the Instagram Professional (Business or Creator) account using the Meta "
-                "Facebook Login for Business configuration created for Unified Login."
+                "Connect your Instagram Professional account and Facebook Page through Meta Login. "
+                "For Facebook Reels publishing, the Meta Login configuration must include pages_show_list, "
+                "pages_read_engagement and pages_manage_posts in addition to Instagram publishing permissions."
             )
             if not meta_instagram_oauth_configured(_meta_instagram_config):
                 st.warning("Meta OAuth setup is not complete. Add the app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
