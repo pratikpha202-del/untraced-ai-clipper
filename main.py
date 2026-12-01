@@ -15,13 +15,12 @@ from services.video_renderer import render_slideshow
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
-from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
-from services.instagram import publish_reel
+from services.social_publisher import publish_all_platforms
 from services.meta_instagram_oauth import (
     authorization_url as meta_instagram_authorization_url,
     configured as meta_instagram_oauth_configured,
@@ -930,179 +929,73 @@ if _app_page == "🏠 Studio":
                                            file_name="UNTRACED_youtube_video.mp4", mime="video/mp4",
                                            key="studio_download_video")
 
-                    st.markdown("### 7. Publish to YouTube")
-                    if st.session_state.get("youtube_oauth_token"):
-                        publish_title = st.text_input(
-                            "YouTube title", value=st.session_state.get("studio_youtube_title", ""),
-                            max_chars=100, key="studio_youtube_title"
-                        )
-                        publish_description = st.text_area(
-                            "YouTube description", key="studio_youtube_description", max_chars=5000
-                        )
-                        publish_privacy = st.selectbox(
-                            "Visibility", ["private", "unlisted", "public"], index=0,
-                            key="studio_youtube_privacy"
-                        )
-                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
-                            try:
-                                with st.spinner("Uploading video to your connected YouTube channel..."):
-                                    result = publish_video(
-                                        video_path, publish_title, publish_description, publish_privacy,
-                                        st.session_state, _youtube_config
-                                    )
-                                st.success(f"YouTube upload complete: https://youtu.be/{result['video_id']}")
-                            except Exception as error:
-                                st.error(f"YouTube upload failed: {error}")
-                    else:
-                        st.info("Connect YouTube in Settings to enable publishing. Video download remains available.")
-
-                    st.markdown("### 7. Create AI-selected Shorts / Instagram Reels")
-                    shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=1,
-                                                key="studio_shorts_count")
-                    shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2,
-                                                 key="studio_shorts_length")
+                    st.markdown("### 7. Generate shared Shorts / Reels")
+                    shorts_count = st.selectbox("Number of vertical clips", [1, 2, 3, 4, 5], index=2, key="studio_shorts_count")
+                    shorts_length = st.selectbox("Clip length", [30, 35, 40, 45, 50, 60], index=2, key="studio_shorts_length")
                     if st.button("📱 Generate Shorts & Reels", key="studio_generate_shorts"):
                         try:
                             shorts_dir = os.path.join(project_folder, "exports", "vertical")
-                            with st.spinner("Transcribing the video and selecting strong moments..."):
-                                highlight_starts = select_highlight_starts(
-                                    video_path, count=shorts_count, clip_seconds=shorts_length
-                                )
-                            with st.spinner("Rendering vertical clips with subtitles..."):
-                                paths = create_vertical_shorts(
-                                    video_path,
-                                    shorts_dir,
-                                    count=shorts_count,
-                                    clip_seconds=shorts_length,
-                                    subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
-                                    start_times=highlight_starts,
-                                )
+                            with st.spinner("Selecting strong moments and rendering shared vertical clips..."):
+                                highlight_starts = select_highlight_starts(video_path, count=shorts_count, clip_seconds=shorts_length)
+                                paths = create_vertical_shorts(video_path, shorts_dir, count=shorts_count, clip_seconds=shorts_length,
+                                                               subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
+                                                               start_times=highlight_starts)
                             st.session_state["studio_short_paths"] = paths
                             st.session_state["studio_short_starts"] = highlight_starts
                             st.session_state["studio_shorts_length"] = shorts_length
-                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                                project_id = os.path.basename(project_folder)
-                                saved_ids = []
-                                for index, short_path in enumerate(paths, start=1):
-                                    saved_ids.append(drive_upload_file(
-                                        short_path, f"projects/{project_id}/exports/vertical/{os.path.basename(short_path)}",
-                                        st.session_state, _drive_config
-                                    ))
-                                st.session_state["studio_drive_short_ids"] = saved_ids
-                                st.success(f"Saved {len(saved_ids)} Shorts to Google Drive.")
-                            st.success(f"Created {len(paths)} vertical clips.")
+                            st.success(f"Created {len(paths)} shared clips for YouTube Shorts, Instagram Reels and Facebook Reels.")
                         except Exception as error:
-                            st.error(f"Shorts generation failed: {error}")
+                            st.error(f"Shorts/Reels generation failed: {error}")
 
-                    for index, clip_path in enumerate(st.session_state.get("studio_short_paths", []), start=1):
-                        if os.path.isfile(clip_path):
-                            st.markdown(f"**Vertical clip {index}**")
-                            st.video(clip_path)
-                            with open(clip_path, "rb") as clip_file:
-                                st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
-                                                   file_name=os.path.basename(clip_path), mime="video/mp4",
-                                                   key=f"studio_download_short_{index}")
+                    short_paths = [p for p in st.session_state.get("studio_short_paths", []) if os.path.isfile(p)]
+                    for index, clip_path in enumerate(short_paths, start=1):
+                        st.markdown(f"**Shared vertical clip {index}**")
+                        st.video(clip_path)
+                        with open(clip_path, "rb") as clip_file:
+                            st.download_button(f"⬇️ Download vertical clip {index}", data=clip_file.read(),
+                                               file_name=os.path.basename(clip_path), mime="video/mp4",
+                                               key=f"studio_download_short_{index}")
 
-                    st.markdown("### 8. Create separate Facebook suspense teasers")
-                    st.caption("These are separate clips, not copies of the YouTube Shorts / Instagram Reels. Each ends with a YouTube full-story CTA and the UNTRACED wordmark.")
-                    facebook_count = st.selectbox(
-                        "Facebook teaser count", [1, 2, 3, 5], index=2,
-                        key="studio_facebook_teaser_count",
-                    )
-                    facebook_length = st.selectbox(
-                        "Facebook teaser length", [20, 25, 30, 35, 40], index=1,
-                        key="studio_facebook_teaser_length",
-                    )
-                    if st.button("🎞️ Generate Facebook suspense teasers", key="studio_generate_facebook_teasers"):
+                    st.markdown("### 8. Publish the full video + shared clips")
+                    st.caption("One publish action: full video → YouTube; each vertical clip → YouTube Shorts + Instagram Reels + Facebook Page Reels. Facebook does not get separate teaser files.")
+                    publish_title = st.text_input("YouTube video title", value=st.session_state.get("studio_youtube_title", ""),
+                                                  max_chars=100, key="studio_youtube_title")
+                    publish_description = st.text_area("Video description / shared caption", key="studio_youtube_description", max_chars=5000)
+                    publish_privacy = st.selectbox("YouTube visibility", ["private", "unlisted", "public"], index=0, key="studio_youtube_privacy")
+                    _fb_saved = st.session_state.get("facebook_pages") or []
+                    _fb_pages = _fb_saved.get("pages", []) if isinstance(_fb_saved, dict) else _fb_saved
+                    facebook_page = None
+                    if _fb_pages:
+                        facebook_page = st.selectbox("Facebook Page", _fb_pages, format_func=lambda page: page.get("name", "Facebook Page"), key="studio_facebook_page")
+                    else:
+                        st.info("Facebook publishing needs a connected Page. Meta Login must grant pages_show_list, pages_read_engagement and pages_manage_posts; reconnect Instagram after enabling these permissions.")
+                    _yt_ready = bool(st.session_state.get("youtube_oauth_token"))
+                    _ig_ready = bool((st.session_state.get("instagram_oauth_token") or {}).get("access_token"))
+                    _fb_ready = bool(facebook_page and facebook_page.get("access_token"))
+                    st.caption(f"Connections — YouTube: {'Connected' if _yt_ready else 'Not connected'} · Instagram: {'Connected' if _ig_ready else 'Not connected'} · Facebook Page: {'Connected' if _fb_ready else 'Not connected'}")
+                    if st.button("🚀 PUBLISH TO ALL CONNECTED PLATFORMS", type="primary", key="studio_publish_all", disabled=not short_paths or not publish_title.strip()):
                         try:
-                            existing_starts = st.session_state.get("studio_short_starts", [])
-                            existing_length = int(st.session_state.get("studio_shorts_length", 40))
-                            excluded = [
-                                (float(start), float(start) + existing_length)
-                                for start in existing_starts
-                            ]
-                            with st.spinner("Finding suspense moments that are different from your Shorts/Reels..."):
-                                teaser_starts = select_highlight_starts(
-                                    video_path, count=facebook_count,
-                                    clip_seconds=facebook_length,
-                                    exclude_ranges=excluded,
-                                )
-                            teaser_dir = os.path.join(project_folder, "exports", "facebook")
-                            with st.spinner("Rendering separate Facebook teasers and YouTube CTA end cards..."):
-                                teaser_paths = create_facebook_teasers(
-                                    video_path, teaser_dir, count=facebook_count,
-                                    clip_seconds=facebook_length,
-                                    start_times=teaser_starts,
-                                )
-                            st.session_state["studio_facebook_teaser_paths"] = teaser_paths
-                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                                project_id = os.path.basename(project_folder)
-                                saved_ids = []
-                                for teaser_path in teaser_paths:
-                                    saved_ids.append(drive_upload_file(
-                                        teaser_path,
-                                        f"projects/{project_id}/exports/facebook/{os.path.basename(teaser_path)}",
-                                        st.session_state, _drive_config,
-                                    ))
-                                st.session_state["studio_drive_facebook_teaser_ids"] = saved_ids
-                                st.success(f"Saved {len(saved_ids)} Facebook teasers to Google Drive.")
-                            st.success(f"Created {len(teaser_paths)} separate Facebook suspense teasers.")
-                        except Exception as error:
-                            st.error(f"Facebook teaser generation failed: {error}")
-
-                    for index, teaser_path in enumerate(
-                        st.session_state.get("studio_facebook_teaser_paths", []), start=1
-                    ):
-                        if os.path.isfile(teaser_path):
-                            st.markdown(f"**Facebook suspense teaser {index}**")
-                            st.video(teaser_path)
-                            with open(teaser_path, "rb") as teaser_file:
-                                st.download_button(
-                                    f"⬇️ Download Facebook teaser {index}",
-                                    data=teaser_file.read(),
-                                    file_name=os.path.basename(teaser_path),
-                                    mime="video/mp4",
-                                    key=f"studio_download_facebook_teaser_{index}",
-                                )
-
-                    with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
-                        st.info(
-                            "Instagram's official API fetches the video from a publicly accessible HTTPS URL. "
-                            "A local file or private Google Drive link cannot be published directly."
-                        )
-                        instagram_video_url = st.text_input(
-                            "Public MP4/MOV URL",
-                            key="studio_instagram_video_url",
-                            placeholder="https://your-public-host/reel.mp4",
-                        )
-                        instagram_caption = st.text_area(
-                            "Instagram caption",
-                            key="studio_instagram_caption",
-                            max_chars=2200,
-                        )
-                        instagram_share_to_feed = st.checkbox(
-                            "Also show this Reel in Feed", value=True,
-                            key="studio_instagram_share_to_feed",
-                        )
-                        if st.button("🚀 Publish Instagram Reel", key="studio_publish_instagram"):
-                            if not instagram_video_url.strip():
-                                st.warning("Enter a publicly accessible video URL first.")
+                            with st.spinner("Publishing now. Each platform is processed separately; this may take several minutes..."):
+                                publish_results = publish_all_platforms(video_path, short_paths, publish_title, publish_description,
+                                                                       publish_privacy, st.session_state, _youtube_config, facebook_page)
+                            st.session_state["studio_last_publish_results"] = publish_results
+                            published = sum(1 for item in publish_results if item["status"] == "published")
+                            failed = sum(1 for item in publish_results if item["status"] == "failed")
+                            skipped = sum(1 for item in publish_results if item["status"] == "skipped")
+                            if failed or skipped:
+                                st.warning(f"Publishing finished with {published} successful, {failed} failed and {skipped} skipped actions. Check each result below.")
                             else:
-                                try:
-                                    with st.spinner("Instagram is processing and publishing your Reel..."):
-                                        _ig_connection = st.session_state.get("instagram_oauth_token") or {}
-                                        result = publish_reel(
-                                            instagram_video_url.strip(),
-                                            instagram_caption,
-                                            ig_user_id=_ig_connection.get("user_id"),
-                                            access_token=_ig_connection.get("access_token"),
-                                            share_to_feed=instagram_share_to_feed,
-                                        )
-                                    st.success(
-                                        f"Instagram Reel published successfully. Media ID: {result['media_id']}"
-                                    )
-                                except Exception as error:
-                                    st.error(f"Instagram publishing failed: {error}")
+                                st.success(f"Published successfully to all selected destinations ({published} uploads).")
+                        except Exception as error:
+                            st.error(f"Publishing could not start: {error}")
+                    for item in st.session_state.get("studio_last_publish_results", []):
+                        label = f"{item['platform']} · {item['item']}"
+                        if item["status"] == "published":
+                            st.success(f"{label}: Published")
+                        elif item["status"] == "failed":
+                            st.error(f"{label}: {item.get('message', 'Publishing failed')}")
+                        else:
+                            st.info(f"{label}: {item.get('message', 'Skipped')}")
 
             st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
 
