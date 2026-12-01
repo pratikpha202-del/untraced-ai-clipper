@@ -15,6 +15,52 @@ def _duration(path: str) -> float:
     return float(result.stdout.strip())
 
 
+
+
+
+def _format_timestamp(seconds: float) -> str:
+    milliseconds = max(0, int(round(seconds * 1000)))
+    hours, remainder = divmod(milliseconds, 3600000)
+    minutes, remainder = divmod(remainder, 60000)
+    whole_seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d},{millis:03d}"
+
+
+def _to_seconds(value: str) -> float:
+    hours, minutes, rest = value.split(":")
+    seconds, millis = rest.split(",")
+    return int(hours) * 3600 + int(minutes) * 60 + int(seconds) + int(millis) / 1000
+
+
+def clip_srt_content(raw: str, start: float, duration: float) -> str:
+    """Trim SRT cues to a clip window and shift timestamps to clip-relative time."""
+    blocks = re.split(r"\\n\\s*\\n", raw.strip())
+    output_blocks = []
+    pattern = re.compile(
+        r"(\\d{2}:\\d{2}:\\d{2},\\d{3})\\s*-->\\s*"
+        r"(\\d{2}:\\d{2}:\\d{2},\\d{3})"
+    )
+    for block in blocks:
+        lines = block.splitlines()
+        if len(lines) < 3:
+            continue
+        match = pattern.search(lines[1])
+        if not match:
+            continue
+        cue_start, cue_end = map(_to_seconds, match.groups())
+        clipped_start = max(cue_start, start)
+        clipped_end = min(cue_end, start + duration)
+        if clipped_end <= clipped_start:
+            continue
+        output_blocks.append(
+            f"{len(output_blocks) + 1}\\n"
+            f"{_format_timestamp(clipped_start - start)} --> "
+            f"{_format_timestamp(clipped_end - start)}\\n"
+            + "\\n".join(lines[2:])
+        )
+    return ("\\n\\n".join(output_blocks) + "\\n") if output_blocks else ""
+
+
 def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
                            clip_seconds: int = 40,
                            subtitle_path: str | None = None,
@@ -47,45 +93,14 @@ def create_vertical_shorts(video_path: str, output_dir: str, count: int = 2,
         if any(value < 0 or value > max_start for value in starts):
             raise ValueError("A selected clip start is outside the source video.")
 
-    def timestamp(seconds: float) -> str:
-        milliseconds = max(0, int(round(seconds * 1000)))
-        hours, remainder = divmod(milliseconds, 3600000)
-        minutes, remainder = divmod(remainder, 60000)
-        whole_seconds, millis = divmod(remainder, 1000)
-        return f"{hours:02d}:{minutes:02d}:{whole_seconds:02d},{millis:03d}"
-
     def write_clipped_srt(start: float, target: Path) -> None:
         if not subtitles:
             return
         raw = subtitles.read_text(encoding="utf-8-sig")
-        blocks = re.split(r"\n\s*\n", raw.strip())
-        output_blocks = []
-        pattern = re.compile(
-            r"(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*"
-            r"(\d{2}:\d{2}:\d{2},\d{3})"
+        target.write_text(
+            clip_srt_content(raw, start, clip_seconds),
+            encoding="utf-8",
         )
-        def to_seconds(value: str) -> float:
-            hours, minutes, rest = value.split(":")
-            seconds, millis = rest.split(",")
-            return int(hours) * 3600 + int(minutes) * 60 + int(seconds) + int(millis) / 1000
-        for block in blocks:
-            lines = block.splitlines()
-            if len(lines) < 3:
-                continue
-            match = pattern.search(lines[1])
-            if not match:
-                continue
-            cue_start, cue_end = map(to_seconds, match.groups())
-            clipped_start = max(cue_start, start)
-            clipped_end = min(cue_end, start + clip_seconds)
-            if clipped_end <= clipped_start:
-                continue
-            output_blocks.append(
-                f"{len(output_blocks) + 1}\n"
-                f"{timestamp(clipped_start - start)} --> {timestamp(clipped_end - start)}\n"
-                + "\n".join(lines[2:])
-            )
-        target.write_text("\n\n".join(output_blocks) + "\n", encoding="utf-8")
 
     paths = []
     for index, start in enumerate(starts, start=1):
