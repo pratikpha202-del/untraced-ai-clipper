@@ -150,7 +150,10 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Production pack requires an approved script. Current status: " + project.status);
       return;
     }
-    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nCreating character bible and 70 scene prompts. This may take several minutes.");
+    project.status = "production_pack_generating";
+    project.production = { ...(project.production || {}), status: "generating", started_at: new Date().toISOString() };
+    await saveProject(env, project);
+    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nCreating character bible and 70 scene prompts. Rate limits will be handled with automatic waits and retries.");
     const updated = await generateProductionPack(env, project, (message) => sendText(env, chatId, message));
     await saveProject(env, updated);
     await sendText(env, chatId, "PRODUCTION PACK READY\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/70\nProject: " + updated.project_id + "\n\nNext command: /voice");

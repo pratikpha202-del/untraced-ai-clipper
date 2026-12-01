@@ -28,3 +28,41 @@ test("uses provider retry hint instead of a one-hour 429 cooldown", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
   assert.equal(cooldownFor(429, retryHintFromMessage("Please try again in 2.9175s."), now), "2026-12-01T00:00:02.917Z");
 });
+
+test("automatic retry waits for a provider cooldown then retries", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return {
+            async first() {
+              const provider = values[0];
+              return health.has(provider) ? { cooldown_until: health.get(provider).cooldown_until } : null;
+            },
+            async run() {
+              const [provider, cooldown_until, last_status, last_error, updated_at] = values;
+              health.set(provider, { cooldown_until, last_status, last_error, updated_at });
+              return {};
+            }
+          };
+        }
+      };
+    }
+  };
+  let calls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return new Response(JSON.stringify({ error: { message: "Rate limit. Please try again in 1s." } }), { status: 429, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "retry succeeded" } }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "test prompt", { maxOutputTokens: 100, maxAutoWaitMs: 5000 });
+    assert.equal(result.text, "retry succeeded");
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
