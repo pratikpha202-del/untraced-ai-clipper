@@ -52,3 +52,39 @@ def download_file(object_key: str, local_path: str) -> str:
     os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
     _client().download_file(_setting("R2_BUCKET"), object_key, local_path)
     return local_path
+
+
+def put_json(object_key: str, payload: dict) -> str:
+    """Persist a small JSON document in the configured private R2 bucket."""
+    import json
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
+        raise ValueError("Invalid storage object key.")
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    _client().put_object(
+        Bucket=_setting("R2_BUCKET"),
+        Key=object_key,
+        Body=body,
+        ContentType="application/json",
+    )
+    return object_key
+
+
+def get_json(object_key: str) -> dict | None:
+    """Read a private JSON document from R2; return None only when it is absent."""
+    import json
+    import re
+    if not re.fullmatch(r"[A-Za-z0-9_./-]{1,512}", object_key) or ".." in object_key.split("/"):
+        raise ValueError("Invalid storage object key.")
+    try:
+        response = _client().get_object(Bucket=_setting("R2_BUCKET"), Key=object_key)
+    except Exception as exc:
+        code = getattr(exc, "response", {}).get("Error", {}).get("Code")
+        if code in {"NoSuchKey", "404", "NotFound"}:
+            return None
+        raise
+    raw = response["Body"].read()
+    value = json.loads(raw.decode("utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError("Stored JSON document must be an object.")
+    return value
