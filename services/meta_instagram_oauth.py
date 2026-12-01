@@ -137,9 +137,38 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
         from services.oauth_token_store import save_oauth_token
         persisted = save_oauth_token("instagram", instagram_token)
         session["instagram_oauth_token"] = instagram_token
+
+        # Page publishing is optional: Instagram-only Meta Login configurations remain valid.
+        page_notice = " Facebook Page publishing is not connected yet; enable pages_show_list, pages_read_engagement and pages_manage_posts in the Meta Login configuration, then reconnect."
+        try:
+            pages_response = requests.get(
+                f"https://graph.facebook.com/{version}/me/accounts",
+                params={"fields": "id,name,access_token,tasks", "limit": 100, "access_token": access_token},
+                timeout=20,
+            )
+            if pages_response.ok:
+                pages = []
+                for page in (pages_response.json().get("data") or []):
+                    page_id = str(page.get("id") or "").strip()
+                    page_token = str(page.get("access_token") or "").strip()
+                    if page_id and page_token:
+                        pages.append({"id": page_id, "name": str(page.get("name") or "Facebook Page"), "access_token": page_token, "tasks": page.get("tasks") or []})
+                if pages:
+                    session["facebook_pages"] = pages
+                    pages_persisted = save_oauth_token("facebook_pages", {"pages": pages})
+                    page_notice = f" Facebook Page connected: {len(pages)} Page(s) available for Reels publishing."
+                    persisted = persisted and pages_persisted
+                else:
+                    session["facebook_pages"] = []
+                    page_notice = " No Facebook Page with publishing access was returned. Check Page role and Meta permissions."
+            else:
+                page_notice = " Facebook Page publishing still needs Meta Page permissions (pages_show_list, pages_read_engagement, pages_manage_posts)."
+        except requests.RequestException:
+            page_notice = " Facebook Page lookup could not be completed; reconnect after checking Meta Page permissions."
+
         if persisted:
-            return f"Instagram connected successfully: @{username}. Encrypted account connection saved for future sessions."
-        return f"Instagram connected successfully: @{username} for this session. Add private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session."
+            return f"Instagram connected successfully: @{username}. Encrypted account connection saved.{page_notice}"
+        return f"Instagram connected successfully: @{username} for this session. Add private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session.{page_notice}"
     except requests.RequestException as exc:
         response = getattr(exc, "response", None)
         detail = _meta_error_message(response) if response is not None else "network request failed"
