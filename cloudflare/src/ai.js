@@ -16,7 +16,7 @@ export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.n
   return fallbackMs;
 }
 export function retryHintFromMessage(message) {
-  const match = String(message || "").match(/(?:try again in|retry after)\\s+(\\d+(?:\\.\\d+)?\\s*(?:ms|s|m|h))/i);
+  const match = String(message || "").match(/(?:try again in|retry after)\s+(\d+(?:\.\d+)?\s*(?:ms|s|m|h)(?:\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h))?)/i);
   return match ? match[1].replace(/\\s+/g, "") : null;
 }
 export function cooldownFor(status, retryAfter, now = Date.now()) {
