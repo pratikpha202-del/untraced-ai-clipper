@@ -40,7 +40,6 @@ export async function generateProductionPack(env, project, onProgress = async ()
   };
 
   if (!characterBible) {
-    await onProgress("Creating the character bible and visual style lock...");
     const bibleResult = await generateWithFallback(env,
       `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
 TOPIC: ${topic}
@@ -48,7 +47,7 @@ APPROVED SCRIPT:
 ${script}
 
 Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"...","characters":[{"id":"CHAR_01","name":"...","age_range":"...","role":"...","face_and_hair":"...","body_and_posture":"...","fixed_costume":"...","distinctive_details":"...","personality_and_expression":"..."}],"locations":[{"id":"LOC_01","name":"...","fixed_visual_details":"..."}]}. Include every recurring or visually important character. Be concise but specific. Do not invent characters. Cinematic 2D illustrated style. No markdown.`,
-      { maxOutputTokens: 1200, onWait: (ms, provider) => onProgress(`Rate limit: waiting ${Math.ceil(ms / 1000)}s for ${provider}, then retrying automatically...`) }
+      { maxOutputTokens: 1200 }
     );
     characterBible = parseJson(bibleResult.text, "character bible");
     if (!Array.isArray(characterBible.characters) || !characterBible.characters.length || !characterBible.visual_style) {
@@ -64,7 +63,6 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
     const batchStart = next;
     let batchEnd = Math.min(70, batchStart + batchSize - 1);
     while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
-    await onProgress(`Writing scene prompts ${batchStart}-${batchEnd} of 70...`);
     const result = await generateWithFallback(env,
       `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
 TOPIC: ${topic}
@@ -75,7 +73,7 @@ LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
 
 Return ONLY compact valid JSON: {"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include shot framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}. Include exactly ${batchEnd - batchStart + 1} scenes, numbered ${batchStart} to ${batchEnd}. Maintain story order and character continuity. Each prompt must stand alone. Keep each prompt concise (about 45-70 words). No markdown.`,
-      { maxOutputTokens: 1000, onWait: (ms, provider) => onProgress(`Rate limit: waiting ${Math.ceil(ms / 1000)}s for ${provider}, then retrying automatically...`) }
+      { maxOutputTokens: 1000 }
     );
     const parsed = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
     if (!Array.isArray(parsed.scenes) || parsed.scenes.length !== batchEnd - batchStart + 1) {
