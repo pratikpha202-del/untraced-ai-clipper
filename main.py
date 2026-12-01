@@ -47,6 +47,59 @@ _youtube_notice = st.session_state.pop("youtube_oauth_notice", None)
 if _youtube_notice:
     st.success(_youtube_notice)
 
+
+@st.dialog("UNTRACED Permission Centre", width="large")
+def show_permission_centre():
+    st.caption("Choose which services UNTRACED may use. Each service stays separate from your Gmail sign-in.")
+    services = [
+        ("YouTube publishing", "Upload videos to your YouTube channel. Requests YouTube upload permission only."),
+        ("Gemini AI", "Use your separately configured Google AI API key for scripts, narration and metadata."),
+        ("Cloud storage (R2)", "Store project images, audio and rendered videos using separately configured R2 credentials."),
+        ("Google Flow", "Use your own signed-in Flow browser session to generate scene images."),
+    ]
+    for key, description in services:
+        state_key = "permission_" + key.lower().replace(" ", "_").replace("(", "").replace(")", "")
+        current = st.session_state.get(state_key, "pending")
+        with st.container(border=True):
+            left, right = st.columns([3, 2])
+            with left:
+                st.markdown(f"**{key}**")
+                st.caption(description)
+                st.caption("Status: " + ("Allowed in this session" if current == "allowed" else "Denied" if current == "denied" else "Pending"))
+            with right:
+                allow_col, deny_col = st.columns(2)
+                with allow_col:
+                    if st.button("Allow", key=state_key + "_allow", use_container_width=True, type="primary"):
+                        st.session_state[state_key] = "allowed"
+                        if key == "YouTube publishing":
+                            if oauth_configured(_youtube_config):
+                                st.session_state["youtube_oauth_consent_url"] = authorization_url(_youtube_config, st.session_state)
+                            else:
+                                st.session_state["permission_notice"] = "YouTube OAuth is not configured yet. Add the required private app settings first."
+                        elif key == "Gemini AI":
+                            st.session_state["permission_notice"] = "Gemini permission noted. Add GOOGLE_API_KEY in Streamlit Secrets to activate Gemini features."
+                        elif key == "Cloud storage (R2)":
+                            st.session_state["permission_notice"] = "R2 permission noted. Add R2 credentials in Streamlit Secrets to activate cloud storage."
+                        else:
+                            st.session_state["permission_notice"] = "Flow permission noted. Sign in to Google Flow in the same browser when you start image generation."
+                        st.rerun()
+                with deny_col:
+                    if st.button("Deny", key=state_key + "_deny", use_container_width=True):
+                        st.session_state[state_key] = "denied"
+                        if key == "YouTube publishing":
+                            st.session_state.pop("youtube_oauth_consent_url", None)
+                        st.rerun()
+    if st.session_state.get("youtube_oauth_consent_url"):
+        st.warning("You allowed YouTube publishing. Continue to Google's separate YouTube permission screen:")
+        st.link_button("Continue to Google YouTube permission", st.session_state["youtube_oauth_consent_url"], type="primary", use_container_width=True)
+    if st.session_state.get("permission_notice"):
+        st.info(st.session_state.pop("permission_notice"))
+    st.caption("Allow records your choice; services that need API keys, cloud credentials or a browser session still require those separate setup steps. Deny keeps that service disabled. You can change your choices here later.")
+
+
+if st.session_state.get("show_permission_centre"):
+    show_permission_centre()
+
 @st.cache_data(ttl=3600)
 def get_cloud_runtime_diagnostics():
     """Read the current Streamlit Cloud runtime's public egress IP."""
@@ -720,25 +773,18 @@ with settings_tab:
 
 
     st.markdown("### YouTube publishing connection")
-    if oauth_configured(_youtube_config):
-        st.caption("Separate YouTube authorization · upload-only scope · tokens remain in this active session.")
-        if st.session_state.get("youtube_oauth_token"):
-            st.success("YouTube connected for this session.")
-            if st.button("Disconnect YouTube", key="youtube_disconnect"):
-                st.session_state.pop("youtube_oauth_token", None)
-                st.rerun()
-        else:
-            connect_url = authorization_url(_youtube_config, st.session_state)
-            st.link_button("Connect YouTube", connect_url, type="primary", use_container_width=True)
-            st.caption("Google will ask for permission to upload videos. UNTRACED does not receive Gmail or Drive access.")
+    if st.session_state.get("youtube_oauth_token"):
+        st.success("YouTube connected for this session.")
+        if st.button("Disconnect YouTube", key="youtube_disconnect"):
+            st.session_state.pop("youtube_oauth_token", None)
+            st.rerun()
     else:
-        st.warning("YouTube connection is not configured yet. Publishing stays disabled; all other Studio features remain available.")
-        st.caption("The existing master Web OAuth client is reused for a separate YouTube-only consent flow. Add this callback URI to that client; no second client secret is needed.")
-        st.code(
-            '[youtube_oauth]\n'
-            'redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"',
-            language="toml",
-        )
+        st.caption("YouTube publishing requires your explicit approval. The Google permission screen opens only after you choose Allow.")
+        if st.button("Manage permissions / Connect YouTube", key="open_permission_centre", type="primary", use_container_width=True):
+            st.session_state["show_permission_centre"] = True
+            st.rerun()
+        if not oauth_configured(_youtube_config):
+            st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
     st.markdown("### Current connection readiness")
     for item in integration_status():
         status = item["status"]
