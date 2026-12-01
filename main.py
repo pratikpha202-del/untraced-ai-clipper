@@ -1039,7 +1039,13 @@ graph_version = "v25.0" """, language="toml")
         if st.button("🔎 Verify Instagram profile", key="social_verify_instagram"):
             try:
                 with st.spinner("Checking the Instagram profile against Meta..."):
-                    result = verify_instagram_profile_url(instagram_profile_url, st.secrets)
+                    _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+                    result = verify_instagram_profile_url(
+                        instagram_profile_url,
+                        st.secrets,
+                        user_id=_ig_connection.get("user_id"),
+                        access_token=_ig_connection.get("access_token"),
+                    )
                 st.session_state["social_instagram_verified"] = result
                 if result["verified"]:
                     st.success(
