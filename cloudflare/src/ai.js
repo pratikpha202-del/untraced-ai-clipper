@@ -85,7 +85,7 @@ export async function generateWithFallback(env, prompt, { minWords = 0 } = {}) {
   for (const provider of available) {
     try {
       const result = provider === "gemini" ? await callGemini(env, prompt) : await callGroq(env, prompt);
-      if (minWords > 0 && result.text.split(/\\s+/).filter(Boolean).length < minWords) {
+      if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
         const error = new Error(`${provider} returned a short response`);
         error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
         throw error;
