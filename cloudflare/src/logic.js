@@ -14,7 +14,8 @@ export function slugify(value) {
 }
 export function createProjectManifest(topic, now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const projectId = `${stamp}-${slugify(topic)}`;
+  const uniqueSuffix = globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID().slice(0, 8) : Math.random().toString(36).slice(2, 10);
+  const projectId = `${stamp}-${slugify(topic)}-${uniqueSuffix}`;
   const sceneCount = 70;
   const scenes = Array.from({ length: sceneCount }, (_, index) => {
     const number = index + 1;
