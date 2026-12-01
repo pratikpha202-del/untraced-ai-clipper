@@ -10,7 +10,7 @@ import base64
 import hashlib
 import secrets
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -203,6 +203,13 @@ def publish_video(
     upload_uri = start.headers.get("Location")
     if not upload_uri:
         raise RuntimeError("YouTube did not return a resumable upload URL.")
+    parsed_upload_uri = urlparse(upload_uri)
+    if (
+        parsed_upload_uri.scheme != "https"
+        or parsed_upload_uri.hostname != "www.googleapis.com"
+        or not parsed_upload_uri.path.startswith("/upload/youtube/v3/videos")
+    ):
+        raise RuntimeError("YouTube returned an unexpected resumable upload destination.")
     with path.open("rb") as video_file:
         uploaded = requests.put(
             upload_uri,
@@ -212,6 +219,7 @@ def publish_video(
                 "Content-Length": str(path.stat().st_size),
             },
             timeout=(30, 900),
+            allow_redirects=False,
         )
     uploaded.raise_for_status()
     result = uploaded.json()
