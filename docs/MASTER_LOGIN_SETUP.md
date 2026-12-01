@@ -43,18 +43,16 @@ The app has master Google OIDC sign-in, a separate YouTube upload-only OAuth flo
 
 ## YouTube publishing OAuth setup
 
-YouTube publishing uses a dedicated OAuth client and the single scope
+YouTube publishing reuses the existing Web OAuth client credentials but starts a separate authorization flow and requests only the single scope
 `https://www.googleapis.com/auth/youtube.upload`. It does not reuse the
-master sign-in token. Enable **YouTube Data API v3**, configure a Web application
-OAuth client, and register the Streamlit app's root URL as an authorized redirect URI.
+master sign-in token. Enable **YouTube Data API v3** and add the Streamlit app's
+root URL as an additional authorized redirect URI on the existing Web application OAuth client.
 If the OAuth consent screen is in Testing mode, add the owner's Google account as a test user.
 
 Add the values only in Streamlit Community Cloud → app Settings → Secrets:
 
 ```toml
 [youtube_oauth]
-client_id = "YOUR_YOUTUBE_OAUTH_CLIENT_ID"
-client_secret = "YOUR_YOUTUBE_OAUTH_CLIENT_SECRET"
 redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
 ```
 
