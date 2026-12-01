@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import shutil
 import subprocess
+import tempfile
 import sys
 from pathlib import Path
 from typing import Callable
@@ -52,43 +52,45 @@ def run_scene(
     """Generate one image in Flow, copy it to the canonical project filename, upload it."""
     scene_number = int(scene["scene"])
     scene_id = f"scene-{scene_number:03d}"
-    work_dir = image_root / "_gflow_runs" / scene_id
-    work_dir.mkdir(parents=True, exist_ok=True)
-
-    command = [
-        gflow_command, "image",
-        "--id", scene_id,
-        "--prompt", str(scene["prompt"]),
-        "--ratio", "16:9",
-        "--outputs", "1",
-        "--out", str(work_dir),
-        "--profile", profile,
-        "--timeout", "900",
-        "--headed",
-    ]
-    completed = run(command, check=False, capture_output=True, text=True)
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "gflow command failed").strip()
-        raise RuntimeError(f"{scene_id}: {detail[-1200:]}")
-
-    outputs = _image_files(work_dir)
-    if len(outputs) != 1:
-        raise RuntimeError(
-            f"{scene_id}: expected exactly one downloaded image, found {len(outputs)}."
-        )
-
-    target = image_root / Path(str(scene["filename"])).name
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(outputs[0], target)
-
     # Import lazily so --help and manifest validation work without app dependencies.
     from services.storage import storage_configured, upload_file
 
     if not storage_configured():
         raise RuntimeError(
             "R2 is not configured. Set R2_ENDPOINT_URL, R2_BUCKET, "
-            "R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY locally; no image was uploaded."
+            "R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY locally; no Flow quota was used."
         )
+
+    run_root = image_root / "_gflow_runs"
+    run_root.mkdir(parents=True, exist_ok=True)
+    target = image_root / Path(str(scene["filename"])).name
+    target.parent.mkdir(parents=True, exist_ok=True)
+
+    # A fresh output folder prevents an old PNG from being mistaken for this run's result.
+    with tempfile.TemporaryDirectory(prefix=f"{scene_id}_", dir=run_root) as temp_output:
+        command = [
+            gflow_command, "image",
+            "--id", scene_id,
+            "--prompt", str(scene["prompt"]),
+            "--ratio", "16:9",
+            "--outputs", "1",
+            "--out", temp_output,
+            "--profile", profile,
+            "--timeout", "900",
+            "--headed",
+        ]
+        completed = run(command, check=False, capture_output=True, text=True)
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "gflow command failed").strip()
+            raise RuntimeError(f"{scene_id}: {detail[-1200:]}")
+
+        outputs = _image_files(Path(temp_output))
+        if len(outputs) != 1:
+            raise RuntimeError(
+                f"{scene_id}: expected exactly one downloaded image, found {len(outputs)}."
+            )
+        shutil.copy2(outputs[0], target)
+
     object_key = f"projects/{project_id}/flow_images/{target.name}"
     upload_file(str(target), object_key)
     return target, object_key
