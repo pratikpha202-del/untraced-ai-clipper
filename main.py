@@ -927,7 +927,8 @@ if _app_page == "🏠 Studio":
                             "Visibility", ["private", "unlisted", "public"], index=0,
                             key="studio_youtube_privacy"
                         )
-                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):                            try:
+                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
+                            try:
                                 with st.spinner("Uploading video to your connected YouTube channel..."):
                                     result = publish_video(
                                         video_path, publish_title, publish_description, publish_privacy,
