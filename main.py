@@ -685,7 +685,6 @@ with settings_tab:
     st.code(redirect_uri, language="text")
     st.markdown("**YouTube OAuth redirect URI (separate client)**")
     st.code(youtube_redirect_uri, language="text")
-    st.code(redirect_uri, language="text")
     st.markdown("**Authorized JavaScript origin**")
     st.code(app_url, language="text")
     st.markdown(
