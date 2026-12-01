@@ -397,8 +397,7 @@ if _app_page == "🏠 Studio":
                                 f"{title}_reel_{index + 1}.mp4"
                             )
 
-                            with st.spinner(f"Creating reel {index + 1} of {clips_count}..."):
-                                create_clip(
+                            with st.spinner(f"Creating reel {index + 1} of {clips_count}..."):                                create_clip(
                                     selected_video,
                                     start_time,
                                     actual_clip_duration,
@@ -797,8 +796,7 @@ if _app_page == "🏠 Studio":
                             "Visibility", ["private", "unlisted", "public"], index=0,
                             key="studio_youtube_privacy"
                         )
-                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):
-                            try:
+                        if st.button("⬆️ Publish rendered video", key="studio_publish_youtube"):                            try:
                                 with st.spinner("Uploading video to your connected YouTube channel..."):
                                     result = publish_video(
                                         video_path, publish_title, publish_description, publish_privacy,
@@ -1046,48 +1044,50 @@ graph_version = "v25.0" """, language="toml")
                         user_id=_ig_connection.get("user_id"),
                         access_token=_ig_connection.get("access_token"),
                     )
+                result["profile_url"] = instagram_profile_url.strip()
                 st.session_state["social_instagram_verified"] = result
-                if result["verified"]:
-                    st.success(
-                        f"Instagram account verified: @{result['username']} · {result['account_type']}"
-                    )
-                else:
-                    st.warning(
-                        f"URL format is valid for @{result['username']}, but Meta account verification "
-                        "is pending. Complete Meta Unified Login below to verify ownership."
-                    )
-                    if not _ig_connection.get("access_token"):
-                        if meta_instagram_oauth_configured(_meta_instagram_config):
-                            if st.button(
-                                "🔐 Connect Instagram with Meta now",
-                                key="social_verify_instagram_connect",
-                                type="primary",
-                            ):
-                                st.session_state["meta_instagram_oauth_url"] = (
-                                    meta_instagram_authorization_url(
-                                        _meta_instagram_config, st.session_state
-                                    )
-                                )
-                            if st.session_state.get("meta_instagram_oauth_url"):
-                                st.link_button(
-                                    "Continue with Meta Instagram permission",
-                                    st.session_state["meta_instagram_oauth_url"],
-                                    use_container_width=True,
-                                )
-                        else:
-                            st.error(
-                                "Meta Unified Login settings are incomplete. "
-                                "Check the [meta_instagram] block in Streamlit Secrets."
-                            )
             except Exception as error:
                 st.session_state.pop("social_instagram_verified", None)
                 st.error(f"Instagram verification failed: {error}")
-        if st.session_state.get("social_instagram_verified"):
-            ig_result = st.session_state["social_instagram_verified"]
-            st.caption(
-                "Meta-verified Instagram profile." if ig_result["verified"]
-                else "URL format checked only — account ownership/profile match not yet verified."
-            )
+
+        ig_result = st.session_state.get("social_instagram_verified")
+        if ig_result and ig_result.get("profile_url") == instagram_profile_url.strip():
+            if ig_result.get("verified"):
+                st.success(
+                    f"Instagram account verified: @{ig_result['username']} · {ig_result['account_type']}"
+                )
+                st.caption("Meta-verified Instagram profile.")
+            else:
+                st.warning(
+                    f"URL format is valid for @{ig_result['username']}, but Meta account verification "
+                    "is pending. Connect your Instagram account with Meta below."
+                )
+                _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+                if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
+                    st.info("Meta is connected. Run Verify Instagram profile again to complete ownership verification.")
+                elif meta_instagram_oauth_configured(_meta_instagram_config):
+                    if st.button(
+                        "🔐 Connect with Meta",
+                        key="social_verify_instagram_connect",
+                        type="primary",
+                        use_container_width=True,
+                    ):
+                        st.session_state["meta_instagram_oauth_url"] = (
+                            meta_instagram_authorization_url(
+                                _meta_instagram_config, st.session_state
+                            )
+                        )
+                    if st.session_state.get("meta_instagram_oauth_url"):
+                        st.link_button(
+                            "Continue with Meta Instagram permission",
+                            st.session_state["meta_instagram_oauth_url"],
+                            use_container_width=True,
+                        )
+                else:
+                    st.error(
+                        "Meta Unified Login settings are incomplete. "
+                        "Check the [meta_instagram] block in Streamlit Secrets."
+                    )
 
         if st.session_state.get("youtube_oauth_token"):
             st.success("YouTube OAuth permission is active in this app session.")
