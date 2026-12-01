@@ -169,6 +169,9 @@ def _clear_account_permission_state(session) -> None:
         "youtube_oauth_token",
         "youtube_oauth_consent_url",
         "youtube_oauth_setup_needed",
+        "google_drive_token",
+        "google_drive_folder_id",
+        "google_drive_oauth_url",
     ):
         session.pop(key, None)
     session["show_permission_centre"] = True
