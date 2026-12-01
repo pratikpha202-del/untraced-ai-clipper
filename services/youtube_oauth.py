@@ -12,12 +12,17 @@ import secrets
 from pathlib import Path
 from urllib.parse import urlencode
 
-import requests
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos"
 YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload"
+
+
+def _requests_module():
+    """Load the HTTP client only for network operations; pure OAuth helpers stay testable."""
+    import requests
+    return requests
 
 
 def youtube_oauth_config(secrets_obj) -> dict[str, str]:
@@ -89,6 +94,11 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         return "YouTube OAuth settings are incomplete. Publishing remains disabled."
 
     try:
+        requests = _requests_module()
+    except ImportError:
+        return "The HTTP client is not installed. Publishing remains disabled until the app rebuilds."
+
+    try:
         response = requests.post(
             TOKEN_URL,
             data={
@@ -132,6 +142,7 @@ def _access_token(session: dict, config: dict[str, str]) -> str:
     refresh = token.get("refresh_token")
     if not refresh:
         raise RuntimeError("YouTube authorization expired. Reconnect YouTube to continue.")
+    requests = _requests_module()
     response = requests.post(
         TOKEN_URL,
         data={
@@ -175,6 +186,7 @@ def publish_video(
         "snippet": {"title": clean_title, "description": description.strip()[:5000]},
         "status": {"privacyStatus": privacy_status},
     }
+    requests = _requests_module()
     start = requests.post(
         UPLOAD_URL,
         params={"uploadType": "resumable", "part": "snippet,status"},
