@@ -26,6 +26,7 @@ class AuthCenterTests(unittest.TestCase):
             "permission_youtube_publishing": "allowed",
             "permission_gemini_ai": "denied",
             "youtube_oauth_token": {"access_token": "old-user-token"},
+            "google_drive_token": {"access_token": "old-drive-token"},
         }
         with patch("services.auth_center._current_user_email", return_value="new@example.com"), \
              patch("services.storage.storage_configured", return_value=False):
@@ -36,6 +37,7 @@ class AuthCenterTests(unittest.TestCase):
         self.assertNotIn("permission_youtube_publishing", session)
         self.assertNotIn("permission_gemini_ai", session)
         self.assertNotIn("youtube_oauth_token", session)
+        self.assertNotIn("google_drive_token", session)
         self.assertTrue(session["show_permission_centre"])
         self.assertEqual(
             session["permission_account_id"],
@@ -67,7 +69,7 @@ class AuthCenterTests(unittest.TestCase):
         policies = permission_policy()
         services = {item["service"] for item in policies}
         self.assertTrue({
-            "UNTRACED account", "Gemini", "Cloud storage (R2)",
+            "UNTRACED account", "Gemini", "Google Drive storage",
             "Google Flow", "YouTube"
         }.issubset(services))
         for item in policies:
@@ -87,7 +89,8 @@ class AuthCenterTests(unittest.TestCase):
             statuses = {item["service"]: item["status"] for item in integration_status()}
         self.assertEqual(statuses["Google account"], "Not configured")
         self.assertEqual(statuses["Gemini API"], "Needs API key")
-        self.assertEqual(statuses["Cloud storage (R2)"], "Needs R2 credentials")
+        self.assertEqual(statuses["Google Drive storage"], "Ready to connect")
+        self.assertEqual(statuses["Background object storage (R2)"], "Not configured")
 
 
 if __name__ == "__main__":
