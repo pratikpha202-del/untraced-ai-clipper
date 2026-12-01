@@ -41,9 +41,13 @@ def _client():
     )
 
 
-def upload_file(local_path: str, object_key: str) -> str:
+def upload_file(local_path: str, object_key: str, content_type: str | None = None) -> str:
     bucket = _setting("R2_BUCKET")
-    _client().upload_file(local_path, bucket, object_key)
+    extra_args = {"ContentType": content_type} if content_type else None
+    if extra_args:
+        _client().upload_file(local_path, bucket, object_key, ExtraArgs=extra_args)
+    else:
+        _client().upload_file(local_path, bucket, object_key)
     return object_key
 
 
@@ -107,6 +111,6 @@ def create_presigned_download_url(object_key: str, expires_in: int = 3600) -> st
         raise ValueError("Presigned URL expiry must be between 60 and 86400 seconds.")
     return _client().generate_presigned_url(
         "get_object",
-        Params={"Bucket": _setting("R2_BUCKET"), "Key": object_key},
+        Params={"Bucket": _setting("R2_BUCKET"), "Key": object_key, "ResponseContentType": "video/mp4"},
         ExpiresIn=expires_in,
     )
