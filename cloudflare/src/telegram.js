@@ -143,7 +143,7 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
-    const requestedId = text.split(/\\s+/)[1] || "";
+    const requestedId = text.split(/\s+/)[1] || "";
     if (!requestedId) {
       await sendText(env, chatId, "Usage: /useproject PROJECT_ID\\nSelect the original approved project using its full project ID.");
       return;
