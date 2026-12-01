@@ -16,6 +16,12 @@ def generate_video_script(topic: str, language: str = "English", target_minutes:
         raise ValueError("Long-form target must be between 7 and 10 minutes.")
     api_key = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY")
     if not api_key:
+        try:
+            import streamlit as st
+            api_key = st.secrets.get("GOOGLE_API_KEY") or st.secrets.get("GEMINI_API_KEY")
+        except Exception:
+            api_key = None
+    if not api_key:
         raise RuntimeError("Set GOOGLE_API_KEY in Streamlit Cloud Secrets.")
     try:
         from google import genai
