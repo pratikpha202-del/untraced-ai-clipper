@@ -9,10 +9,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
-      return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && env.GOOGLE_API_KEY) });
+      return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
     if (request.method !== "POST" || url.pathname !== "/webhook") return new Response("Not found", { status: 404 });
-    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_ALLOWED_USER_IDS || !env.GOOGLE_API_KEY) return new Response("Bot configuration incomplete", { status: 503 });
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_ALLOWED_USER_IDS || (!env.GOOGLE_API_KEY && !env.GROQ_API_KEY)) return new Response("Bot configuration incomplete", { status: 503 });
     const suppliedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
     if (suppliedSecret !== await webhookSecret(env.TELEGRAM_BOT_TOKEN)) return new Response("Unauthorized", { status: 401 });
     let update;
