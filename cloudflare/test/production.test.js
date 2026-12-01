@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest } from "../src/production.js";
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
@@ -43,4 +43,28 @@ test("uses only the relevant narration excerpt for a scene batch", () => {
   assert.match(excerpt, /Sentence 22\./);
   assert.doesNotMatch(excerpt, /Sentence 1\./);
   assert.doesNotMatch(excerpt, /Sentence 70\./);
+});
+
+test("builds a Flow manifest with fixed character IDs and per-scene mappings", () => {
+  const project = {
+    project_id: "story-001",
+    topic: "Haunted mansion",
+    production: {
+      character_bible: {
+        visual_style: "cinematic 2D anime illustration",
+        global_negative_prompt: "different face, inconsistent clothes",
+        characters: [{ id: "CHAR_01", name: "Emma", face_and_hair: "long black hair" }]
+      },
+      scenes: [
+        { scene: 2, characters: ["CHAR_01"], image_prompt: "Emma opens the door.", negative_prompt: "blurry" },
+        { scene: 1, characters: ["CHAR_01"], image_prompt: "Emma enters the hall." }
+      ]
+    }
+  };
+  const manifest = buildFlowManifest(project);
+  assert.equal(manifest.scenes.length, 2);
+  assert.equal(manifest.scenes[0].filename, "scene_001.png");
+  assert.deepEqual(manifest.scenes[0].characters, ["CHAR_01"]);
+  assert.match(manifest.scenes[0].prompt, /cinematic 2D anime illustration/);
+  assert.equal(manifest.scenes[1].negative_prompt, "different face, inconsistent clothes, blurry");
 });
