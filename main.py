@@ -55,6 +55,10 @@ st.caption("AI Creator Workspace · Create. Edit. Publish.")
 if not render_account_center():
     st.stop()
 
+# Restore this signed-in user's encrypted social connections before handling callbacks.
+from services.oauth_token_store import restore_oauth_tokens
+restore_oauth_tokens(st.session_state)
+
 _youtube_config = youtube_oauth_config(st.secrets)
 _drive_config = drive_oauth_config(st.secrets)
 _drive_callback_message = handle_drive_oauth_callback(st.session_state, st.query_params, _drive_config)
