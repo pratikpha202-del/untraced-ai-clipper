@@ -20,6 +20,7 @@ from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
+from services.instagram import publish_reel
 from services.auth_center import render_account_center, integration_status, permission_policy, save_permission_choice, complete_permission_onboarding
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
@@ -834,6 +835,42 @@ if _app_page == "🏠 Studio":
                                                    file_name=os.path.basename(clip_path), mime="video/mp4",
                                                    key=f"studio_download_short_{index}")
 
+                    with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
+                        st.info(
+                            "Instagram's official API fetches the video from a publicly accessible HTTPS URL. "
+                            "A local file or private Google Drive link cannot be published directly."
+                        )
+                        instagram_video_url = st.text_input(
+                            "Public MP4/MOV URL",
+                            key="studio_instagram_video_url",
+                            placeholder="https://your-public-host/reel.mp4",
+                        )
+                        instagram_caption = st.text_area(
+                            "Instagram caption",
+                            key="studio_instagram_caption",
+                            max_chars=2200,
+                        )
+                        instagram_share_to_feed = st.checkbox(
+                            "Also show this Reel in Feed", value=True,
+                            key="studio_instagram_share_to_feed",
+                        )
+                        if st.button("🚀 Publish Instagram Reel", key="studio_publish_instagram"):
+                            if not instagram_video_url.strip():
+                                st.warning("Enter a publicly accessible video URL first.")
+                            else:
+                                try:
+                                    with st.spinner("Instagram is processing and publishing your Reel..."):
+                                        result = publish_reel(
+                                            instagram_video_url.strip(),
+                                            instagram_caption,
+                                            share_to_feed=instagram_share_to_feed,
+                                        )
+                                    st.success(
+                                        f"Instagram Reel published successfully. Media ID: {result['media_id']}"
+                                    )
+                                except Exception as error:
+                                    st.error(f"Instagram publishing failed: {error}")
+
             st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
 
     st.divider()
@@ -903,6 +940,17 @@ if _app_page == "⚙️ Settings":
             st.caption("Allow YouTube publishing in Settings → Permissions to enable the separate Google consent flow.")
             if not oauth_configured(_youtube_config):
                 st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
+
+        st.markdown("### Instagram Reels publishing")
+        st.write(
+            "Connect an Instagram Professional (Business or Creator) account through Meta's developer app. "
+            "The access token must include the required Instagram publishing permissions. "
+            "Store credentials only in Streamlit Community Cloud → App → Settings → Secrets."
+        )
+        st.code(`INSTAGRAM_USER_ID = "your-instagram-professional-account-id"
+INSTAGRAM_ACCESS_TOKEN = "your-meta-access-token"
+INSTAGRAM_GRAPH_API_VERSION = "v25.0"`, language="toml")
+        st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
 
         st.markdown("### Gemini API setup")
         st.write("Add these values only in Streamlit Community Cloud → App → Settings → Secrets. Never paste them into chat or GitHub. Google Drive uses the existing Web OAuth client unless a separate Drive client is configured.")
