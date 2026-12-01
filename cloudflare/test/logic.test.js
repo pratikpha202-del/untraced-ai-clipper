@@ -2,13 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, slugify, splitMessage } from "../src/logic.js";
 
-test("parses Marathi story command and duration", () => {
-  assert.deepEqual(parseStoryRequest("/story Haunted fort | Marathi | 10"), { topic: "Haunted fort", language: "Marathi", minutes: 10 });
+test("parses Marathi story command and legacy duration", () => {
+  const parsed = parseStoryRequest("/story Haunted fort | Marathi | 10");
+  assert.equal(parsed.topic, "Haunted fort");
+  assert.equal(parsed.language, "Marathi");
+  assert.equal(parsed.minutes, 10);
+  assert.equal(parsed.durationLabel, "10");
 });
-test("uses defaults and clamps duration", () => {
-  assert.deepEqual(parseStoryRequest("/script Mystery"), { topic: "Mystery", language: "English", minutes: 8 });
-  assert.equal(parseStoryRequest("/story Mystery | Hindi | 2").minutes, 7);
-  assert.equal(parseStoryRequest("/story Mystery | Hindi | 99").minutes, 10);
+test("uses new default range and safely supports legacy numeric durations", () => {
+  const defaults = parseStoryRequest("/script Mystery");
+  assert.equal(defaults.language, "English");
+  assert.equal(defaults.durationLabel, "5-7");
+  assert.equal(defaults.minutes, 6);
+  assert.equal(parseStoryRequest("/story Mystery | Hindi | 2").minutes, 2);
+  assert.equal(parseStoryRequest("/story Mystery | Hindi | 99").minutes, 15);
 });
 test("rejects missing topic", () => assert.throws(() => parseStoryRequest("/story"), /Topic missing/));
 test("creates 70-scene project manifest", () => {
