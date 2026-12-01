@@ -1,6 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
+import { generateNarrationAudio, generateProductionPack } from "./production.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 function allowedIds(env) {
@@ -26,6 +27,20 @@ async function sendText(env, chatId, text, replyMarkup) {
     if (replyMarkup && index === chunks.length - 1) payload.reply_markup = replyMarkup;
     await telegram(env, "sendMessage", payload);
   }
+}
+async function sendAudioFile(env, chatId, audio, filename, caption) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  form.append("audio", new Blob([audio], { type: "audio/wav" }), filename);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180000);
+  try {
+    const response = await fetch(`${TELEGRAM_API}/bot${env.TELEGRAM_BOT_TOKEN}/sendAudio`, { method: "POST", body: form, signal: controller.signal });
+    const body = await response.json();
+    if (!response.ok || !body.ok) throw new Error(body.description || "Telegram audio upload failed");
+    return body.result;
+  } finally { clearTimeout(timer); }
 }
 async function answerCallback(env, callbackId, text) {
   if (callbackId) await telegram(env, "answerCallbackQuery", { callback_query_id: callbackId, text: String(text).slice(0, 180) });
@@ -123,8 +138,46 @@ async function handleMessage(env, update) {
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start" || command === "/help") {
     await sendText(env, chatId,
-      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - latest project status\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
+      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - latest project status\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
     );
+    return;
+  }
+  if (command === "/produce") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project) { await sendText(env, chatId, "No saved project found. Send /story first."); return; }
+    if (!["script_approved", "production_pack_generating"].includes(project.status)) {
+      await sendText(env, chatId, "Production pack requires an approved script. Current status: " + project.status);
+      return;
+    }
+    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nCreating character bible and 70 scene prompts. This may take several minutes.");
+    const updated = await generateProductionPack(env, project, (message) => sendText(env, chatId, message));
+    await saveProject(env, updated);
+    await sendText(env, chatId, "PRODUCTION PACK READY\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/70\nProject: " + updated.project_id + "\n\nNext command: /voice");
+    return;
+  }
+  if (command === "/voice") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || !["production_pack_ready", "voice_failed", "voice_ready"].includes(project.status)) {
+      await sendText(env, chatId, "Complete /produce first. Current project status: " + (project?.status || "no project"));
+      return;
+    }
+    project.status = "voice_generating";
+    await saveProject(env, project);
+    try {
+      const result = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, message));
+      await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
+      project.status = "voice_ready";
+      project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+      await saveProject(env, project);
+      await sendText(env, chatId, "VOICE READY\nProject: " + project.project_id + "\nAudio delivered above.\nStatus: voice_ready");
+    } catch (error) {
+      project.status = "voice_failed";
+      project.voice = { status: "failed", error: String(error?.message || error).slice(0, 500) };
+      await saveProject(env, project);
+      throw error;
+    }
     return;
   }
   if (command === "/usage" || command === "/admin") {
@@ -138,7 +191,7 @@ async function handleMessage(env, update) {
     if (!projectId) { await sendText(env, chatId, "No project found yet. Send a topic to begin."); return; }
     const project = await getProject(env, projectId);
     if (!project) { await sendText(env, chatId, "The saved project could not be found."); return; }
-    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}`);
+    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/70\nVoice: ${project.voice?.status || "not generated"}`);
     return;
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
