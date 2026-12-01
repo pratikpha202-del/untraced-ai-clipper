@@ -125,6 +125,20 @@ def process_manifest(
             raise ValueError("--max-scenes must be at least 1.")
         pending = pending[:max_scenes]
 
+    # Validate the local Flow session before spending any generation quota.
+    doctor = subprocess.run(
+        [gflow_command, "doctor", "--profile", profile],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if doctor.returncode != 0:
+        detail = (doctor.stderr or doctor.stdout or "Flow browser session is not ready").strip()
+        raise RuntimeError(
+            "Google Flow is not ready. Run gflow auth login, complete sign-in in the "
+            "ordinary Chrome window, then run gflow doctor. " + detail[-1200:]
+        )
+
     failures = []
     for scene in pending:
         try:
