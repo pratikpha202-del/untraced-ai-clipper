@@ -62,7 +62,7 @@ class MetaInstagramOAuthTests(unittest.TestCase):
         self.assertTrue(get.call_args_list[1].args[0].endswith("/me/assigned_instagram_accounts"))
         self.assertTrue(get.call_args_list[2].args[0].endswith("/me/accounts"))
         self.assertEqual(session["facebook_pages"][0]["access_token"], "page-token")
-        self.assertIn("UNTRACED Page", message)
+        self.assertIn("Page connected: 1 Page", message)
 
     def test_callback_rejects_invalid_state_without_network_call(self):
         session = {"meta_instagram_oauth_state": "expected"}
