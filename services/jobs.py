@@ -56,3 +56,32 @@ def get_job_status(job_id: str) -> dict:
         "result": job.result,
         "error": job.exc_info if job.is_failed else None,
     }
+
+
+def enqueue_render_job(project_id: str, image_keys: list[str], audio_key: str,
+                       music_key: str | None = None, shorts_count: int = 2,
+                       shorts_seconds: int = 40) -> str:
+    try:
+        from redis import Redis
+        from rq import Queue
+    except ImportError as exc:
+        raise RuntimeError("Install redis and rq to enable background jobs.") from exc
+    if not image_keys or not audio_key:
+        raise ValueError("Upload Flow images and generate narration before queueing render.")
+    connection = Redis.from_url(_redis_url())
+    queue = Queue("untraced", connection=connection, default_timeout=7200)
+    job_id = uuid.uuid4().hex
+    queue.enqueue(
+        "worker.render_project",
+        project_id=project_id,
+        image_keys=image_keys,
+        audio_key=audio_key,
+        music_key=music_key,
+        shorts_count=shorts_count,
+        shorts_seconds=shorts_seconds,
+        job_id=job_id,
+        job_timeout=7200,
+        result_ttl=86400,
+        failure_ttl=604800,
+    )
+    return job_id
