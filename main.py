@@ -735,7 +735,7 @@ with settings_tab:
         st.warning("YouTube connection is not configured yet. Publishing stays disabled; all other Studio features remain available.")
         st.caption("The existing master Web OAuth client is reused for a separate YouTube-only consent flow. Add this callback URI to that client; no second client secret is needed.")
         st.code(
-            '[youtube_oauth]\\n'
+            '[youtube_oauth]\n'
             'redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"',
             language="toml",
         )
