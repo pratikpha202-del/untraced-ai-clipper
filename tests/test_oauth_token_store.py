@@ -37,6 +37,22 @@ class OAuthTokenStoreTests(unittest.TestCase):
                             loaded = oauth_token_store.load_oauth_token_data("youtube")
                             self.assertEqual(loaded, token)
 
+
+    def test_verified_profile_is_persisted_encrypted(self):
+        with patch.dict("os.environ", {"OAUTH_TOKEN_ENCRYPTION_KEY": self.key}):
+            with patch("services.storage.storage_configured", return_value=True):
+                with patch("services.storage.get_json", side_effect=self.fake_get):
+                    with patch("services.storage.put_json", side_effect=self.fake_put):
+                        with patch.object(oauth_token_store, "_email", return_value="owner@example.com"):
+                            payload = {
+                                "profile_url": "https://youtube.com/@creator",
+                                "result": {"channel_id": "channel-1", "title": "Creator"},
+                            }
+                            self.assertTrue(oauth_token_store.save_verification("youtube", payload))
+                            stored = self.records[oauth_token_store._object_key("youtube_verification", "owner@example.com")]
+                            self.assertNotIn("channel-1", str(stored))
+                            self.assertEqual(oauth_token_store.load_verification("youtube"), payload)
+
     def test_accounts_use_separate_storage_keys(self):
         self.assertNotEqual(
             oauth_token_store._object_key("instagram", "one@example.com"),
