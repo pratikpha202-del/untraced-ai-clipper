@@ -61,7 +61,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
 }
 
 export function splitForSpeech(text, maxChars = 2200) {
-  const sentences = String(text).replace(/\r/g, "").split(/(?<=[.!?।])\s+/);
+  const sentences = String(text).replace(/\r/g, "").split(/(?<=[.!?।])\s+/).filter(Boolean);
   const chunks = [];
   let current = "";
   for (const sentence of sentences) {
