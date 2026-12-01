@@ -49,6 +49,19 @@ def authorization_url(config: dict[str, str], session: dict) -> str:
     return f"https://www.facebook.com/{version}/dialog/oauth?" + urlencode(params)
 
 
+def _meta_error_message(response) -> str:
+    """Return a short, non-secret Meta error detail suitable for the UI."""
+    try:
+        payload = response.json()
+        error = payload.get("error") or {}
+        message = str(error.get("message") or error.get("error_user_msg") or "").strip()
+        if message:
+            return message[:300]
+    except (ValueError, TypeError, AttributeError):
+        pass
+    return f"HTTP {getattr(response, 'status_code', 'error')}"
+
+
 def handle_callback(session: dict, query_params, config: dict[str, str]) -> str | None:
     error = query_params.get("error")
     code = query_params.get("code")
@@ -62,7 +75,8 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
     if not expected_state:
         return None
     if error:
-        return "Instagram connection was cancelled or not approved. No post was published."
+        detail = str(query_params.get("error_description") or query_params.get("error_reason") or error)
+        return f"Meta login was not completed: {detail[:240]}. No post was published."
     if not code or not secrets.compare_digest(
         str(returned_state or ""), str(expected_state)
     ):
@@ -82,7 +96,8 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
             },
             timeout=20,
         )
-        response.raise_for_status()
+        if not response.ok:
+            return f"Meta token exchange failed: {_meta_error_message(response)}. Check the exact redirect URI and Login configuration."
         token_data = response.json()
         access_token = str(token_data.get("access_token") or "")
         if not access_token:
@@ -93,7 +108,8 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
                     "access_token": access_token},
             timeout=20,
         )
-        accounts_response.raise_for_status()
+        if not accounts_response.ok:
+            return f"Meta login returned a token, but Instagram asset lookup failed: {_meta_error_message(accounts_response)}. Check assigned Instagram assets and permissions."
         accounts = accounts_response.json().get("data") or []
         if not accounts:
             return (
@@ -117,7 +133,9 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
             "account_type": str(account.get("account_type") or "Professional"),
         }
         return f"Instagram connected successfully: @{username}. Publishing is enabled for this session."
-    except requests.RequestException:
-        return "Instagram connection failed while contacting Meta. Retry Connect Instagram; no post was published."
+    except requests.RequestException as exc:
+        response = getattr(exc, "response", None)
+        detail = _meta_error_message(response) if response is not None else "network request failed"
+        return f"Instagram connection failed: {detail}. No post was published."
     except (ValueError, TypeError):
         return "Meta returned an invalid Instagram authorization response. Please reconnect."
