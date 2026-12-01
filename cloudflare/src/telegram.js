@@ -1,7 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
-import { generateNarrationAudio, generateProductionPack } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest } from "./production.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 function allowedIds(env) {
@@ -42,6 +42,24 @@ async function sendAudioFile(env, chatId, audio, filename, caption) {
     return body.result;
   } finally { clearTimeout(timer); }
 }
+
+async function sendJsonDocument(env, chatId, data, filename, caption) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", caption);
+  form.append("document", new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), filename);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180000);
+  try {
+    const response = await fetch(`${TELEGRAM_API}/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, {
+      method: "POST", body: form, signal: controller.signal
+    });
+    const body = await response.json();
+    if (!response.ok || !body.ok) throw new Error(body.description || "Telegram document upload failed");
+    return body.result;
+  } finally { clearTimeout(timer); }
+}
+
 async function answerCallback(env, callbackId, text) {
   if (callbackId) await telegram(env, "answerCallbackQuery", { callback_query_id: callbackId, text: String(text).slice(0, 180) });
 }
@@ -138,7 +156,7 @@ async function handleMessage(env, update) {
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   if (command === "/start" || command === "/help") {
     await sendText(env, chatId,
-      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - selected project status\n/useproject PROJECT_ID - select a saved approved project\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/prompts - send saved character bible and all 70 scene prompts\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
+      "UNTRACED AI STUDIO - TELEGRAM CONTROL\n\nSend a story/topic in normal language, or use:\n/story topic | English | 8\n/script topic | Marathi | 10\n/status - selected project status\n/useproject PROJECT_ID - select a saved approved project\n/produce - create character bible + 70 scene prompts (after approval)\n/voice - generate and send narration audio (after /produce)\n/prompts - send saved character bible and all scene prompts\n/flowpack - export Flow-ready JSON with character references\n/usage - private admin usage report\n/help - commands\n\nThe bot writes a 7-10 minute script and sends it here with Approve, Regenerate and Reject buttons. Supported languages: English, Hindi, Marathi."
     );
     return;
   }
@@ -199,6 +217,27 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, output);
     return;
   }
+
+  if (command === "/flowpack") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || !["production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+      await sendText(env, chatId, "Complete /produce first. Current project status: " + (project?.status || "no project"));
+      return;
+    }
+    try {
+      const manifest = buildFlowManifest(project);
+      const filename = `UNTRACED_${project.project_id}_FLOW.json`;
+      await sendJsonDocument(env, chatId, manifest, filename,
+        `Google Flow manifest ready: ${manifest.scenes.length} scenes and ${manifest.character_bible.characters.length} locked character references. Download this JSON and use it with the UNTRACED desktop Flow connector.`);
+      await sendText(env, chatId,
+        "FLOW PACK READY\\nCharacter Bible + scene-to-character mapping exported.\\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
+    } catch (error) {
+      await sendText(env, chatId, "FLOW PACK ERROR\\n" + String(error?.message || error).slice(0, 500));
+    }
+    return;
+  }
+
   if (command === "/voice") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
