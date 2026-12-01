@@ -1,4 +1,9 @@
 import unittest
+import sys
+import tempfile
+from pathlib import Path
+from types import ModuleType
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
 from services.youtube_oauth import (
@@ -7,6 +12,7 @@ from services.youtube_oauth import (
     handle_oauth_callback,
     oauth_configured,
     youtube_oauth_config,
+    publish_video,
 )
 
 
@@ -50,6 +56,58 @@ class YouTubeOAuthTests(unittest.TestCase):
         message = handle_oauth_callback(session, {"error": "access_denied"}, self.config)
         self.assertIn("not approved", message)
         self.assertNotIn("youtube_oauth_token", session)
+
+    def test_resumable_upload_sends_bearer_token_and_defaults_to_private_metadata(self):
+        fake_requests = ModuleType("requests")
+        fake_requests.RequestException = Exception
+        start_response = Mock()
+        start_response.headers = {
+            "Location": "https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test"
+        }
+        upload_response = Mock()
+        upload_response.json.return_value = {"id": "video123"}
+        fake_requests.post = Mock(return_value=start_response)
+        fake_requests.put = Mock(return_value=upload_response)
+        start_response.raise_for_status = Mock()
+        upload_response.raise_for_status = Mock()
+        session = {
+            "youtube_oauth_token": {
+                "access_token": "access-token",
+                "expires_at": __import__("time").time() + 3600,
+            }
+        }
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video_file, patch.dict(sys.modules, {"requests": fake_requests}):
+            video_file.write(b"fake-mp4-data")
+            video_file.flush()
+            result = publish_video(
+                video_file.name, "A title", "A description", "private", session, self.config
+            )
+        self.assertEqual(result["video_id"], "video123")
+        upload_headers = fake_requests.put.call_args.kwargs["headers"]
+        self.assertEqual(upload_headers["Authorization"], "Bearer access-token")
+        self.assertEqual(fake_requests.post.call_args.kwargs["json"]["status"]["privacyStatus"], "private")
+
+    def test_resumable_upload_rejects_untrusted_upload_destination(self):
+        fake_requests = ModuleType("requests")
+        fake_requests.RequestException = Exception
+        start_response = Mock()
+        start_response.headers = {"Location": "https://attacker.example/upload"}
+        fake_requests.post = Mock(return_value=start_response)
+        start_response.raise_for_status = Mock()
+        session = {
+            "youtube_oauth_token": {
+                "access_token": "access-token",
+                "expires_at": __import__("time").time() + 3600,
+            }
+        }
+        with tempfile.NamedTemporaryFile(suffix=".mp4") as video_file, patch.dict(sys.modules, {"requests": fake_requests}):
+            video_file.write(b"fake-mp4-data")
+            video_file.flush()
+            with self.assertRaisesRegex(RuntimeError, "unexpected resumable upload destination"):
+                publish_video(
+                    video_file.name, "A title", "A description", "private", session, self.config
+                )
+        self.assertFalse(hasattr(fake_requests, "put"))
 
 
 if __name__ == "__main__":
