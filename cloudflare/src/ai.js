@@ -46,7 +46,7 @@ async function callGemini(env, prompt, maxOutputTokens = 4600) {
     throw error;
   }
   const text = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim();
-  if (!text) throw Object.assign(new Error("Gemini returned an empty response"), { provider: "gemini", httpStatus: 502, usage });
+  if (!text) throw Object.assign(new Error("Gemini returned an empty response (temporary provider failure)"), { provider: "gemini", httpStatus: 503, retryAfter: "1", usage });
   return { text, usage, provider: "gemini" };
 }
 async function callGroq(env, prompt, maxOutputTokens = 4600) {
@@ -62,7 +62,7 @@ async function callGroq(env, prompt, maxOutputTokens = 4600) {
     throw error;
   }
   const text = String(body?.choices?.[0]?.message?.content || "").trim();
-  if (!text) throw Object.assign(new Error("Groq returned an empty response"), { provider: "groq", httpStatus: 502, usage });
+  if (!text) throw Object.assign(new Error("Groq returned an empty response (temporary provider failure)"), { provider: "groq", httpStatus: 503, retryAfter: "1", usage });
   return { text, usage, provider: "groq" };
 }
 async function readCooldown(env, provider) {
@@ -79,8 +79,8 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export async function generateWithFallback(env, prompt, {
   minWords = 0,
   maxOutputTokens = 4600,
-  maxAutoWaitMs = 120000,
-  maxRetryRounds = 4,
+  maxAutoWaitMs = 300000,
+  maxRetryRounds = 8,
   onWait = async () => {}
 } = {}) {
   const configured = providerOrder(env).filter((provider) =>
