@@ -1,7 +1,8 @@
 """UNTRACED master sign-in and integration readiness checks.
 
-Google OIDC authenticates a person to this app. It does not implicitly grant
-Google Flow, YouTube, or other Google API permissions.
+Google OIDC authenticates a person to this app. Service permissions are
+separate and must be requested only when the user enables a feature that needs
+them. Never treat the master sign-in as a universal Google API grant.
 """
 from __future__ import annotations
 
@@ -38,6 +39,42 @@ def _logged_in() -> bool:
         return False
 
 
+def permission_policy() -> list[dict[str, str]]:
+    """Describe the least-privilege access policy for each integration."""
+    return [
+        {
+            "service": "UNTRACED account",
+            "access": "Google sign-in only (openid, email, profile)",
+            "when": "At login",
+            "fallback": "Workspace remains gated until sign-in succeeds.",
+        },
+        {
+            "service": "Gemini",
+            "access": "Google AI API key; no extra Gmail scopes",
+            "when": "When a Gemini feature is used",
+            "fallback": "Disable Gemini-powered actions and keep other tools available.",
+        },
+        {
+            "service": "Cloud storage (R2)",
+            "access": "R2 bucket credentials; no Google permission",
+            "when": "When cloud upload, sync, or background jobs are used",
+            "fallback": "Use supported local/manual workflows where possible.",
+        },
+        {
+            "service": "Google Flow",
+            "access": "User's own Google Flow browser session; no app-wide Google token",
+            "when": "When Flow image generation is started",
+            "fallback": "Allow manual image import if Flow access is unavailable.",
+        },
+        {
+            "service": "YouTube",
+            "access": "Separate YouTube OAuth consent with only the publishing scopes required",
+            "when": "Only when the user chooses to connect/publish to YouTube",
+            "fallback": "Keep video export/download available; do not enable publishing.",
+        },
+    ]
+
+
 def integration_status() -> list[dict[str, str]]:
     """Return honest readiness states; credentials alone do not prove OAuth consent."""
     try:
@@ -49,19 +86,19 @@ def integration_status() -> list[dict[str, str]]:
     return [
         {"service": "Google account",
          "status": "Signed in" if _logged_in() else ("Login setup required" if _auth_configured() else "Not configured"),
-         "detail": "Signs you into UNTRACED; it is not an API permission grant."},
+         "detail": "Master sign-in only. It does not grant access to other Google APIs."},
         {"service": "Gemini API",
          "status": "Configured" if _setting("GOOGLE_API_KEY") else "Needs API key",
-         "detail": "Used for script and voice generation where enabled."},
+         "detail": "Uses a separate API key; no additional Gmail permissions are requested."},
         {"service": "Cloud storage (R2)",
          "status": "Configured" if r2_ready else "Needs R2 credentials",
-         "detail": "Stores temporary scene images and project assets."},
+         "detail": "Uses separately configured R2 credentials, not Google account permissions."},
         {"service": "Google Flow",
          "status": "Browser session required",
-         "detail": "No verified official OAuth/API connector is available in this project; master sign-in does not sign Flow in."},
+         "detail": "Use the user's own Flow browser session when this feature is run; master sign-in does not sign Flow in."},
         {"service": "YouTube publishing",
          "status": "Not integrated",
-         "detail": "Requires a separate YouTube OAuth consent flow before publishing can be enabled."},
+         "detail": "A separate, narrowly scoped YouTube OAuth consent flow is required before publishing can be enabled."},
     ]
 
 
@@ -84,6 +121,13 @@ def render_account_center() -> bool:
                 for item in integration_status():
                     st.markdown(f"**{item['service']}** — {item['status']}")
                     st.caption(item["detail"])
+            with st.expander("Permission policy"):
+                st.caption("Only the permissions needed for a feature will be requested, at the moment that feature is used.")
+                for item in permission_policy():
+                    st.markdown(f"**{item['service']}**")
+                    st.caption(f"Access: {item['access']}")
+                    st.caption(f"When: {item['when']}")
+                    st.caption(f"If unavailable: {item['fallback']}")
         return True
 
     if configured and require_login:
@@ -105,6 +149,7 @@ def render_account_center() -> bool:
             ):
                 st.login()
             st.caption("Secure Google sign-in · Studio tabs appear after login.")
+            st.caption("Only basic sign-in details are used here. Other service permissions are requested separately, only when needed.")
             st.markdown("</div>", unsafe_allow_html=True)
         return False
 
