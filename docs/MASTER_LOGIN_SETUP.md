@@ -1,47 +1,42 @@
-# UNTRACED Master Login & Connection Center
+# UNTRACED Master Login & Service Permission Policy
 
-## What this adds
+## Core rule
 
-UNTRACED uses Streamlit's built-in OpenID Connect (OIDC) sign-in for one app-level Google login. The sidebar shows whether Gemini and R2 are configured and identifies integrations that still need their own authorization.
+UNTRACED has **one master Google sign-in** for the app. After sign-in, each integration is checked separately. The app must request only the minimum access needed, only when the user starts or enables the feature that needs it.
 
-**Important:** this signs a person into the UNTRACED app. It is not a universal Google permission token. It does not automatically authorize Google Flow, YouTube publishing, or any other Google API.
+A permission prompt is not a blanket request for all Google services. The user must approve each separate provider consent screen. If approval is declined, that feature stays unavailable and the rest of the Studio should continue to work where possible. The app may ask again later when the user retries or enables that feature.
 
-## Configure Google sign-in
+## Master Google sign-in
 
-1. In Google Cloud Console, create or select a project and configure the OAuth consent screen.
-2. Create an OAuth Client ID of type **Web application**.
-3. Add the exact deployed app callback URL as an authorized redirect URI. Streamlit's default callback path is https://YOUR-APP-DOMAIN/oauth2callback.
-4. In Streamlit Community Cloud, open the app's **Settings → Secrets** and add:
+Streamlit's built-in OpenID Connect sign-in is used only to identify the user to UNTRACED. It is not a universal Google API token and must not be treated as permission to access Drive, Flow, YouTube, or other Google services.
 
-\`\`\`toml
-[auth]
-redirect_uri = "https://YOUR-APP-DOMAIN/oauth2callback"
-cookie_secret = "REPLACE_WITH_A_LONG_RANDOM_SECRET"
-client_id = "YOUR_GOOGLE_OAUTH_CLIENT_ID"
-client_secret = "YOUR_GOOGLE_OAUTH_CLIENT_SECRET"
-server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
-\`\`\`
+The sign-in should use only the basic OIDC identity scopes: `openid`, `email`, and `profile`. Do not add broad Google API scopes to the master login.
 
-Generate a unique random cookie secret and keep all secrets private. Never commit them to GitHub or paste them into chat.
+## Service-by-service access
 
-5. Test sign-in while access gating is disabled. After confirming sign-in works, add:
+| Service | Access method | When to ask/use it | If unavailable |
+|---|---|---|---|
+| UNTRACED account | Basic Google OIDC sign-in | At app entry | Keep workspace gated until sign-in succeeds |
+| Gemini | Separately configured Google AI API key | When a Gemini feature is used | Disable Gemini-powered actions; preserve other tools |
+| Cloudflare R2 | Separately configured R2 credentials | When cloud upload, sync, or background jobs are used | Use supported local/manual workflows |
+| Google Flow | User's own Flow browser session; no app-wide Google token | When Flow image generation is started | Offer manual image import |
+| YouTube | Separate OAuth consent, using only required YouTube publishing scopes | Only when user chooses to connect or publish | Keep export/download available; disable publishing |
 
-\`\`\`toml
-UNTRACED_REQUIRE_LOGIN = "true"
-\`\`\`
+Drive, Gmail, Calendar, and other APIs are **not requested by default**. Add an integration only when a real feature requires it.
 
-The app then requires a signed-in Google account. Keep access to Streamlit app settings in case the identity provider needs repair.
+## Consent and fallback requirements
 
-## Service-specific permissions
+1. Explain which service is being connected and why, immediately before its provider consent screen.
+2. Request the narrowest scopes that support the selected action. Do not request unrelated read/write scopes.
+3. Never infer consent from master sign-in or from an API key being configured.
+4. If the user declines, record the feature as not connected for the current workflow and do not block unrelated Studio features.
+5. Offer a retry/reconnect action only when the user later needs that feature.
+6. Never request or store a Google password, OTP, browser cookie, or browser profile.
+7. Never enable paid billing or a paid external service without the owner's explicit approval.
+8. Keep OAuth tokens in an appropriate secret/token store; never write them to source files, logs, or chat.
 
-- **Gemini:** configure GOOGLE_API_KEY separately. Google account sign-in does not supply this API key.
-- **R2:** configure R2_ENDPOINT_URL, R2_BUCKET, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY. Keep local and hosted credentials in their respective secret stores.
-- **Google Flow:** the current image connector relies on a Google Flow browser session and an unofficial local automation tool. The master OIDC login does not create or transfer that session. Do not upload browser cookies or profiles to the app.
-- **YouTube:** publishing is not enabled by this login layer. A separate YouTube OAuth flow with the required scopes and refresh-token storage must be implemented before claiming a channel is connected.
+## Current implementation boundary
 
-## Security notes
+The app currently has master Google OIDC sign-in and readiness reporting. Gemini and R2 use separately configured credentials. Google Flow uses a browser-session/manual asset workflow. YouTube publishing is not yet integrated.
 
-- Do not store passwords, Google cookies, browser profiles, or raw OAuth tokens in project files.
-- Do not share a single account password between services.
-- Only enable login gating after the OIDC setup has been tested.
-- Never enable paid cloud services or billing without explicit owner approval.
+**Important:** the policy above defines the required behavior. A separate provider OAuth flow must be implemented and tested before the app can actually show a YouTube (or other API) consent screen. Do not display a connected/authorized status until the provider confirms it.
