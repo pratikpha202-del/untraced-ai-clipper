@@ -174,9 +174,14 @@ async function handleMessage(env, update) {
     project.production = { ...(project.production || {}), status: "generating", started_at: new Date().toISOString() };
     await saveProject(env, project);
     await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nCreating character bible and 70 scene prompts. Rate limits will be handled with automatic waits and retries.");
-    const updated = await generateProductionPack(env, project, (message) => sendText(env, chatId, message));
-    await saveProject(env, updated);
-    await sendText(env, chatId, "PRODUCTION PACK READY\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/70\nProject: " + updated.project_id + "\n\nNext command: /voice");
+    try {
+      const updated = await generateProductionPack(env, project);
+      await saveProject(env, updated);
+      await sendText(env, chatId, "PRODUCTION PACK COMPLETE\\nCharacters: " + updated.production.character_bible.characters.length + "\\nLocations: " + (updated.production.character_bible.locations || []).length + "\\nScene prompts: " + updated.production.scenes.length + "/70\\nProject: " + updated.project_id + "\\n\\nApproval: production prompts are ready. Next command: /voice");
+    } catch (error) {
+      // Keep the generating state and every saved batch so /produce can resume safely.
+      await sendText(env, chatId, "PRODUCTION ERROR\\n" + String(error?.message || error).slice(0, 700) + "\\n\\nSaved scenes are preserved. Fix/wait for the provider, then send /produce to resume. Use /status only when you want progress.");
+    }
     return;
   }
   if (command === "/prompts") {
