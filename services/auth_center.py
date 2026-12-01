@@ -75,6 +75,24 @@ def permission_policy() -> list[dict[str, str]]:
     ]
 
 
+
+def _youtube_oauth_configured() -> bool:
+    try:
+        from services.youtube_oauth import oauth_configured, youtube_oauth_config
+        import streamlit as st
+        return oauth_configured(youtube_oauth_config(st.secrets))
+    except Exception:
+        return False
+
+
+def _youtube_session_connected() -> bool:
+    try:
+        import streamlit as st
+        return bool(st.session_state.get("youtube_oauth_token", {}).get("access_token"))
+    except Exception:
+        return False
+
+
 def integration_status() -> list[dict[str, str]]:
     """Return honest readiness states; credentials alone do not prove OAuth consent."""
     try:
