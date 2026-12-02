@@ -130,6 +130,26 @@ export default {
     let update;
     try { update = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
     if (!Number.isInteger(update?.update_id)) return new Response("Invalid Telegram update", { status: 400 });
+    // Immediately turn the approved script message into the single live production status message.
+    // Do this in the webhook request so the user sees progress without waiting for Workflow startup.
+    if (String(update.callback_query?.data || "").startsWith("approve:") && update.callback_query?.message?.message_id) {
+      const message = update.callback_query.message;
+      try {
+        const statusResponse = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/editMessageText`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: message.chat.id,
+            message_id: message.message_id,
+            text: "UNTRACED PRODUCTION\\n✅ Script approved — starting production now…",
+            reply_markup: { inline_keyboard: [] }
+          })
+        });
+        const statusBody = await statusResponse.json();
+        if (!statusResponse.ok || !statusBody.ok) console.warn("Immediate production status update failed", statusBody.description || statusResponse.status);
+      } catch (statusError) {
+        console.warn("Immediate production status update failed", statusError);
+      }
+    }
     // Acknowledge button taps in the webhook request, before the durable workflow is queued.
     // Telegram callback query IDs expire quickly and must never be answered from a delayed workflow.
     if (update.callback_query?.id) {
