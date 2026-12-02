@@ -872,14 +872,26 @@ if _app_page == "🏠 Studio":
                 st.markdown("### 6. Render YouTube video")
                 if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
                     image_dir = os.path.join(project_folder, "flow_images")
+                    with open(manifest_path, "r", encoding="utf-8") as manifest_file:
+                        render_manifest = json.load(manifest_file)
+                    expected_stems = {
+                        os.path.splitext(str(scene.get("filename", "")))[0]
+                        for scene in render_manifest.get("scenes", [])
+                        if scene.get("filename")
+                    }
                     image_paths = sorted(
                         os.path.join(image_dir, name)
                         for name in os.listdir(image_dir)
                         if name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+                        and os.path.splitext(name)[0] in expected_stems
                     )
-                    if not image_paths:
-                        st.warning("Import Google Flow images before rendering.")
-                    else:
+                    if not expected_stems:
+                        st.warning("Build scene prompts from the current script before rendering.")
+                    elif not image_paths:
+                        st.warning("Import the Google Flow images for the current script-based scene list before rendering.")
+                    elif len(image_paths) != len(expected_stems):
+                        st.warning(f"Expected {len(expected_stems)} scene images from the script, but found {len(image_paths)}. Import the missing images before rendering.")
+                    elif len(image_paths) == len(expected_stems):
                         output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                         try:
                             with st.spinner("Whisper is aligning scene changes to the spoken words, then FFmpeg is rendering..."):
