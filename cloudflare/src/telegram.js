@@ -531,8 +531,8 @@ async function handleMessage(env, update) {
         project.status = "voice_generating";
         await saveProject(env, project);
         const narration = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, "🎙️ " + message));
-        await sendAudioFile(env, chatId, narration.audio, narration.filename, "UNTRACED narration | " + project.topic);
-        project.voice = { status: "ready", filename: narration.filename, bytes: narration.bytes, parts: narration.parts, duration_seconds: narration.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+        const sentAudio = await sendAudioFile(env, chatId, narration.audio, narration.filename, "UNTRACED narration | " + project.topic);
+        project.voice = { status: "ready", filename: narration.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: narration.bytes, parts: narration.parts, duration_seconds: narration.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
         project.status = "voice_ready";
         await saveProject(env, project);
       }
@@ -595,9 +595,9 @@ async function handleMessage(env, update) {
     await saveProject(env, project);
     try {
       const result = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, message));
-      await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
+      const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
       project.status = "voice_ready";
-      project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+      project.voice = { status: "ready", filename: result.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
       await saveProject(env, project);
       await sendText(env, chatId, "VOICE READY\nProject: " + project.project_id + "\nAudio delivered above.\nStatus: voice_ready");
     } catch (error) {
