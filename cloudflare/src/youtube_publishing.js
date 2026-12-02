@@ -108,7 +108,10 @@ export async function handleGoogleDriveOAuthCallback(request, env) {
     if (!new Set(String(payload.scope || "").split(/\s+/)).has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant private Drive file permission.");
     const ciphertext = await encryptYoutubeToken(env, { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: DRIVE_FILE_SCOPE });
     await env.DB.prepare("INSERT INTO google_drive_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at").bind(userId, ciphertext, new Date().toISOString()).run();
-    await notifyTelegram(env, userId, "Private Google Drive connected securely. Your Drive refresh token is encrypted separately. Both Google connections are now separate; nothing was published.");
+    const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
+    await notifyTelegram(env, userId, youtubeConnection
+      ? "✅ UNTRACED — All Connections Successful\\nYouTube: Connected\\nPrivate Google Drive: Connected\\nBoth refresh tokens are encrypted separately. Nothing was published."
+      : "Private Google Drive connected securely. Your Drive refresh token is encrypted separately. YouTube: Not connected — use /connectyoutube. Nothing was published.");
     return callbackPage("Private Google Drive is connected securely. Return to Telegram.", true);
   } catch (error) { console.error("Google Drive OAuth callback failed", error); await notifyTelegram(env, userId, "Private Google Drive connection failed: " + String(error?.message || error).slice(0, 300) + ". No video was published."); return callbackPage("Google Drive connection failed. Return to Telegram."); }
 }
@@ -158,7 +161,10 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     const ciphertext = await encryptYoutubeToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
       .bind(userId, ciphertext, new Date().toISOString()).run();
-    await notifyTelegram(env, userId, "YouTube publishing connected securely. Your refresh token is encrypted before storage. Now connect private Drive with /connectdrive. Nothing was published.");
+    const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
+    await notifyTelegram(env, userId, driveConnection
+      ? "✅ UNTRACED — All Connections Successful\\nYouTube: Connected\\nPrivate Google Drive: Connected\\nBoth refresh tokens are encrypted separately. Nothing was published."
+      : "YouTube publishing connected securely. Your refresh token is encrypted before storage. Private Google Drive: Not connected — use /connectdrive. Nothing was published.");
     return callbackPage("YouTube publishing is connected securely. You can return to Telegram.", true);
   } catch (error) {
     console.error("YouTube publishing OAuth callback failed", error);
