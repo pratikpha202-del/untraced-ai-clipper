@@ -288,8 +288,8 @@ export async function generateApprovedVoiceStage(env, update) {
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
-  await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
-  project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+  const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
+  project.voice = { status: "ready", filename: result.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
   project.status = "voice_ready"; await saveProject(env, project);
   await updateProductionProgress(env, update, "✅ Narration audio ready.\n🧩 Preparing scene timing and Google Flow handoff…");
   return { status: project.status, voice: project.voice.status };
@@ -382,6 +382,46 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images generated and saved in Telegram. Next blocker: cloud MP4 rendering and final video approval.`);
   return { status: project.status, generated: scenes.length, total: scenes.length };
+}
+
+export async function dispatchApprovedRender(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project, chatId } = context;
+  if (project.status === "awaiting_video_approval" || project.status === "video_approved") {
+    return { skipped: true, status: project.status };
+  }
+  if (project.status !== "images_ready") {
+    return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
+  }
+  const runnerBase = String(env.RENDER_RUNNER_URL || "");
+  const runnerUrl = runnerBase.endsWith("/") ? runnerBase.slice(0, -1) : runnerBase;
+  if (!runnerUrl || !env.RENDER_RUNNER_TOKEN) {
+    throw new Error("Self-hosted Render Runner is not connected yet. Configure RENDER_RUNNER_URL and RENDER_RUNNER_TOKEN after deploying the UNTRACED runner.");
+  }
+  const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+  if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot attach final-video approval buttons.");
+  project.status = "render_queued";
+  project.render = { status: "queued", runner: "UNTRACED self-hosted Docker + FFmpeg", queued_at: new Date().toISOString() };
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, "🎬 Sending render job to the UNTRACED self-hosted FFmpeg runner…");
+  const response = await fetch(runnerUrl + "/render", {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: env.RENDER_RUNNER_TOKEN },
+    body: JSON.stringify({ project, chat_id: chatId, callback_ref: refRow.ref, aspect: project.aspect_ratio === "9:16" ? "9:16" : "16:9" })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.ok) {
+    project.status = "images_ready";
+    project.render = { status: "failed", error: String(result.detail || "Render runner request failed").slice(0, 500), failed_at: new Date().toISOString() };
+    await saveProject(env, project);
+    throw new Error("Render runner failed: " + (result.detail || response.statusText));
+  }
+  project.status = "awaiting_video_approval";
+  project.render = { ...result, status: "awaiting_video_approval", submitted_at: new Date().toISOString() };
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, "✅ Final MP4 sent to Telegram. Review it and use Approve final video or Reject / Re-render.");
+  return { status: project.status, video_file_id: result.video_file_id };
 }
 
 async function handleMessage(env, update) {
@@ -603,6 +643,26 @@ async function handleCallback(env, callback) {
   if (!project) { await answerCallback(env, callbackId, "Saved project not found."); return; }
   if (String(project.owner_user_id || "") !== userId) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
+    return;
+  }
+  if (action === "video_approve" || action === "video_reject") {
+    if (project.status !== "awaiting_video_approval") {
+      await answerCallback(env, callbackId, "This final video is no longer awaiting review.");
+      return;
+    }
+    if (action === "video_approve") {
+      project.status = "video_approved";
+      project.render = { ...(project.render || {}), status: "approved", approved_at: new Date().toISOString() };
+      await saveProject(env, project);
+      await answerCallback(env, callbackId, "Final video approved.");
+      await sendText(env, chatId, "✅ Final video approved. Automatic YouTube/Instagram publishing is not connected yet; the approved MP4 is ready for the publishing integration.");
+    } else {
+      project.status = "video_rejected";
+      project.render = { ...(project.render || {}), status: "rejected", rejected_at: new Date().toISOString() };
+      await saveProject(env, project);
+      await answerCallback(env, callbackId, "Final video rejected.");
+      await sendText(env, chatId, "Final video rejected. This project is paused; revision and automatic re-render controls are not connected yet.");
+    }
     return;
   }
   if (action === "approve" || action === "reject") {
