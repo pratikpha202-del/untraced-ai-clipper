@@ -31,12 +31,12 @@ function metricsFromGroq(body, model) {
   const usage = body?.usage || {};
   return { model, prompt_tokens: Number(usage.prompt_tokens || 0), output_tokens: Number(usage.completion_tokens || 0), total_tokens: Number(usage.total_tokens || 0) };
 }
-async function callGemini(env, prompt, maxOutputTokens = 4600) {
+async function callGemini(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   if (!env.GOOGLE_API_KEY) throw Object.assign(new Error("Gemini key not configured"), { provider: "gemini", httpStatus: 401 });
   const model = env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
   const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
   url.searchParams.set("key", env.GOOGLE_API_KEY);
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.65, maxOutputTokens } } ) });
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens, ...(jsonMode ? { responseMimeType: "application/json" } : {}) } } ) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGemini(body, model);
   if (!response.ok) {
@@ -50,10 +50,10 @@ async function callGemini(env, prompt, maxOutputTokens = 4600) {
   if (!text) throw Object.assign(new Error("Gemini returned an empty response (temporary provider failure)"), { provider: "gemini", httpStatus: 503, retryAfter: "1", usage });
   return { text, usage, provider: "gemini" };
 }
-async function callGroq(env, prompt, maxOutputTokens = 4600) {
+async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
   const model = env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
-  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.65, max_tokens: maxOutputTokens }) });
+  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
   if (!response.ok) {
@@ -82,6 +82,7 @@ export async function generateWithFallback(env, prompt, {
   maxOutputTokens = 4600,
   maxAutoWaitMs = 300000,
   maxRetryRounds = 8,
+  jsonMode = false,
   onWait = async () => {}
 } = {}) {
   const configured = providerOrder(env).filter((provider) =>
@@ -105,8 +106,8 @@ export async function generateWithFallback(env, prompt, {
     for (const provider of available) {
       try {
         const result = provider === "gemini"
-          ? await callGemini(env, prompt, maxOutputTokens)
-          : await callGroq(env, prompt, maxOutputTokens);
+          ? await callGemini(env, prompt, maxOutputTokens, jsonMode)
+          : await callGroq(env, prompt, maxOutputTokens, jsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
           error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
