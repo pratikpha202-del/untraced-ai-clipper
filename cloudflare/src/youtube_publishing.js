@@ -155,7 +155,7 @@ async function findOrCreatePrivateFolder(accessToken) {
 }
 export async function handleRenderAssetUpload(request, env) {
   const expected = String(env.RENDER_RUNNER_TOKEN || "");
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
   try {
@@ -164,7 +164,7 @@ export async function handleRenderAssetUpload(request, env) {
     const userId = String(form.get("user_id") || "");
     const aspect = String(form.get("aspect") || "");
     const file = form.get("video");
-    if (!projectId || !/^\\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
+    if (!projectId || !/^\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid project, user, aspect, or video upload." }, { status: 400 });
     }
     if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
@@ -181,11 +181,11 @@ export async function handleRenderAssetUpload(request, env) {
     const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
     const bytes = await file.arrayBuffer();
     const body = new Blob([
-      "--" + boundary + "\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n",
+      "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
       JSON.stringify(metadata),
-      "\\r\\n--" + boundary + "\\r\\nContent-Type: video/mp4\\r\\n\\r\\n",
+      "\r\n--" + boundary + "\r\nContent-Type: video/mp4\r\n\r\n",
       bytes,
-      "\\r\\n--" + boundary + "--"
+      "\r\n--" + boundary + "--"
     ]);
     const upload = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", {
       method: "POST",
@@ -221,7 +221,7 @@ export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadat
   const body = {
     snippet: {
       title: String(metadata.title || "").slice(0, 100),
-      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\\n").slice(0, 5000),
+      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\n").slice(0, 5000),
       tags,
       categoryId
     },
