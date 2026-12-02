@@ -46,15 +46,6 @@ def d1_query(base: str, database_id: str, token: str, sql: str, params: list | N
     return results[0] if results else {}
 
 
-def telegram_notice(token: str, chat_id: int, message: str) -> None:
-    request_json(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        token="",
-        method="POST",
-        payload={"chat_id": chat_id, "text": message},
-    )
-
-
 def main() -> None:
     account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
     cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
@@ -135,11 +126,6 @@ def main() -> None:
         "aspect": "9:16" if project.get("aspect_ratio") == "9:16" else "16:9",
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
-    try:
-        from render_runner_placeholder import unused  # type: ignore[import-not-found]  # noqa: F401
-    except ImportError:
-        pass
-
     try:
         # Import from the render-runner directory without changing the repository files.
         sys.path.insert(0, str(ROOT / "render-runner"))
