@@ -1,0 +1,177 @@
+"""Poll D1 for ready UNTRACED projects and render one MP4 on a free GitHub runner."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+def request_json(url: str, token: str, method: str = "GET", payload: dict | None = None) -> dict:
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(
+        url,
+        data=data,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"API request failed ({exc.code}): {detail[:600]}") from exc
+
+
+def d1_query(base: str, database_id: str, token: str, sql: str, params: list | None = None) -> dict:
+    body = request_json(
+        f"{base}/{database_id}/query",
+        token,
+        method="POST",
+        payload={"sql": sql, "params": params or []},
+    )
+    if not body.get("success"):
+        raise RuntimeError(f"D1 query failed: {body.get('errors', body)}")
+    results = body.get("result") or []
+    return results[0] if results else {}
+
+
+def main() -> None:
+    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
+    cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
+    telegram_token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not account_id or not cf_token or not telegram_token:
+        raise SystemExit("CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN and TELEGRAM_BOT_TOKEN are required.")
+
+    base = f"https://api.cloudflare.com/client/v4/accounts/{account_id}/d1/database"
+    listing = request_json(f"{base}?name=untraced-telegram-projects&per_page=100", cf_token)
+    if not listing.get("success"):
+        raise RuntimeError(f"Could not list D1 databases: {listing.get('errors', listing)}")
+    database = next((item for item in listing.get("result", []) if item.get("name") == "untraced-telegram-projects"), None)
+    if not database or not database.get("uuid"):
+        raise RuntimeError("UNTRACED D1 database was not found.")
+    database_id = database["uuid"]
+
+    pending = d1_query(
+        base,
+        database_id,
+        cf_token,
+        """SELECT p.project_id, p.user_id, p.project_json,
+                  (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id
+                   ORDER BY c.created_at DESC LIMIT 1) AS callback_ref
+           FROM projects p
+           WHERE p.status = 'images_ready'
+             AND json_extract(p.project_json, '$.script.status') = 'approved'
+             AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
+             AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
+             AND (json_extract(p.project_json, '$.render.status') IS NULL
+                  OR json_extract(p.project_json, '$.render.status') = 'queued')
+           ORDER BY p.updated_at ASC LIMIT 1""",
+    )
+    rows = pending.get("results") or []
+    if not rows:
+        print("No images_ready project is waiting for free cloud rendering.")
+        return
+
+    row = rows[0]
+    project = json.loads(row["project_json"])
+    callback_ref = str(row.get("callback_ref") or "")
+    chat_id = int(row.get("user_id") or 0)
+    if not callback_ref or not chat_id:
+        raise RuntimeError(f"Project {row.get('project_id')} is missing callback_ref or user_id.")
+
+    now = datetime.now(timezone.utc).isoformat()
+    project["status"] = "awaiting_video_approval"
+    project["updated_at"] = now
+    project["render"] = {
+        "status": "rendering",
+        "runner": "GitHub Actions scheduled D1 queue",
+        "started_at": now,
+    }
+    claimed = d1_query(
+        base,
+        database_id,
+        cf_token,
+        "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'images_ready' RETURNING project_id",
+        ["awaiting_video_approval", now, json.dumps(project, separators=(",", ":")), row["project_id"]],
+    )
+    if not claimed.get("results"):
+        print(f"Project {row['project_id']} was claimed by another render worker.")
+        return
+
+    payload = {
+        "project": {
+            "project_id": project.get("project_id"),
+            "topic": project.get("topic"),
+            "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
+            "production": {
+                "scenes": [
+                    {"scene": scene.get("scene"), "image_file_id": scene.get("image_file_id")}
+                    for scene in (project.get("production") or {}).get("scenes", [])
+                ]
+            },
+        },
+        "chat_id": chat_id,
+        "callback_ref": callback_ref,
+        "aspect": "9:16" if project.get("aspect_ratio") == "9:16" else "16:9",
+    }
+    os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
+    try:
+        # Import from the render-runner directory without changing the repository files.
+        sys.path.insert(0, str(ROOT / "render-runner"))
+        import github_actions_render
+        github_actions_render.main()
+        project["render"] = {
+            "status": "delivered_for_approval",
+            "runner": "GitHub Actions scheduled D1 queue",
+            "delivered_at": datetime.now(timezone.utc).isoformat(),
+        }
+        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        d1_query(
+            base, database_id, cf_token,
+            "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
+            [project["updated_at"], json.dumps(project, separators=(",", ":")), row["project_id"]],
+        )
+    except Exception as exc:
+        failed_at = datetime.now(timezone.utc).isoformat()
+        project["render"] = {
+            "status": "failed",
+            "runner": "GitHub Actions scheduled D1 queue",
+            "error": str(exc)[:500],
+            "failed_at": failed_at,
+        }
+        project["updated_at"] = failed_at
+        d1_query(
+            base, database_id, cf_token,
+            "UPDATE projects SET status = 'images_ready', updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
+            [failed_at, json.dumps(project, separators=(",", ":")), row["project_id"]],
+        )
+        notice = urllib.request.Request(
+            f"https://api.telegram.org/bot{telegram_token}/sendMessage",
+            data=json.dumps({
+                "chat_id": chat_id,
+                "text": f"UNTRACED RENDER FAILED\\nProject: {row['project_id']}\\n{str(exc)[:350]}",
+            }).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(notice, timeout=30) as response:
+                response.read()
+        except Exception as notify_error:
+            print(f"Could not notify Telegram: {notify_error}", flush=True)
+        raise
+
+
+if __name__ == "__main__":
+    main()

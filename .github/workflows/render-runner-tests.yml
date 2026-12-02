@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check GitHub Actions render entry point syntax
-        run: python -m py_compile render-runner/github_actions_render.py render-runner/app.py
+        run: python -m py_compile render-runner/github_actions_render.py render-runner/poll_d1_render_queue.py render-runner/app.py
       - name: Build self-hosted FFmpeg runner image
         run: docker build -f render-runner/Dockerfile -t untraced-render-runner:test .
       - name: Verify container health endpoint and FFmpeg
