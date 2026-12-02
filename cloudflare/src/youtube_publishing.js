@@ -50,8 +50,8 @@ function oauthConfig(env) {
 }
 export async function createYoutubePublishAuthorizationUrl(env, userId) {
   const config = oauthConfig(env);
-  if (!/^\\d+$/.test(String(userId))) throw new Error("Invalid Telegram user.");
-  const state = base64(crypto.getRandomValues(new Uint8Array(32))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  if (!/^\d+$/.test(String(userId))) throw new Error("Invalid Telegram user.");
+  const state = base64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
   const now = new Date();
   await env.DB.prepare("INSERT INTO youtube_publish_oauth_states (state_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
     .bind(await sha256(state), String(userId), now.toISOString(), new Date(now.getTime() + 10 * 60 * 1000).toISOString()).run();
@@ -102,7 +102,7 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     });
     const payload = await response.json();
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
-    if (!String(payload.scope || "").split(/\\s+/).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Google did not grant YouTube upload permission.");
+    if (!String(payload.scope || "").split(/\s+/).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Google did not grant YouTube upload permission.");
     const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE };
     const ciphertext = await encryptToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
@@ -149,7 +149,7 @@ export async function publishYoutubeTelegramVideo(env, userId, fileId, metadata,
   const body = {
     snippet: {
       title: String(metadata.title || "").slice(0, 100),
-      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\\n").slice(0, 5000),
+      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\n").slice(0, 5000),
       tags,
       ...(metadata.category_id ? { categoryId: String(metadata.category_id) } : {})
     },
