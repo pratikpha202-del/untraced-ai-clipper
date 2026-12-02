@@ -28,10 +28,23 @@ jobs:
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
           python -m pip install -r render-runner/requirements.txt
+      - name: Derive private Drive upload authentication token
+        env:
+          CONFIGURED_RENDER_RUNNER_TOKEN: \${{ secrets.RENDER_RUNNER_TOKEN }}
+          GOOGLE_OAUTH_CLIENT_SECRET: \${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: |
+          token="$CONFIGURED_RENDER_RUNNER_TOKEN"
+          if [ -z "$token" ]; then
+            token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          fi
+          if [ -z "$token" ]; then
+            echo "No private Drive upload authentication token is available."
+            exit 1
+          fi
+          echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Render MP4 and send to Telegram for approval
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
         run: python render-runner/github_actions_render.py
