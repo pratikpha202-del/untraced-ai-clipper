@@ -630,7 +630,11 @@ async function handleMessage(env, update) {
   if (command === "/connections") {
     const yt = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
     const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
-    await sendText(env, chatId, "UNTRACED CONNECTION STATUS\nYouTube: " + (yt ? "Connected" : "Not connected — /connectyoutube") + "\nPrivate Google Drive: " + (drive ? "Connected" : "Not connected — /connectdrive"));
+    const allConnected = Boolean(yt && drive);
+    await sendText(env, chatId, (allConnected ? "✅ UNTRACED — ALL CONNECTIONS SUCCESSFUL" : "UNTRACED CONNECTION STATUS") +
+      "\nYouTube: " + (yt ? "Connected" : "Not connected — /connectyoutube") +
+      "\nPrivate Google Drive: " + (drive ? "Connected" : "Not connected — /connectdrive") +
+      (allConnected ? "\n\nBoth private connections are ready. Nothing has been published." : ""));
     return;
   }
   if (command === "/publish") {
