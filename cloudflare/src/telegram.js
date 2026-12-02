@@ -301,8 +301,8 @@ async function handleMetadataEditText(env, chatId, userId, text) {
   await saveProject(env, project);
   const item = PLATFORM_METADATA.find((entry) => entry.key === key);
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
-  await sendText(env, chatId, "Updated copy saved for " + item.label + ". Review it again below.", metadataReviewKeyboard(refRow?.ref || "", key));
-  await sendText(env, chatId, metadataReviewText(item, metadata));
+  await sendText(env, chatId, "Updated caption saved for " + item.label + ". Review it again below.");
+  await sendText(env, chatId, metadataReviewText(item, metadata), metadataReviewKeyboard(refRow?.ref || "", key));
   return true;
 }
 
@@ -613,7 +613,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
