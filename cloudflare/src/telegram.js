@@ -394,7 +394,8 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
-  const runnerUrl = String(env.RENDER_RUNNER_URL || "").replace(/\\/$/, "");
+  const runnerBase = String(env.RENDER_RUNNER_URL || "");
+  const runnerUrl = runnerBase.endsWith("/") ? runnerBase.slice(0, -1) : runnerBase;
   if (!runnerUrl || !env.RENDER_RUNNER_TOKEN) {
     throw new Error("Self-hosted Render Runner is not connected yet. Configure RENDER_RUNNER_URL and RENDER_RUNNER_TOKEN after deploying the UNTRACED runner.");
   }
