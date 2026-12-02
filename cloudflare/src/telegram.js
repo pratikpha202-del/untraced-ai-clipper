@@ -6,7 +6,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, publishYoutubeTelegramVideo } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -623,10 +623,10 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "YouTube is not connected yet. Send /connectyoutube and complete Google's permission screen.");
       return;
     }
-    const shortsId = project.render?.variants?.["9:16"]?.telegram_video_file_id;
-    const longId = project.render?.variants?.["16:9"]?.telegram_video_file_id;
+    const shortsId = project.render?.variants?.["9:16"]?.drive_file_id;
+    const longId = project.render?.variants?.["16:9"]?.drive_file_id;
     if (!shortsId || !longId) {
-      await sendText(env, chatId, "Approved YouTube video files are missing from this project. Re-render and approve the 9:16 and 16:9 previews again.");
+      await sendText(env, chatId, "Private Google Drive copies of the approved YouTube videos are missing. Connect YouTube before rendering the project, then render the previews again.");
       return;
     }
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
@@ -852,7 +852,7 @@ async function handleCallback(env, callback) {
     await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
     let successes = 0;
     for (const target of targets) {
-      const fileId = variants[target.aspect]?.telegram_video_file_id;
+      const fileId = variants[target.aspect]?.drive_file_id;
       if (!fileId || !target.metadata) {
         await sendText(env, chatId, target.platform + ": FAILED — approved video or metadata is missing.");
         continue;
@@ -882,7 +882,7 @@ async function handleCallback(env, callback) {
         continue;
       }
       try {
-        const result = await publishYoutubeTelegramVideo(env, userId, fileId, target.metadata);
+        const result = await publishYoutubeDriveVideo(env, userId, fileId, target.metadata);
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'published', remote_id = ?, remote_url = ?, error = NULL, updated_at = ? WHERE idempotency_key = ?")
           .bind(result.video_id, result.url, new Date().toISOString(), idempotencyKey).run();
         successes += 1;
