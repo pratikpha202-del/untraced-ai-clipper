@@ -259,13 +259,13 @@ export async function generateApprovedVoiceStage(env, update) {
     return { skipped: true, status: project.status };
   }
   if (!["production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) {
-    throw new Error("Voice stage cannot start before all 70 scene prompts are ready. Current status: " + project.status);
+    throw new Error("Voice stage cannot start before all script-based scene prompts are ready. Current status: " + project.status);
   }
   project.status = "voice_generating";
   await saveProject(env, project);
   const result = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, message));
   await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
-  project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+  project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
   project.status = "voice_ready";
   await saveProject(env, project);
   await sendText(env, chatId, "VOICE GENERATION COMPLETE. Preparing the Google Flow scene manifest automatically.");
@@ -283,12 +283,12 @@ export async function deliverApprovedFlowManifest(env, update) {
   const manifest = buildFlowManifest(project);
   const filename = "UNTRACED_" + project.project_id + "_FLOW.json";
   await sendJsonDocument(env, chatId, manifest, filename,
-    "Google Flow manifest ready: " + manifest.scenes.length + " scenes with locked character references.");
+    "Google Flow manifest ready: " + manifest.scenes.length + " script-based scenes, timed to the narration audio, with locked character references.");
   project.flow = { status: "manifest_sent", manifest_filename: filename, scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
   project.status = "flow_assets_pending";
   await saveProject(env, project);
   await sendText(env, chatId,
-    "AUTOMATIC CLOUD STAGES COMPLETE\\nScript → 70 scene prompts → narration voice → Flow manifest: DONE.\\n\\nFINAL IMAGE GENERATION STILL NEEDS YOUR DESKTOP CHROME SESSION. The attached manifest is ready for the existing UNTRACED Flow connector; this cannot run on the Cloudflare Worker or iPhone because Google Flow requires your signed-in desktop Chrome.");
+    "AUTOMATIC CLOUD STAGES COMPLETE\\nScript → dynamic scene prompts → narration voice → audio-weighted scene timing → Flow manifest: DONE.\\n\\nFINAL IMAGE GENERATION STILL NEEDS YOUR DESKTOP CHROME SESSION. The attached manifest is ready for the existing UNTRACED Flow connector; this cannot run on the Cloudflare Worker or iPhone because Google Flow requires your signed-in desktop Chrome.");
   return { status: project.status, scenes: manifest.scenes.length };
 }
 
@@ -357,7 +357,7 @@ async function handleMessage(env, update) {
     project.status = "production_pack_generating";
     project.production = { ...(project.production || {}), status: "generating", started_at: new Date().toISOString() };
     await saveProject(env, project);
-    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nCreating character bible and 70 scene prompts. Rate limits will be handled with automatic waits and retries.");
+    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nAnalysing the approved script and creating only the required scene prompts. Rate limits will be handled with automatic waits and retries.");
     try {
       const updated = await generateProductionPack(env, project);
       await saveProject(env, updated);
