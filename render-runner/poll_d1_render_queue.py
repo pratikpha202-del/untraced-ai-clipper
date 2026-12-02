@@ -62,23 +62,29 @@ def main() -> None:
         raise RuntimeError("UNTRACED D1 database was not found.")
     database_id = database["uuid"]
 
-    pending = d1_query(
-        base,
-        database_id,
-        cf_token,
-        """SELECT p.project_id, p.user_id, p.project_json,
-                  (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id
-                   ORDER BY c.created_at DESC LIMIT 1) AS callback_ref
-           FROM projects p
-           WHERE p.status = 'images_ready'
-             AND json_extract(p.project_json, '$.script.status') = 'approved'
-             AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
-             AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
-             AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
-             AND (json_extract(p.project_json, '$.render.status') IS NULL
-                  OR json_extract(p.project_json, '$.render.status') = 'queued')
-           ORDER BY p.updated_at ASC LIMIT 1""",
-    )
+    try:
+        pending = d1_query(
+            base,
+            database_id,
+            cf_token,
+            """SELECT p.project_id, p.user_id, p.project_json,
+                      (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id
+                       ORDER BY c.created_at DESC LIMIT 1) AS callback_ref
+               FROM projects p
+               WHERE p.status = 'images_ready'
+                 AND json_extract(p.project_json, '$.script.status') = 'approved'
+                 AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
+                 AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
+                 AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
+                 AND (json_extract(p.project_json, '$.render.status') IS NULL
+                      OR json_extract(p.project_json, '$.render.status') = 'queued')
+               ORDER BY p.updated_at ASC LIMIT 1""",
+        )
+    except RuntimeError as exc:
+        if "no such table: youtube_publish_tokens" in str(exc):
+            print("Publishing migration is still being applied; the scheduled queue will retry on its next run.")
+            return
+        raise
     rows = pending.get("results") or []
     if not rows:
         diagnostic = d1_query(

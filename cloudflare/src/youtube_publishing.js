@@ -153,8 +153,16 @@ async function findOrCreatePrivateFolder(accessToken) {
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
+export async function deriveRenderUploadToken(env) {
+  const configured = String(env.RENDER_RUNNER_TOKEN || "");
+  if (configured) return configured;
+  const clientSecret = String(env.GOOGLE_OAUTH_CLIENT_SECRET || "");
+  if (!clientSecret) return "";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V1:" + clientSecret));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 export async function handleRenderAssetUpload(request, env) {
-  const expected = String(env.RENDER_RUNNER_TOKEN || "");
+  const expected = await deriveRenderUploadToken(env);
   const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
