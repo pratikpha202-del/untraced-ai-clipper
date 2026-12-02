@@ -20,7 +20,7 @@ test("YouTube publishing OAuth requests upload scope and stores only a state has
     DB: { prepare(sql) { return { bind(...values) { statements.push({ sql, values }); return { run: async () => ({ success: true }) }; } }; } }
   };
   const url = new URL(await createYoutubePublishAuthorizationUrl(env, "12345"));
-  assert.equal(url.searchParams.get("scope"), "https://www.googleapis.com/auth/youtube.upload");
+  assert.equal(url.searchParams.get("scope"), "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/drive.file");
   assert.equal(url.searchParams.get("access_type"), "offline");
   assert.equal(url.searchParams.get("prompt"), "consent");
   assert.equal(statements.length, 1);
