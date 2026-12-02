@@ -89,7 +89,7 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
       if (Date.parse(row.expires_at) > Date.now()) userId = String(row.user_id);
     }
   }
-  if (!userId) return callbackPage("This authorization link is invalid or expired. Restart with /connectyoutube in Telegram.");
+  if (!userId) return null;
   if (url.searchParams.get("error")) {
     await notifyTelegram(env, userId, "YouTube publishing connection was cancelled. No video was published.");
     return callbackPage("YouTube authorization was cancelled.");
@@ -148,12 +148,14 @@ export async function publishYoutubeTelegramVideo(env, userId, fileId, metadata,
   if (!video.byteLength || video.byteLength > 49 * 1024 * 1024) throw new Error("Approved video is empty or exceeds the 49 MB Telegram preview limit.");
   const privacyStatus = ["private", "unlisted", "public"].includes(visibilityOverride || metadata.visibility) ? (visibilityOverride || metadata.visibility) : "private";
   const tags = Array.isArray(metadata.tags) ? metadata.tags.map(value => String(value).trim()).filter(Boolean).slice(0, 30) : [];
+  const categoryIds = { "Autos & Vehicles": "2", "Film & Animation": "1", "Music": "10", "Pets & Animals": "15", "Sports": "17", "Travel & Events": "19", "Gaming": "20", "People & Blogs": "22", "Comedy": "23", "Entertainment": "24", "News & Politics": "25", "Howto & Style": "26", "Education": "27", "Science & Technology": "28", "Nonprofits & Activism": "29" };
+  const categoryId = String(metadata.category_id || categoryIds[String(metadata.category || "")] || "24");
   const body = {
     snippet: {
       title: String(metadata.title || "").slice(0, 100),
       description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\n").slice(0, 5000),
       tags,
-      ...(metadata.category_id ? { categoryId: String(metadata.category_id) } : {})
+      categoryId
     },
     status: { privacyStatus, selfDeclaredMadeForKids: metadata.made_for_kids === true }
   };
@@ -171,7 +173,7 @@ export async function publishYoutubeTelegramVideo(env, userId, fileId, metadata,
   if (!init.ok) throw new Error("YouTube upload initialization failed (HTTP " + init.status + "): " + (await init.text()).slice(0, 300));
   const uploadUrl = init.headers.get("location");
   if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/")) throw new Error("YouTube did not return a valid resumable upload URL.");
-  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4", "content-length": String(video.byteLength) }, body: video });
+  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: video });
   const result = await uploaded.json().catch(() => ({}));
   if (!uploaded.ok || !result.id) throw new Error("YouTube video upload failed (HTTP " + uploaded.status + "): " + String(result.error?.message || "No video ID returned."));
   return { video_id: String(result.id), url: "https://www.youtube.com/watch?v=" + result.id, status: "published", privacy_status: privacyStatus };
