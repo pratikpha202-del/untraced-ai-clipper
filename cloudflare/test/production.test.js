@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings } from "../src/production.js";
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
@@ -67,4 +67,18 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
   assert.deepEqual(manifest.scenes[0].characters, ["CHAR_01"]);
   assert.match(manifest.scenes[0].prompt, /cinematic 2D anime illustration/);
   assert.equal(manifest.scenes[1].negative_prompt, "different face, inconsistent clothes, blurry");
+});
+
+
+test('estimates a variable scene count from script length', () => {
+  assert.equal(estimateSceneCount(Array(220).fill('word').join(' ')), 10);
+  assert.equal(estimateSceneCount('one two three four five', 2), 3);
+});
+
+test('allocates narration-weighted intervals that cover exact audio duration', () => {
+  const timed = allocateSceneTimings([{ scene: 1, narration_beat: 'short beat' }, { scene: 2, narration_beat: 'a much longer narration beat with more words' }], 30);
+  assert.equal(timed[0].start_seconds, 0);
+  assert.equal(timed[1].end_seconds, 30);
+  assert.ok(timed[1].duration_seconds > timed[0].duration_seconds);
+  assert.equal(timed.reduce((sum, scene) => sum + scene.duration_seconds, 0), 30);
 });
