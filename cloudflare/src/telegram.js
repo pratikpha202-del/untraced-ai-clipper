@@ -6,6 +6,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
+import { createYoutubePublishAuthorizationUrl, publishYoutubeTelegramVideo } from "./youtube_publishing.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -601,7 +602,7 @@ async function handleMessage(env, update) {
     }
   }
 
-  if (command === "/metadata") {
+  if (command === "/connectyoutube") {\n    try {\n      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);\n      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });\n    } catch (error) {\n      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));\n    }\n    return;\n  }\n  if (command === "/metadata") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }
@@ -833,7 +834,7 @@ async function handleCallback(env, callback) {
     await saveProject(env, project);
     await answerCallback(env, callbackId, item.label + " metadata approved.");
     await sendText(env, chatId, complete
-      ? "All five platform metadata packs are approved. Nothing has been published. The next step is connecting the final publishing and retry system."
+      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then use APPROVE PUBLISH when the final button appears. Instagram and Facebook publishing will be enabled separately."
       : item.label + " metadata approved. Please review the remaining platforms.");
     return;
   }
@@ -851,7 +852,7 @@ async function handleCallback(env, callback) {
       return;
     }
     if (action === "variant_approve") {
-      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString() };
+      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString(), telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
       const allApproved = ["9:16", "16:9", "4:5"].every((key) => project.render.variants[key]?.status === "approved");
       if (allApproved) {
         project.status = "video_approved";
