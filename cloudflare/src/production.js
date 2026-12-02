@@ -97,6 +97,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
   };
 
   if (!characterBible) {
+    await onProgress("Preparing character bible and visual style…");
     const bibleResult = await generateWithFallback(env,
       `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
 TOPIC: ${topic}
@@ -122,6 +123,7 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
     while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
     let parsed = null;
     let lastBatchError = null;
+    await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
       const result = await generateWithFallback(env,
@@ -168,6 +170,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
       scenesByNumber.set(expected, { ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
     }
     await persistProgress();
+    await onProgress(`Visual prompts ready: ${scenesByNumber.size}/${targetSceneCount}.`);
     next = batchEnd + 1;
   }
   project.production = {
