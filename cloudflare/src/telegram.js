@@ -602,7 +602,16 @@ async function handleMessage(env, update) {
     }
   }
 
-  if (command === "/connectyoutube") {\n    try {\n      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);\n      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });\n    } catch (error) {\n      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));\n    }\n    return;\n  }\n  if (command === "/publish") {
+  if (command === "/connectyoutube") {
+    try {
+      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
+      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
+    } catch (error) {
+      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));
+    }
+    return;
+  }
+  if (command === "/publish") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
@@ -622,7 +631,7 @@ async function handleMessage(env, update) {
     }
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
-    await sendText(env, chatId, "FINAL PUBLISH REVIEW\\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\\n\\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
+    await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
       inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_youtube:" + refRow.ref }]]
     });
     return;
