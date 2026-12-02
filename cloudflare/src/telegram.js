@@ -602,7 +602,32 @@ async function handleMessage(env, update) {
     }
   }
 
-  if (command === "/connectyoutube") {\n    try {\n      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);\n      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });\n    } catch (error) {\n      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));\n    }\n    return;\n  }\n  if (command === "/metadata") {
+  if (command === "/connectyoutube") {\n    try {\n      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);\n      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });\n    } catch (error) {\n      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));\n    }\n    return;\n  }\n  if (command === "/publish") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
+      await sendText(env, chatId, "Publishing is not ready. Approve all three video previews and all five metadata reviews first.");
+      return;
+    }
+    const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
+    if (!token) {
+      await sendText(env, chatId, "YouTube is not connected yet. Send /connectyoutube and complete Google's permission screen.");
+      return;
+    }
+    const shortsId = project.render?.variants?.["9:16"]?.telegram_video_file_id;
+    const longId = project.render?.variants?.["16:9"]?.telegram_video_file_id;
+    if (!shortsId || !longId) {
+      await sendText(env, chatId, "Approved YouTube video files are missing from this project. Re-render and approve the 9:16 and 16:9 previews again.");
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
+    await sendText(env, chatId, "FINAL PUBLISH REVIEW\\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\\n\\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
+      inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_youtube:" + refRow.ref }]]
+    });
+    return;
+  }
+  if (command === "/metadata") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }
@@ -802,6 +827,64 @@ async function handleCallback(env, callback) {
   if (!project) { await answerCallback(env, callbackId, "Saved project not found."); return; }
   if (String(project.owner_user_id || "") !== userId) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
+    return;
+  }
+  if (action === "publish_youtube") {
+    if (project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
+      await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
+      return;
+    }
+    const variants = project.render?.variants || {};
+    const targets = [
+      { platform: "youtube_shorts", aspect: "9:16", metadata: project.metadata.platforms?.youtube_shorts },
+      { platform: "youtube_long", aspect: "16:9", metadata: project.metadata.platforms?.youtube_long }
+    ];
+    await answerCallback(env, callbackId, "YouTube publishing started. Keep this chat open for results.");
+    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
+    let successes = 0;
+    for (const target of targets) {
+      const fileId = variants[target.aspect]?.telegram_video_file_id;
+      if (!fileId || !target.metadata) {
+        await sendText(env, chatId, target.platform + ": FAILED — approved video or metadata is missing.");
+        continue;
+      }
+      const idempotencyKey = project.project_id + ":" + target.platform;
+      let job = await env.DB.prepare("SELECT status, remote_url, remote_id FROM publishing_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
+      if (job?.status === "published") {
+        successes += 1;
+        await sendText(env, chatId, target.platform + ": ALREADY PUBLISHED\\n" + (job.remote_url || ""));
+        continue;
+      }
+      if (job?.status === "uploading" || job?.status === "unknown") {
+        await sendText(env, chatId, target.platform + ": STATUS UNKNOWN — a previous upload may have reached YouTube. Check YouTube Studio before retrying; duplicate upload is blocked.");
+        continue;
+      }
+      const now = new Date().toISOString();
+      if (job) {
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'uploading', error = NULL, updated_at = ? WHERE idempotency_key = ? AND status = 'failed'")
+          .bind(now, idempotencyKey).run();
+      } else {
+        await env.DB.prepare("INSERT OR IGNORE INTO publishing_jobs (job_id, project_id, user_id, platform, idempotency_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'uploading', ?, ?)")
+          .bind(project.project_id + "_" + target.platform, project.project_id, userId, target.platform, idempotencyKey, now, now).run();
+      }
+      job = await env.DB.prepare("SELECT status, remote_url FROM publishing_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
+      if (job?.status !== "uploading") {
+        await sendText(env, chatId, target.platform + ": Upload is already being processed or needs manual status verification. No duplicate request was sent.");
+        continue;
+      }
+      try {
+        const result = await publishYoutubeTelegramVideo(env, userId, fileId, target.metadata);
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'published', remote_id = ?, remote_url = ?, error = NULL, updated_at = ? WHERE idempotency_key = ?")
+          .bind(result.video_id, result.url, new Date().toISOString(), idempotencyKey).run();
+        successes += 1;
+        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\\n" + result.url);
+      } catch (error) {
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?")
+          .bind(String(error?.message || error).slice(0, 700), new Date().toISOString(), idempotencyKey).run();
+        await sendText(env, chatId, target.platform + ": FAILED\\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
+      }
+    }
+    await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
