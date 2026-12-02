@@ -98,8 +98,8 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     voice = project.get("voice", {})
     if not scenes or not voice.get("file_id"):
         raise HTTPException(status_code=422, detail="Project requires scene image file IDs and a saved narration voice file ID.")
-    if payload.aspect not in {"16:9", "9:16"}:
-        raise HTTPException(status_code=422, detail="Aspect must be 16:9 or 9:16.")
+    if payload.aspect not in {"16:9", "9:16", "4:5"}:
+        raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
     missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
     if missing:
         raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
