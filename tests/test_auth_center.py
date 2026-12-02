@@ -47,7 +47,7 @@ class AuthCenterTests(unittest.TestCase):
                     "social_instagram_verified", "social_instagram_profile_url", "social_instagram_profile_url_input"):
             self.assertNotIn(key, session)
         self.assertNotIn("google_drive_token", session)
-        self.assertTrue(session["show_permission_centre"])
+        self.assertFalse(session["show_permission_centre"])
         self.assertEqual(
             session["permission_account_id"],
             hashlib.sha256(b"new@example.com").hexdigest(),
