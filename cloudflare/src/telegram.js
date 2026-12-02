@@ -489,6 +489,11 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
+  const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
+  if (!youtubeConnection) {
+    await sendText(env, chatId, "Before rendering, connect YouTube once with /connectyoutube. This also authorizes UNTRACED to save the approved MP4s in your private Google Drive folder. After connecting, send /render to continue.");
+    return { skipped: true, status: project.status, reason: "YouTube and private Drive connection required before rendering" };
+  }
   // Older /produce and /voice paths did not persist Telegram's audio file_id.
   // Repair the narration attachment before the D1 render queue attempts to download it.
   if (!project.voice?.file_id) {
@@ -518,6 +523,7 @@ export async function dispatchApprovedRender(env, update) {
   }
   const compactProject = {
     project_id: project.project_id,
+    owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
     production: {
@@ -634,6 +640,19 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
       inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_youtube:" + refRow.ref }]]
     });
+    return;
+  }
+  if (command === "/render") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "images_ready") {
+      await sendText(env, chatId, "No project is waiting for rendering. Current status: " + (project?.status || "no project"));
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) { await sendText(env, chatId, "Project reference is missing; rendering cannot resume."); return; }
+    const syntheticUpdate = { callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref } };
+    await dispatchApprovedRender(env, syntheticUpdate);
     return;
   }
   if (command === "/metadata") {
