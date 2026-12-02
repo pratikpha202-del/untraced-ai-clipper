@@ -45,7 +45,7 @@ function scriptFor(project) {
 }
 
 // Storyboard pacing target: one visual scene about every 7 seconds at 135 spoken words/minute.
-export function estimateSceneCount(script, targetSceneSeconds = 7, wordsPerMinute = 135) {
+export function estimateSceneCount(script, targetSceneSeconds = 7, wordsPerMinute = 135, audioDurationSeconds = null) {
   const words = String(script || '').trim().split(/\s+/).filter(Boolean).length;
   if (!words) throw new Error('Approved narration script is empty.');
   const sceneSeconds = Number(targetSceneSeconds);
@@ -53,8 +53,9 @@ export function estimateSceneCount(script, targetSceneSeconds = 7, wordsPerMinut
   if (!Number.isFinite(sceneSeconds) || sceneSeconds <= 0 || !Number.isFinite(pace) || pace <= 0) {
     throw new Error('Scene timing and narration pace must be positive numbers.');
   }
-  const estimatedAudioSeconds = words / pace * 60;
-  return Math.max(1, Math.min(200, Math.ceil(estimatedAudioSeconds / sceneSeconds)));
+  const actualDuration = Number(audioDurationSeconds);
+  const audioSeconds = Number.isFinite(actualDuration) && actualDuration > 0 ? actualDuration : words / pace * 60;
+  return Math.max(1, Math.min(200, Math.ceil(audioSeconds / sceneSeconds)));
 }
 
 export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = estimateSceneCount(script)) {
@@ -83,7 +84,7 @@ export function allocateSceneTimings(scenes, audioDurationSeconds) {
 export async function generateProductionPack(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   const topic = project.topic;
-  const targetSceneCount = estimateSceneCount(script);
+  const targetSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
     .filter((scene) => Number.isInteger(Number(scene.scene)) && Number(scene.scene) <= targetSceneCount && scene.image_prompt)
@@ -95,6 +96,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
       character_bible: characterBible,
       scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
       scene_count: scenesByNumber.size,
+      target_scene_count: targetSceneCount,
       status: "generating"
     };
     project.status = "production_pack_generating";
@@ -184,6 +186,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     character_bible: characterBible,
     scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
     scene_count: scenesByNumber.size,
+    target_scene_count: targetSceneCount,
     status: "ready"
   };
   project.status = "production_pack_ready";
