@@ -393,6 +393,17 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
+  // Older /produce and /voice paths did not persist Telegram's audio file_id.
+  // Repair the narration attachment before the D1 render queue attempts to download it.
+  if (!project.voice?.file_id) {
+    await updateProductionProgress(env, update, "🔧 Repairing the saved narration attachment for cloud rendering…");
+    const narration = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
+    const sentAudio = await sendAudioFile(env, chatId, narration.audio, narration.filename, "UNTRACED narration | " + project.topic);
+    const audioFileId = sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null;
+    if (!audioFileId) throw new Error("Telegram did not return a narration file_id; cloud rendering cannot continue.");
+    project.voice = { ...(project.voice || {}), status: "ready", filename: narration.filename, file_id: audioFileId, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: narration.bytes, parts: narration.parts, duration_seconds: narration.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+    await saveProject(env, project);
+  }
   const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
   const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
