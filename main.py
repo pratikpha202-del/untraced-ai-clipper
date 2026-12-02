@@ -57,10 +57,6 @@ st.caption("AI Creator Workspace · Create. Edit. Publish.")
 if not render_account_center():
     st.stop()
 
-# Restore this signed-in user's encrypted social connections before handling callbacks.
-from services.oauth_token_store import restore_oauth_tokens
-restore_oauth_tokens(st.session_state)
-
 _youtube_config = youtube_oauth_config(st.secrets)
 _drive_config = drive_oauth_config(st.secrets)
 _drive_callback_message = handle_drive_oauth_callback(st.session_state, st.query_params, _drive_config)
@@ -79,6 +75,12 @@ else:
     if _youtube_callback_message:
         st.query_params.clear()
         st.session_state["youtube_oauth_notice"] = _youtube_callback_message
+
+# Restore encrypted social connections only after Drive OAuth callback handling,
+# because the private Drive vault is the durable token backend.
+from services.oauth_token_store import restore_oauth_tokens
+restore_oauth_tokens(st.session_state)
+
 _drive_notice = st.session_state.pop("google_drive_notice", None)
 if _drive_notice:
     st.success(_drive_notice)
@@ -1270,7 +1272,7 @@ if _app_page == "⚙️ Settings":
         st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
         if drive_connected(st.session_state):
             st.success("Google Drive connected for this active session.")
-            st.caption("Connected for this active session. UNTRACED can create and update files created by this app (drive.file scope).")
+            st.caption("Connected for this active session. App-created files and encrypted account records are stored in your private UNTRACED_PRIVATE_STORAGE folder (drive.file scope).")
             if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
                 drive_disconnect(st.session_state)
                 st.rerun()
@@ -1282,7 +1284,7 @@ if _app_page == "⚙️ Settings":
                 st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
             if st.session_state.get("google_drive_oauth_url"):
                 st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
-        st.caption("Drive authorization currently lasts for the active app session; a fresh session may require reconnecting. Background worker jobs and the desktop Flow Connector continue to use R2.")
+        st.caption("For security, reconnect Google Drive in each fresh app session; after that, encrypted YouTube/Meta connections are restored from your private UNTRACED_PRIVATE_STORAGE folder. Background worker jobs and the desktop Flow Connector still use legacy R2.")
 
         st.markdown("### YouTube publishing connection")
         if st.session_state.get("youtube_oauth_token"):
@@ -1320,7 +1322,7 @@ if _app_page == "⚙️ Settings":
                 st.session_state.pop("facebook_page_options", None)
                 from services.oauth_token_store import save_oauth_token
                 _persisted = save_oauth_token("facebook", _fb_token)
-                st.success("Facebook Page connected." if _persisted else "Facebook Page connected for this session. Configure encrypted R2 storage to persist it.")
+                st.success("Facebook Page connected." if _persisted else "Facebook Page connected for this session. Connect Google Drive and configure OAUTH_TOKEN_ENCRYPTION_KEY to persist it.")
                 st.rerun()
         if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
@@ -1348,7 +1350,7 @@ if _app_page == "⚙️ Settings":
         if persistence_ready():
             st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
         else:
-            st.warning("Connections currently last only for this session. To keep them across sessions, configure private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets.")
+            st.warning("Connect Google Drive and configure OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets to save social connections as encrypted records in your private Drive folder.")
         st.caption("Facebook Page Reels upload local MP4 files. Instagram Reels requires a public HTTPS video URL. Meta may require reconnection if access is revoked or expires.")
         st.code("""[meta_instagram]
 app_id = "your-meta-app-id"
