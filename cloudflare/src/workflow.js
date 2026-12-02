@@ -11,7 +11,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
         timeout: "15 minutes"
       }, async () => {
-        await processTelegramUpdate(this.env, update);
+        if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
       if (String(update.callback_query?.data || "").startsWith("approve:")) {
