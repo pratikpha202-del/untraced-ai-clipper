@@ -56,15 +56,57 @@ async function sendText(env, chatId, text, replyMarkup) {
   }
 }
 async function updateProductionProgress(env, update, text) {
-  const msg = update?.callback_query?.message;
-  const chatId = Number(msg?.chat?.id || update?.callback_query?.from?.id || 0);
-  const messageId = Number(msg?.message_id || 0);
-  const body = "UNTRACED PRODUCTION\n" + String(text).slice(0, 3500);
-  if (messageId) {
-    try { await telegram(env, "editMessageText", { chat_id: chatId, message_id: messageId, text: body, reply_markup: { inline_keyboard: [] } }); return; }
-    catch (error) { console.warn("Production status edit failed", error); }
+  const callback = update?.callback_query;
+  const msg = callback?.message;
+  const chatId = Number(msg?.chat?.id || callback?.from?.id || update?.message?.chat?.id || 0);
+  const ref = String(callback?.data || "").split(":")[1] || "";
+  let project = null;
+  if (ref && env.DB) {
+    const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+    if (row?.project_id) {
+      const saved = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(row.project_id).first();
+      if (saved?.project_json) { try { project = JSON.parse(saved.project_json); } catch {} }
+    }
   }
-  if (chatId) await sendText(env, chatId, body);
+  const savedStatus = project?.telegram_status || {};
+  const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
+  const detail = String(text || "Production is running").slice(0, 2800);
+  const state = /failed|stopped|error/i.test(detail) ? "🔴 FAILED / STOPPED"
+    : /complete|ready|approved/i.test(detail) ? "🟢 UPDATE"
+    : /pending|waiting|paused/i.test(detail) ? "⚪ WAITING"
+    : "🔵 WORKING";
+  const body = [
+    "🎬 UNTRACED AI STUDIO",
+    state,
+    "Project: " + String(project?.topic || project?.project_id || "Production"),
+    "",
+    "CURRENT ACTIVITY",
+    detail,
+    "",
+    "Project stage: " + String(project?.status || "starting").replaceAll("_", " "),
+    "Last activity: " + new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC"
+  ].join("\n").slice(0, 3500);
+  if (!chatId) return;
+  let activeMessageId = messageId;
+  if (activeMessageId) {
+    try {
+      await telegram(env, "editMessageText", { chat_id: chatId, message_id: activeMessageId, text: body, reply_markup: { inline_keyboard: [] } });
+    } catch (error) {
+      if (!/message is not modified/i.test(String(error?.message || error))) {
+        console.warn("Production status edit failed; creating replacement status message", error);
+        activeMessageId = 0;
+      }
+    }
+  }
+  if (!activeMessageId) {
+    const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: body, reply_markup: { inline_keyboard: [] } });
+    activeMessageId = Number(sent?.message_id || 0);
+  }
+  if (project && activeMessageId) {
+    project.telegram_status = { chat_id: chatId, message_id: activeMessageId, updated_at: new Date().toISOString() };
+    // Update only project_json: telemetry must not refresh projects.updated_at and hide stale jobs from recovery.
+    await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?").bind(JSON.stringify(project), project.project_id).run();
+  }
 }
 
 async function sendAccessNotice(env, chatId, userId, prefix = "") {
@@ -742,12 +784,14 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
       return;
     }
-    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nPreparing narration first so the actual audio duration determines the scene count.");
+    const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    const statusUpdate = { callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + String(statusRef?.ref || "") } };
+    await updateProductionProgress(env, statusUpdate, "🔵 Production started — preparing narration so actual audio duration determines scene count.");
     try {
       if (!(Number(project.voice?.duration_seconds) > 0)) {
         project.status = "voice_generating";
         await saveProject(env, project);
-        const narration = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, "🎙️ " + message));
+        const narration = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, statusUpdate, "🎙️ " + message));
         const sentAudio = await sendAudioFile(env, chatId, narration.audio, narration.filename, "UNTRACED narration | " + project.topic);
         project.voice = { status: "ready", filename: narration.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: narration.bytes, parts: narration.parts, duration_seconds: narration.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
         project.status = "voice_ready";
@@ -756,10 +800,10 @@ async function handleMessage(env, update) {
       project.status = "production_pack_generating";
       project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
       await saveProject(env, project);
-      const updated = await generateProductionPack(env, project, (message) => sendText(env, chatId, "🖼️ " + message));
+      const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, statusUpdate, "🖼️ " + message));
       await saveProject(env, updated);
       const targetCount = updated.production.target_scene_count || updated.production.scenes.length;
-      await sendText(env, chatId, "PRODUCTION PACK COMPLETE\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/" + targetCount + "\nAudio duration: " + updated.voice.duration_seconds + " seconds\nProject: " + updated.project_id + "\n\nScene count is calculated from the actual narration duration.");
+      await updateProductionProgress(env, statusUpdate, "🟢 PRODUCTION PACK COMPLETE\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/" + targetCount + "\nAudio duration: " + updated.voice.duration_seconds + " seconds\nScene count is calculated from the actual narration duration.");
     } catch (error) {
       await sendText(env, chatId, "PRODUCTION ERROR\n" + String(error?.message || error).slice(0, 700) + "\n\nSaved scenes are preserved. Fix/wait for the provider, then send /produce to resume.");
     }
