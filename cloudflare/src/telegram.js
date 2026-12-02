@@ -392,7 +392,7 @@ export async function dispatchApprovedRender(env, update) {
     return { skipped: true, status: project.status };
   }
   if (project.status !== "images_ready") {
-    throw new Error("Self-hosted rendering requires all scene images and narration. Current status: " + project.status);
+    return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
   const runnerUrl = String(env.RENDER_RUNNER_URL || "").replace(/\\/$/, "");
   if (!runnerUrl || !env.RENDER_RUNNER_TOKEN) {
