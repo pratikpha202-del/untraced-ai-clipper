@@ -710,7 +710,7 @@ async function handleCallback(env, callback) {
   }
   const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
   if (handled) return;
-  const [action, ref] = String(callback?.data || "").split(":", 2);
+  const [action, ref, variant] = String(callback?.data || "").split(":");
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
   const projectId = refRow?.project_id || null;
   if (!projectId) { await answerCallback(env, callbackId, "Project reference not found. Send the story request again."); return; }
