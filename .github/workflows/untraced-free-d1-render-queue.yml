@@ -41,6 +41,10 @@ jobs:
         run: |
           token="$CONFIGURED_RENDER_RUNNER_TOKEN"
           if [ -z "$token" ]; then
+            if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
+              echo "Google OAuth client secret is missing; cannot derive private Drive upload authentication."
+              exit 1
+            fi
             token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
           if [ -z "$token" ]; then
