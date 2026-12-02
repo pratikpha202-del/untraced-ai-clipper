@@ -59,6 +59,9 @@ jobs:
       - name: Apply public user approval schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0005_public_user_approval.sql
+      - name: Apply YouTube OAuth state schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0006_youtube_oauth_states.sql
       - name: Deploy Worker and Workflow
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy
