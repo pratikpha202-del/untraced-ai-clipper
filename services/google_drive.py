@@ -11,7 +11,7 @@ import hashlib
 import secrets
 import time
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -242,3 +242,51 @@ def download_file(file_id: str, local_path: str, session: dict, config: dict[str
     with open(local_path, "wb") as destination:
         destination.write(response.content)
     return local_path
+
+
+
+def delete_file(file_id: str, session: dict, config: dict[str, str]) -> bool:
+    """Delete only a file carrying UNTRACED's appProperties ownership marker.
+
+    This guard prevents project cleanup from deleting a user's original Drive files.
+    Returns False when the ID is missing or the file is not owned by this app.
+    """
+    safe_id = str(file_id or "").strip()
+    if not safe_id or "/" in safe_id:
+        return False
+    metadata = _request(
+        session, config, "GET", API_ROOT + "/files/" + quote(safe_id, safe=""),
+        params={"fields": "id,appProperties,trashed"},
+    ).json()
+    if metadata.get("trashed"):
+        return True
+    properties = metadata.get("appProperties") or {}
+    if not properties.get("untraced_key"):
+        return False
+    _request(
+        session, config, "DELETE", API_ROOT + "/files/" + quote(safe_id, safe=""),
+    )
+    return True
+
+
+def delete_project_files(file_ids, session: dict, config: dict[str, str]) -> dict[str, list[str]]:
+    """Idempotently clean a project's known UNTRACED-created Drive files.
+
+    Unknown/unowned IDs are skipped; API failures are returned for retry rather
+    than silently treated as successful deletion.
+    """
+    result = {"deleted": [], "skipped": [], "failed": []}
+    seen = set()
+    for raw_id in file_ids or []:
+        file_id = str(raw_id or "").strip()
+        if not file_id or file_id in seen:
+            continue
+        seen.add(file_id)
+        try:
+            if delete_file(file_id, session, config):
+                result["deleted"].append(file_id)
+            else:
+                result["skipped"].append(file_id)
+        except Exception:
+            result["failed"].append(file_id)
+    return result
