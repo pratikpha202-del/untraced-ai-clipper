@@ -323,7 +323,8 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status\n/produce - character bible + 70 scene prompts after approval\n/voice - narration audio\n/prompts - saved prompts\n/flowpack - Flow JSON\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\n
+Script approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -343,7 +344,7 @@ async function handleMessage(env, update) {
       return;
     }
     await setLatestProject(env, userId, requestedId);
-    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nNext: send /status to verify, then /produce to continue.");
+    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nIf script approval is already complete, automatic production will resume in the background.");
     return;
   }
   if (command === "/produce") {
