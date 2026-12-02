@@ -114,6 +114,7 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
             "account_email": drive_email,
         }
         session.pop("google_drive_folder_id", None)
+        session.pop("google_drive_private_folder_id", None)
         return "Google Drive connected for this account and active session."
     except Exception as exc:
         return f"Google Drive connection failed: {type(exc).__name__}. Please retry."
@@ -133,6 +134,7 @@ def connected(session: dict) -> bool:
 def disconnect(session: dict) -> None:
     session.pop("google_drive_token", None)
     session.pop("google_drive_folder_id", None)
+    session.pop("google_drive_private_folder_id", None)
     session.pop("google_drive_oauth_url", None)
 
 
@@ -166,7 +168,7 @@ def _request(session: dict, config: dict[str, str], method: str, url: str, **kwa
 
 
 def _root_folder(session: dict, config: dict[str, str]) -> str:
-    cached = session.get("google_drive_folder_id")
+    cached = session.get("google_drive_private_folder_id")
     if cached:
         return str(cached)
     query = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = '" + FOLDER_MIME + "' and trashed = false"
@@ -181,7 +183,7 @@ def _root_folder(session: dict, config: dict[str, str]) -> str:
             "name": "UNTRACED_PRIVATE_STORAGE", "mimeType": FOLDER_MIME,
         }, params={"fields": "id"}).json()
         folder_id = created["id"]
-    session["google_drive_folder_id"] = folder_id
+    session["google_drive_private_folder_id"] = folder_id
     return str(folder_id)
 
 
