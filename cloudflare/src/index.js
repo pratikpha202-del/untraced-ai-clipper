@@ -10,7 +10,7 @@ export default {
   async scheduled(controller, env, ctx) {
     if (!env.DB || !env.TELEGRAM_WORKFLOW) return;
     const result = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND p.updated_at < datetime('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of result.results || []) {
       const userId = String(row.user_id);
