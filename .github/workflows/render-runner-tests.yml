@@ -29,9 +29,24 @@ jobs:
             -e RENDER_RUNNER_TOKEN=test-token \
             -e TELEGRAM_BOT_TOKEN=test-token \
             untraced-render-runner:test
-          for attempt in $(seq 1 20); do
-            if curl --fail http://127.0.0.1:8080/health; then break; fi
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --silent --show-error --fail http://127.0.0.1:8080/health; then
+              ready=1
+              break
+            fi
+            if ! docker inspect -f '{{.State.Running}}' untraced-runner-test 2>/dev/null | grep -q true; then
+              echo "Runner container exited before becoming healthy."
+              docker logs untraced-runner-test
+              exit 1
+            fi
             sleep 2
           done
+          if [ "$ready" -ne 1 ]; then
+            echo "Runner did not become healthy within 60 seconds."
+            docker logs untraced-runner-test
+            exit 1
+          fi
           docker exec untraced-runner-test ffmpeg -version
+          docker exec untraced-runner-test python -c "from app import app; print(app.title)"
           docker rm -f untraced-runner-test
