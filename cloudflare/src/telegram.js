@@ -868,7 +868,7 @@ async function handleCallback(env, callback) {
       { platform: "youtube_long", aspect: "16:9", metadata: project.metadata.platforms?.youtube_long }
     ];
     await answerCallback(env, callbackId, "YouTube publishing started. Keep this chat open for results.");
-    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
+    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
     let successes = 0;
     for (const target of targets) {
       const fileId = variants[target.aspect]?.drive_file_id;
@@ -880,7 +880,7 @@ async function handleCallback(env, callback) {
       let job = await env.DB.prepare("SELECT status, remote_url, remote_id FROM publishing_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
       if (job?.status === "published") {
         successes += 1;
-        await sendText(env, chatId, target.platform + ": ALREADY PUBLISHED\\n" + (job.remote_url || ""));
+        await sendText(env, chatId, target.platform + ": ALREADY PUBLISHED\n" + (job.remote_url || ""));
         continue;
       }
       if (job?.status === "uploading" || job?.status === "unknown") {
@@ -909,7 +909,7 @@ async function handleCallback(env, callback) {
       } catch (error) {
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?")
           .bind(String(error?.message || error).slice(0, 700), new Date().toISOString(), idempotencyKey).run();
-        await sendText(env, chatId, target.platform + ": FAILED\\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
+        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
       }
     }
     await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
@@ -945,7 +945,7 @@ async function handleCallback(env, callback) {
     await saveProject(env, project);
     await answerCallback(env, callbackId, item.label + " metadata approved.");
     await sendText(env, chatId, complete
-      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then use APPROVE PUBLISH when the final button appears. Instagram and Facebook publishing will be enabled separately."
+      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then send /publish to review the final approval button. Instagram and Facebook publishing will be enabled separately."
       : item.label + " metadata approved. Please review the remaining platforms.");
     return;
   }
