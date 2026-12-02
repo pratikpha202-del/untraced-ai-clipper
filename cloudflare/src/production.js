@@ -44,20 +44,42 @@ function scriptFor(project) {
   return script;
 }
 
-export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = 70) {
-  const sentences = String(script || "").replace(/\r/g, "").split(/(?<=[.!?।])\s+/).filter(Boolean);
-  if (sentences.length <= 1) return String(script || "");
-  const start = Math.max(0, Math.floor(((startScene - 1) / totalScenes) * sentences.length) - 1);
-  const end = Math.min(sentences.length, Math.ceil((endScene / totalScenes) * sentences.length) + 1);
-  return sentences.slice(start, Math.max(start + 1, end)).join(" ");
+export function estimateSceneCount(script, targetWordsPerScene = 22) {
+  const words = String(script || '').trim().split(/\s+/).filter(Boolean).length;
+  if (!words) throw new Error('Approved narration script is empty.');
+  return Math.max(1, Math.min(80, Math.ceil(words / targetWordsPerScene)));
+}
+
+export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = estimateSceneCount(script)) {
+  const sentences = String(script || '').replace(/\r/g, '').split(/(?<=[.!?।])\s+/).filter(Boolean);
+  if (sentences.length <= 1) return String(script || '');
+  const start = Math.max(0, Math.floor(((startScene - 1) / totalScenes) * sentences.length));
+  const end = Math.min(sentences.length, Math.max(start + 1, Math.ceil((endScene / totalScenes) * sentences.length)));
+  return sentences.slice(start, end).join(' ');
+}
+
+export function allocateSceneTimings(scenes, audioDurationSeconds) {
+  if (!Array.isArray(scenes) || !scenes.length) throw new Error('At least one scene is required for timing.');
+  const duration = Number(audioDurationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Audio duration must be a positive number.');
+  const weights = scenes.map((scene) => Math.max(1, String(scene.narration_beat || scene.narration_text || scene.image_prompt || '').trim().split(/\s+/).filter(Boolean).length));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let cursor = 0;
+  return scenes.map((scene, index) => {
+    const start_seconds = cursor;
+    const end_seconds = index === scenes.length - 1 ? duration : cursor + duration * weights[index] / totalWeight;
+    cursor = end_seconds;
+    return { ...scene, start_seconds: Number(start_seconds.toFixed(3)), end_seconds: Number(end_seconds.toFixed(3)), duration_seconds: Number((end_seconds - start_seconds).toFixed(3)) };
+  });
 }
 
 export async function generateProductionPack(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   const topic = project.topic;
+  const targetSceneCount = estimateSceneCount(script);
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
-    .filter((scene) => Number.isInteger(Number(scene.scene)) && scene.image_prompt)
+    .filter((scene) => Number.isInteger(Number(scene.scene)) && Number(scene.scene) <= targetSceneCount && scene.image_prompt)
     .map((scene) => [Number(scene.scene), scene]));
 
   const persistProgress = async () => {
@@ -93,17 +115,17 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
 
   const batchSize = 2;
   let next = 1;
-  while (next <= 70) {
+  while (next <= targetSceneCount) {
     if (scenesByNumber.has(next)) { next += 1; continue; }
     const batchStart = next;
-    let batchEnd = Math.min(70, batchStart + batchSize - 1);
+    let batchEnd = Math.min(targetSceneCount, batchStart + batchSize - 1);
     while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
     let parsed = null;
     let lastBatchError = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
       const result = await generateWithFallback(env,
-        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
+        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
 ${scriptExcerptForScenes(script, batchStart, batchEnd)}
@@ -112,7 +134,7 @@ LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
 
 Return ONLY one compact JSON object, with no markdown or explanation:
-{"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
+{"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be concise (35-45 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
         { maxOutputTokens: 1200 }
       );
@@ -124,7 +146,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
         for (let i = 0; i < candidate.scenes.length; i += 1) {
           const scene = candidate.scenes[i];
           const expected = batchStart + i;
-          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim()) {
+          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim() || typeof scene.narration_beat !== "string" || !scene.narration_beat.trim()) {
             throw new Error(`Scene ${expected} is missing a valid prompt or has an incorrect scene number.`);
           }
         }
@@ -140,7 +162,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     for (let i = 0; i < parsed.scenes.length; i += 1) {
       const scene = parsed.scenes[i];
       const expected = batchStart + i;
-      if (Number(scene.scene) !== expected || !scene.image_prompt) {
+      if (Number(scene.scene) !== expected || !scene.image_prompt || !scene.narration_beat) {
         throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce to continue from saved progress.`);
       }
       scenesByNumber.set(expected, { ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
@@ -222,7 +244,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
   const pcm = new Uint8Array(total);
   let offset = 0;
   for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
-  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44 };
+  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44, duration_seconds: Number((total / (24000 * 2)).toFixed(3)) };
 }
 
 
@@ -244,6 +266,7 @@ export function buildFlowManifest(project) {
       prompt: [bible.visual_style, scene.image_prompt].filter(Boolean).join(". "),
       negative_prompt: [bible.global_negative_prompt, scene.negative_prompt].filter(Boolean).join(", "),
       characters: Array.isArray(scene.characters) ? scene.characters : [],
+      narration_beat: String(scene.narration_beat || ""),
       status: "pending",
     }));
   if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
@@ -254,7 +277,8 @@ export function buildFlowManifest(project) {
     topic: project.topic,
     created_at: new Date().toISOString(),
     character_bible: bible,
-    scenes: mapped,
+    audio_duration_seconds: Number(project?.voice?.duration_seconds || 0) || null,
+    scenes: Number(project?.voice?.duration_seconds || 0) > 0 ? allocateSceneTimings(mapped, Number(project.voice.duration_seconds)) : mapped,
     status: "assets_pending",
   };
 }

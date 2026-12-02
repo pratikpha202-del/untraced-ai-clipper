@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 import tempfile
 from pathlib import Path
+import math
 
 
 def render_slideshow(
@@ -14,6 +15,7 @@ def render_slideshow(
     seconds_per_image: float | None = None,
     background_music_path: str | None = None,
     subtitle_path: str | None = None,
+    scene_durations: list[float] | None = None,
 ) -> str:
     """Render supplied scene images with narration into an MP4.
 
@@ -26,6 +28,11 @@ def render_slideshow(
         raise ValueError("aspect must be '16:9' or '9:16'.")
     if seconds_per_image is not None and seconds_per_image <= 0:
         raise ValueError("seconds_per_image must be positive when provided.")
+    if scene_durations is not None:
+        if len(scene_durations) != len(image_paths):
+            raise ValueError("scene_durations must contain exactly one duration per image.")
+        if any(not math.isfinite(float(value)) or float(value) <= 0 for value in scene_durations):
+            raise ValueError("Every scene duration must be a positive finite number.")
 
     images = [Path(p).resolve() for p in image_paths]
     audio = Path(narration_path).resolve()
@@ -61,10 +68,11 @@ def render_slideshow(
     with tempfile.TemporaryDirectory(prefix="untraced_render_") as temp_dir:
         concat_file = Path(temp_dir) / "images.txt"
         lines = []
-        for image in images:
+        for index, image in enumerate(images):
             escaped = str(image).replace("'", "'\\''")
             lines.append(f"file '{escaped}'")
-            lines.append(f"duration {seconds_per_image}")
+            duration = float(scene_durations[index]) if scene_durations is not None else seconds_per_image
+            lines.append(f"duration {duration}")
         escaped_last = str(images[-1]).replace("'", "'\\''")
         lines.append(f"file '{escaped_last}'")
         concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
