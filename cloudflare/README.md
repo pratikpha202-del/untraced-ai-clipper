@@ -28,6 +28,7 @@ After script approval, the Telegram worker automatically creates a locked charac
 - `TELEGRAM_ALLOWED_USER_IDS`
 - `GOOGLE_API_KEY` — optional Gemini key (same Google AI Studio key used by Streamlit)
 - `GROQ_API_KEY` — optional Groq key; add this as a GitHub Actions secret to enable the backup provider
+- `GITHUB_ACTIONS_TOKEN` — optional fine-grained GitHub token for free MP4 rendering; grant this repository **Actions: Read and write** and **Contents: Read**. The deploy workflow installs it as the Worker secret so the Worker can dispatch `.github/workflows/untraced-free-render.yml`.
 
 At least one of `GOOGLE_API_KEY` or `GROQ_API_KEY` is required. Both are free-tier providers, but each has its own rate and usage limits. The router observes Retry-After/reset hints where available, persists cooldown state in D1, skips cooling providers, and automatically tries them again after cooldown. No paid API is configured or called.
 
@@ -37,7 +38,9 @@ Do not place any secret in source code or commit it.
 ## Deploy
 
 1. Add the Cloudflare account ID, Cloudflare API token, and Google API key as
-   GitHub Actions secrets. Existing Telegram secrets are reused.
+   GitHub Actions secrets. Existing Telegram secrets are reused. Add
+   `GITHUB_ACTIONS_TOKEN` to enable free cloud MP4 rendering; without it,
+   automatic image generation can still complete but render dispatch will fail.
 2. The deployment workflow automatically creates/reuses the D1 database,
    applies its schema, deploys the Worker and Workflow, installs runtime
    secrets, creates a free workers.dev subdomain if needed, and registers
