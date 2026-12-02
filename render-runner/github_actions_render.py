@@ -11,7 +11,7 @@ from app import _send_video, _telegram_file
 from services.video_renderer import render_slideshow
 
 
-def main() -> None:
+def main() -> dict:
     raw = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
     if not raw:
         raise SystemExit("UNTRACED_RENDER_PAYLOAD is required.")
@@ -60,11 +60,23 @@ def main() -> None:
         if size_mb > 49:
             raise RuntimeError(f"Final MP4 is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
         result = _send_video(token, chat_id, final, project, callback_ref)
+        video = result.get("video") or {}
+        file_id = str(video.get("file_id") or "")
+        if not file_id:
+            raise RuntimeError("Telegram accepted the MP4 but did not return a video file ID.")
+        delivery = {
+            "telegram_video_file_id": file_id,
+            "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
+            "telegram_message_id": result.get("message_id"),
+            "size_mb": round(size_mb, 2),
+            "scene_count": len(scenes),
+        }
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
             "scene_count": len(scenes), "size_mb": round(size_mb, 2),
             "telegram_message_id": result.get("message_id")
         }), flush=True)
+        return delivery
 
 
 if __name__ == "__main__":
