@@ -113,6 +113,11 @@ def main() -> None:
         "status": "rendering",
         "runner": "GitHub Actions scheduled D1 queue",
         "started_at": now,
+        "variants": {
+            "9:16": {"status": "pending"},
+            "16:9": {"status": "pending"},
+            "4:5": {"status": "pending"},
+        },
     }
     claimed = d1_query(
         base,
