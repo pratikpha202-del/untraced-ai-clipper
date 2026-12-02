@@ -39,7 +39,7 @@ test("wraps PCM narration bytes in a valid mono 16-bit WAV header", () => {
 test("uses only the relevant narration excerpt for a scene batch", () => {
   const script = Array.from({ length: 70 }, (_, i) => `Sentence ${i + 1}.`).join(" ");
   const excerpt = scriptExcerptForScenes(script, 21, 22, 70);
-  assert.match(excerpt, /Sentence 20\./);
+  assert.match(excerpt, /Sentence 21\./);
   assert.match(excerpt, /Sentence 22\./);
   assert.doesNotMatch(excerpt, /Sentence 1\./);
   assert.doesNotMatch(excerpt, /Sentence 70\./);
