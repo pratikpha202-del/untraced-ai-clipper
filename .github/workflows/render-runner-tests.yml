@@ -1,0 +1,37 @@
+name: UNTRACED Render Runner Tests
+
+on:
+  pull_request:
+    paths:
+      - "render-runner/**"
+      - "services/video_renderer.py"
+      - ".github/workflows/render-runner-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "render-runner/**"
+      - "services/video_renderer.py"
+      - ".github/workflows/render-runner-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build self-hosted FFmpeg runner image
+        run: docker build -f render-runner/Dockerfile -t untraced-render-runner:test .
+      - name: Verify container health endpoint and FFmpeg
+        run: |
+          docker run -d --name untraced-runner-test -p 8080:8080 \
+            -e RENDER_RUNNER_TOKEN=test-token \
+            -e TELEGRAM_BOT_TOKEN=test-token \
+            untraced-render-runner:test
+          for attempt in $(seq 1 20); do
+            if curl --fail http://127.0.0.1:8080/health; then break; fi
+            sleep 2
+          done
+          docker exec untraced-runner-test ffmpeg -version
+          docker rm -f untraced-runner-test
