@@ -97,7 +97,6 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
                 page_options.append({"id": page_id, "name": str(page.get("name") or "Facebook Page"),
                                      "access_token": page_token, "tasks": page.get("tasks") or []})
         session["facebook_page_options"] = page_options
-        session["meta_user_access_token"] = access_token
 
         # Instagram is optional: a Facebook Page connection can still succeed alone.
         instagram_name = ""
@@ -131,6 +130,7 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
                         "page_name": page["name"], "tasks": page["tasks"]}
             persisted = save_oauth_token("facebook", fb_token)
             session["facebook_oauth_token"] = fb_token
+            session.pop("facebook_page_options", None)
             suffix = " Encrypted connection saved." if persisted else " Connected for this session; configure private R2 + OAUTH_TOKEN_ENCRYPTION_KEY for persistence."
             return f"Facebook Page connected: {page['name']}{instagram_name}.{suffix}"
         if len(page_options) > 1:
