@@ -44,10 +44,17 @@ function scriptFor(project) {
   return script;
 }
 
-export function estimateSceneCount(script, targetWordsPerScene = 22) {
+// Storyboard pacing target: one visual scene about every 7 seconds at 135 spoken words/minute.
+export function estimateSceneCount(script, targetSceneSeconds = 7, wordsPerMinute = 135) {
   const words = String(script || '').trim().split(/\s+/).filter(Boolean).length;
   if (!words) throw new Error('Approved narration script is empty.');
-  return Math.max(1, Math.min(80, Math.ceil(words / targetWordsPerScene)));
+  const sceneSeconds = Number(targetSceneSeconds);
+  const pace = Number(wordsPerMinute);
+  if (!Number.isFinite(sceneSeconds) || sceneSeconds <= 0 || !Number.isFinite(pace) || pace <= 0) {
+    throw new Error('Scene timing and narration pace must be positive numbers.');
+  }
+  const estimatedAudioSeconds = words / pace * 60;
+  return Math.max(1, Math.min(200, Math.ceil(estimatedAudioSeconds / sceneSeconds)));
 }
 
 export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = estimateSceneCount(script)) {
