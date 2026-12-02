@@ -539,7 +539,7 @@ async function handleMessage(env, update) {
     if (!projectId) { await sendText(env, chatId, "No project found yet. Send a topic to begin."); return; }
     const project = await getProject(env, projectId);
     if (!project) { await sendText(env, chatId, "The saved project could not be found."); return; }
-    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/70\nVoice: ${project.voice?.status || "not generated"}\nFlow: ${project.flow?.status || "not started"}`);
+    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/${project.production?.target_scene_count || project.production?.scenes?.length || 0}\nVoice: ${project.voice?.status || "not generated"}\nImages: ${project.images?.generated || 0}/${project.images?.total || 0} (${project.images?.status || "not started"})\nFlow: ${project.flow?.status || "not started"}`);
     return;
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
