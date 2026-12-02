@@ -185,7 +185,9 @@ def _clear_account_permission_state(session) -> None:
         "google_drive_oauth_url",
     ):
         session.pop(key, None)
-    session["show_permission_centre"] = True
+    # Do not reopen the global onboarding dialog on every new browser session.
+    # Provider consent is requested only when the user explicitly connects that service.
+    session["show_permission_centre"] = False
 
 
 def load_permission_choices(session) -> bool:
