@@ -39,4 +39,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
         run: python render-runner/poll_d1_render_queue.py

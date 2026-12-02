@@ -6,6 +6,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
+import { createYoutubePublishAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -488,6 +489,11 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
+  const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
+  if (!youtubeConnection) {
+    await sendText(env, chatId, "Before rendering, connect YouTube once with /connectyoutube. This also authorizes UNTRACED to save the approved MP4s in your private Google Drive folder. After connecting, send /render to continue.");
+    return { skipped: true, status: project.status, reason: "YouTube and private Drive connection required before rendering" };
+  }
   // Older /produce and /voice paths did not persist Telegram's audio file_id.
   // Repair the narration attachment before the D1 render queue attempts to download it.
   if (!project.voice?.file_id) {
@@ -517,6 +523,7 @@ export async function dispatchApprovedRender(env, update) {
   }
   const compactProject = {
     project_id: project.project_id,
+    owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
     production: {
@@ -601,6 +608,53 @@ async function handleMessage(env, update) {
     }
   }
 
+  if (command === "/connectyoutube") {
+    try {
+      const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
+      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload and private Drive file permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
+    } catch (error) {
+      await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));
+    }
+    return;
+  }
+  if (command === "/publish") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
+      await sendText(env, chatId, "Publishing is not ready. Approve all three video previews and all five metadata reviews first.");
+      return;
+    }
+    const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
+    if (!token) {
+      await sendText(env, chatId, "YouTube is not connected yet. Send /connectyoutube and complete Google's permission screen.");
+      return;
+    }
+    const shortsId = project.render?.variants?.["9:16"]?.drive_file_id;
+    const longId = project.render?.variants?.["16:9"]?.drive_file_id;
+    if (!shortsId || !longId) {
+      await sendText(env, chatId, "Private Google Drive copies of the approved YouTube videos are missing. Connect YouTube before rendering the project, then render the previews again.");
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
+    await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
+      inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_youtube:" + refRow.ref }]]
+    });
+    return;
+  }
+  if (command === "/render") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "images_ready") {
+      await sendText(env, chatId, "No project is waiting for rendering. Current status: " + (project?.status || "no project"));
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) { await sendText(env, chatId, "Project reference is missing; rendering cannot resume."); return; }
+    const syntheticUpdate = { callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref } };
+    await dispatchApprovedRender(env, syntheticUpdate);
+    return;
+  }
   if (command === "/metadata") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
@@ -803,6 +857,64 @@ async function handleCallback(env, callback) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
     return;
   }
+  if (action === "publish_youtube") {
+    if (project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
+      await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
+      return;
+    }
+    const variants = project.render?.variants || {};
+    const targets = [
+      { platform: "youtube_shorts", aspect: "9:16", metadata: project.metadata.platforms?.youtube_shorts },
+      { platform: "youtube_long", aspect: "16:9", metadata: project.metadata.platforms?.youtube_long }
+    ];
+    await answerCallback(env, callbackId, "YouTube publishing started. Keep this chat open for results.");
+    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
+    let successes = 0;
+    for (const target of targets) {
+      const fileId = variants[target.aspect]?.drive_file_id;
+      if (!fileId || !target.metadata) {
+        await sendText(env, chatId, target.platform + ": FAILED — approved video or metadata is missing.");
+        continue;
+      }
+      const idempotencyKey = project.project_id + ":" + target.platform;
+      let job = await env.DB.prepare("SELECT status, remote_url, remote_id FROM publishing_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
+      if (job?.status === "published") {
+        successes += 1;
+        await sendText(env, chatId, target.platform + ": ALREADY PUBLISHED\n" + (job.remote_url || ""));
+        continue;
+      }
+      if (job?.status === "uploading" || job?.status === "unknown") {
+        await sendText(env, chatId, target.platform + ": STATUS UNKNOWN — a previous upload may have reached YouTube. Check YouTube Studio before retrying; duplicate upload is blocked.");
+        continue;
+      }
+      const now = new Date().toISOString();
+      if (job) {
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'uploading', error = NULL, updated_at = ? WHERE idempotency_key = ? AND status = 'failed'")
+          .bind(now, idempotencyKey).run();
+      } else {
+        await env.DB.prepare("INSERT OR IGNORE INTO publishing_jobs (job_id, project_id, user_id, platform, idempotency_key, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'uploading', ?, ?)")
+          .bind(project.project_id + "_" + target.platform, project.project_id, userId, target.platform, idempotencyKey, now, now).run();
+      }
+      job = await env.DB.prepare("SELECT status, remote_url FROM publishing_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
+      if (job?.status !== "uploading") {
+        await sendText(env, chatId, target.platform + ": Upload is already being processed or needs manual status verification. No duplicate request was sent.");
+        continue;
+      }
+      try {
+        const result = await publishYoutubeDriveVideo(env, userId, fileId, target.metadata);
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'published', remote_id = ?, remote_url = ?, error = NULL, updated_at = ? WHERE idempotency_key = ?")
+          .bind(result.video_id, result.url, new Date().toISOString(), idempotencyKey).run();
+        successes += 1;
+        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\\n" + result.url);
+      } catch (error) {
+        await env.DB.prepare("UPDATE publishing_jobs SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?")
+          .bind(String(error?.message || error).slice(0, 700), new Date().toISOString(), idempotencyKey).run();
+        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
+      }
+    }
+    await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
+    return;
+  }
   if (action === "meta_approve" || action === "meta_edit") {
     const item = PLATFORM_METADATA.find((entry) => entry.key === variant);
     if (!item || project.status !== "awaiting_metadata_approval" || project.metadata?.status !== "awaiting_approval") {
@@ -833,7 +945,7 @@ async function handleCallback(env, callback) {
     await saveProject(env, project);
     await answerCallback(env, callbackId, item.label + " metadata approved.");
     await sendText(env, chatId, complete
-      ? "All five platform metadata packs are approved. Nothing has been published. The next step is connecting the final publishing and retry system."
+      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then send /publish to review the final approval button. Instagram and Facebook publishing will be enabled separately."
       : item.label + " metadata approved. Please review the remaining platforms.");
     return;
   }
@@ -851,7 +963,7 @@ async function handleCallback(env, callback) {
       return;
     }
     if (action === "variant_approve") {
-      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString() };
+      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString(), telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
       const allApproved = ["9:16", "16:9", "4:5"].every((key) => project.render.variants[key]?.status === "approved");
       if (allApproved) {
         project.status = "video_approved";

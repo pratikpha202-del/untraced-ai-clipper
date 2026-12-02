@@ -1,5 +1,6 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
+import { handleYoutubePublishOAuthCallback, handleRenderAssetUpload } from "./youtube_publishing.js";
 export { TelegramUpdateWorkflow };
 
 async function webhookSecret(token) {
@@ -112,11 +113,14 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
+      const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
+      if (publishingResponse) return publishingResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
+    if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
     if (request.method !== "POST" || url.pathname !== "/webhook") return new Response("Not found", { status: 404 });
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_ALLOWED_USER_IDS || (!env.GOOGLE_API_KEY && !env.GROQ_API_KEY)) return new Response("Bot configuration incomplete", { status: 503 });
     const suppliedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";

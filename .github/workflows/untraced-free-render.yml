@@ -31,6 +31,8 @@ jobs:
       - name: Render MP4 and send to Telegram for approval
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
         run: python render-runner/github_actions_render.py
       - name: Notify Telegram if cloud rendering fails

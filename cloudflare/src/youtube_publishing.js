@@ -1,0 +1,249 @@
+const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
+const YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
+
+function base64(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+function unbase64(value) {
+  const binary = atob(value);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function encryptionKey(env) {
+  const encoded = String(env.YOUTUBE_PUBLISH_TOKEN_ENCRYPTION_KEY || "");
+  const source = encoded || String(env.GOOGLE_OAUTH_CLIENT_SECRET || "");
+  if (!source) throw new Error("A stable YouTube token encryption key or Google OAuth client secret is required.");
+  // Derive a stable, app-specific AES key from an existing Worker secret.
+  const raw = encoded ? unbase64(encoded) : new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_YOUTUBE_TOKEN_V1:" + source)));
+  if (raw.length !== 32) throw new Error("YouTube publishing token encryption key must be base64-encoded 32 bytes.");
+  return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+export async function encryptYoutubeToken(env, token) {
+  const key = await encryptionKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plaintext = new TextEncoder().encode(JSON.stringify(token));
+  const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, plaintext);
+  return base64(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
+}
+export async function decryptYoutubeToken(env, ciphertext) {
+  const key = await encryptionKey(env);
+  const packed = unbase64(ciphertext);
+  if (packed.length <= 12) throw new Error("Stored YouTube publishing credential is invalid.");
+  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: packed.slice(0, 12) }, await key, packed.slice(12));
+  return JSON.parse(new TextDecoder().decode(plaintext));
+}
+function oauthConfig(env) {
+  const config = {
+    client_id: String(env.GOOGLE_OAUTH_CLIENT_ID || ""),
+    client_secret: String(env.GOOGLE_OAUTH_CLIENT_SECRET || ""),
+    redirect_uri: String(env.YOUTUBE_OAUTH_REDIRECT_URI || "")
+  };
+  if (!config.client_id || !config.client_secret || !config.redirect_uri) {
+    throw new Error("YouTube publishing OAuth is not configured. Set the Google OAuth client and publishing callback URL.");
+  }
+  return config;
+}
+export async function createYoutubePublishAuthorizationUrl(env, userId) {
+  const config = oauthConfig(env);
+  if (!/^\d+$/.test(String(userId))) throw new Error("Invalid Telegram user.");
+  const state = base64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const now = new Date();
+  await env.DB.prepare("INSERT INTO youtube_publish_oauth_states (state_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(await sha256(state), String(userId), now.toISOString(), new Date(now.getTime() + 10 * 60 * 1000).toISOString()).run();
+  const url = new URL(GOOGLE_AUTHORIZE);
+  url.search = new URLSearchParams({
+    client_id: config.client_id, redirect_uri: config.redirect_uri,
+    response_type: "code", scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE,
+    access_type: "offline", prompt: "consent", include_granted_scopes: "false", state
+  }).toString();
+  return url.toString();
+}
+async function notifyTelegram(env, userId, message) {
+  const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: Number(userId), text: String(message).slice(0, 3500) })
+  });
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.description || "Telegram notification failed.");
+}
+function callbackPage(message, ok = false) {
+  const safe = String(message).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
+  return new Response(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>UNTRACED YouTube publishing</title></head><body style="font:16px system-ui;max-width:560px;margin:48px auto;padding:0 20px"><h2>UNTRACED</h2><p>${safe}</p><p>Return to Telegram to continue.</p></body></html>`, { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+}
+export async function handleYoutubePublishOAuthCallback(request, env) {
+  const url = new URL(request.url);
+  let userId = null;
+  const state = url.searchParams.get("state") || "";
+  if (state && state.length <= 200) {
+    const hash = await sha256(state);
+    const row = await env.DB.prepare("SELECT user_id, expires_at FROM youtube_publish_oauth_states WHERE state_hash = ?").bind(hash).first();
+    if (row) {
+      await env.DB.prepare("DELETE FROM youtube_publish_oauth_states WHERE state_hash = ?").bind(hash).run();
+      if (Date.parse(row.expires_at) > Date.now()) userId = String(row.user_id);
+    }
+  }
+  if (!userId) return null;
+  if (url.searchParams.get("error")) {
+    await notifyTelegram(env, userId, "YouTube publishing connection was cancelled. No video was published.");
+    return callbackPage("YouTube authorization was cancelled.");
+  }
+  const code = url.searchParams.get("code");
+  if (!code) return callbackPage("Google did not return an authorization code.");
+  try {
+    const config = oauthConfig(env);
+    const response = await fetch(GOOGLE_TOKEN, {
+      method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ code, client_id: config.client_id, client_secret: config.client_secret, redirect_uri: config.redirect_uri, grant_type: "authorization_code" })
+    });
+    const payload = await response.json();
+    if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
+    const grantedScopes = new Set(String(payload.scope || "").split(/\s+/));
+    if (!grantedScopes.has(YOUTUBE_UPLOAD_SCOPE) || !grantedScopes.has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant both YouTube upload and private Drive file permissions.");
+    const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE };
+    const ciphertext = await encryptYoutubeToken(env, token);
+    await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
+      .bind(userId, ciphertext, new Date().toISOString()).run();
+    await notifyTelegram(env, userId, "YouTube publishing connected securely. Your refresh token is encrypted before storage. Review/approve your videos and metadata, then use APPROVE PUBLISH when that button appears.");
+    return callbackPage("YouTube publishing is connected securely. You can return to Telegram.", true);
+  } catch (error) {
+    console.error("YouTube publishing OAuth callback failed", error);
+    await notifyTelegram(env, userId, "YouTube publishing connection failed: " + String(error?.message || error).slice(0, 300) + ". No video was published.");
+    return callbackPage("YouTube connection failed. Return to Telegram and retry.");
+  }
+}
+async function getAccessToken(env, userId) {
+  const row = await env.DB.prepare("SELECT ciphertext FROM youtube_publish_tokens WHERE user_id = ?").bind(String(userId)).first();
+  if (!row?.ciphertext) throw new Error("Connect YouTube first with /connectyoutube.");
+  const token = await decryptYoutubeToken(env, row.ciphertext);
+  if (token.access_token && Number(token.expires_at) > Date.now() + 60000) return token.access_token;
+  const config = oauthConfig(env);
+  const response = await fetch(GOOGLE_TOKEN, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: config.client_id, client_secret: config.client_secret, refresh_token: token.refresh_token, grant_type: "refresh_token" })
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.access_token) throw new Error(payload.error_description || payload.error || "YouTube token refresh failed. Reconnect with /connectyoutube.");
+  token.access_token = payload.access_token;
+  token.expires_at = Date.now() + Number(payload.expires_in || 3600) * 1000;
+  const ciphertext = await encryptYoutubeToken(env, token);
+  await env.DB.prepare("UPDATE youtube_publish_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?")
+    .bind(ciphertext, new Date().toISOString(), String(userId)).run();
+  return token.access_token;
+}
+async function findOrCreatePrivateFolder(accessToken) {
+  const query = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  const searchUrl = "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ q: query, spaces: "drive", fields: "files(id,name)", pageSize: "10" });
+  const search = await fetch(searchUrl, { headers: { authorization: "Bearer " + accessToken } });
+  const found = await search.json();
+  if (!search.ok) throw new Error("Private Google Drive folder lookup failed: " + String(found.error?.message || search.status));
+  if (found.files?.length) return String(found.files[0].id);
+  const create = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name", {
+    method: "POST", headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+    body: JSON.stringify({ name: "UNTRACED_PRIVATE_STORAGE", mimeType: "application/vnd.google-apps.folder" })
+  });
+  const folder = await create.json();
+  if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
+  return String(folder.id);
+}
+export async function handleRenderAssetUpload(request, env) {
+  const expected = String(env.RENDER_RUNNER_TOKEN || "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const aspect = String(form.get("aspect") || "");
+    const file = form.get("video");
+    if (!projectId || !/^\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "Invalid project, user, aspect, or video upload." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "Video must be between 1 byte and 49 MB." }, { status: 413 });
+    }
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
+    const project = JSON.parse(row.project_json || "{}");
+    if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
+    const accessToken = await getAccessToken(env, userId);
+    const folderId = await findOrCreatePrivateFolder(accessToken);
+    const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_" + aspect.replace(":", "x") + ".mp4";
+    const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
+    const bytes = await file.arrayBuffer();
+    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + accessToken,
+        "content-type": "application/json; charset=UTF-8",
+        "x-upload-content-type": "video/mp4",
+        "x-upload-content-length": String(bytes.byteLength)
+      },
+      body: JSON.stringify(metadata)
+    });
+    if (!init.ok) throw new Error("Private Google Drive upload initialization failed: " + (await init.text()).slice(0, 300));
+    const uploadUrl = init.headers.get("location");
+    if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) throw new Error("Google Drive did not return a valid resumable upload URL.");
+    const upload = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
+    const saved = await upload.json();
+    if (!upload.ok || !saved.id) throw new Error("Private Google Drive upload failed: " + String(saved.error?.message || upload.status));
+    project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
+    project.render.variants[aspect] = { ...(project.render.variants[aspect] || {}), drive_file_id: String(saved.id), drive_file_name: filename, drive_file_size: Number(saved.size || file.size), drive_saved_at: new Date().toISOString() };
+    project.updated_at = new Date().toISOString();
+    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.updated_at, JSON.stringify(project), projectId).run();
+    return Response.json({ ok: true, project_id: projectId, aspect, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size) });
+  } catch (error) {
+    console.error("Private render asset upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}
+export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadata) {
+  const accessToken = await getAccessToken(env, userId);
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(driveFileId || ""))) throw new Error("Private Google Drive video ID is invalid.");
+  const mediaResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId) + "?alt=media", {
+    headers: { authorization: "Bearer " + accessToken }
+  });
+  if (!mediaResponse.ok) throw new Error("Private Google Drive video download failed with HTTP " + mediaResponse.status + ".");
+  const video = await mediaResponse.arrayBuffer();
+  if (!video.byteLength || video.byteLength > 49 * 1024 * 1024) throw new Error("Private Drive video is empty or exceeds the 49 MB worker upload limit.");
+  const privacyStatus = ["private", "unlisted", "public"].includes(metadata.visibility) ? metadata.visibility : "private";
+  const tags = Array.isArray(metadata.tags) ? metadata.tags.map(value => String(value).trim()).filter(Boolean).slice(0, 30) : [];
+  const categoryIds = { "Autos & Vehicles": "2", "Film & Animation": "1", "Music": "10", "Pets & Animals": "15", "Sports": "17", "Travel & Events": "19", "Gaming": "20", "People & Blogs": "22", "Comedy": "23", "Entertainment": "24", "News & Politics": "25", "Howto & Style": "26", "Education": "27", "Science & Technology": "28", "Nonprofits & Activism": "29" };
+  const categoryId = String(metadata.category_id || categoryIds[String(metadata.category || "")] || "24");
+  const body = {
+    snippet: {
+      title: String(metadata.title || "").slice(0, 100),
+      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\n").slice(0, 5000),
+      tags,
+      categoryId
+    },
+    status: { privacyStatus, selfDeclaredMadeForKids: metadata.made_for_kids === true }
+  };
+  if (!body.snippet.title) throw new Error("YouTube title is required before publishing.");
+  const init = await fetch(YOUTUBE_UPLOAD_URL + "?uploadType=resumable&part=snippet,status", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + accessToken,
+      "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-type": "video/mp4",
+      "x-upload-content-length": String(video.byteLength)
+    },
+    body: JSON.stringify(body)
+  });
+  if (!init.ok) throw new Error("YouTube upload initialization failed (HTTP " + init.status + "): " + (await init.text()).slice(0, 300));
+  const uploadUrl = init.headers.get("location");
+  if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/")) throw new Error("YouTube did not return a valid resumable upload URL.");
+  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: video });
+  const result = await uploaded.json().catch(() => ({}));
+  if (!uploaded.ok || !result.id) throw new Error("YouTube video upload failed (HTTP " + uploaded.status + "): " + String(result.error?.message || "No video ID returned."));
+  return { video_id: String(result.id), url: "https://www.youtube.com/watch?v=" + result.id, status: "published", privacy_status: privacyStatus };
+}

@@ -74,6 +74,7 @@ def main() -> None:
              AND json_extract(p.project_json, '$.script.status') = 'approved'
              AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
              AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
+             AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
              AND (json_extract(p.project_json, '$.render.status') IS NULL
                   OR json_extract(p.project_json, '$.render.status') = 'queued')
            ORDER BY p.updated_at ASC LIMIT 1""",
@@ -133,6 +134,7 @@ def main() -> None:
     payload = {
         "project": {
             "project_id": project.get("project_id"),
+            "owner_user_id": project.get("owner_user_id"),
             "topic": project.get("topic"),
             "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
             "production": {
