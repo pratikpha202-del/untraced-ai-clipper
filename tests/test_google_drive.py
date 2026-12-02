@@ -1,11 +1,14 @@
-import unittest\nfrom unittest.mock import patch
+import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from services.google_drive import (
     DRIVE_SCOPE,
     authorization_url,
     connected,
-    disconnect,\n    delete_file,\n    delete_project_files,
+    disconnect,
+    delete_file,
+    delete_project_files,
 )
 
 
