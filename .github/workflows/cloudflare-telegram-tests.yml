@@ -29,6 +29,7 @@ jobs:
           node --check cloudflare/src/production.js
           node --check cloudflare/src/logic.js
           node --check cloudflare/src/telegram.js
+          node --check cloudflare/src/publishing_metadata.js
           node --check cloudflare/src/access.js
           node --check cloudflare/src/youtube_oauth.js
           node --check cloudflare/src/telegram_wizard.js
