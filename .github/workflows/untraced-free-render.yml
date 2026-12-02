@@ -51,9 +51,9 @@ jobs:
           if not token or not chat_id:
               raise SystemExit("Cannot send render failure notice: Telegram token or chat_id missing.")
           text = (
-              "UNTRACED RENDER FAILED\\n"
-              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\\n"
-              "The free cloud renderer could not create the MP4.\\n"
+              "UNTRACED RENDER FAILED\n"
+              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\n"
+              "The free cloud renderer could not create the MP4.\n"
               f"Technical run log: {os.environ.get('RUN_URL', '')}"
           )
           request = urllib.request.Request(
