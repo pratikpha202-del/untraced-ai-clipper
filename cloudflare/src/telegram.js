@@ -613,7 +613,7 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project) {
-      await sendText(env, chatId, "UNTRACED STATUS\\nNo project found yet. Send /start to create one.");
+      await sendText(env, chatId, "UNTRACED STATUS\nNo project found yet. Send /start to create one.");
       return;
     }
     const error = project.last_production_error || project.production?.last_error;
@@ -627,9 +627,9 @@ async function handleMessage(env, update) {
       "Scene images: " + images,
       "Video render: " + (project.render?.status || "not started")
     ];
-    if (error) lines.push("LAST ERROR\\nStage: " + error.stage + "\\nReason: " + error.message + "\\nTime: " + error.failed_at);
+    if (error) lines.push("LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
     else lines.push("Last production error: none");
-    await sendText(env, chatId, lines.join("\\n"));
+    await sendText(env, chatId, lines.join("\n"));
     return;
   }
   if (command === "/connectyoutube") {
