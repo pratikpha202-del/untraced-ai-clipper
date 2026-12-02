@@ -24,6 +24,9 @@ jobs:
       TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      YOUTUBE_TARGET_CHANNEL_ID: ${{ secrets.YOUTUBE_TARGET_CHANNEL_ID }}
     steps:
       - name: Check deployment credentials
         id: gate
@@ -59,6 +62,9 @@ jobs:
       - name: Apply public user approval schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0005_public_user_approval.sql
+      - name: Apply YouTube OAuth state schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0006_youtube_oauth_states.sql
       - name: Deploy Worker and Workflow
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy
@@ -69,6 +75,10 @@ jobs:
           printf '%s' "$TELEGRAM_ALLOWED_USER_IDS" | npx --yes wrangler@4.50.0 secret put TELEGRAM_ALLOWED_USER_IDS
           if [ -n "$GOOGLE_API_KEY" ]; then printf '%s' "$GOOGLE_API_KEY" | npx --yes wrangler@4.50.0 secret put GOOGLE_API_KEY; fi
           if [ -n "$GROQ_API_KEY" ]; then printf '%s' "$GROQ_API_KEY" | npx --yes wrangler@4.50.0 secret put GROQ_API_KEY; fi
+          if [ -n "$GOOGLE_OAUTH_CLIENT_ID" ]; then printf '%s' "$GOOGLE_OAUTH_CLIENT_ID" | npx --yes wrangler@4.50.0 secret put GOOGLE_OAUTH_CLIENT_ID; fi
+          if [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then printf '%s' "$GOOGLE_OAUTH_CLIENT_SECRET" | npx --yes wrangler@4.50.0 secret put GOOGLE_OAUTH_CLIENT_SECRET; fi
+          if [ -n "$YOUTUBE_TARGET_CHANNEL_ID" ]; then printf '%s' "$YOUTUBE_TARGET_CHANNEL_ID" | npx --yes wrangler@4.50.0 secret put YOUTUBE_TARGET_CHANNEL_ID; fi
+          printf '%s' "https://untraced-telegram-control.pratikpha202.workers.dev/oauth/youtube/callback" | npx --yes wrangler@4.50.0 secret put YOUTUBE_OAUTH_REDIRECT_URI
       - name: Register Telegram webhook
         if: steps.gate.outputs.ready == 'true'
         run: node scripts/register-webhook.mjs
