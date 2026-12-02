@@ -16,7 +16,7 @@ existing Python bot.
 - Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
-The Telegram worker now creates a production pack after script approval: a locked character bible, visual style guide, recurring locations, and 70 sequential image prompts. `/voice` uses the Gemini TTS model to create a WAV narration and sends it back to the Telegram chat. Audio is delivered to Telegram rather than persisted in R2. The existing Google Drive OAuth implementation remains tied to the active Streamlit session and is not reused by this Worker.
+After script approval, the Telegram worker automatically creates a locked character bible, visual style guide, recurring locations, and a dynamic number of scene prompts based on the approved script. It then generates narration with Gemini TTS and sends the WAV to Telegram, followed by a Google Flow manifest with scene timings weighted to narration length. Audio is delivered to Telegram rather than persisted in R2. The existing Google Drive OAuth implementation remains tied to the active Streamlit session and is not reused by this Worker.
 
 ## Required GitHub repository secrets
 
@@ -52,10 +52,9 @@ Do not place any secret in source code or commit it.
 - Plain text topic messages
 - `/status`
 - Inline Approve / Regenerate / Reject
-- `/produce` — after approval, generate a character bible, visual style lock, locations, and 70 scene-by-scene image prompts
-- `/voice` — generate narration audio with Gemini TTS and send the WAV to Telegram
+- Script approval — automatically generates the character bible and script-based scene prompts, then narration audio and a timed Google Flow manifest. No separate `/produce` or `/voice` command is required.
 
-`/produce` creates and stores the character bible and 70 scene prompts. `/voice` generates and delivers the narration WAV. Google Flow image/video generation, automatic asset downloads, full video rendering, Shorts packaging, and publishing are still separate future stages and are not claimed as complete.
+The automatic Cloudflare stages end with a downloadable Google Flow manifest and narration WAV. Actual Google Flow image generation still requires the signed-in desktop Chrome session. The Python Studio can then render a video, create vertical Shorts/Reels, and publish to connected YouTube/Instagram accounts when the required OAuth and private R2 settings are configured. Facebook suspense teaser generation remains a separate workflow.
 
 ## Local checks
 
