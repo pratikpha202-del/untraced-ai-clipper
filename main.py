@@ -18,7 +18,7 @@ from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
-from services.storage import download_file, upload_file, storage_configured
+from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
 from services.highlights import select_highlight_starts
@@ -1140,44 +1140,90 @@ if _app_page == "🏠 Studio":
                             else:
                                 st.caption("Connect a Facebook Page in Settings → Social Accounts to publish this teaser.")
 
-                    with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
-                        st.info(
-                            "Instagram's official API fetches the video from a publicly accessible HTTPS URL. "
-                            "A local file or private Google Drive link cannot be published directly."
-                        )
-                        instagram_video_url = st.text_input(
-                            "Public MP4/MOV URL",
-                            key="studio_instagram_video_url",
-                            placeholder="https://your-public-host/reel.mp4",
-                        )
-                        instagram_caption = st.text_area(
-                            "Instagram caption",
-                            key="studio_instagram_caption",
-                            max_chars=2200,
-                        )
-                        instagram_share_to_feed = st.checkbox(
-                            "Also show this Reel in Feed", value=True,
-                            key="studio_instagram_share_to_feed",
-                        )
-                        if st.button("🚀 Publish Instagram Reel", key="studio_publish_instagram"):
-                            if not instagram_video_url.strip():
-                                st.warning("Enter a publicly accessible video URL first.")
-                            else:
-                                try:
-                                    with st.spinner("Instagram is processing and publishing your Reel..."):
-                                        _ig_connection = st.session_state.get("instagram_oauth_token") or {}
-                                        result = publish_reel(
-                                            instagram_video_url.strip(),
-                                            instagram_caption,
-                                            ig_user_id=_ig_connection.get("user_id"),
-                                            access_token=_ig_connection.get("access_token"),
-                                            share_to_feed=instagram_share_to_feed,
-                                        )
-                                    st.success(
-                                        f"Instagram Reel published successfully. Media ID: {result['media_id']}"
+                    with st.expander("🚀 Publish Shorts / Reels to YouTube + Instagram"):
+                        st.caption("One rendered vertical clip can be sent to both connected platforms. The MP4 is temporarily hosted in your private R2 bucket using a time-limited signed URL, then the temporary object is deleted.")
+                        _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+                        _yt_connected = bool(st.session_state.get("youtube_oauth_token"))
+                        _ig_connected = bool(_ig_connection.get("access_token") and _ig_connection.get("user_id"))
+                        st.write(f"YouTube: {'Connected' if _yt_connected else 'Not connected'} · Instagram: {'Connected' if _ig_connected else 'Not connected'}")
+                        if not storage_configured():
+                            st.warning("Temporary media hosting needs the existing private Cloudflare R2 storage settings. Add R2_ENDPOINT_URL, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY in Streamlit Secrets. No public bucket or permanent public file is required.")
+                        for clip_index, clip_path in enumerate(st.session_state.get("studio_short_paths", []), start=1):
+                            if not os.path.isfile(clip_path):
+                                continue
+                            with st.container(border=True):
+                                st.markdown(f"**UNTRACED · Vertical clip {clip_index}**")
+                                publish_title = st.text_input(
+                                    "YouTube Shorts title",
+                                    value=f"UNTRACED | Story Clip {clip_index} #Shorts",
+                                    max_chars=100,
+                                    key=f"studio_crosspost_title_{clip_index}",
+                                )
+                                publish_description = st.text_area(
+                                    "YouTube description",
+                                    value="Watch the full story on UNTRACED. Subscribe for more.\n\n#Shorts #UNTRACED",
+                                    key=f"studio_crosspost_description_{clip_index}",
+                                )
+                                publish_caption = st.text_area(
+                                    "Instagram Reel caption",
+                                    value="A moment you won't forget. Follow @pratik.untraced for more.\n\n#UNTRACED #Reels",
+                                    max_chars=2200,
+                                    key=f"studio_crosspost_caption_{clip_index}",
+                                )
+                                target_cols = st.columns(2)
+                                with target_cols[0]:
+                                    send_youtube = st.checkbox(
+                                        "Publish to YouTube Shorts",
+                                        value=_yt_connected,
+                                        disabled=not _yt_connected,
+                                        key=f"studio_crosspost_yt_{clip_index}",
                                     )
-                                except Exception as error:
-                                    st.error(f"Instagram publishing failed: {error}")
+                                with target_cols[1]:
+                                    send_instagram = st.checkbox(
+                                        "Publish to Instagram Reels",
+                                        value=_ig_connected,
+                                        disabled=not _ig_connected,
+                                        key=f"studio_crosspost_ig_{clip_index}",
+                                    )
+                                if st.button(
+                                    f"🚀 Publish clip {clip_index}",
+                                    key=f"studio_crosspost_publish_{clip_index}",
+                                    disabled=not (send_youtube or send_instagram) or (send_instagram and not storage_configured()),
+                                ):
+                                    temporary_key = None
+                                    try:
+                                        if send_instagram:
+                                            with st.spinner("Uploading the clip securely for Instagram..."):
+                                                temporary_url, temporary_key = upload_social_media(clip_path)
+                                        if send_youtube:
+                                            with st.spinner("Uploading to your connected YouTube channel..."):
+                                                yt_result = publish_video(
+                                                    clip_path,
+                                                    publish_title,
+                                                    publish_description,
+                                                    "public",
+                                                    st.session_state,
+                                                    _youtube_config,
+                                                )
+                                            st.success(f"YouTube Shorts published: https://youtu.be/{yt_result['video_id']}")
+                                        if send_instagram:
+                                            with st.spinner("Meta is processing and publishing your Instagram Reel..."):
+                                                ig_result = publish_reel(
+                                                    temporary_url,
+                                                    publish_caption,
+                                                    ig_user_id=_ig_connection.get("user_id"),
+                                                    access_token=_ig_connection.get("access_token"),
+                                                    share_to_feed=True,
+                                                )
+                                            st.success(f"Instagram Reel published. Media ID: {ig_result['media_id']}")
+                                    except Exception as error:
+                                        st.error(f"Publishing stopped: {error}")
+                                    finally:
+                                        if temporary_key:
+                                            try:
+                                                delete_object(temporary_key)
+                                            except Exception as cleanup_error:
+                                                st.warning(f"Temporary media cleanup needs attention: {cleanup_error}")
 
             st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
 
