@@ -1,6 +1,7 @@
 const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
+const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
 
 function base64(bytes) {
@@ -60,7 +61,7 @@ export async function createYoutubePublishAuthorizationUrl(env, userId) {
   const url = new URL(GOOGLE_AUTHORIZE);
   url.search = new URLSearchParams({
     client_id: config.client_id, redirect_uri: config.redirect_uri,
-    response_type: "code", scope: YOUTUBE_UPLOAD_SCOPE,
+    response_type: "code", scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE,
     access_type: "offline", prompt: "consent", include_granted_scopes: "false", state
   }).toString();
   return url.toString();
@@ -104,7 +105,8 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     });
     const payload = await response.json();
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
-    if (!String(payload.scope || "").split(/\s+/).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Google did not grant YouTube upload permission.");
+    const grantedScopes = new Set(String(payload.scope || "").split(/\s+/));
+    if (!grantedScopes.has(YOUTUBE_UPLOAD_SCOPE) || !grantedScopes.has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant both YouTube upload and private Drive file permissions.");
     const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE };
     const ciphertext = await encryptYoutubeToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
@@ -136,24 +138,90 @@ async function getAccessToken(env, userId) {
     .bind(ciphertext, new Date().toISOString(), String(userId)).run();
   return token.access_token;
 }
-export async function publishYoutubeTelegramVideo(env, userId, fileId, metadata, visibilityOverride) {
+async function findOrCreatePrivateFolder(accessToken) {
+  const query = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  const searchUrl = "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ q: query, spaces: "drive", fields: "files(id,name)", pageSize: "10" });
+  const search = await fetch(searchUrl, { headers: { authorization: "Bearer " + accessToken } });
+  const found = await search.json();
+  if (!search.ok) throw new Error("Private Google Drive folder lookup failed: " + String(found.error?.message || search.status));
+  if (found.files?.length) return String(found.files[0].id);
+  const create = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name", {
+    method: "POST", headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+    body: JSON.stringify({ name: "UNTRACED_PRIVATE_STORAGE", mimeType: "application/vnd.google-apps.folder" })
+  });
+  const folder = await create.json();
+  if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
+  return String(folder.id);
+}
+export async function handleRenderAssetUpload(request, env) {
+  const expected = String(env.RENDER_RUNNER_TOKEN || "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const aspect = String(form.get("aspect") || "");
+    const file = form.get("video");
+    if (!projectId || !/^\\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "Invalid project, user, aspect, or video upload." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "Video must be between 1 byte and 49 MB." }, { status: 413 });
+    }
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
+    const project = JSON.parse(row.project_json || "{}");
+    if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
+    const accessToken = await getAccessToken(env, userId);
+    const folderId = await findOrCreatePrivateFolder(accessToken);
+    const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_" + aspect.replace(":", "x") + ".mp4";
+    const boundary = "untraced_" + crypto.randomUUID().replace(/-/g, "");
+    const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
+    const bytes = await file.arrayBuffer();
+    const body = new Blob([
+      "--" + boundary + "\\r\\nContent-Type: application/json; charset=UTF-8\\r\\n\\r\\n",
+      JSON.stringify(metadata),
+      "\\r\\n--" + boundary + "\\r\\nContent-Type: video/mp4\\r\\n\\r\\n",
+      bytes,
+      "\\r\\n--" + boundary + "--"
+    ]);
+    const upload = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", {
+      method: "POST",
+      headers: { authorization: "Bearer " + accessToken, "content-type": "multipart/related; boundary=" + boundary },
+      body
+    });
+    const saved = await upload.json();
+    if (!upload.ok || !saved.id) throw new Error("Private Google Drive upload failed: " + String(saved.error?.message || upload.status));
+    project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
+    project.render.variants[aspect] = { ...(project.render.variants[aspect] || {}), drive_file_id: String(saved.id), drive_file_name: filename, drive_file_size: Number(saved.size || file.size), drive_saved_at: new Date().toISOString() };
+    project.updated_at = new Date().toISOString();
+    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.updated_at, JSON.stringify(project), projectId).run();
+    return Response.json({ ok: true, project_id: projectId, aspect, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size) });
+  } catch (error) {
+    console.error("Private render asset upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}
+export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadata) {
   const accessToken = await getAccessToken(env, userId);
-  const fileResponse = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/getFile?file_id=${encodeURIComponent(fileId)}`);
-  const filePayload = await fileResponse.json();
-  const filePath = filePayload?.result?.file_path;
-  if (!fileResponse.ok || !filePayload.ok || !filePath) throw new Error(filePayload.description || "Telegram could not locate the approved video.");
-  const mediaResponse = await fetch(`https://api.telegram.org/file/bot${env.TELEGRAM_BOT_TOKEN}/${filePath}`);
-  if (!mediaResponse.ok) throw new Error("Telegram video download failed with HTTP " + mediaResponse.status + ".");
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(driveFileId || ""))) throw new Error("Private Google Drive video ID is invalid.");
+  const mediaResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId) + "?alt=media", {
+    headers: { authorization: "Bearer " + accessToken }
+  });
+  if (!mediaResponse.ok) throw new Error("Private Google Drive video download failed with HTTP " + mediaResponse.status + ".");
   const video = await mediaResponse.arrayBuffer();
-  if (!video.byteLength || video.byteLength > 49 * 1024 * 1024) throw new Error("Approved video is empty or exceeds the 49 MB Telegram preview limit.");
-  const privacyStatus = ["private", "unlisted", "public"].includes(visibilityOverride || metadata.visibility) ? (visibilityOverride || metadata.visibility) : "private";
+  if (!video.byteLength || video.byteLength > 49 * 1024 * 1024) throw new Error("Private Drive video is empty or exceeds the 49 MB worker upload limit.");
+  const privacyStatus = ["private", "unlisted", "public"].includes(metadata.visibility) ? metadata.visibility : "private";
   const tags = Array.isArray(metadata.tags) ? metadata.tags.map(value => String(value).trim()).filter(Boolean).slice(0, 30) : [];
   const categoryIds = { "Autos & Vehicles": "2", "Film & Animation": "1", "Music": "10", "Pets & Animals": "15", "Sports": "17", "Travel & Events": "19", "Gaming": "20", "People & Blogs": "22", "Comedy": "23", "Entertainment": "24", "News & Politics": "25", "Howto & Style": "26", "Education": "27", "Science & Technology": "28", "Nonprofits & Activism": "29" };
   const categoryId = String(metadata.category_id || categoryIds[String(metadata.category || "")] || "24");
   const body = {
     snippet: {
       title: String(metadata.title || "").slice(0, 100),
-      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\n").slice(0, 5000),
+      description: [String(metadata.description || metadata.caption || ""), ...(metadata.hashtags || [])].join("\\n").slice(0, 5000),
       tags,
       categoryId
     },
