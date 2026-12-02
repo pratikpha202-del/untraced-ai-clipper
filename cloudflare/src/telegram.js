@@ -394,34 +394,65 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
-  const runnerBase = String(env.RENDER_RUNNER_URL || "");
-  const runnerUrl = runnerBase.endsWith("/") ? runnerBase.slice(0, -1) : runnerBase;
-  if (!runnerUrl || !env.RENDER_RUNNER_TOKEN) {
-    throw new Error("Self-hosted Render Runner is not connected yet. Configure RENDER_RUNNER_URL and RENDER_RUNNER_TOKEN after deploying the UNTRACED runner.");
+  const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+  const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  if (!githubToken) {
+    throw new Error("Free GitHub Actions rendering is not connected. Configure the GITHUB_ACTIONS_TOKEN Worker secret with Actions: write permission.");
   }
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
   if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot attach final-video approval buttons.");
-  project.status = "render_queued";
-  project.render = { status: "queued", runner: "UNTRACED self-hosted Docker + FFmpeg", queued_at: new Date().toISOString() };
-  await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎬 Sending render job to the UNTRACED self-hosted FFmpeg runner…");
-  const response = await fetch(runnerUrl + "/render", {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: env.RENDER_RUNNER_TOKEN },
-    body: JSON.stringify({ project, chat_id: chatId, callback_ref: refRow.ref, aspect: project.aspect_ratio === "9:16" ? "9:16" : "16:9" })
-  });
-  const result = await response.json().catch(() => ({}));
-  if (!response.ok || !result.ok) {
-    project.status = "images_ready";
-    project.render = { status: "failed", error: String(result.detail || "Render runner request failed").slice(0, 500), failed_at: new Date().toISOString() };
-    await saveProject(env, project);
-    throw new Error("Render runner failed: " + (result.detail || response.statusText));
-  }
+  const compactProject = {
+    project_id: project.project_id,
+    topic: project.topic,
+    voice: { file_id: project.voice?.file_id },
+    production: {
+      scenes: (project.production?.scenes || []).map((scene) => ({
+        scene: scene.scene,
+        image_file_id: scene.image_file_id
+      }))
+    }
+  };
+  const payload = {
+    project: compactProject,
+    chat_id: chatId,
+    callback_ref: refRow.ref,
+    aspect: project.aspect_ratio === "9:16" ? "9:16" : "16:9"
+  };
+  const payloadJson = JSON.stringify(payload);
+  if (payloadJson.length > 60000) throw new Error("Render payload is too large for GitHub Actions dispatch.");
   project.status = "awaiting_video_approval";
-  project.render = { ...result, status: "awaiting_video_approval", submitted_at: new Date().toISOString() };
+  project.render = {
+    status: "queued",
+    runner: "GitHub Actions free ephemeral runner + FFmpeg",
+    queued_at: new Date().toISOString()
+  };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "✅ Final MP4 sent to Telegram. Review it and use Approve final video or Reject / Re-render.");
-  return { status: project.status, video_file_id: result.video_file_id };
+  await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
+  let response;
+  try {
+    response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-free-render.yml/dispatches", {
+      method: "POST",
+      headers: {
+        "accept": "application/vnd.github+json",
+        "authorization": "Bearer " + githubToken,
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "UNTRACED-Cloudflare-Worker"
+      },
+      body: JSON.stringify({ ref: "main", inputs: { payload: payloadJson } })
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      throw new Error("GitHub Actions dispatch failed (" + response.status + "): " + detail.slice(0, 400));
+    }
+  } catch (error) {
+    project.status = "images_ready";
+    project.render = { status: "failed", error: String(error?.message || error).slice(0, 500), failed_at: new Date().toISOString() };
+    await saveProject(env, project);
+    throw error;
+  }
+  await updateProductionProgress(env, update, "☁️ Free cloud render started. GitHub Actions is downloading the scene images, rendering the MP4 and sending it here for final approval.");
+  return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
 async function handleMessage(env, update) {
