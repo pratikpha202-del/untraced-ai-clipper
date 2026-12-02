@@ -611,7 +611,7 @@ async function handleMessage(env, update) {
   if (command === "/connectyoutube") {
     try {
       const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
-      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
+      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload and private Drive file permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
     } catch (error) {
       await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));
     }
