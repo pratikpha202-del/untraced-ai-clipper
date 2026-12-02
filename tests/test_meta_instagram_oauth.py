@@ -89,7 +89,7 @@ class MetaInstagramOAuthTests(unittest.TestCase):
             side_effect=[token_response, pages_response, linked_one, linked_two],
         ):
             message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
-        self.assertIn("choose one in Settings", message)
+        self.assertIn("2 Facebook Pages found", message)
         self.assertEqual(
             [item["username"] for item in session["instagram_account_options"]],
             ["one", "two"],
