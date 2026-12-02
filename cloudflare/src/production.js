@@ -244,7 +244,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
   const pcm = new Uint8Array(total);
   let offset = 0;
   for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
-  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44 };
+  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44, duration_seconds: Number((total / (24000 * 2)).toFixed(3)) };
 }
 
 
@@ -266,6 +266,7 @@ export function buildFlowManifest(project) {
       prompt: [bible.visual_style, scene.image_prompt].filter(Boolean).join(". "),
       negative_prompt: [bible.global_negative_prompt, scene.negative_prompt].filter(Boolean).join(", "),
       characters: Array.isArray(scene.characters) ? scene.characters : [],
+      narration_beat: String(scene.narration_beat || ""),
       status: "pending",
     }));
   if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
@@ -276,7 +277,8 @@ export function buildFlowManifest(project) {
     topic: project.topic,
     created_at: new Date().toISOString(),
     character_bible: bible,
-    scenes: mapped,
+    audio_duration_seconds: Number(project?.voice?.duration_seconds || 0) || null,
+    scenes: Number(project?.voice?.duration_seconds || 0) > 0 ? allocateSceneTimings(mapped, Number(project.voice.duration_seconds)) : mapped,
     status: "assets_pending",
   };
 }
