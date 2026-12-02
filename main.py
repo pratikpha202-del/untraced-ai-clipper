@@ -15,12 +15,10 @@ from services.video_renderer import render_slideshow
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
-from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.storage import download_file, upload_file, storage_configured
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
-from services.highlights import select_highlight_starts
 from services.instagram import publish_reel
 from services.meta_instagram_oauth import (
     authorization_url as meta_instagram_authorization_url,
@@ -83,7 +81,7 @@ if _drive_notice:
     st.success(_drive_notice)
 _meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
 if _meta_instagram_notice:
-    if _meta_instagram_notice.startswith("Instagram connected successfully:"):
+    if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Meta connected:")):
         st.success(_meta_instagram_notice)
     else:
         st.warning(_meta_instagram_notice)
@@ -1003,67 +1001,49 @@ if _app_page == "🏠 Studio":
                                                    file_name=os.path.basename(clip_path), mime="video/mp4",
                                                    key=f"studio_download_short_{index}")
 
-                    st.markdown("### 8. Create separate Facebook suspense teasers")
-                    st.caption("These are separate clips, not copies of the YouTube Shorts / Instagram Reels. Each ends with a YouTube full-story CTA and the UNTRACED wordmark.")
-                    facebook_count = st.selectbox(
-                        "Facebook teaser count", [1, 2, 3, 5], index=2,
-                        key="studio_facebook_teaser_count",
+                    st.markdown("### 8. Publish shared Shorts / Reels")
+                    st.caption("The same vertical clips are used for YouTube Shorts, Instagram Reels and Facebook Reels. No separate Facebook teaser exports are created.")
+                    _shared_clips = [p for p in st.session_state.get("studio_short_paths", []) if os.path.isfile(p)]
+                    _fb_connection = st.session_state.get("facebook_oauth_token") or {}
+                    _fb_pages = _fb_connection.get("pages") or []
+                    _fb_page = _fb_connection if _fb_connection.get("page_id") else (
+                        _fb_pages[0] if len(_fb_pages) == 1 else {}
                     )
-                    facebook_length = st.selectbox(
-                        "Facebook teaser length", [20, 25, 30, 35, 40], index=1,
-                        key="studio_facebook_teaser_length",
-                    )
-                    if st.button("🎞️ Generate Facebook suspense teasers", key="studio_generate_facebook_teasers"):
-                        try:
-                            existing_starts = st.session_state.get("studio_short_starts", [])
-                            existing_length = int(st.session_state.get("studio_shorts_length", 40))
-                            excluded = [
-                                (float(start), float(start) + existing_length)
-                                for start in existing_starts
-                            ]
-                            with st.spinner("Finding suspense moments that are different from your Shorts/Reels..."):
-                                teaser_starts = select_highlight_starts(
-                                    video_path, count=facebook_count,
-                                    clip_seconds=facebook_length,
-                                    exclude_ranges=excluded,
+                    if _shared_clips:
+                        _fb_clip = st.selectbox(
+                            "Shared clip for Facebook Reels",
+                            _shared_clips,
+                            format_func=lambda p: os.path.basename(p),
+                            key="studio_facebook_shared_clip",
+                        )
+                        _fb_caption = st.text_area(
+                            "Facebook Reels caption",
+                            key="studio_facebook_reels_caption",
+                            max_chars=5000,
+                        )
+                        if st.button(
+                            "🚀 Publish shared clip to Facebook Reels",
+                            key="studio_publish_facebook_reel",
+                            disabled=not bool(_fb_page.get("id") and _fb_page.get("access_token")),
+                        ):
+                            try:
+                                from services.facebook import publish_reel as publish_facebook_reel
+                                with st.spinner("Uploading shared clip to Facebook Page Reels..."):
+                                    _fb_result = publish_facebook_reel(
+                                        _fb_clip, _fb_caption,
+                                        page_id=_fb_page.get("id"),
+                                        access_token=_fb_page.get("access_token"),
+                                        title="UNTRACED",
+                                    )
+                                st.success(
+                                    f"Facebook accepted the Reel upload. Video ID: {_fb_result['video_id']} · Status: {_fb_result['status']}"
                                 )
-                            teaser_dir = os.path.join(project_folder, "exports", "facebook")
-                            with st.spinner("Rendering separate Facebook teasers and YouTube CTA end cards..."):
-                                teaser_paths = create_facebook_teasers(
-                                    video_path, teaser_dir, count=facebook_count,
-                                    clip_seconds=facebook_length,
-                                    start_times=teaser_starts,
-                                )
-                            st.session_state["studio_facebook_teaser_paths"] = teaser_paths
-                            if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
-                                project_id = os.path.basename(project_folder)
-                                saved_ids = []
-                                for teaser_path in teaser_paths:
-                                    saved_ids.append(drive_upload_file(
-                                        teaser_path,
-                                        f"projects/{project_id}/exports/facebook/{os.path.basename(teaser_path)}",
-                                        st.session_state, _drive_config,
-                                    ))
-                                st.session_state["studio_drive_facebook_teaser_ids"] = saved_ids
-                                st.success(f"Saved {len(saved_ids)} Facebook teasers to Google Drive.")
-                            st.success(f"Created {len(teaser_paths)} separate Facebook suspense teasers.")
-                        except Exception as error:
-                            st.error(f"Facebook teaser generation failed: {error}")
-
-                    for index, teaser_path in enumerate(
-                        st.session_state.get("studio_facebook_teaser_paths", []), start=1
-                    ):
-                        if os.path.isfile(teaser_path):
-                            st.markdown(f"**Facebook suspense teaser {index}**")
-                            st.video(teaser_path)
-                            with open(teaser_path, "rb") as teaser_file:
-                                st.download_button(
-                                    f"⬇️ Download Facebook teaser {index}",
-                                    data=teaser_file.read(),
-                                    file_name=os.path.basename(teaser_path),
-                                    mime="video/mp4",
-                                    key=f"studio_download_facebook_teaser_{index}",
-                                )
+                            except Exception as error:
+                                st.error(f"Facebook Reels publishing failed: {error}")
+                    else:
+                        st.info("Generate Shorts & Reels first. The same exported clips will be used for Facebook.")
+                    if not (_fb_page.get("id") and _fb_page.get("access_token")):
+                        st.info("Connect a Facebook Page in Settings → Social Accounts to enable Facebook Reels publishing.")
 
                     with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
                         st.info(
@@ -1176,50 +1156,64 @@ if _app_page == "⚙️ Settings":
             if not oauth_configured(_youtube_config):
                 st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
 
-        st.markdown("### Instagram Reels publishing — Meta Unified Login")
+        st.markdown("### Instagram + Facebook publishing — Meta Login")
         _meta_instagram_config = meta_instagram_config(st.secrets)
         _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+        _fb_connection = st.session_state.get("facebook_oauth_token") or {}
+        _fb_pages = _fb_connection.get("pages") or []
+        _fb_selected = _fb_connection if _fb_connection.get("page_id") else (
+            _fb_pages[0] if len(_fb_pages) == 1 else {}
+        )
         if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
-            if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
-                st.session_state.pop("instagram_oauth_token", None)
-                from services.oauth_token_store import delete_oauth_token
-                delete_oauth_token("instagram")
+        if _fb_selected.get("id") and _fb_selected.get("access_token"):
+            st.success(f"Facebook Page connected: {_fb_selected.get('name', 'Page')}")
+        elif _fb_pages:
+            _fb_page_names = {f"{p.get('name', 'Page')} · {p.get('id')}": p for p in _fb_pages}
+            _fb_choice = st.selectbox("Choose Facebook Page for Reels", list(_fb_page_names), key="facebook_page_choice")
+            if st.button("Use selected Facebook Page", key="facebook_page_select"):
+                _chosen = _fb_page_names[_fb_choice]
+                _fb_connection.update({"page_id": _chosen["id"], "name": _chosen["name"], "access_token": _chosen["access_token"]})
+                st.session_state["facebook_oauth_token"] = _fb_connection
+                from services.oauth_token_store import save_oauth_token
+                save_oauth_token("facebook", _fb_connection)
                 st.rerun()
-        else:
-            st.write(
-                "Connect the Instagram Professional (Business or Creator) account using the Meta "
-                "Facebook Login for Business configuration created for Unified Login."
+        if st.button("Disconnect Meta accounts", key="meta_accounts_disconnect"):
+            for _service, _key in (("instagram", "instagram_oauth_token"), ("facebook", "facebook_oauth_token")):
+                st.session_state.pop(_key, None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token(_service)
+            st.rerun()
+        st.write("Connect once with Meta to authorize your Instagram Professional account and Facebook Pages. The Page must allow content publishing.")
+        if not meta_instagram_oauth_configured(_meta_instagram_config):
+            st.warning("Meta Login settings are incomplete. Add the app settings below in Streamlit Community Cloud → App → Settings → Secrets.")
+        if st.button(
+            "🔐 Connect Instagram + Facebook with Meta",
+            key="meta_instagram_connect",
+            type="primary",
+            disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
+        ):
+            st.session_state["meta_instagram_oauth_url"] = meta_instagram_authorization_url(
+                _meta_instagram_config, st.session_state
             )
-            if not meta_instagram_oauth_configured(_meta_instagram_config):
-                st.warning("Meta OAuth setup is not complete. Add the app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
-            if st.button(
-                "🔐 Connect Instagram with Meta",
-                key="meta_instagram_connect",
-                type="primary",
-                disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
-            ):
-                st.session_state["meta_instagram_oauth_url"] = meta_instagram_authorization_url(
-                    _meta_instagram_config, st.session_state
-                )
-            if st.session_state.get("meta_instagram_oauth_url"):
-                st.link_button(
-                    "Continue with Meta Instagram permission",
-                    st.session_state["meta_instagram_oauth_url"],
-                    use_container_width=True,
-                )
+        if st.session_state.get("meta_instagram_oauth_url"):
+            st.link_button(
+                "Continue with Meta permissions",
+                st.session_state["meta_instagram_oauth_url"],
+                use_container_width=True,
+            )
         from services.oauth_token_store import persistence_ready
         if persistence_ready():
             st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
         else:
             st.warning("Connections currently last only for this session. To keep them across sessions, configure private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets.")
-        st.caption("Instagram may still require reconnection if Meta revokes or expires the token. Reel publishing also requires a public HTTPS media URL.")
+        st.caption("Meta tokens are encrypted when private R2 storage is configured. Facebook Page Reels upload local shared clips; Instagram Reels still requires a public HTTPS media URL. If Facebook Pages do not appear, enable pages_show_list, pages_read_engagement and pages_manage_posts in the Meta Login for Business configuration.")
         st.code("""[meta_instagram]
 app_id = "your-meta-app-id"
 app_secret = "your-meta-app-secret"
 config_id = "your-facebook-login-for-business-configuration-id"
 redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
-graph_version = "v25.0" """, language="toml")
+graph_version = "v27.0" """, language="toml")
         st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
 
         st.markdown("### 🔗 Social Account Link & Verify")
