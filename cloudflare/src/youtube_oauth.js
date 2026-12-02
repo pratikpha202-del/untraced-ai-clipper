@@ -1,5 +1,4 @@
 import { setSocialVerification } from "./access.js";
-import { sendTelegramText } from "./telegram.js";
 
 const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
@@ -14,6 +13,14 @@ function base64url(bytes) {
 async function sha256(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+async function notifyTelegram(env, chatId, message) {
+  const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text: String(message).slice(0, 4000) })
+  });
+  const payload = await response.json();
+  if (!response.ok || !payload.ok) throw new Error(payload.description || "Telegram notification failed.");
 }
 function callbackHtml(message, ok = false) {
   const safe = String(message).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[char]));
@@ -76,7 +83,7 @@ export async function handleYoutubeOAuthCallback(request, env) {
   if (!userId) return callbackHtml("This verification link is invalid or expired. Return to Telegram and try again.");
   const oauthError = url.searchParams.get("error");
   if (oauthError) {
-    await sendTelegramText(env, Number(userId), "YouTube verification was cancelled or denied. You can retry from /start or request Admin approval.");
+    await notifyTelegram(env, Number(userId), "YouTube verification was cancelled or denied. You can retry from /start or request Admin approval.");
     return callbackHtml("Google authorization was cancelled. You can return to Telegram.");
   }
   const code = url.searchParams.get("code");
