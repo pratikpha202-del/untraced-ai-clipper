@@ -298,16 +298,14 @@ export async function generateApprovedVoiceStage(env, update) {
 export async function deliverApprovedFlowManifest(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  const { project, chatId } = context;
+  const { project } = context;
   if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
-  if (project.flow?.status === "manifest_sent") return { skipped: true, status: project.flow.status };
-  await updateProductionProgress(env, update, "🧩 Preparing scene timing and Google Flow manifest…");
+  if (project.flow?.status === "manifest_prepared") return { skipped: true, status: project.flow.status };
+  await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
   const manifest = buildFlowManifest(project);
-  const filename = "UNTRACED_" + project.project_id + "_FLOW.json";
-  await sendJsonDocument(env, chatId, manifest, filename, "Google Flow manifest ready: " + manifest.scenes.length + " script-based scenes, timed to narration audio, with locked character references.");
-  project.flow = { status: "manifest_sent", manifest_filename: filename, scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
+  project.flow = { status: "manifest_prepared", scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
   project.status = "flow_assets_pending"; await saveProject(env, project);
-  await updateProductionProgress(env, update, "✅ Cloud preparation complete — script, visual prompts, narration and Flow manifest are ready.\n⏸️ Waiting for desktop Google Flow image generation. Video editing starts only after images are generated and delivered.");
+  await updateProductionProgress(env, update, "✅ Script, narration and scene timing are ready. 🎨 Starting automatic free image generation…");
   return { status: project.status, scenes: manifest.scenes.length };
 }
 
