@@ -30,6 +30,32 @@ export default {
         }
       }
     }
+    // Resume projects whose narration and scene prompts are already ready but whose
+    // Flow/image stages were never started (for example, after an interrupted approval workflow).
+    const readyPacks = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'production_pack_ready' AND json_extract(p.project_json, '$.script.status') = 'approved' AND json_extract(p.project_json, '$.voice.status') = 'ready' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
+    ).all();
+    for (const row of readyPacks.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_pack_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      try {
+        const bucket = Math.floor(Date.now() / 300000);
+        await env.TELEGRAM_WORKFLOW.create({ id: "resume-pack-" + row.project_id + "-" + bucket, params: { update } });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("Could not resume ready production pack", row.project_id, error);
+        }
+      }
+    }
     const today = new Date().toISOString().slice(0, 10);
     const paused = await env.DB.prepare(
       "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'paused_daily_free_limit' AND date(p.updated_at) < date('now') ORDER BY p.updated_at ASC LIMIT 10"
