@@ -75,10 +75,32 @@ async function updateProductionProgress(env, update, text) {
     : /complete|ready|approved/i.test(detail) ? "🟢 UPDATE"
     : /pending|waiting|paused/i.test(detail) ? "⚪ WAITING"
     : "🔵 WORKING";
+  const stageMark = (value) => {
+    const status = String(value || "").toLowerCase();
+    if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
+    if (["generating", "running", "processing", "uploading", "rendering", "publishing"].includes(status)) return "🔵";
+    if (["failed", "error", "stopped"].includes(status)) return "🔴";
+    return "⚪";
+  };
+  const scenes = Number(project?.production?.scene_count || project?.production?.scenes?.length || 0);
+  const targetScenes = Number(project?.production?.target_scene_count || scenes || 0);
+  const imageCount = Number(project?.images?.generated || 0);
+  const imageTotal = Number(project?.images?.total || project?.production?.target_scene_count || 0);
+  const stages = [
+    stageMark(project?.script?.status) + " Script: " + String(project?.script?.status || "pending"),
+    stageMark(project?.voice?.status) + " Narration: " + String(project?.voice?.status || "pending"),
+    stageMark(project?.production?.status) + " Scene prompts: " + scenes + "/" + targetScenes,
+    stageMark(project?.flow?.status) + " Flow manifest: " + String(project?.flow?.status || "pending"),
+    stageMark(project?.images?.status) + " Images: " + imageCount + "/" + imageTotal + " (" + String(project?.images?.status || "pending") + ")",
+    stageMark(project?.render?.status) + " Video rendering: " + String(project?.render?.status || "pending"),
+    stageMark(project?.publishing?.status || project?.publishing_status) + " Publishing: " + String(project?.publishing?.status || project?.publishing_status || "pending")
+  ];
   const body = [
     "🎬 UNTRACED AI STUDIO",
     state,
     "Project: " + String(project?.topic || project?.project_id || "Production"),
+    "",
+    ...stages,
     "",
     "CURRENT ACTIVITY",
     detail,
