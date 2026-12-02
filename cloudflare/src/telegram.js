@@ -7,6 +7,31 @@ import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, reques
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
+// Telegram bot replies stay plain text. Convert Markdown tables into readable
+// text rows so clients never receive chart/table-style layouts.
+function toTelegramPlainText(value) {
+  const lines = String(value ?? "").replace(/\r/g, "").split("\n");
+  const output = [];
+  const isSeparator = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+  const cells = (line) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].includes("|") && i + 1 < lines.length && isSeparator(lines[i + 1])) {
+      const headers = cells(lines[i]);
+      i += 2;
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        const values = cells(lines[i]);
+        const fields = headers.map((header, index) => header ? header + ": " + (values[index] || "—") : "").filter(Boolean);
+        output.push(fields.length ? "• " + fields.join("\n  ") : "• " + values.join(" — "));
+        i += 1;
+      }
+      i -= 1;
+      continue;
+    }
+    output.push(lines[i]);
+  }
+  return output.join("\n").trim();
+}
+
 async function telegram(env, method, payload, timeoutMs = 45000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -21,7 +46,7 @@ async function telegram(env, method, payload, timeoutMs = 45000) {
   } finally { clearTimeout(timer); }
 }
 async function sendText(env, chatId, text, replyMarkup) {
-  const chunks = splitMessage(text);
+  const chunks = splitMessage(toTelegramPlainText(text));
   for (let index = 0; index < chunks.length; index += 1) {
     const payload = { chat_id: chatId, text: chunks[index] };
     if (replyMarkup && index === chunks.length - 1) payload.reply_markup = replyMarkup;
