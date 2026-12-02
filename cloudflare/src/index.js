@@ -130,6 +130,23 @@ export default {
     let update;
     try { update = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
     if (!Number.isInteger(update?.update_id)) return new Response("Invalid Telegram update", { status: 400 });
+    // Acknowledge button taps in the webhook request, before the durable workflow is queued.
+    // Telegram callback query IDs expire quickly and must never be answered from a delayed workflow.
+    if (update.callback_query?.id) {
+      const callbackId = update.callback_query.id;
+      try {
+        const ackResponse = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/answerCallbackQuery`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ callback_query_id: callbackId })
+        });
+        const ackBody = await ackResponse.json();
+        if (!ackResponse.ok || !ackBody.ok) console.warn("Immediate Telegram callback acknowledgement failed", ackBody.description || ackResponse.status);
+      } catch (ackError) {
+        console.warn("Immediate Telegram callback acknowledgement failed", ackError);
+      }
+      // Downstream handlers must not try to answer an already-acknowledged/expired callback again.
+      update.callback_query.id = null;
+    }
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: `telegram-${update.update_id}`, params: { update } });
     } catch (error) {
