@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -36,6 +36,10 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
           timeout: "1 hour"
         }, async () => generateApprovedImagesStage(this.env, update));
+        await step.do("approved-production-self-hosted-render", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => dispatchApprovedRender(this.env, update));
       }
       return { processed: true };
     } catch (error) {
