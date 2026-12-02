@@ -18,8 +18,10 @@ async function sha256(value) {
 }
 function encryptionKey(env) {
   const encoded = String(env.YOUTUBE_PUBLISH_TOKEN_ENCRYPTION_KEY || "");
-  if (!encoded) throw new Error("YouTube publishing token encryption key is not configured.");
-  const raw = unbase64(encoded);
+  const source = encoded || String(env.GOOGLE_OAUTH_CLIENT_SECRET || "");
+  if (!source) throw new Error("A stable YouTube token encryption key or Google OAuth client secret is required.");
+  // Derive a stable, app-specific AES key from an existing Worker secret.
+  const raw = encoded ? unbase64(encoded) : new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_YOUTUBE_TOKEN_V1:" + source)));
   if (raw.length !== 32) throw new Error("YouTube publishing token encryption key must be base64-encoded 32 bytes.");
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
@@ -41,7 +43,7 @@ function oauthConfig(env) {
   const config = {
     client_id: String(env.GOOGLE_OAUTH_CLIENT_ID || ""),
     client_secret: String(env.GOOGLE_OAUTH_CLIENT_SECRET || ""),
-    redirect_uri: String(env.YOUTUBE_PUBLISH_OAUTH_REDIRECT_URI || "")
+    redirect_uri: String(env.YOUTUBE_OAUTH_REDIRECT_URI || "")
   };
   if (!config.client_id || !config.client_secret || !config.redirect_uri) {
     throw new Error("YouTube publishing OAuth is not configured. Set the Google OAuth client and publishing callback URL.");
