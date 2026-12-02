@@ -805,7 +805,7 @@ async function handleMessage(env, update) {
       const targetCount = updated.production.target_scene_count || updated.production.scenes.length;
       await updateProductionProgress(env, statusUpdate, "🟢 PRODUCTION PACK COMPLETE\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/" + targetCount + "\nAudio duration: " + updated.voice.duration_seconds + " seconds\nScene count is calculated from the actual narration duration.");
     } catch (error) {
-      await sendText(env, chatId, "PRODUCTION ERROR\n" + String(error?.message || error).slice(0, 700) + "\n\nSaved scenes are preserved. Fix/wait for the provider, then send /produce to resume.");
+      await updateProductionProgress(env, statusUpdate, "🔴 PRODUCTION STOPPED\nReason: " + String(error?.message || error).slice(0, 700) + "\nSaved scenes are preserved. Retry with /produce when safe.");
     }
     return;
   }
