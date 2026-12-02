@@ -78,7 +78,10 @@ export async function requestAdminApproval(env, user) {
   await env.DB.prepare(
     "INSERT OR IGNORE INTO telegram_admin_approval_requests (request_id, user_id, username, first_name, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)"
   ).bind(request.request_id, request.user_id, request.username, request.first_name, request.created_at).run();
-  return { created: true, request };
+  const saved = await env.DB.prepare(
+    "SELECT request_id, user_id, status, created_at FROM telegram_admin_approval_requests WHERE user_id = ? AND status = 'pending'"
+  ).bind(userId).first();
+  return { created: saved?.request_id === request.request_id, request: saved || request };
 }
 
 export async function listPendingAdminRequests(env) {
