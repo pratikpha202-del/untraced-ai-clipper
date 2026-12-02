@@ -27,3 +27,13 @@ test("YouTube publishing OAuth requests upload scope and stores only a state has
   assert.notEqual(statements[0].values[0], url.searchParams.get("state"));
   assert.equal(statements[0].values[1], "12345");
 });
+
+import { deriveRenderUploadToken } from "../src/youtube_publishing.js";
+
+test("render upload authentication derives from the existing Google OAuth secret", async () => {
+  const token = await deriveRenderUploadToken({ GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" });
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V1:private-oauth-secret"));
+  const expected = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  assert.equal(token, expected);
+  assert.equal(await deriveRenderUploadToken({}), "");
+});
