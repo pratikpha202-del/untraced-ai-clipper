@@ -138,7 +138,7 @@ ${JSON.stringify(characterBible)}
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be concise (35-45 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
-        { maxOutputTokens: 1200 }
+        { maxOutputTokens: 2200, jsonMode: true }
       );
       try {
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
