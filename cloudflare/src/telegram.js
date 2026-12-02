@@ -395,11 +395,20 @@ export async function dispatchApprovedRender(env, update) {
   }
   const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
   const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
-  if (!githubToken) {
-    throw new Error("Free GitHub Actions rendering is not connected. Configure the GITHUB_ACTIONS_TOKEN Worker secret with Actions: write permission.");
-  }
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
   if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot attach final-video approval buttons.");
+  if (!githubToken) {
+    // The scheduled GitHub Actions poller reads images_ready projects directly from D1.
+    // This avoids requiring a long-lived PAT in Cloudflare just to dispatch a free render.
+    project.render = {
+      status: "queued",
+      runner: "GitHub Actions scheduled D1 queue",
+      queued_at: new Date().toISOString()
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update, "☁️ All scene images are ready. The free cloud render queue will automatically pick up this project and send the MP4 here for approval.");
+    return { status: project.status, runner: "github-actions-scheduled-queue", queued: true };
+  }
   const compactProject = {
     project_id: project.project_id,
     topic: project.topic,
