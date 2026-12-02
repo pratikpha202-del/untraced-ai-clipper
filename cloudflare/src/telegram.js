@@ -609,6 +609,29 @@ async function handleMessage(env, update) {
     }
   }
 
+  if (command === "/status") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project) {
+      await sendText(env, chatId, "UNTRACED STATUS\\nNo project found yet. Send /start to create one.");
+      return;
+    }
+    const error = project.last_production_error || project.production?.last_error;
+    const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
+    const lines = [
+      "UNTRACED PROJECT STATUS",
+      "Project: " + project.project_id,
+      "Current status: " + project.status,
+      "Script: " + (project.script?.status || "not created"),
+      "Narration: " + (project.voice?.status || "not started"),
+      "Scene images: " + images,
+      "Video render: " + (project.render?.status || "not started")
+    ];
+    if (error) lines.push("LAST ERROR\\nStage: " + error.stage + "\\nReason: " + error.message + "\\nTime: " + error.failed_at);
+    else lines.push("Last production error: none");
+    await sendText(env, chatId, lines.join("\\n"));
+    return;
+  }
   if (command === "/connectyoutube") {
     try {
       const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
