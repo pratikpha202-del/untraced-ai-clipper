@@ -49,6 +49,7 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
   const project = {
     project_id: "story-001",
     topic: "Haunted mansion",
+    voice: { duration_seconds: 20 },
     production: {
       character_bible: {
         visual_style: "cinematic 2D anime illustration",
@@ -67,6 +68,9 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
   assert.deepEqual(manifest.scenes[0].characters, ["CHAR_01"]);
   assert.match(manifest.scenes[0].prompt, /cinematic 2D anime illustration/);
   assert.equal(manifest.scenes[1].negative_prompt, "different face, inconsistent clothes, blurry");
+  assert.equal(manifest.audio_duration_seconds, 20);
+  assert.equal(manifest.scenes[0].start_seconds, 0);
+  assert.equal(manifest.scenes[1].end_seconds, 20);
 });
 
 
