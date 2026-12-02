@@ -149,17 +149,29 @@ def main() -> None:
         delivery = github_actions_render.main()
         if not isinstance(delivery, dict) or not delivery.get("telegram_videos") or len(delivery["telegram_videos"]) != 3:
             raise RuntimeError("Render runner did not deliver all three Telegram video previews.")
-        project["render"] = {
-            "status": "delivered_for_approval",
-            "runner": "GitHub Actions scheduled D1 queue",
-            "delivered_at": datetime.now(timezone.utc).isoformat(),
-            **delivery,
-        }
-        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        delivered_at = datetime.now(timezone.utc).isoformat()
+        # Merge delivery fields into the latest D1 JSON so a fast Telegram
+        # approval click cannot be overwritten by this runner's stale snapshot.
         d1_query(
             base, database_id, cf_token,
-            "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
-            [project["updated_at"], json.dumps(project, separators=(",", ":")), row["project_id"]],
+            """UPDATE projects
+               SET updated_at = ?,
+                   project_json = json_set(
+                       project_json,
+                       '$.render.status', 'delivered_for_approval',
+                       '$.render.runner', 'GitHub Actions scheduled D1 queue',
+                       '$.render.delivered_at', ?,
+                       '$.render.telegram_video_file_id', ?,
+                       '$.render.telegram_videos', json(?),
+                       '$.render.scene_count', ?,
+                       '$.updated_at', ?
+                   )
+               WHERE project_id = ? AND status = 'awaiting_video_approval'""",
+            [
+                delivered_at, delivered_at, delivery["telegram_video_file_id"],
+                json.dumps(delivery["telegram_videos"], separators=(",", ":")),
+                delivery["scene_count"], delivered_at, row["project_id"],
+            ],
         )
     except Exception as exc:
         failed_at = datetime.now(timezone.utc).isoformat()
