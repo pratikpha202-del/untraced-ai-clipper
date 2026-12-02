@@ -1,0 +1,35 @@
+name: UNTRACED Free Cloud Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: Compact project render payload (JSON)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: untraced-render-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout UNTRACED
+        uses: actions/checkout@v4
+      - name: Install FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install -r render-runner/requirements.txt
+      - name: Render MP4 and send to Telegram for approval
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
+        run: python render-runner/github_actions_render.py
