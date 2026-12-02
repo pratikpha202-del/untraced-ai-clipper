@@ -48,13 +48,17 @@ class MetaInstagramOAuthTests(unittest.TestCase):
             "id": "17840000000000000", "username": "untraced", "account_type": "BUSINESS"
         }]}
         accounts_response.raise_for_status = Mock()
-        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, accounts_response]) as get:
+        pages_response = Mock()
+        pages_response.ok = True
+        pages_response.json.return_value = {"data": [{"id": "page-1", "name": "UNTRACED Page", "access_token": "page-token"}]}
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, accounts_response]) as get:
             message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
         self.assertIn("@untraced", message)
         self.assertEqual(session["instagram_oauth_token"]["access_token"], "system-user-token")
         self.assertEqual(session["instagram_oauth_token"]["user_id"], "17840000000000000")
-        self.assertEqual(get.call_count, 2)
-        self.assertTrue(get.call_args_list[1].args[0].endswith("/me/assigned_instagram_accounts"))
+        self.assertEqual(get.call_count, 3)
+        self.assertTrue(get.call_args_list[1].args[0].endswith("/me/accounts"))
+        self.assertEqual(session["facebook_oauth_token"]["page_id"], "page-1")
 
     def test_callback_rejects_invalid_state_without_network_call(self):
         session = {"meta_instagram_oauth_state": "expected"}
@@ -76,9 +80,12 @@ class MetaInstagramOAuthTests(unittest.TestCase):
             {"id": "2", "username": "two"},
         ]}
         accounts_response.raise_for_status = Mock()
-        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, accounts_response]):
+        pages_response = Mock()
+        pages_response.ok = True
+        pages_response.json.return_value = {"data": []}
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, accounts_response]):
             message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
-        self.assertIn("multiple Instagram accounts", message)
+        self.assertIn("no Facebook Pages", message)
         self.assertNotIn("instagram_oauth_token", session)
 
 
