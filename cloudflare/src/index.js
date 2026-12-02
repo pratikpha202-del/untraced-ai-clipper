@@ -82,6 +82,32 @@ export default {
         }
       }
     }
+    // Repair legacy images_ready projects whose narration was sent to Telegram
+    // without persisting the Telegram audio file_id required by the free render runner.
+    const missingVoiceFiles = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_ready' AND json_extract(p.project_json, '$.script.status') = 'approved' AND (json_extract(p.project_json, '$.voice.file_id') IS NULL OR json_extract(p.project_json, '$.voice.file_id') = '') AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of missingVoiceFiles.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_image_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      try {
+        const bucket = Math.floor(Date.now() / 300000);
+        await env.TELEGRAM_WORKFLOW.create({ id: "repair-voice-file-" + row.project_id + "-" + bucket, params: { update } });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("Could not repair missing narration file ID", row.project_id, error);
+        }
+      }
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
