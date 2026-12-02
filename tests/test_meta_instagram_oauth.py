@@ -43,21 +43,22 @@ class MetaInstagramOAuthTests(unittest.TestCase):
         token_response = Mock()
         token_response.json.return_value = {"access_token": "system-user-token"}
         token_response.raise_for_status = Mock()
-        accounts_response = Mock()
-        accounts_response.json.return_value = {"data": [{
+        linked_response = Mock()
+        linked_response.ok = True
+        linked_response.json.return_value = {"instagram_business_account": {
             "id": "17840000000000000", "username": "untraced", "account_type": "BUSINESS"
-        }]}
-        accounts_response.raise_for_status = Mock()
+        }}
         pages_response = Mock()
         pages_response.ok = True
         pages_response.json.return_value = {"data": [{"id": "page-1", "name": "UNTRACED Page", "access_token": "page-token"}]}
-        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, accounts_response]) as get:
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, linked_response]) as get:
             message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
         self.assertIn("@untraced", message)
-        self.assertEqual(session["instagram_oauth_token"]["access_token"], "system-user-token")
+        self.assertEqual(session["instagram_oauth_token"]["access_token"], "page-token")
         self.assertEqual(session["instagram_oauth_token"]["user_id"], "17840000000000000")
         self.assertEqual(get.call_count, 3)
         self.assertTrue(get.call_args_list[1].args[0].endswith("/me/accounts"))
+        self.assertTrue(get.call_args_list[2].args[0].endswith("/page-1"))
         self.assertEqual(session["facebook_oauth_token"]["page_id"], "page-1")
 
     def test_callback_rejects_invalid_state_without_network_call(self):
