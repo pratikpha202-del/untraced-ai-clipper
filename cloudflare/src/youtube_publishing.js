@@ -107,7 +107,7 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
     const grantedScopes = new Set(String(payload.scope || "").split(/\s+/));
     if (!grantedScopes.has(YOUTUBE_UPLOAD_SCOPE) || !grantedScopes.has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant both YouTube upload and private Drive file permissions.");
-    const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE };
+    const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE };
     const ciphertext = await encryptYoutubeToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
       .bind(userId, ciphertext, new Date().toISOString()).run();
@@ -180,18 +180,20 @@ export async function handleRenderAssetUpload(request, env) {
     const boundary = "untraced_" + crypto.randomUUID().replace(/-/g, "");
     const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
     const bytes = await file.arrayBuffer();
-    const body = new Blob([
-      "--" + boundary + "\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n",
-      JSON.stringify(metadata),
-      "\r\n--" + boundary + "\r\nContent-Type: video/mp4\r\n\r\n",
-      bytes,
-      "\r\n--" + boundary + "--"
-    ]);
-    const upload = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType", {
+    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
       method: "POST",
-      headers: { authorization: "Bearer " + accessToken, "content-type": "multipart/related; boundary=" + boundary },
-      body
+      headers: {
+        authorization: "Bearer " + accessToken,
+        "content-type": "application/json; charset=UTF-8",
+        "x-upload-content-type": "video/mp4",
+        "x-upload-content-length": String(bytes.byteLength)
+      },
+      body: JSON.stringify(metadata)
     });
+    if (!init.ok) throw new Error("Private Google Drive upload initialization failed: " + (await init.text()).slice(0, 300));
+    const uploadUrl = init.headers.get("location");
+    if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) throw new Error("Google Drive did not return a valid resumable upload URL.");
+    const upload = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
     const saved = await upload.json();
     if (!upload.ok || !saved.id) throw new Error("Private Google Drive upload failed: " + String(saved.error?.message || upload.status));
     project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
