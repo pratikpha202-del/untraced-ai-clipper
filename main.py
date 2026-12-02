@@ -9,9 +9,10 @@ import streamlit as st
 from config import MIN_CLIP_DURATION, MAX_CLIP_DURATION, OUTPUT_FOLDER
 from services.youtube import get_video_info, download_video
 from services.clipper import create_clip
-from services.studio_project import create_project
+from services.studio_project import create_project, build_script_scene_plan
 from services.gemini_tts import generate_narration
 from services.video_renderer import render_slideshow
+from services.scene_timing import scene_durations_from_whisper
 from services.gemini_script import generate_video_script
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
@@ -602,9 +603,19 @@ if _app_page == "🏠 Studio":
             st.info(f"Active project: {project_folder}")
             manifest_path = os.path.join(project_folder, "project.json")
             guide_path = os.path.join(project_folder, "FLOW_IMPORT_GUIDE.md")
-            with open(manifest_path, "rb") as manifest_file:
-                st.download_button("⬇️ Download 70 scene prompts (JSON)", data=manifest_file.read(),
-                                   file_name="project.json", mime="application/json", key="studio_download_manifest")
+            import json
+            with open(manifest_path, "r", encoding="utf-8") as manifest_file:
+                current_manifest = json.load(manifest_file)
+            current_scenes = current_manifest.get("scenes", [])
+            if current_scenes:
+                with open(manifest_path, "rb") as manifest_file:
+                    st.download_button(
+                        f"⬇️ Download {len(current_scenes)} script-based scene prompts (JSON)",
+                        data=manifest_file.read(), file_name="project.json",
+                        mime="application/json", key="studio_download_manifest"
+                    )
+            else:
+                st.info("Generate or paste your script first. Scene prompts will be created from the script; there is no fixed 70-image requirement.")
             with open(guide_path, "rb") as guide_file:
                 st.download_button("⬇️ Google Flow import guide", data=guide_file.read(),
                                    file_name="FLOW_IMPORT_GUIDE.md", mime="text/markdown", key="studio_download_flow_guide")
@@ -624,7 +635,11 @@ if _app_page == "🏠 Studio":
                         script_file = os.path.join(project_folder, "scripts", "narration.txt")
                         with open(script_file, "w", encoding="utf-8") as output:
                             output.write(generated_script)
-                        st.success(f"Script generated ({len(generated_script.split())} words).")
+                        scene_plan = build_script_scene_plan(project_folder, topic, generated_script)
+                        st.success(
+                            f"Script generated ({len(generated_script.split())} words) "
+                            f"and {len(scene_plan['scenes'])} script-based scene prompts created."
+                        )
                     except Exception as error:
                         st.error(f"Script generation failed: {error}")
 
@@ -637,6 +652,16 @@ if _app_page == "🏠 Studio":
             )
             if script_text.strip():
                 st.caption(f"{len(script_text.split())} words")
+                if st.button("🧩 Build / update scene prompts from this script", key="studio_build_scene_plan"):
+                    try:
+                        with st.spinner("Splitting the script into visual beats and building Flow prompts..."):
+                            scene_plan = build_script_scene_plan(project_folder, topic, script_text)
+                            script_file = os.path.join(project_folder, "scripts", "narration.txt")
+                            with open(script_file, "w", encoding="utf-8") as output:
+                                output.write(script_text)
+                        st.success(f"Created {len(scene_plan['scenes'])} scene prompts from the current script.")
+                    except Exception as error:
+                        st.error(f"Scene prompt generation failed: {error}")
                 if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
                     try:
                         with st.spinner("Preparing YouTube and Instagram publishing pack..."):
@@ -857,7 +882,10 @@ if _app_page == "🏠 Studio":
                     else:
                         output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                         try:
-                            with st.spinner("Rendering long-form video with FFmpeg..."):
+                            with st.spinner("Whisper is aligning scene changes to the spoken words, then FFmpeg is rendering..."):
+                                scene_durations = scene_durations_from_whisper(
+                                    audio_path, script_text, len(image_paths)
+                                )
                                 render_slideshow(
                                     image_paths,
                                     audio_path,
@@ -865,6 +893,7 @@ if _app_page == "🏠 Studio":
                                     aspect="16:9",
                                     background_music_path=music_path,
                                     subtitle_path=srt_path if srt_path and os.path.isfile(srt_path) else None,
+                                    scene_durations=scene_durations,
                                 )
                             st.session_state["studio_video_path"] = output_path
                             if drive_connected(st.session_state) and st.session_state.get("permission_cloud_storage_r2") == "allowed":
