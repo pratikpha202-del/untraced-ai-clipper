@@ -44,17 +44,39 @@ function scriptFor(project) {
   return script;
 }
 
-export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = 70) {
-  const sentences = String(script || "").replace(/\r/g, "").split(/(?<=[.!?।])\s+/).filter(Boolean);
-  if (sentences.length <= 1) return String(script || "");
-  const start = Math.max(0, Math.floor(((startScene - 1) / totalScenes) * sentences.length) - 1);
-  const end = Math.min(sentences.length, Math.ceil((endScene / totalScenes) * sentences.length) + 1);
-  return sentences.slice(start, Math.max(start + 1, end)).join(" ");
+export function estimateSceneCount(script, targetWordsPerScene = 22) {
+  const words = String(script || '').trim().split(/\s+/).filter(Boolean).length;
+  if (!words) throw new Error('Approved narration script is empty.');
+  return Math.max(1, Math.min(80, Math.ceil(words / targetWordsPerScene)));
+}
+
+export function scriptExcerptForScenes(script, startScene, endScene, totalScenes = estimateSceneCount(script)) {
+  const sentences = String(script || '').replace(/\r/g, '').split(/(?<=[.!?।])\s+/).filter(Boolean);
+  if (sentences.length <= 1) return String(script || '');
+  const start = Math.max(0, Math.floor(((startScene - 1) / totalScenes) * sentences.length));
+  const end = Math.min(sentences.length, Math.max(start + 1, Math.ceil((endScene / totalScenes) * sentences.length)));
+  return sentences.slice(start, end).join(' ');
+}
+
+export function allocateSceneTimings(scenes, audioDurationSeconds) {
+  if (!Array.isArray(scenes) || !scenes.length) throw new Error('At least one scene is required for timing.');
+  const duration = Number(audioDurationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) throw new Error('Audio duration must be a positive number.');
+  const weights = scenes.map((scene) => Math.max(1, String(scene.narration_beat || scene.narration_text || scene.image_prompt || '').trim().split(/\s+/).filter(Boolean).length));
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  let cursor = 0;
+  return scenes.map((scene, index) => {
+    const start_seconds = cursor;
+    const end_seconds = index === scenes.length - 1 ? duration : cursor + duration * weights[index] / totalWeight;
+    cursor = end_seconds;
+    return { ...scene, start_seconds: Number(start_seconds.toFixed(3)), end_seconds: Number(end_seconds.toFixed(3)), duration_seconds: Number((end_seconds - start_seconds).toFixed(3)) };
+  });
 }
 
 export async function generateProductionPack(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   const topic = project.topic;
+  const targetSceneCount = estimateSceneCount(script);
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
     .filter((scene) => Number.isInteger(Number(scene.scene)) && scene.image_prompt)
@@ -93,17 +115,17 @@ Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"
 
   const batchSize = 2;
   let next = 1;
-  while (next <= 70) {
+  while (next <= targetSceneCount) {
     if (scenesByNumber.has(next)) { next += 1; continue; }
     const batchStart = next;
-    let batchEnd = Math.min(70, batchStart + batchSize - 1);
+    let batchEnd = Math.min(targetSceneCount, batchStart + batchSize - 1);
     while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
     let parsed = null;
     let lastBatchError = null;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
       const result = await generateWithFallback(env,
-        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a 70-scene 2D animated story.
+        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
 ${scriptExcerptForScenes(script, batchStart, batchEnd)}
