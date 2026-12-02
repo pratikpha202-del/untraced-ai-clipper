@@ -52,12 +52,14 @@ class GoogleDriveOAuthTests(unittest.TestCase):
     def test_disconnect_clears_session_credentials_and_folder_cache(self):
         session = {
             "google_drive_token": {"access_token": "secret"},
-            "google_drive_folder_id": "folder-id",
+            "google_drive_folder_id": "legacy-folder-id",
+            "google_drive_private_folder_id": "private-folder-id",
             "google_drive_oauth_url": "https://example.test/",
         }
         disconnect(session)
         self.assertNotIn("google_drive_token", session)
         self.assertNotIn("google_drive_folder_id", session)
+        self.assertNotIn("google_drive_private_folder_id", session)
         self.assertNotIn("google_drive_oauth_url", session)
 
 
