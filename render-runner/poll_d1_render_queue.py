@@ -139,7 +139,7 @@ def main() -> None:
         },
         "chat_id": chat_id,
         "callback_ref": callback_ref,
-        "aspect": "9:16" if project.get("aspect_ratio") == "9:16" else "16:9",
+        "aspects": ["9:16", "16:9", "4:5"],
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
     try:
@@ -147,8 +147,8 @@ def main() -> None:
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
         delivery = github_actions_render.main()
-        if not isinstance(delivery, dict) or not delivery.get("telegram_video_file_id"):
-            raise RuntimeError("Render runner did not return the Telegram MP4 file reference.")
+        if not isinstance(delivery, dict) or not delivery.get("telegram_videos") or len(delivery["telegram_videos"]) != 3:
+            raise RuntimeError("Render runner did not deliver all three Telegram video previews.")
         project["render"] = {
             "status": "delivered_for_approval",
             "runner": "GitHub Actions scheduled D1 queue",
