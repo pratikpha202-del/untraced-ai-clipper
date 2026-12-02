@@ -24,6 +24,10 @@ jobs:
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v4
+      - name: Set up supported Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
