@@ -468,7 +468,12 @@ export async function dispatchApprovedRender(env, update) {
   project.render = {
     status: "queued",
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
-    queued_at: new Date().toISOString()
+    queued_at: new Date().toISOString(),
+    variants: {
+      "9:16": { status: "pending" },
+      "16:9": { status: "pending" },
+      "4:5": { status: "pending" }
+    }
   };
   await saveProject(env, project);
   await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
