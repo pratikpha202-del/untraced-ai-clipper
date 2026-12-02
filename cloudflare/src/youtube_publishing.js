@@ -23,14 +23,14 @@ function encryptionKey(env) {
   if (raw.length !== 32) throw new Error("YouTube publishing token encryption key must be base64-encoded 32 bytes.");
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
-async function encryptToken(env, token) {
+export async function encryptYoutubeToken(env, token) {
   const key = await encryptionKey(env);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const plaintext = new TextEncoder().encode(JSON.stringify(token));
   const ciphertext = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await key, plaintext);
   return base64(new Uint8Array([...iv, ...new Uint8Array(ciphertext)]));
 }
-async function decryptToken(env, ciphertext) {
+export async function decryptYoutubeToken(env, ciphertext) {
   const key = await encryptionKey(env);
   const packed = unbase64(ciphertext);
   if (packed.length <= 12) throw new Error("Stored YouTube publishing credential is invalid.");
@@ -104,7 +104,7 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
     if (!String(payload.scope || "").split(/\s+/).includes(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Google did not grant YouTube upload permission.");
     const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE };
-    const ciphertext = await encryptToken(env, token);
+    const ciphertext = await encryptYoutubeToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
       .bind(userId, ciphertext, new Date().toISOString()).run();
     await notifyTelegram(env, userId, "YouTube publishing connected securely. Your refresh token is encrypted before storage. Review/approve your videos and metadata, then use APPROVE PUBLISH when that button appears.");
@@ -118,7 +118,7 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
 async function getAccessToken(env, userId) {
   const row = await env.DB.prepare("SELECT ciphertext FROM youtube_publish_tokens WHERE user_id = ?").bind(String(userId)).first();
   if (!row?.ciphertext) throw new Error("Connect YouTube first with /connectyoutube.");
-  const token = await decryptToken(env, row.ciphertext);
+  const token = await decryptYoutubeToken(env, row.ciphertext);
   if (token.access_token && Number(token.expires_at) > Date.now() + 60000) return token.access_token;
   const config = oauthConfig(env);
   const response = await fetch(GOOGLE_TOKEN, {
@@ -129,7 +129,7 @@ async function getAccessToken(env, userId) {
   if (!response.ok || !payload.access_token) throw new Error(payload.error_description || payload.error || "YouTube token refresh failed. Reconnect with /connectyoutube.");
   token.access_token = payload.access_token;
   token.expires_at = Date.now() + Number(payload.expires_in || 3600) * 1000;
-  const ciphertext = await encryptToken(env, token);
+  const ciphertext = await encryptYoutubeToken(env, token);
   await env.DB.prepare("UPDATE youtube_publish_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?")
     .bind(ciphertext, new Date().toISOString(), String(userId)).run();
   return token.access_token;
