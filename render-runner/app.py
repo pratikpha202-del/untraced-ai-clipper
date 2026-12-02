@@ -53,18 +53,21 @@ def _telegram_file(token: str, file_id: str, destination: Path) -> Path:
     return destination
 
 
-def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str) -> dict:
+def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str, aspect: str = "16:9") -> dict:
     url = f"{TELEGRAM_API}/bot{token}/sendVideo"
+    variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
+    if not variant_code:
+        raise ValueError(f"Unsupported preview aspect: {aspect}")
     keyboard = {"inline_keyboard": [[
-        {"text": "Approve final video", "callback_data": f"video_approve:{ref}"},
-        {"text": "Reject / Re-render", "callback_data": f"video_reject:{ref}"},
+        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}"},
+        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}"},
     ]]}
     with video.open("rb") as stream:
         response = requests.post(
             url,
             data={
                 "chat_id": str(chat_id),
-                "caption": f"UNTRACED FINAL VIDEO\n{project.get('topic', 'Your project')}\nReview the video, then approve or reject.",
+                "caption": f"UNTRACED VIDEO PREVIEW | {aspect}\n{project.get('topic', 'Your project')}\nApprove this format or reject it.",
                 "supports_streaming": "true",
                 "reply_markup": __import__("json").dumps(keyboard),
             },
