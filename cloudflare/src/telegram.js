@@ -1045,6 +1045,44 @@ async function handleCallback(env, callback) {
   }
   await answerCallback(env, callbackId, "Unknown action.");
 }
+export async function markProductionFailure(env, update, stage, error) {
+  const callback = update?.callback_query;
+  const ref = String(callback?.data || "").split(":")[1] || "";
+  const chatId = Number(callback?.message?.chat?.id || callback?.from?.id || update?.message?.chat?.id || 0);
+  if (!ref) return { saved: false, chatId };
+  const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+  if (!row?.project_id) return { saved: false, chatId };
+  const project = await getProject(env, row.project_id);
+  if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return { saved: false, chatId };
+  const failure = {
+    stage: String(stage || "production").slice(0, 80),
+    message: String(error?.message || error || "Unknown error").slice(0, 1000),
+    code: String(error?.code || error?.httpStatus || error?.name || "production_error").slice(0, 120),
+    failed_at: new Date().toISOString(),
+    project_status_at_failure: project.status
+  };
+  project.production = { ...(project.production || {}), status: "failed", last_error: failure };
+  project.last_production_error = failure;
+  await saveProject(env, project);
+  return { saved: true, chatId, projectId: project.project_id, failure };
+}
+
+export async function clearProductionFailure(env, update) {
+  const callback = update?.callback_query;
+  const ref = String(callback?.data || "").split(":")[1] || "";
+  if (!ref) return { cleared: false };
+  const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+  if (!row?.project_id) return { cleared: false };
+  const project = await getProject(env, row.project_id);
+  if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return { cleared: false };
+  if (project.production?.last_error || project.last_production_error) {
+    project.production = { ...(project.production || {}), status: "running", last_error: null };
+    project.last_production_error = null;
+    await saveProject(env, project);
+  }
+  return { cleared: true };
+}
+
 export async function processTelegramUpdate(env, update) {
   if (update?.callback_query) await handleCallback(env, update.callback_query);
   else if (update?.message) await handleMessage(env, update);
