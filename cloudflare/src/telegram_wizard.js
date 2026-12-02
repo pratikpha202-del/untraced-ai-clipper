@@ -8,7 +8,18 @@ async function call(env, method, payload) {
   return data.result;
 }
 async function send(env, chatId, text, reply_markup) {
-  await call(env, "sendMessage", { chat_id: chatId, text, ...(reply_markup ? { reply_markup } : {}) });
+  return call(env, "sendMessage", { chat_id: chatId, text, ...(reply_markup ? { reply_markup } : {}) });
+}
+async function render(env, chatId, state, text, reply_markup) {
+  if (state.message_id) {
+    return call(env, "editMessageText", {
+      chat_id: chatId, message_id: state.message_id, text,
+      reply_markup: reply_markup || { inline_keyboard: [] }
+    });
+  }
+  const message = await send(env, chatId, text, reply_markup);
+  state.message_id = message?.message_id || null;
+  return message;
 }
 async function stateGet(env, userId) {
   const row = await env.DB.prepare("SELECT state_json FROM telegram_wizard_states WHERE user_id = ?").bind(String(userId)).first();
@@ -21,36 +32,80 @@ async function stateSet(env, userId, state) {
 async function stateClear(env, userId) {
   await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(String(userId)).run();
 }
-function keyboard(s) {
-  const mark = (k, v) => s[k] === v ? "✓ " : "";
-  return { inline_keyboard: [
-    [{text:mark("language","Marathi")+"मराठी",callback_data:"wiz:language:Marathi"},{text:mark("language","Hindi")+"हिन्दी",callback_data:"wiz:language:Hindi"},{text:mark("language","English")+"English",callback_data:"wiz:language:English"}],
-    [{text:mark("duration","2-3")+"2-3 min",callback_data:"wiz:duration:2-3"},{text:mark("duration","5-7")+"5-7 min",callback_data:"wiz:duration:5-7"},{text:mark("duration","7-15")+"7-15 min",callback_data:"wiz:duration:7-15"}],
-    [{text:mark("shorts_count",1)+"1",callback_data:"wiz:shorts_count:1"},{text:mark("shorts_count",3)+"3",callback_data:"wiz:shorts_count:3"},{text:mark("shorts_count",5)+"5",callback_data:"wiz:shorts_count:5"}],
-    [{text:mark("publish_mode","all_platforms")+"Publish on ALL platforms ✓",callback_data:"wiz:publish_mode:all_platforms"}],
-    [{text:"Confirm & Generate",callback_data:"wiz:confirm:yes"}],
-    [{text:"Change topic",callback_data:"wiz:back:topic"},{text:"Cancel",callback_data:"wiz:cancel:yes"}]
-  ]};
+function selected(label, current, value) {
+  return (current === value ? "✓ " : "") + label;
 }
-async function options(env, chatId, s) {
-  const summary = "UNTRACED CONTENT SETUP\nTopic: " + s.topic +
-    "\nLanguage: " + s.language + "\nYouTube long video: " + s.duration + " min" +
-    "\nShared vertical clips: " + s.shorts_count + " for YouTube Shorts + Instagram Reels + Facebook Reels" +
-    "\nPublishing plan: ALL platforms (YouTube, Instagram, Facebook)" +
-    "\n\nTap buttons to change. No separate Facebook teaser count. UNTRACED branding and platform-specific CTA rules are included.";
-  await send(env, chatId, summary, keyboard(s));
+function stageView(s) {
+  if (s.step === "language") {
+    return {
+      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\n\n1/3 — Choose video language:",
+      keyboard: { inline_keyboard: [[
+        { text: selected("मराठी", s.language, "Marathi"), callback_data: "wiz:language:Marathi" },
+        { text: selected("हिन्दी", s.language, "Hindi"), callback_data: "wiz:language:Hindi" },
+        { text: selected("English", s.language, "English"), callback_data: "wiz:language:English" }
+      ]] }
+    };
+  }
+  if (s.step === "duration") {
+    return {
+      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\nLanguage: " + s.language + "\n\n2/3 — Choose video duration:",
+      keyboard: { inline_keyboard: [[
+        { text: selected("2–3 min", s.duration, "2-3"), callback_data: "wiz:duration:2-3" },
+        { text: selected("5–7 min", s.duration, "5-7"), callback_data: "wiz:duration:5-7" },
+        { text: selected("7–15 min", s.duration, "7-15"), callback_data: "wiz:duration:7-15" }
+      ]] }
+    };
+  }
+  if (s.step === "reels") {
+    return {
+      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\n\n3/3 — How many shared Reels/Shorts do you want?",
+      keyboard: { inline_keyboard: [[
+        { text: selected("1 Reel", s.shorts_count, 1), callback_data: "wiz:shorts_count:1" },
+        { text: selected("3 Reels", s.shorts_count, 3), callback_data: "wiz:shorts_count:3" },
+        { text: selected("5 Reels", s.shorts_count, 5), callback_data: "wiz:shorts_count:5" }
+      ]] }
+    };
+  }
+  if (s.step === "confirm") {
+    return {
+      text: "UNTRACED CONTENT SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nVideo duration: " + s.duration + " min\nShared Reels/Shorts: " + s.shorts_count + "\nPlatforms planned: YouTube, Instagram, Facebook\n\nConfirm to generate. Publishing approval will be requested separately after the finished video is ready.",
+      keyboard: { inline_keyboard: [
+        [{ text: "Confirm & Generate", callback_data: "wiz:confirm:yes" }],
+        [{ text: "Change Topic", callback_data: "wiz:back:topic" }]
+      ] }
+    };
+  }
+  return { text: "Send your story/video topic to begin.", keyboard: null };
+}
+async function showStage(env, chatId, userId, state) {
+  const view = stageView(state);
+  await stateSet(env, userId, state);
+  await render(env, chatId, state, view.text, view.keyboard);
+  await stateSet(env, userId, state);
 }
 export async function beginWizard(env, chatId, userId) {
-  await stateSet(env, userId, { step: "topic" });
-  await send(env, chatId, "Welcome to UNTRACED Creator Bot!\n\nSend your story/video topic. Example: The room that wasn't there\n\nThen choose language, long-video duration (2-3 / 5-7 / 7-15 min), shared vertical clip count, and ALL-platform publishing with buttons.\nSend /cancel to stop.");
+  const state = { step: "topic", chat_id: Number(chatId), message_id: null };
+  const message = await send(env, chatId,
+    "Welcome to UNTRACED Creator Bot!\n\nSend your story/video topic.\nExample: The room that wasn't there\n\nI'll ask one question at a time.");
+  state.message_id = message?.message_id || null;
+  await stateSet(env, userId, state);
 }
 export async function cancelWizard(env, chatId, userId) {
+  const state = await stateGet(env, userId);
   await stateClear(env, userId);
-  await send(env, chatId, "Setup cancelled. Send /start whenever you want to begin.");
+  if (state?.message_id) await render(env, chatId, state, "Setup cancelled. Send /start whenever you want to begin.");
+  else await send(env, chatId, "Setup cancelled. Send /start whenever you want to begin.");
 }
 export async function backWizard(env, chatId, userId) {
-  await stateSet(env, userId, { step: "topic" });
-  await send(env, chatId, "Send your topic again.");
+  const state = await stateGet(env, userId) || { chat_id: Number(chatId), message_id: null };
+  state.step = "topic";
+  delete state.topic;
+  delete state.language;
+  delete state.duration;
+  delete state.shorts_count;
+  const message = await render(env, chatId, state, "Send your story/video topic. I'll keep the setup in this same message.");
+  if (!state.message_id && message?.message_id) state.message_id = message.message_id;
+  await stateSet(env, userId, state);
 }
 export async function handleWizardText(env, chatId, userId, text) {
   const s = await stateGet(env, userId);
@@ -63,22 +118,22 @@ export async function handleWizardText(env, chatId, userId, text) {
       await send(env, chatId, "Please send a topic with at least 3 characters, or send /start.");
       return true;
     }
-    const first = { step:"options", topic:text.slice(0,300), language:"Marathi", duration:"5-7", shorts_count:3, publish_mode:"all_platforms" };
-    await stateSet(env, userId, first);
-    await options(env, chatId, first);
+    const state = { step: "language", topic: text.slice(0, 300), chat_id: Number(chatId), message_id: null };
+    await showStage(env, chatId, userId, state);
     return true;
   }
   if (s.step === "topic") {
     if (text.length < 3 || /^\d+$/.test(text)) {
-      await send(env, chatId, "Please send a topic with at least 3 characters.");
+      await render(env, chatId, s, "Please send a topic with at least 3 characters.");
+      await stateSet(env, userId, s);
       return true;
     }
-    const next = { step:"options", topic:text.slice(0,300), language:"Marathi", duration:"5-7", shorts_count:3, publish_mode:"all_platforms" };
-    await stateSet(env, userId, next);
-    await options(env, chatId, next);
+    s.topic = text.slice(0, 300);
+    s.step = "language";
+    await showStage(env, chatId, userId, s);
     return true;
   }
-  await send(env, chatId, "Please tap the option buttons. Send /back to change topic or /cancel to stop.");
+  await send(env, chatId, "Please use the buttons in the current setup step. Send /back to change topic or /cancel to stop.");
   return true;
 }
 export async function handleWizardCallback(env, callback, generate) {
@@ -88,36 +143,55 @@ export async function handleWizardCallback(env, callback, generate) {
   const userId = String(callback.from.id);
   const [, action, value] = data.split(":");
   const s = await stateGet(env, userId);
+  if (!s) {
+    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Setup expired. Send /start." });
+    return true;
+  }
   if (action === "cancel") {
     await stateClear(env, userId);
-    await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Cancelled" });
-    await send(env, chatId, "Setup cancelled. Send /start to begin again.");
+    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Cancelled" });
+    await render(env, chatId, s, "Setup cancelled. Send /start to begin.");
     return true;
   }
-  if (action === "back") {
-    await stateSet(env, userId, { step:"topic" });
-    await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Send a new topic" });
-    await send(env, chatId, "Send your topic again.");
+  if (action === "back" && value === "topic") {
+    s.step = "topic";
+    delete s.topic; delete s.language; delete s.duration; delete s.shorts_count;
+    await stateSet(env, userId, s);
+    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Change topic" });
+    await render(env, chatId, s, "Send your story/video topic.");
     return true;
   }
-  if (!s || s.step !== "options") {
-    await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Setup expired. Send /start." });
-    return true;
-  }
+  const expectedStep = { language: "language", duration: "duration", shorts_count: "reels" };
   if (action === "confirm") {
-    await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Generating script..." });
+    if (s.step !== "confirm" || value !== "yes") {
+      await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Complete each step first." });
+      return true;
+    }
+    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Generating..." });
+    await render(env, chatId, s, "UNTRACED is generating your video script now.\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\nReels/Shorts: " + s.shorts_count);
     await stateClear(env, userId);
-    await generate(chatId, userId, "/story " + s.topic + " | " + s.language + " | " + s.duration, s);
+    await generate(chatId, userId, "/story " + s.topic + " | " + s.language + " | " + s.duration, {
+      shorts_count: s.shorts_count,
+      duration: s.duration,
+      language: s.language,
+      publish_mode: "all_platforms"
+    });
     return true;
   }
-  const allowed = { language:["Marathi","Hindi","English"], duration:["2-3","5-7","7-15"], shorts_count:["1","3","5"], publish_mode:["all_platforms"] };
-  if (!allowed[action] || !allowed[action].includes(value)) {
-    await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Invalid option" });
+  const allowed = {
+    language: { step: "language", values: ["Marathi", "Hindi", "English"], next: "duration" },
+    duration: { step: "duration", values: ["2-3", "5-7", "7-15"], next: "reels" },
+    shorts_count: { step: "reels", values: ["1", "3", "5"], next: "confirm" }
+  };
+  const rule = allowed[action];
+  if (!rule || s.step !== rule.step || !rule.values.includes(value)) {
+    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "This step is already complete. Continue with the current step." });
     return true;
   }
   s[action] = action === "shorts_count" ? Number(value) : value;
+  s.step = rule.next;
   await stateSet(env, userId, s);
-  await call(env, "answerCallbackQuery", { callback_query_id:callback.id, text:"Saved" });
-  await options(env, chatId, s);
+  await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Saved" });
+  await showStage(env, chatId, userId, s);
   return true;
 }
