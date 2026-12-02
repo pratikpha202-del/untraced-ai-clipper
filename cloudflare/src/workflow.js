@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { processTelegramUpdate, sendTelegramText, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -34,7 +34,11 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       if (chatId) {
         try {
           await step.do("notify-telegram-error", async () => {
-            await sendTelegramText(this.env, chatId, `UNTRACED could not complete the request: ${String(error?.message || error).slice(0, 500)}`);
+            if (update.callback_query) {
+              await updateTelegramProductionProgress(this.env, update, "❌ Production stopped: " + String(error?.message || error).slice(0, 450));
+            } else {
+              await sendTelegramText(this.env, chatId, "UNTRACED could not complete the request: " + String(error?.message || error).slice(0, 500));
+            }
             return { notified: true };
           });
         } catch (notifyError) { console.error("Could not notify Telegram user", notifyError); }
