@@ -32,7 +32,7 @@ async function updateProductionProgress(env, update, text) {
   const msg = update?.callback_query?.message;
   const chatId = Number(msg?.chat?.id || update?.callback_query?.from?.id || 0);
   const messageId = Number(msg?.message_id || 0);
-  const body = "UNTRACED PRODUCTION\\n" + String(text).slice(0, 3500);
+  const body = "UNTRACED PRODUCTION\n" + String(text).slice(0, 3500);
   if (messageId) {
     try { await telegram(env, "editMessageText", { chat_id: chatId, message_id: messageId, text: body, reply_markup: { inline_keyboard: [] } }); return; }
     catch (error) { console.warn("Production status edit failed", error); }
