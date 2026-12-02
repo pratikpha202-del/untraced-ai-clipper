@@ -288,8 +288,8 @@ export async function generateApprovedVoiceStage(env, update) {
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
-  await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
-  project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+  const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
+  project.voice = { status: "ready", filename: result.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
   project.status = "voice_ready"; await saveProject(env, project);
   await updateProductionProgress(env, update, "✅ Narration audio ready.\n🧩 Preparing scene timing and Google Flow handoff…");
   return { status: project.status, voice: project.voice.status };
