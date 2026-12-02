@@ -7,6 +7,9 @@ async function call(env, method, payload) {
   if (!r.ok || !data.ok) throw new Error(data.description || "Telegram API error");
   return data.result;
 }
+async function answerCallback(env, callback, text) {
+  if (callback?.id) await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text });
+}
 function toPlainText(value) {
   const lines = String(value ?? "").replace(/\r/g, "").split("\n");
   const output = [];
@@ -166,12 +169,12 @@ export async function handleWizardCallback(env, callback, generate) {
   const [, action, value] = data.split(":");
   const s = await stateGet(env, userId);
   if (!s) {
-    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Setup expired. Send /start." });
+    await answerCallback(env, callback, "Setup expired. Send /start.");
     return true;
   }
   if (action === "cancel") {
     await stateClear(env, userId);
-    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Cancelled" });
+    await answerCallback(env, callback, "Cancelled");
     await render(env, chatId, s, "Setup cancelled. Send /start to begin.");
     return true;
   }
@@ -179,17 +182,17 @@ export async function handleWizardCallback(env, callback, generate) {
     s.step = "topic";
     delete s.topic; delete s.language; delete s.duration; delete s.shorts_count;
     await stateSet(env, userId, s);
-    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Change topic" });
+    await answerCallback(env, callback, "Change topic");
     await render(env, chatId, s, "Send your story/video topic.");
     return true;
   }
   const expectedStep = { language: "language", duration: "duration", shorts_count: "reels" };
   if (action === "confirm") {
     if (s.step !== "confirm" || value !== "yes") {
-      await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Complete each step first." });
+      await answerCallback(env, callback, "Complete each step first.");
       return true;
     }
-    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Generating..." });
+    await answerCallback(env, callback, "Generating...");
     await render(env, chatId, s, "UNTRACED is generating your video script now.\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\nReels/Shorts: " + s.shorts_count);
     await stateClear(env, userId);
     await generate(chatId, userId, "/story " + s.topic + " | " + s.language + " | " + s.duration, {
@@ -207,13 +210,13 @@ export async function handleWizardCallback(env, callback, generate) {
   };
   const rule = allowed[action];
   if (!rule || s.step !== rule.step || !rule.values.includes(value)) {
-    await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "This step is already complete. Continue with the current step." });
+    await answerCallback(env, callback, "This step is already complete. Continue with the current step.");
     return true;
   }
   s[action] = action === "shorts_count" ? Number(value) : value;
   s.step = rule.next;
   await stateSet(env, userId, s);
-  await call(env, "answerCallbackQuery", { callback_query_id: callback.id, text: "Saved" });
+  await answerCallback(env, callback, "Saved");
   await showStage(env, chatId, userId, s);
   return true;
 }
