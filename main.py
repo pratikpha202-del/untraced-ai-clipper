@@ -1329,21 +1329,72 @@ if _app_page == "⚙️ Settings":
                 from services.oauth_token_store import delete_oauth_token
                 delete_oauth_token("instagram")
                 st.rerun()
+
+        _ig_options = st.session_state.get("instagram_account_options") or []
+        if _ig_options:
+            st.markdown("#### Search and select an Instagram account")
+            _ig_search = st.text_input(
+                "Search Instagram username or Facebook Page",
+                placeholder="Type username or Page name",
+                key="meta_instagram_account_search",
+            ).strip().lower()
+            _ig_matches = [
+                item for item in _ig_options
+                if _ig_search in item.get("username", "").lower()
+                or _ig_search in item.get("page_name", "").lower()
+            ]
+            if _ig_matches:
+                _ig_labels = {
+                    f"@{item['username']} · {item.get('page_name') or 'Linked Page'} · {item['user_id']}": item
+                    for item in _ig_matches
+                }
+                _ig_choice = st.selectbox(
+                    "Instagram accounts found by Meta",
+                    list(_ig_labels),
+                    key="meta_instagram_account_choice",
+                )
+                if st.button("➕ Add selected Instagram account", key="meta_instagram_account_save", type="primary"):
+                    _selected_ig = _ig_labels[_ig_choice]
+                    from services.oauth_token_store import save_oauth_token
+                    _persisted_ig = save_oauth_token("instagram", _selected_ig)
+                    st.session_state["instagram_oauth_token"] = _selected_ig
+                    st.session_state.pop("instagram_account_options", None)
+                    st.success(
+                        f"Instagram @{_selected_ig['username']} connected."
+                        if _persisted_ig else
+                        f"Instagram @{_selected_ig['username']} connected for this session."
+                    )
+                    st.rerun()
+            else:
+                st.info("No matching account in the Meta accounts returned. Try another search or refresh Meta access.")
+
         if not (_fb_connection.get("page_id") and _ig_connection.get("user_id")):
-            st.write("Connect once with Meta to authorize your Facebook Page and Instagram Professional account. Facebook Page publishing requires a Page with content-publishing permissions.")
-            if not meta_instagram_oauth_configured(_meta_instagram_config):
-                st.warning("Meta OAuth setup is not complete. Add the private app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
+            st.write("Connect with Meta to find Instagram Professional accounts linked to your Facebook Pages.")
+        if not meta_instagram_oauth_configured(_meta_instagram_config):
+            st.warning("Meta OAuth setup is not complete. Add the private app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
+        _meta_action_cols = st.columns(2)
+        with _meta_action_cols[0]:
             if st.button(
-                "🔐 Connect Facebook + Instagram with Meta",
-                key="meta_instagram_connect",
-                type="primary",
+                "🔄 Refresh Accounts",
+                key="meta_instagram_refresh_accounts",
                 disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
+                use_container_width=True,
             ):
                 st.session_state["meta_instagram_oauth_url"] = meta_instagram_authorization_url(
                     _meta_instagram_config, st.session_state
                 )
-            if st.session_state.get("meta_instagram_oauth_url"):
-                st.link_button("Continue with Meta permissions", st.session_state["meta_instagram_oauth_url"], use_container_width=True)
+        with _meta_action_cols[1]:
+            if st.button(
+                "➕ Add Instagram Account",
+                key="meta_instagram_add_account",
+                disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
+                use_container_width=True,
+            ):
+                st.session_state["meta_instagram_oauth_url"] = meta_instagram_authorization_url(
+                    _meta_instagram_config, st.session_state
+                )
+        if st.session_state.get("meta_instagram_oauth_url"):
+            st.link_button("Continue with Meta permissions", st.session_state["meta_instagram_oauth_url"], use_container_width=True)
         from services.oauth_token_store import persistence_ready
         if persistence_ready():
             st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
