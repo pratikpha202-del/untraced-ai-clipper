@@ -21,7 +21,8 @@ const config = {
   compatibility_date: "2026-12-01",
   observability: { enabled: true },
   d1_databases: [{ binding: "DB", database_name: "untraced-telegram-projects", database_id: database.uuid, migrations_dir: "migrations" }],
-  workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }]
+  workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }],
+  triggers: { crons: ["*/2 * * * *"] }
 };
 await writeFile(new URL("../wrangler.jsonc", import.meta.url), JSON.stringify(config, null, 2) + "\n");
 console.log("Prepared Wrangler config with D1 database:", database.uuid);

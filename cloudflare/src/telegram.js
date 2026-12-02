@@ -221,6 +221,77 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     await keyboard(env, project.project_id)
   );
 }
+
+async function approvedProjectContext(env, update) {
+  const callback = update?.callback_query;
+  const [action, ref] = String(callback?.data || "").split(":", 2);
+  if (action !== "approve" || !ref) return null;
+  const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+  if (!row?.project_id) return null;
+  const project = await getProject(env, row.project_id);
+  if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
+  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) return null;
+  return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
+}
+
+export async function generateApprovedProductionStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project, chatId } = context;
+  if (["production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) {
+    return { skipped: true, scenes: project.production?.scenes?.length || 0 };
+  }
+  project.status = "production_pack_generating";
+  project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
+  await saveProject(env, project);
+  await sendText(env, chatId, "SCRIPT APPROVED — AUTOMATIC PRODUCTION STARTED\\nCreating the character bible and all 70 scene prompts. You do not need to send /produce.");
+  const updated = await generateProductionPack(env, project);
+  await saveProject(env, updated);
+  await sendText(env, chatId, "70/70 SCENE PROMPTS READY\\nCharacter bible and scene prompts are complete. Starting narration voice automatically — no /voice command needed.");
+  return { scenes: updated.production.scenes.length, status: updated.status };
+}
+
+export async function generateApprovedVoiceStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project, chatId } = context;
+  if (["voice_ready", "flow_assets_pending"].includes(project.status) && project.voice?.status === "ready") {
+    return { skipped: true, status: project.status };
+  }
+  if (!["production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) {
+    throw new Error("Voice stage cannot start before all 70 scene prompts are ready. Current status: " + project.status);
+  }
+  project.status = "voice_generating";
+  await saveProject(env, project);
+  const result = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, message));
+  await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
+  project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+  project.status = "voice_ready";
+  await saveProject(env, project);
+  await sendText(env, chatId, "VOICE GENERATION COMPLETE. Preparing the Google Flow scene manifest automatically.");
+  return { status: project.status, voice: project.voice.status };
+}
+
+export async function deliverApprovedFlowManifest(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project, chatId } = context;
+  if (!["voice_ready", "flow_assets_pending"].includes(project.status)) {
+    throw new Error("Google Flow handoff requires completed narration. Current status: " + project.status);
+  }
+  if (project.flow?.status === "manifest_sent") return { skipped: true, status: project.flow.status };
+  const manifest = buildFlowManifest(project);
+  const filename = "UNTRACED_" + project.project_id + "_FLOW.json";
+  await sendJsonDocument(env, chatId, manifest, filename,
+    "Google Flow manifest ready: " + manifest.scenes.length + " scenes with locked character references.");
+  project.flow = { status: "manifest_sent", manifest_filename: filename, scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
+  project.status = "flow_assets_pending";
+  await saveProject(env, project);
+  await sendText(env, chatId,
+    "AUTOMATIC CLOUD STAGES COMPLETE\\nScript → 70 scene prompts → narration voice → Flow manifest: DONE.\\n\\nFINAL IMAGE GENERATION STILL NEEDS YOUR DESKTOP CHROME SESSION. The attached manifest is ready for the existing UNTRACED Flow connector; this cannot run on the Cloudflare Worker or iPhone because Google Flow requires your signed-in desktop Chrome.");
+  return { status: project.status, scenes: manifest.scenes.length };
+}
+
 async function handleMessage(env, update) {
   const message = update.message;
   const chat = message?.chat || {};
@@ -252,7 +323,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status\n/produce - character bible + 70 scene prompts after approval\n/voice - narration audio\n/prompts - saved prompts\n/flowpack - Flow JSON\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -267,12 +338,12 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Project not found or it does not belong to your Telegram account. Nothing was changed.");
       return;
     }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) {
       await sendText(env, chatId, "This project does not have an approved script, so it cannot be selected for production. Current status: " + project.status);
       return;
     }
     await setLatestProject(env, userId, requestedId);
-    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nNext: send /status to verify, then /produce to continue.");
+    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nIf script approval is already complete, automatic production will resume in the background.");
     return;
   }
   if (command === "/produce") {
@@ -367,7 +438,7 @@ async function handleMessage(env, update) {
     if (!projectId) { await sendText(env, chatId, "No project found yet. Send a topic to begin."); return; }
     const project = await getProject(env, projectId);
     if (!project) { await sendText(env, chatId, "The saved project could not be found."); return; }
-    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/70\nVoice: ${project.voice?.status || "not generated"}`);
+    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/70\nVoice: ${project.voice?.status || "not generated"}\nFlow: ${project.flow?.status || "not started"}`);
     return;
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
@@ -438,7 +509,7 @@ async function handleCallback(env, callback) {
     project.script = { ...project.script, status };
     project.status = `script_${status}`;
     await saveProject(env, project);
-    const reply = action === "approve" ? "Script approved. It is saved and ready for the next production stage." : "Script rejected. Send /story with updated instructions for a new version.";
+    const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
     await answerCallback(env, callbackId, reply);
     await sendText(env, chatId, `${reply}\nProject: ${projectId}`);
     return;

@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { processTelegramUpdate, sendTelegramText } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -11,9 +11,23 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
         timeout: "15 minutes"
       }, async () => {
-        await processTelegramUpdate(this.env, update);
+        if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
+      if (String(update.callback_query?.data || "").startsWith("approve:")) {
+        await step.do("approved-production-scenes", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => generateApprovedProductionStage(this.env, update));
+        await step.do("approved-production-voice", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => generateApprovedVoiceStage(this.env, update));
+        await step.do("approved-production-flow-manifest", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "10 minutes"
+        }, async () => deliverApprovedFlowManifest(this.env, update));
+      }
       return { processed: true };
     } catch (error) {
       console.error("Telegram workflow failed", error);
