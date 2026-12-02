@@ -601,7 +601,15 @@ async function handleMessage(env, update) {
     }
   }
 
-  if (command === "/metadata") {\n    const projectId = await getLatestProject(env, userId);\n    const project = projectId ? await getProject(env, projectId) : null;\n    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }\n    await startPublishingMetadataReview(env, chatId, project);\n    return;\n  }\n  if (await handleMetadataEditText(env, chatId, userId, text)) return;\n  if (command === "/start") { await beginWizard(env, chatId, userId); return; }
+  if (command === "/metadata") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }
+    await startPublishingMetadataReview(env, chatId, project);
+    return;
+  }
+  if (await handleMetadataEditText(env, chatId, userId, text)) return;
+  if (command === "/start") { await beginWizard(env, chatId, userId); return; }
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
