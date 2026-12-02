@@ -1218,6 +1218,7 @@ if _app_page == "⚙️ Settings":
                 _fb_token = {"access_token": _page["access_token"], "page_id": _page["id"],
                              "page_name": _page["name"], "tasks": _page.get("tasks", [])}
                 st.session_state["facebook_oauth_token"] = _fb_token
+                st.session_state.pop("facebook_page_options", None)
                 from services.oauth_token_store import save_oauth_token
                 _persisted = save_oauth_token("facebook", _fb_token)
                 st.success("Facebook Page connected." if _persisted else "Facebook Page connected for this session. Configure encrypted R2 storage to persist it.")
