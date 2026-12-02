@@ -18,6 +18,7 @@ def allocate_scene_durations(
     scene_count: int,
     audio_duration: float,
     minimum_match_ratio: float = 0.55,
+    scene_beats: list[str] | None = None,
 ) -> list[float]:
     """Map script word positions to Whisper word timestamps and split at matched boundaries."""
     script_tokens = _tokens(script_text)
@@ -83,9 +84,24 @@ def allocate_scene_durations(
             point = left_end + max(0.0, right_start - left_end) * ratio
         mapping[index] = (point, point)
 
+    beat_word_counts = None
+    if scene_beats is not None:
+        if len(scene_beats) != scene_count:
+            raise ValueError("Scene narration beats must match the number of scene images.")
+        beat_tokens = [_tokens(beat) for beat in scene_beats]
+        flattened_beats = [token for beat in beat_tokens for token in beat]
+        if flattened_beats != script_tokens:
+            raise ValueError("Scene narration beats do not exactly cover the current script in order. Rebuild the scene prompts.")
+        beat_word_counts = [len(beat) for beat in beat_tokens]
+
     boundaries = [0.0]
+    cumulative_words = 0
     for scene_index in range(1, scene_count):
-        next_word_index = round(scene_index * len(script_tokens) / scene_count)
+        if beat_word_counts is not None:
+            cumulative_words += beat_word_counts[scene_index - 1]
+            next_word_index = cumulative_words
+        else:
+            next_word_index = round(scene_index * len(script_tokens) / scene_count)
         previous_end = mapping[next_word_index - 1][1]
         next_start = mapping[next_word_index][0]
         boundary = (previous_end + next_start) / 2
@@ -107,6 +123,7 @@ def scene_durations_from_whisper(
     script_text: str,
     scene_count: int,
     model_size: str = "base",
+    scene_beats: list[str] | None = None,
 ) -> list[float]:
     """Transcribe audio with word timestamps and return one duration per scene image."""
     try:
@@ -136,4 +153,6 @@ def scene_durations_from_whisper(
             end = getattr(word, "end", None)
             if text and start is not None and end is not None:
                 words.append({"text": text, "start": float(start), "end": float(end)})
-    return allocate_scene_durations(script_text, words, scene_count, duration)
+    return allocate_scene_durations(
+        script_text, words, scene_count, duration, scene_beats=scene_beats
+    )
