@@ -4,6 +4,7 @@ import { generateWithFallback } from "./ai.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
+import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 async function telegram(env, method, payload, timeoutMs = 45000) {
@@ -48,6 +49,7 @@ async function sendAccessNotice(env, chatId, userId, prefix = "") {
     inline_keyboard: [
       [{ text: "Follow Instagram", url: SOCIAL_LINKS.instagram }],
       [{ text: "Subscribe on YouTube", url: SOCIAL_LINKS.youtube }],
+      [{ text: "Verify YouTube Subscription", callback_data: "access:youtube" }],
       [{ text: "Request Admin Approval", callback_data: "access:request" }]
     ]
   });
@@ -378,6 +380,20 @@ async function handleCallback(env, callback) {
   const callbackId = callback?.id;
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
+  if (String(callback?.data || "") === "access:youtube") {
+    if (admin) { await answerCallback(env, callbackId, "Admin accounts do not need social verification."); return; }
+    try {
+      const authorizationUrl = await createYoutubeAuthorizationUrl(env, userId);
+      await sendText(env, chatId, "Connect the Google account that is subscribed to UNTRACED. We request read-only access to your YouTube subscriptions. We do not receive your Google password, and the access token is used only for this check.", {
+        inline_keyboard: [[{ text: "Continue with Google", url: authorizationUrl }]]
+      });
+      await answerCallback(env, callbackId, "Secure Google verification link created.");
+    } catch (error) {
+      await answerCallback(env, callbackId, "YouTube OAuth is not configured yet.");
+      await sendText(env, chatId, "YouTube verification setup is incomplete. Please use Request Admin Approval for now. Admin setup required: Google OAuth client credentials, redirect URI, and target YouTube channel ID.");
+    }
+    return;
+  }
   if (String(callback?.data || "") === "access:request") {
     if (admin) { await answerCallback(env, callbackId, "Admin accounts do not need user approval."); return; }
     await submitAdminApprovalRequest(env, chatId, callback.from || {});
