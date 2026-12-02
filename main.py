@@ -1064,6 +1064,28 @@ if _app_page == "🏠 Studio":
                                     mime="video/mp4",
                                     key=f"studio_download_facebook_teaser_{index}",
                                 )
+                            _fb_page_token = st.session_state.get("facebook_oauth_token") or {}
+                            if _fb_page_token.get("page_id") and _fb_page_token.get("access_token"):
+                                _fb_caption = st.text_area(
+                                    f"Facebook suspense caption {index}",
+                                    value="A story has a secret... Watch the full story on YouTube. Follow UNTRACED for more.",
+                                    key=f"studio_facebook_teaser_caption_{index}",
+                                )
+                                if st.button(f"🚀 Publish suspense teaser {index} to Facebook", key=f"studio_publish_facebook_teaser_{index}"):
+                                    try:
+                                        from services.facebook import publish_reel as publish_facebook_reel
+                                        with st.spinner("Uploading Facebook suspense teaser..."):
+                                            _fb_result = publish_facebook_reel(
+                                                teaser_path, _fb_caption,
+                                                title=f"UNTRACED Suspense Teaser {index}",
+                                                page_id=_fb_page_token.get("page_id"),
+                                                access_token=_fb_page_token.get("access_token"),
+                                            )
+                                        st.success(f"Facebook accepted teaser {index}. Video ID: {_fb_result['video_id']} · Status: {_fb_result['status']}")
+                                    except Exception as error:
+                                        st.error(f"Facebook teaser publishing failed: {error}")
+                            else:
+                                st.caption("Connect a Facebook Page in Settings → Social Accounts to publish this teaser.")
 
                     with st.expander("📲 Publish a Reel to Instagram (Meta API)"):
                         st.info(
