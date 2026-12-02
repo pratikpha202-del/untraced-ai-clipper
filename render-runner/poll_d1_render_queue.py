@@ -113,6 +113,11 @@ def main() -> None:
         "status": "rendering",
         "runner": "GitHub Actions scheduled D1 queue",
         "started_at": now,
+        "variants": {
+            "9:16": {"status": "pending"},
+            "16:9": {"status": "pending"},
+            "4:5": {"status": "pending"},
+        },
     }
     claimed = d1_query(
         base,
@@ -139,7 +144,7 @@ def main() -> None:
         },
         "chat_id": chat_id,
         "callback_ref": callback_ref,
-        "aspect": "9:16" if project.get("aspect_ratio") == "9:16" else "16:9",
+        "aspects": ["9:16", "16:9", "4:5"],
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
     try:
@@ -147,19 +152,31 @@ def main() -> None:
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
         delivery = github_actions_render.main()
-        if not isinstance(delivery, dict) or not delivery.get("telegram_video_file_id"):
-            raise RuntimeError("Render runner did not return the Telegram MP4 file reference.")
-        project["render"] = {
-            "status": "delivered_for_approval",
-            "runner": "GitHub Actions scheduled D1 queue",
-            "delivered_at": datetime.now(timezone.utc).isoformat(),
-            **delivery,
-        }
-        project["updated_at"] = datetime.now(timezone.utc).isoformat()
+        if not isinstance(delivery, dict) or not delivery.get("telegram_videos") or len(delivery["telegram_videos"]) != 3:
+            raise RuntimeError("Render runner did not deliver all three Telegram video previews.")
+        delivered_at = datetime.now(timezone.utc).isoformat()
+        # Merge delivery fields into the latest D1 JSON so a fast Telegram
+        # approval click cannot be overwritten by this runner's stale snapshot.
         d1_query(
             base, database_id, cf_token,
-            "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
-            [project["updated_at"], json.dumps(project, separators=(",", ":")), row["project_id"]],
+            """UPDATE projects
+               SET updated_at = ?,
+                   project_json = json_set(
+                       project_json,
+                       '$.render.status', 'delivered_for_approval',
+                       '$.render.runner', 'GitHub Actions scheduled D1 queue',
+                       '$.render.delivered_at', ?,
+                       '$.render.telegram_video_file_id', ?,
+                       '$.render.telegram_videos', json(?),
+                       '$.render.scene_count', ?,
+                       '$.updated_at', ?
+                   )
+               WHERE project_id = ? AND status = 'awaiting_video_approval'""",
+            [
+                delivered_at, delivered_at, delivery["telegram_video_file_id"],
+                json.dumps(delivery["telegram_videos"], separators=(",", ":")),
+                delivery["scene_count"], delivered_at, row["project_id"],
+            ],
         )
     except Exception as exc:
         failed_at = datetime.now(timezone.utc).isoformat()

@@ -7,6 +7,19 @@ from pathlib import Path
 import math
 
 
+def aspect_dimensions(aspect: str) -> tuple[int, int]:
+    """Return the full-resolution canvas for a supported social video format."""
+    dimensions = {
+        "16:9": (1920, 1080),
+        "9:16": (1080, 1920),
+        "4:5": (1080, 1350),
+    }
+    try:
+        return dimensions[aspect]
+    except KeyError as exc:
+        raise ValueError("aspect must be '16:9', '9:16', or '4:5'.") from exc
+
+
 def render_slideshow(
     image_paths: list[str],
     narration_path: str,
@@ -24,8 +37,7 @@ def render_slideshow(
     """
     if not image_paths:
         raise ValueError("Add at least one Google Flow image.")
-    if aspect not in {"16:9", "9:16"}:
-        raise ValueError("aspect must be '16:9' or '9:16'.")
+    width, height = aspect_dimensions(aspect)
     if seconds_per_image is not None and seconds_per_image <= 0:
         raise ValueError("seconds_per_image must be positive when provided.")
     if scene_durations is not None:
@@ -61,7 +73,6 @@ def render_slideshow(
         audio_duration = float(probe.stdout.strip())
         seconds_per_image = audio_duration / len(images) + 0.25
 
-    width, height = (1920, 1080) if aspect == "16:9" else (1080, 1920)
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
 

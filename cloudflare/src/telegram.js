@@ -278,7 +278,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
 
 async function approvedProjectContext(env, update) {
   const callback = update?.callback_query;
-  const [action, ref] = String(callback?.data || "").split(":", 2);
+  const [action, ref, variant] = String(callback?.data || "").split(":");
   if (action !== "approve" || !ref) return null;
   const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
   if (!row?.project_id) return null;
@@ -460,7 +460,7 @@ export async function dispatchApprovedRender(env, update) {
     project: compactProject,
     chat_id: chatId,
     callback_ref: refRow.ref,
-    aspect: project.aspect_ratio === "9:16" ? "9:16" : "16:9"
+    aspects: ["9:16", "16:9", "4:5"]
   };
   const payloadJson = JSON.stringify(payload);
   if (payloadJson.length > 60000) throw new Error("Render payload is too large for GitHub Actions dispatch.");
@@ -468,7 +468,12 @@ export async function dispatchApprovedRender(env, update) {
   project.render = {
     status: "queued",
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
-    queued_at: new Date().toISOString()
+    queued_at: new Date().toISOString(),
+    variants: {
+      "9:16": { status: "pending" },
+      "16:9": { status: "pending" },
+      "4:5": { status: "pending" }
+    }
   };
   await saveProject(env, project);
   await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
@@ -710,7 +715,7 @@ async function handleCallback(env, callback) {
   }
   const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
   if (handled) return;
-  const [action, ref] = String(callback?.data || "").split(":", 2);
+  const [action, ref, variant] = String(callback?.data || "").split(":");
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
   const projectId = refRow?.project_id || null;
   if (!projectId) { await answerCallback(env, callbackId, "Project reference not found. Send the story request again."); return; }
@@ -718,6 +723,42 @@ async function handleCallback(env, callback) {
   if (!project) { await answerCallback(env, callbackId, "Saved project not found."); return; }
   if (String(project.owner_user_id || "") !== userId) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
+    return;
+  }
+  if (action === "variant_approve" || action === "variant_reject") {
+    const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
+    if (!aspect) { await answerCallback(env, callbackId, "Unknown video format."); return; }
+    if (project.status !== "awaiting_video_approval") {
+      await answerCallback(env, callbackId, "These previews are no longer awaiting review.");
+      return;
+    }
+    project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
+    const current = project.render.variants[aspect] || {};
+    if (current.status === "approved" || current.status === "rejected") {
+      await answerCallback(env, callbackId, aspect + " was already reviewed.");
+      return;
+    }
+    if (action === "variant_approve") {
+      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString() };
+      const allApproved = ["9:16", "16:9", "4:5"].every((key) => project.render.variants[key]?.status === "approved");
+      if (allApproved) {
+        project.status = "video_approved";
+        project.render.status = "approved";
+        project.render.approved_at = new Date().toISOString();
+      }
+      await saveProject(env, project);
+      await answerCallback(env, callbackId, aspect + " preview approved.");
+      await sendText(env, chatId, allApproved
+        ? "All three video formats approved. Next step: publishing metadata and platform approval."
+        : aspect + " approved. Please review the remaining format previews.");
+    } else {
+      project.render.variants[aspect] = { ...current, status: "rejected", rejected_at: new Date().toISOString() };
+      project.status = "video_rejected";
+      project.render.status = "needs_revision";
+      await saveProject(env, project);
+      await answerCallback(env, callbackId, aspect + " preview rejected.");
+      await sendText(env, chatId, aspect + " preview rejected. This render is paused; re-render controls are not connected yet.");
+    }
     return;
   }
   if (action === "video_approve" || action === "video_reject") {

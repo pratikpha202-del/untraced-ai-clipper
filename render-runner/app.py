@@ -53,18 +53,21 @@ def _telegram_file(token: str, file_id: str, destination: Path) -> Path:
     return destination
 
 
-def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str) -> dict:
+def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str, aspect: str = "16:9") -> dict:
     url = f"{TELEGRAM_API}/bot{token}/sendVideo"
+    variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
+    if not variant_code:
+        raise ValueError(f"Unsupported preview aspect: {aspect}")
     keyboard = {"inline_keyboard": [[
-        {"text": "Approve final video", "callback_data": f"video_approve:{ref}"},
-        {"text": "Reject / Re-render", "callback_data": f"video_reject:{ref}"},
+        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}"},
+        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}"},
     ]]}
     with video.open("rb") as stream:
         response = requests.post(
             url,
             data={
                 "chat_id": str(chat_id),
-                "caption": f"UNTRACED FINAL VIDEO\n{project.get('topic', 'Your project')}\nReview the video, then approve or reject.",
+                "caption": f"UNTRACED VIDEO PREVIEW | {aspect}\n{project.get('topic', 'Your project')}\nApprove this format or reject it.",
                 "supports_streaming": "true",
                 "reply_markup": __import__("json").dumps(keyboard),
             },
@@ -95,8 +98,8 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     voice = project.get("voice", {})
     if not scenes or not voice.get("file_id"):
         raise HTTPException(status_code=422, detail="Project requires scene image file IDs and a saved narration voice file ID.")
-    if payload.aspect not in {"16:9", "9:16"}:
-        raise HTTPException(status_code=422, detail="Aspect must be 16:9 or 9:16.")
+    if payload.aspect not in {"16:9", "9:16", "4:5"}:
+        raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
     missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
     if missing:
         raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
