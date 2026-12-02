@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack,
+  metadataReviewText, metadataReviewKeyboard, allMetadataApproved
+} from "../src/publishing_metadata.js";
+
+function sample() {
+  return Object.fromEntries(PLATFORM_METADATA.map(item => [item.key, {
+    title: "A story title", description: "A clear description", caption: "A short caption",
+    hashtags: ["#UNTRACED"], tags: ["story"], category: "Entertainment",
+    made_for_kids: false, visibility: "private", thumbnail_concept: "Cinematic scene",
+    playlist: ""
+  }]));
+}
+
+test("metadata prompt requests five platform-specific objects and private default", () => {
+  const prompt = buildMetadataPrompt({ topic: "Haunted station", script: { language: "Marathi" }, files: { "scripts/narration.txt": "A train arrives." } });
+  assert.match(prompt, /youtube_shorts/);
+  assert.match(prompt, /facebook_feed/);
+  assert.match(prompt, /private/);
+  assert.match(prompt, /UNTRACED only/);
+});
+
+test("parses all five platform metadata entries with safe defaults", () => {
+  const result = parseMetadataPack(JSON.stringify(sample()));
+  assert.equal(Object.keys(result).length, 5);
+  assert.equal(result.youtube_shorts.visibility, "private");
+  assert.equal(result.instagram_reels.status, "pending");
+  assert.equal(allMetadataApproved(result), false);
+});
+
+test("rejects incomplete metadata and overlong Instagram captions", () => {
+  assert.throws(() => parseMetadataPack("{}"), /missing YouTube Shorts/);
+  const value = sample();
+  value.instagram_reels.caption = "x".repeat(2201);
+  assert.throws(() => parseMetadataPack(JSON.stringify(value)), /exceeds 2200/);
+});
+
+test("metadata review uses plain text and bounded callback data", () => {
+  const item = PLATFORM_METADATA[0];
+  const text = metadataReviewText(item, parseMetadataPack(JSON.stringify(sample())).youtube_shorts);
+  assert.match(text, /Platform: YouTube Shorts/);
+  assert.doesNotMatch(text, /\|---\|/);
+  const keyboard = metadataReviewKeyboard("0123456789abcdef", item.key);
+  const data = keyboard.inline_keyboard[0][0].callback_data;
+  assert.ok(data.length <= 64);
+  assert.equal(data, "meta_approve:0123456789abcdef:youtube_shorts");
+});
+
+test("all metadata must be approved before stage completes", () => {
+  const value = parseMetadataPack(JSON.stringify(sample()));
+  for (const item of PLATFORM_METADATA) value[item.key].status = "approved";
+  assert.equal(allMetadataApproved(value), true);
+});
