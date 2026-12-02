@@ -48,7 +48,7 @@ def render_slideshow(
     if missing:
         raise FileNotFoundError("Missing scene image(s): " + ", ".join(missing))
 
-    if seconds_per_image is None:
+    if seconds_per_image is None and scene_durations is None:
         probe = subprocess.run(
             [
                 "ffprobe", "-v", "error",
