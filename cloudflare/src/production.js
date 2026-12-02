@@ -79,7 +79,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
   const targetSceneCount = estimateSceneCount(script);
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
-    .filter((scene) => Number.isInteger(Number(scene.scene)) && scene.image_prompt)
+    .filter((scene) => Number.isInteger(Number(scene.scene)) && Number(scene.scene) <= targetSceneCount && scene.image_prompt)
     .map((scene) => [Number(scene.scene), scene]));
 
   const persistProgress = async () => {
@@ -134,7 +134,7 @@ LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
 
 Return ONLY one compact JSON object, with no markdown or explanation:
-{"scenes":[{"scene":${batchStart},"narration_beat":"short story beat","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
+{"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone detailed image prompt. Preserve exact character face, hair and fixed costume from bible. Include framing, action, emotion, lighting and environment. 16:9 landscape, cinematic 2D illustration, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be concise (35-45 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
         { maxOutputTokens: 1200 }
       );
@@ -146,7 +146,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
         for (let i = 0; i < candidate.scenes.length; i += 1) {
           const scene = candidate.scenes[i];
           const expected = batchStart + i;
-          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim()) {
+          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim() || typeof scene.narration_beat !== "string" || !scene.narration_beat.trim()) {
             throw new Error(`Scene ${expected} is missing a valid prompt or has an incorrect scene number.`);
           }
         }
@@ -162,7 +162,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     for (let i = 0; i < parsed.scenes.length; i += 1) {
       const scene = parsed.scenes[i];
       const expected = batchStart + i;
-      if (Number(scene.scene) !== expected || !scene.image_prompt) {
+      if (Number(scene.scene) !== expected || !scene.image_prompt || !scene.narration_beat) {
         throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce to continue from saved progress.`);
       }
       scenesByNumber.set(expected, { ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
