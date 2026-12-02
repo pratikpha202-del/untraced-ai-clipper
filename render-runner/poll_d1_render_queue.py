@@ -146,11 +146,14 @@ def main() -> None:
         # Import from the render-runner directory without changing the repository files.
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
-        github_actions_render.main()
+        delivery = github_actions_render.main()
+        if not isinstance(delivery, dict) or not delivery.get("telegram_video_file_id"):
+            raise RuntimeError("Render runner did not return the Telegram MP4 file reference.")
         project["render"] = {
             "status": "delivered_for_approval",
             "runner": "GitHub Actions scheduled D1 queue",
             "delivered_at": datetime.now(timezone.utc).isoformat(),
+            **delivery,
         }
         project["updated_at"] = datetime.now(timezone.utc).isoformat()
         d1_query(
