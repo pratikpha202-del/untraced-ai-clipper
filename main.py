@@ -601,6 +601,8 @@ if _app_page == "🏠 Studio":
         project_folder = st.session_state.get("studio_project_folder")
         if project_folder and os.path.isdir(project_folder):
             st.info(f"Active project: {project_folder}")
+            if st.session_state.pop("studio_scene_plan_notice", False):
+                st.success(st.session_state.pop("studio_scene_plan_notice_value", "Script-based scene prompts updated."))
             manifest_path = os.path.join(project_folder, "project.json")
             guide_path = os.path.join(project_folder, "FLOW_IMPORT_GUIDE.md")
             import json
@@ -636,10 +638,11 @@ if _app_page == "🏠 Studio":
                         with open(script_file, "w", encoding="utf-8") as output:
                             output.write(generated_script)
                         scene_plan = build_script_scene_plan(project_folder, topic, generated_script)
-                        st.success(
-                            f"Script generated ({len(generated_script.split())} words) "
-                            f"and {len(scene_plan['scenes'])} script-based scene prompts created."
+                        st.session_state["studio_scene_plan_notice_value"] = (
+                            f"Script generated and {len(scene_plan['scenes'])} script-based scene prompts created."
                         )
+                        st.session_state["studio_scene_plan_notice"] = True
+                        st.rerun()
                     except Exception as error:
                         st.error(f"Script generation failed: {error}")
 
@@ -659,7 +662,11 @@ if _app_page == "🏠 Studio":
                             script_file = os.path.join(project_folder, "scripts", "narration.txt")
                             with open(script_file, "w", encoding="utf-8") as output:
                                 output.write(script_text)
-                        st.success(f"Created {len(scene_plan['scenes'])} scene prompts from the current script.")
+                        st.session_state["studio_scene_plan_notice_value"] = (
+                            f"Created {len(scene_plan['scenes'])} scene prompts from the current script."
+                        )
+                        st.session_state["studio_scene_plan_notice"] = True
+                        st.rerun()
                     except Exception as error:
                         st.error(f"Scene prompt generation failed: {error}")
                 if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
