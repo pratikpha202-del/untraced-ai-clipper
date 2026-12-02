@@ -21,6 +21,7 @@ const config = {
   compatibility_date: "2026-12-01",
   observability: { enabled: true },
   d1_databases: [{ binding: "DB", database_name: "untraced-telegram-projects", database_id: database.uuid, migrations_dir: "migrations" }],
+  ai: { binding: "AI" },
   workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }],
   triggers: { crons: ["*/2 * * * *"] }
 };
