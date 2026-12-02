@@ -16,7 +16,7 @@ test("YouTube publishing OAuth requests upload scope and stores only a state has
   const env = {
     GOOGLE_OAUTH_CLIENT_ID: "client-id",
     GOOGLE_OAUTH_CLIENT_SECRET: "client-secret",
-    YOUTUBE_PUBLISH_OAUTH_REDIRECT_URI: "https://worker.example/oauth/youtube/publish-callback",
+    YOUTUBE_OAUTH_REDIRECT_URI: "https://worker.example/oauth/youtube/publish-callback",
     DB: { prepare(sql) { return { bind(...values) { statements.push({ sql, values }); return { run: async () => ({ success: true }) }; } }; } }
   };
   const url = new URL(await createYoutubePublishAuthorizationUrl(env, "12345"));
