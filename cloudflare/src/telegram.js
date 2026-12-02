@@ -244,10 +244,11 @@ export async function generateApprovedProductionStage(env, update) {
   project.status = "production_pack_generating";
   project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
   await saveProject(env, project);
-  await sendText(env, chatId, "SCRIPT APPROVED — AUTOMATIC PRODUCTION STARTED\\nCreating the character bible and all 70 scene prompts. You do not need to send /produce.");
+  await sendText(env, chatId, "SCRIPT APPROVED — AUTOMATIC PRODUCTION STARTED\\nCreating the character bible and script-matched visual scenes. You do not need to send /produce.");
   const updated = await generateProductionPack(env, project);
   await saveProject(env, updated);
-  await sendText(env, chatId, "70/70 SCENE PROMPTS READY\\nCharacter bible and scene prompts are complete. Starting narration voice automatically — no /voice command needed.");
+  const sceneCount = updated.production?.scenes?.length || 0;
+  await sendText(env, chatId, `${sceneCount}/${sceneCount} SCRIPT-BASED SCENE PROMPTS READY\\nCharacter bible and scene prompts are complete. Starting narration voice automatically — no /voice command needed.`);
   return { scenes: updated.production.scenes.length, status: updated.status };
 }
 
