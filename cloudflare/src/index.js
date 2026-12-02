@@ -140,7 +140,7 @@ export default {
           body: JSON.stringify({
             chat_id: message.chat.id,
             message_id: message.message_id,
-            text: "UNTRACED PRODUCTION\\n✅ Script approved — starting production now…",
+            text: "UNTRACED PRODUCTION\n✅ Script approved — starting production now…",
             reply_markup: { inline_keyboard: [] }
           })
         });
