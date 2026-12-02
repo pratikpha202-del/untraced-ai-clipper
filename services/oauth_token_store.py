@@ -96,6 +96,7 @@ def save_oauth_token(service: str, token: dict, *, email: str | None = None) -> 
 
 def restore_oauth_tokens(session: dict) -> dict[str, bool]:
     restored = {}
+    should_bootstrap_vault = persistence_ready() and not session.get("_oauth_drive_vault_bootstrapped")
     for service, session_key in (
         ("youtube", "youtube_oauth_token"),
         ("instagram", "instagram_oauth_token"),
@@ -103,9 +104,9 @@ def restore_oauth_tokens(session: dict) -> dict[str, bool]:
     ):
         if session.get(session_key):
             restored[service] = True
-            # A social login completed before Drive was connected can be saved
-            # now, when the user grants Drive access later in the same session.
-            if persistence_ready():
+            # Save tokens obtained before Drive was connected once, after the
+            # user grants access to the private vault.
+            if should_bootstrap_vault:
                 try:
                     save_oauth_token(service, session[session_key])
                 except Exception:
@@ -128,6 +129,8 @@ def restore_oauth_tokens(session: dict) -> dict[str, bool]:
                 session[f"social_{service}_profile_url_input"] = verification.get("profile_url", "")
         except Exception:
             pass
+    if should_bootstrap_vault:
+        session["_oauth_drive_vault_bootstrapped"] = True
     return restored
 
 
