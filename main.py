@@ -902,8 +902,13 @@ if _app_page == "🏠 Studio":
                         output_path = os.path.join(project_folder, "video", "youtube_long_form.mp4")
                         try:
                             with st.spinner("Whisper is aligning scene changes to the spoken words, then FFmpeg is rendering..."):
+                                ordered_scenes = sorted(
+                                    render_manifest.get("scenes", []),
+                                    key=lambda scene: int(scene.get("scene", 0)),
+                                )
+                                scene_beats = [scene.get("narration_beat", "") for scene in ordered_scenes]
                                 scene_durations = scene_durations_from_whisper(
-                                    audio_path, script_text, len(image_paths)
+                                    audio_path, script_text, len(image_paths), scene_beats=scene_beats
                                 )
                                 render_slideshow(
                                     image_paths,
