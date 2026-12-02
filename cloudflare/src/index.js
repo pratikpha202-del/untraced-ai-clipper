@@ -1,5 +1,6 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
+import { handleYoutubePublishOAuthCallback } from "./youtube_publishing.js";
 export { TelegramUpdateWorkflow };
 
 async function webhookSecret(token) {
@@ -113,6 +114,9 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
       return handleYoutubeOAuthCallback(request, env);
+    }
+    if (request.method === "GET" && url.pathname === "/oauth/youtube/publish-callback") {
+      return handleYoutubePublishOAuthCallback(request, env);
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
