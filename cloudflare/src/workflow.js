@@ -15,14 +15,14 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         return { processed: true, update_id: update.update_id };
       });
       if (String(update.callback_query?.data || "").startsWith("approve:")) {
-        await step.do("approved-production-scenes", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedProductionStage(this.env, update));
         await step.do("approved-production-voice", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "1 hour"
         }, async () => generateApprovedVoiceStage(this.env, update));
+        await step.do("approved-production-scenes", {
+          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => generateApprovedProductionStage(this.env, update));
         await step.do("approved-production-flow-manifest", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "10 minutes"

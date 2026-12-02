@@ -250,7 +250,7 @@ export async function generateApprovedProductionStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
-  if (["production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) return { skipped: true, scenes: project.production?.scenes?.length || 0 };
+  if (["production_pack_ready", "flow_assets_pending"].includes(project.status)) return { skipped: true, scenes: project.production?.scenes?.length || 0 };
   project.status = "production_pack_generating";
   project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
   await saveProject(env, project);
@@ -267,7 +267,7 @@ export async function generateApprovedVoiceStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
   if (["voice_ready", "flow_assets_pending"].includes(project.status) && project.voice?.status === "ready") return { skipped: true, status: project.status };
-  if (!["production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage cannot start before all script-based scene prompts are ready. Current status: " + project.status);
+  if (!["script_approved", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
@@ -352,21 +352,30 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project) { await sendText(env, chatId, "No saved project found. Send /story first."); return; }
-    if (!["script_approved", "production_pack_generating"].includes(project.status)) {
-      await sendText(env, chatId, "Production pack requires an approved script. Current status: " + project.status);
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+      await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
       return;
     }
-    project.status = "production_pack_generating";
-    project.production = { ...(project.production || {}), status: "generating", started_at: new Date().toISOString() };
-    await saveProject(env, project);
-    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nAnalysing the approved script and creating only the required scene prompts. Rate limits will be handled with automatic waits and retries.");
+    await sendText(env, chatId, "UNTRACED production started.\nProject: " + project.project_id + "\nPreparing narration first so the actual audio duration determines the scene count.");
     try {
-      const updated = await generateProductionPack(env, project);
+      if (!(Number(project.voice?.duration_seconds) > 0)) {
+        project.status = "voice_generating";
+        await saveProject(env, project);
+        const narration = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, "🎙️ " + message));
+        await sendAudioFile(env, chatId, narration.audio, narration.filename, "UNTRACED narration | " + project.topic);
+        project.voice = { status: "ready", filename: narration.filename, bytes: narration.bytes, parts: narration.parts, duration_seconds: narration.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+        project.status = "voice_ready";
+        await saveProject(env, project);
+      }
+      project.status = "production_pack_generating";
+      project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
+      await saveProject(env, project);
+      const updated = await generateProductionPack(env, project, (message) => sendText(env, chatId, "🖼️ " + message));
       await saveProject(env, updated);
-      await sendText(env, chatId, "PRODUCTION PACK COMPLETE\\nCharacters: " + updated.production.character_bible.characters.length + "\\nLocations: " + (updated.production.character_bible.locations || []).length + "\\nScene prompts: " + updated.production.scenes.length + "/70\\nProject: " + updated.project_id + "\\n\\nApproval: production prompts are ready. Next command: /voice");
+      const targetCount = updated.production.target_scene_count || updated.production.scenes.length;
+      await sendText(env, chatId, "PRODUCTION PACK COMPLETE\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/" + targetCount + "\nAudio duration: " + updated.voice.duration_seconds + " seconds\nProject: " + updated.project_id + "\n\nScene count is calculated from the actual narration duration.");
     } catch (error) {
-      // Keep the generating state and every saved batch so /produce can resume safely.
-      await sendText(env, chatId, "PRODUCTION ERROR\\n" + String(error?.message || error).slice(0, 700) + "\\n\\nSaved scenes are preserved. Fix/wait for the provider, then send /produce to resume. Use /status only when you want progress.");
+      await sendText(env, chatId, "PRODUCTION ERROR\n" + String(error?.message || error).slice(0, 700) + "\n\nSaved scenes are preserved. Fix/wait for the provider, then send /produce to resume.");
     }
     return;
   }
