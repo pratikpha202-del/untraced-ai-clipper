@@ -399,6 +399,10 @@ async function handleCallback(env, callback) {
   if (!projectId) { await answerCallback(env, callbackId, "Project reference not found. Send the story request again."); return; }
   const project = await getProject(env, projectId);
   if (!project) { await answerCallback(env, callbackId, "Saved project not found."); return; }
+  if (String(project.owner_user_id || "") !== userId) {
+    await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
+    return;
+  }
   if (action === "approve" || action === "reject") {
     const status = action === "approve" ? "approved" : "rejected";
     project.script = { ...project.script, status };
