@@ -113,10 +113,9 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
+      const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
+      if (publishingResponse) return publishingResponse;
       return handleYoutubeOAuthCallback(request, env);
-    }
-    if (request.method === "GET" && url.pathname === "/oauth/youtube/publish-callback") {
-      return handleYoutubePublishOAuthCallback(request, env);
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
