@@ -83,7 +83,7 @@ if _drive_notice:
     st.success(_drive_notice)
 _meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
 if _meta_instagram_notice:
-    if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Facebook Page connected:", "Meta login succeeded.")):
+    if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Facebook Page connected:")):
         st.success(_meta_instagram_notice)
     else:
         st.warning(_meta_instagram_notice)
