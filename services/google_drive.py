@@ -169,7 +169,7 @@ def _root_folder(session: dict, config: dict[str, str]) -> str:
     cached = session.get("google_drive_folder_id")
     if cached:
         return str(cached)
-    query = "name = 'UNTRACED Studio' and mimeType = '" + FOLDER_MIME + "' and trashed = false"
+    query = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = '" + FOLDER_MIME + "' and trashed = false"
     data = _request(session, config, "GET", API_ROOT + "/files", params={
         "q": query, "spaces": "drive", "fields": "files(id,name)", "pageSize": 10,
     }).json()
@@ -178,7 +178,7 @@ def _root_folder(session: dict, config: dict[str, str]) -> str:
         folder_id = folders[0]["id"]
     else:
         created = _request(session, config, "POST", API_ROOT + "/files", json={
-            "name": "UNTRACED Studio", "mimeType": FOLDER_MIME,
+            "name": "UNTRACED_PRIVATE_STORAGE", "mimeType": FOLDER_MIME,
         }, params={"fields": "id"}).json()
         folder_id = created["id"]
     session["google_drive_folder_id"] = folder_id
