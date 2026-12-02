@@ -16,7 +16,7 @@ async function sha256(value) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-function encryptionKey(env) {
+async function encryptionKey(env) {
   const encoded = String(env.YOUTUBE_PUBLISH_TOKEN_ENCRYPTION_KEY || "");
   const source = encoded || String(env.GOOGLE_OAUTH_CLIENT_SECRET || "");
   if (!source) throw new Error("A stable YouTube token encryption key or Google OAuth client secret is required.");
