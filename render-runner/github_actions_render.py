@@ -8,7 +8,30 @@ import tempfile
 from pathlib import Path
 
 from app import _send_video, _telegram_file
+import requests
 from services.video_renderer import render_slideshow
+
+
+def _upload_private_drive_asset(video: Path, project_id: str, user_id: str, aspect: str) -> dict:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Google Drive upload is not configured for this render runner.")
+    with video.open("rb") as stream:
+        response = requests.post(
+            worker_url + "/render-assets",
+            headers={"Authorization": "Bearer " + token},
+            data={"project_id": project_id, "user_id": user_id, "aspect": aspect},
+            files={"video": (video.name, stream, "video/mp4")},
+            timeout=(30, 900),
+        )
+    try:
+        body = response.json()
+    except Exception as exc:
+        raise RuntimeError("UNTRACED Worker returned a non-JSON Drive upload response.") from exc
+    if not response.ok or not body.get("ok") or not body.get("drive_file_id"):
+        raise RuntimeError("Private Google Drive upload failed: " + str(body.get("error") or response.status_code))
+    return body
 
 
 def main() -> dict:
@@ -19,6 +42,7 @@ def main() -> dict:
     project = payload.get("project") or {}
     chat_id = int(payload.get("chat_id") or 0)
     callback_ref = str(payload.get("callback_ref") or "")
+    user_id = str(project.get("owner_user_id") or payload.get("user_id") or "")
     aspects = payload.get("aspects") or [payload.get("aspect") or "16:9"]
     supported_aspects = ("9:16", "16:9", "4:5")
     aspects = list(dict.fromkeys(str(value) for value in aspects))
@@ -62,6 +86,7 @@ def main() -> dict:
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
+            drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
             result = _send_video(token, chat_id, final, project, callback_ref, aspect)
             video = result.get("video") or {}
             file_id = str(video.get("file_id") or "")
@@ -73,6 +98,7 @@ def main() -> dict:
                 "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
                 "telegram_message_id": result.get("message_id"),
                 "size_mb": round(size_mb, 2),
+                "drive_file_id": drive_asset["drive_file_id"],
             })
         delivery = {
             "telegram_video_file_id": variants[0]["telegram_video_file_id"],
