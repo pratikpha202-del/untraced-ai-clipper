@@ -354,9 +354,8 @@ export async function generateApprovedImagesStage(env, update) {
       (scene.negative_prompt || bible.global_negative_prompt) ? "Avoid: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
       "Single coherent scene, no captions, no lettering, no watermark, consistent character design."
     ].filter(Boolean).join(" ").slice(0, 2048);
-    const seedText = project.project_id + ":" + scene.scene;
-    const seed = [...seedText].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 2147483647, 7);
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4, seed });
+    // FLUX.1 schnell Workers AI schema rejects `seed`; omit unsupported fields.
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
     if (!result?.image || typeof result.image !== "string") throw new Error("FLUX image generation returned no image data for scene " + scene.scene + ".");
     const binary = atob(result.image);
     const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
