@@ -61,6 +61,45 @@ class MetaInstagramOAuthTests(unittest.TestCase):
         self.assertTrue(get.call_args_list[2].args[0].endswith("/page-1"))
         self.assertEqual(session["facebook_oauth_token"]["page_id"], "page-1")
 
+
+    def test_callback_exposes_multiple_linked_accounts_for_explicit_selection(self):
+        session = {}
+        authorization_url(self.config, session)
+        state = session["meta_instagram_oauth_state"]
+        token_response = Mock()
+        token_response.json.return_value = {"access_token": "system-user-token"}
+        pages_response = Mock()
+        pages_response.ok = True
+        pages_response.json.return_value = {"data": [
+            {"id": "page-1", "name": "Page One", "access_token": "page-token-1"},
+            {"id": "page-2", "name": "Page Two", "access_token": "page-token-2"},
+        ]}
+        linked_one = Mock()
+        linked_one.ok = True
+        linked_one.json.return_value = {"instagram_business_account": {
+            "id": "ig-1", "username": "one", "account_type": "BUSINESS"
+        }}
+        linked_two = Mock()
+        linked_two.ok = True
+        linked_two.json.return_value = {"connected_instagram_account": {
+            "id": "ig-2", "username": "two", "account_type": "CREATOR"
+        }}
+        with patch(
+            "services.meta_instagram_oauth.requests.get",
+            side_effect=[token_response, pages_response, linked_one, linked_two],
+        ):
+            message = handle_callback(session, {"code": "meta-code", "state": state}, self.config)
+        self.assertIn("choose one in Settings", message)
+        self.assertEqual(
+            [item["username"] for item in session["instagram_account_options"]],
+            ["one", "two"],
+        )
+        self.assertEqual(
+            [item["access_token"] for item in session["instagram_account_options"]],
+            ["page-token-1", "page-token-2"],
+        )
+        self.assertNotIn("instagram_oauth_token", session)
+
     def test_callback_rejects_invalid_state_without_network_call(self):
         session = {"meta_instagram_oauth_state": "expected"}
         with patch("services.meta_instagram_oauth.requests.get") as get:
