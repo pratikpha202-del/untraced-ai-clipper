@@ -264,10 +264,10 @@ export async function generateApprovedVoiceStage(env, update) {
   project.status = "voice_generating";
   await saveProject(env, project);
   const result = await generateNarrationAudio(env, project, (message) => sendText(env, chatId, message));
+  await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
   project.voice = { status: "ready", filename: result.filename, bytes: result.bytes, parts: result.parts, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
   project.status = "voice_ready";
   await saveProject(env, project);
-  await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
   await sendText(env, chatId, "VOICE GENERATION COMPLETE. Preparing the Google Flow scene manifest automatically.");
   return { status: project.status, voice: project.voice.status };
 }
@@ -323,8 +323,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\n
-Script approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\n/start - guided content setup\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -339,7 +338,7 @@ Script approval automatically starts scenes, narration and the Flow manifest.\n/
       await sendText(env, chatId, "Project not found or it does not belong to your Telegram account. Nothing was changed.");
       return;
     }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) {
       await sendText(env, chatId, "This project does not have an approved script, so it cannot be selected for production. Current status: " + project.status);
       return;
     }
