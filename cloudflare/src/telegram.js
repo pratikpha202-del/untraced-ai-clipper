@@ -135,6 +135,23 @@ async function sendAudioFile(env, chatId, audio, filename, caption) {
   } finally { clearTimeout(timer); }
 }
 
+async function sendPhotoFile(env, chatId, imageBytes, filename, caption) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", String(caption).slice(0, 900));
+  form.append("photo", new Blob([imageBytes], { type: "image/jpeg" }), filename);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 180000);
+  try {
+    const response = await fetch(`${TELEGRAM_API}/bot${env.TELEGRAM_BOT_TOKEN}/sendPhoto`, { method: "POST", body: form, signal: controller.signal });
+    const body = await response.json();
+    if (!response.ok || !body.ok) throw new Error(body.description || "Telegram image upload failed");
+    const photos = body.result?.photo || [];
+    if (!photos.length) throw new Error("Telegram did not return a stored image file ID.");
+    return photos[photos.length - 1];
+  } finally { clearTimeout(timer); }
+}
+
 async function sendJsonDocument(env, chatId, data, filename, caption) {
   const form = new FormData();
   form.append("chat_id", String(chatId));
@@ -242,7 +259,7 @@ async function approvedProjectContext(env, update) {
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
   if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
-  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) return null;
+  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
@@ -282,7 +299,7 @@ export async function deliverApprovedFlowManifest(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (!["voice_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Google Flow handoff requires completed narration. Current status: " + project.status);
+  if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
   if (project.flow?.status === "manifest_sent") return { skipped: true, status: project.flow.status };
   await updateProductionProgress(env, update, "🧩 Preparing scene timing and Google Flow manifest…");
   const manifest = buildFlowManifest(project);
@@ -292,6 +309,81 @@ export async function deliverApprovedFlowManifest(env, update) {
   project.status = "flow_assets_pending"; await saveProject(env, project);
   await updateProductionProgress(env, update, "✅ Cloud preparation complete — script, visual prompts, narration and Flow manifest are ready.\n⏸️ Waiting for desktop Google Flow image generation. Video editing starts only after images are generated and delivered.");
   return { status: project.status, scenes: manifest.scenes.length };
+}
+
+export async function generateApprovedImagesStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  if (!env.AI?.run) throw new Error("Cloudflare Workers AI binding is missing. Deployment must include the AI binding.");
+  const { project, chatId } = context;
+  const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
+  if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
+  if (scenes.every((scene) => scene.image_file_id)) {
+    project.status = "images_ready";
+    await saveProject(env, project);
+    return { skipped: true, images: scenes.length, status: project.status };
+  }
+  project.status = "images_generating";
+  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.1 schnell", daily_free_limit: 100, status: "generating" };
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Daily safety cap: 100 images; no paid fallback.");
+  const usageDate = new Date().toISOString().slice(0, 10);
+  let generated = scenes.filter((scene) => scene.image_file_id).length;
+  for (const scene of scenes) {
+    if (scene.image_file_id) continue;
+    const reservation = await env.DB.prepare(
+      "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
+    ).bind(usageDate, new Date().toISOString()).first();
+    if (!reservation) {
+      project.images.status = "paused_daily_free_limit";
+      project.images.generated = generated;
+      project.images.total = scenes.length;
+      project.status = "images_generating";
+      await saveProject(env, project);
+      await updateProductionProgress(env, update, `⏸️ Free daily image limit reached: ${generated}/${scenes.length} ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
+      return { status: project.status, generated, total: scenes.length, paused: true };
+    }
+    const bible = project.production?.character_bible || {};
+    const characters = (bible.characters || []).filter((character) =>
+      (scene.characters || []).includes(character.id) || (scene.characters || []).includes(character.name)
+    ).map((character) => [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", "));
+    const prompt = [
+      "Cinematic 2D anime illustration, high quality storyboard frame.",
+      bible.visual_style || "consistent cinematic 2D illustrated animation style",
+      characters.length ? "Character appearance continuity: " + characters.join("; ") : "",
+      scene.location || "",
+      scene.image_prompt || "",
+      (scene.negative_prompt || bible.global_negative_prompt) ? "Avoid: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
+      "Single coherent scene, no captions, no lettering, no watermark, consistent character design."
+    ].filter(Boolean).join(" ").slice(0, 2048);
+    const seedText = project.project_id + ":" + scene.scene;
+    const seed = [...seedText].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 2147483647, 7);
+    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4, seed });
+    if (!result?.image || typeof result.image !== "string") throw new Error("FLUX image generation returned no image data for scene " + scene.scene + ".");
+    const binary = atob(result.image);
+    const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    const filename = "UNTRACED_" + project.project_id + "_scene_" + String(scene.scene).padStart(3, "0") + ".jpg";
+    const photo = await sendPhotoFile(env, chatId, imageBytes, filename, "UNTRACED | Scene " + scene.scene + "/" + scenes.length);
+    scene.image_file_id = photo.file_id;
+    scene.image_file_unique_id = photo.file_unique_id;
+    scene.image_status = "generated";
+    generated += 1;
+    project.images.generated = generated;
+    project.images.total = scenes.length;
+    project.images.status = "generating";
+    await saveProject(env, project);
+    if (generated === 1 || generated % 5 === 0 || generated === scenes.length) {
+      await updateProductionProgress(env, update, `🎨 Free AI images generated: ${generated}/${scenes.length}. Saved in Telegram; no paid image API used.`);
+    }
+  }
+  project.images.status = "ready";
+  project.images.generated = scenes.length;
+  project.images.total = scenes.length;
+  project.images.completed_at = new Date().toISOString();
+  project.status = "images_ready";
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images generated and saved in Telegram. Next blocker: cloud MP4 rendering and final video approval.`);
+  return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
 async function handleMessage(env, update) {
