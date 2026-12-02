@@ -83,7 +83,7 @@ if _drive_notice:
     st.success(_drive_notice)
 _meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
 if _meta_instagram_notice:
-    if _meta_instagram_notice.startswith("Instagram connected successfully:"):
+    if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Facebook Page connected:", "Meta login succeeded.")):
         st.success(_meta_instagram_notice)
     else:
         st.warning(_meta_instagram_notice)
@@ -1176,9 +1176,30 @@ if _app_page == "⚙️ Settings":
             if not oauth_configured(_youtube_config):
                 st.warning("YouTube OAuth is not configured yet. Add the required private app settings first.")
 
-        st.markdown("### Instagram Reels publishing — Meta Unified Login")
+        st.markdown("### Instagram + Facebook Page publishing — Meta Login")
         _meta_instagram_config = meta_instagram_config(st.secrets)
         _ig_connection = st.session_state.get("instagram_oauth_token") or {}
+        _fb_connection = st.session_state.get("facebook_oauth_token") or {}
+        if _fb_connection.get("access_token") and _fb_connection.get("page_id"):
+            st.success(f"Facebook Page connected: {_fb_connection.get('page_name', 'Page')} · Reels publishing ready")
+            if st.button("Disconnect Facebook Page", key="meta_facebook_disconnect"):
+                st.session_state.pop("facebook_oauth_token", None)
+                from services.oauth_token_store import delete_oauth_token
+                delete_oauth_token("facebook")
+                st.rerun()
+        elif st.session_state.get("facebook_page_options"):
+            _page_options = st.session_state["facebook_page_options"]
+            _page_labels = {f"{p['name']} · {p['id']}": p for p in _page_options}
+            _page_choice = st.selectbox("Choose Facebook Page", list(_page_labels), key="meta_facebook_page_choice")
+            if st.button("Connect selected Facebook Page", key="meta_facebook_page_save"):
+                _page = _page_labels[_page_choice]
+                _fb_token = {"access_token": _page["access_token"], "page_id": _page["id"],
+                             "page_name": _page["name"], "tasks": _page.get("tasks", [])}
+                st.session_state["facebook_oauth_token"] = _fb_token
+                from services.oauth_token_store import save_oauth_token
+                _persisted = save_oauth_token("facebook", _fb_token)
+                st.success("Facebook Page connected." if _persisted else "Facebook Page connected for this session. Configure encrypted R2 storage to persist it.")
+                st.rerun()
         if _ig_connection.get("access_token") and _ig_connection.get("user_id"):
             st.success(f"Instagram connected: @{_ig_connection.get('username', 'professional account')} · {_ig_connection.get('account_type', 'Professional')}")
             if st.button("Disconnect Instagram", key="meta_instagram_disconnect"):
@@ -1186,15 +1207,12 @@ if _app_page == "⚙️ Settings":
                 from services.oauth_token_store import delete_oauth_token
                 delete_oauth_token("instagram")
                 st.rerun()
-        else:
-            st.write(
-                "Connect the Instagram Professional (Business or Creator) account using the Meta "
-                "Facebook Login for Business configuration created for Unified Login."
-            )
+        if not (_fb_connection.get("page_id") and _ig_connection.get("user_id")):
+            st.write("Connect once with Meta to authorize your Facebook Page and Instagram Professional account. Facebook Page publishing requires a Page with content-publishing permissions.")
             if not meta_instagram_oauth_configured(_meta_instagram_config):
-                st.warning("Meta OAuth setup is not complete. Add the app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
+                st.warning("Meta OAuth setup is not complete. Add the private app settings shown below in Streamlit Community Cloud → App → Settings → Secrets.")
             if st.button(
-                "🔐 Connect Instagram with Meta",
+                "🔐 Connect Facebook + Instagram with Meta",
                 key="meta_instagram_connect",
                 type="primary",
                 disabled=not meta_instagram_oauth_configured(_meta_instagram_config),
@@ -1203,23 +1221,19 @@ if _app_page == "⚙️ Settings":
                     _meta_instagram_config, st.session_state
                 )
             if st.session_state.get("meta_instagram_oauth_url"):
-                st.link_button(
-                    "Continue with Meta Instagram permission",
-                    st.session_state["meta_instagram_oauth_url"],
-                    use_container_width=True,
-                )
+                st.link_button("Continue with Meta permissions", st.session_state["meta_instagram_oauth_url"], use_container_width=True)
         from services.oauth_token_store import persistence_ready
         if persistence_ready():
             st.success("Encrypted account-token storage is ready. Connections are restored automatically for this signed-in account.")
         else:
             st.warning("Connections currently last only for this session. To keep them across sessions, configure private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY in Streamlit Secrets.")
-        st.caption("Instagram may still require reconnection if Meta revokes or expires the token. Reel publishing also requires a public HTTPS media URL.")
+        st.caption("Facebook Page Reels upload local MP4 files. Instagram Reels requires a public HTTPS video URL. Meta may require reconnection if access is revoked or expires.")
         st.code("""[meta_instagram]
 app_id = "your-meta-app-id"
 app_secret = "your-meta-app-secret"
 config_id = "your-facebook-login-for-business-configuration-id"
 redirect_uri = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
-graph_version = "v25.0" """, language="toml")
+graph_version = "v27.0" """, language="toml")
         st.markdown("[Open Meta for Developers](https://developers.facebook.com/)")
 
         st.markdown("### 🔗 Social Account Link & Verify")
