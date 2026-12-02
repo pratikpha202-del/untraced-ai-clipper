@@ -98,30 +98,72 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
                                      "access_token": page_token, "tasks": page.get("tasks") or []})
         session["facebook_page_options"] = page_options
 
-        # Instagram is optional: a Facebook Page connection can still succeed alone.
+        # Resolve Instagram from the Page actually returned by Meta. The
+        # Page edge is authoritative for Page-linked professional accounts;
+        # assigned_instagram_accounts is retained as a compatibility fallback.
         instagram_name = ""
-        try:
-            ig_response = requests.get(
-                f"https://graph.facebook.com/{version}/me/assigned_instagram_accounts",
-                params={"fields": "id,username,account_type", "limit": 100, "access_token": access_token},
-                timeout=25,
-            )
-            if ig_response.ok:
-                accounts = ig_response.json().get("data") or []
-                if len(accounts) == 1:
-                    account = accounts[0]
-                    if account.get("id") and account.get("username"):
-                        ig_token = {"access_token": access_token, "user_id": str(account["id"]),
-                                    "username": str(account["username"]),
-                                    "account_type": str(account.get("account_type") or "Professional"),
-                                    "expires_at": time.time() + int(token_data.get("expires_in", 0))
-                                    if token_data.get("expires_in") else None}
-                        from services.oauth_token_store import save_oauth_token
-                        save_oauth_token("instagram", ig_token)
-                        session["instagram_oauth_token"] = ig_token
-                        instagram_name = " and Instagram @" + ig_token["username"]
-        except (ValueError, TypeError, requests.RequestException):
-            pass
+        instagram_lookup_errors = []
+        instagram_accounts = []
+        for page in page_options:
+            page_id = page["id"]
+            page_token = page["access_token"]
+            try:
+                linked_response = requests.get(
+                    f"https://graph.facebook.com/{version}/{page_id}",
+                    params={
+                        "fields": "instagram_business_account{id,username,account_type},connected_instagram_account{id,username,account_type}",
+                        "access_token": page_token,
+                    },
+                    timeout=25,
+                )
+                if not linked_response.ok:
+                    instagram_lookup_errors.append(_error(linked_response))
+                    continue
+                linked_data = linked_response.json()
+                account = (linked_data.get("instagram_business_account")
+                           or linked_data.get("connected_instagram_account"))
+                if account and account.get("id"):
+                    instagram_accounts.append((account, page_token, page))
+            except (ValueError, TypeError, requests.RequestException):
+                instagram_lookup_errors.append("Page-linked Instagram lookup request failed")
+
+        if not instagram_accounts:
+            try:
+                ig_response = requests.get(
+                    f"https://graph.facebook.com/{version}/me/assigned_instagram_accounts",
+                    params={"fields": "id,username,account_type", "limit": 100, "access_token": access_token},
+                    timeout=25,
+                )
+                if ig_response.ok:
+                    accounts = ig_response.json().get("data") or []
+                    if len(accounts) == 1 and accounts[0].get("id"):
+                        instagram_accounts.append((accounts[0], access_token, page_options[0] if len(page_options) == 1 else {}))
+                else:
+                    instagram_lookup_errors.append(_error(ig_response))
+            except (ValueError, TypeError, requests.RequestException):
+                instagram_lookup_errors.append("Assigned Instagram lookup request failed")
+
+        # Do not silently attach an arbitrary account when multiple Pages/accounts exist.
+        unique_accounts = {str(item[0].get("id")): item for item in instagram_accounts}
+        if len(unique_accounts) == 1:
+            account, instagram_token, linked_page = next(iter(unique_accounts.values()))
+            username = str(account.get("username") or "").strip()
+            if username:
+                ig_token = {
+                    "access_token": instagram_token,
+                    "user_id": str(account["id"]),
+                    "username": username,
+                    "account_type": str(account.get("account_type") or "Professional"),
+                    "page_id": str(linked_page.get("id") or ""),
+                    "expires_at": time.time() + int(token_data.get("expires_in", 0))
+                    if token_data.get("expires_in") else None,
+                }
+                from services.oauth_token_store import save_oauth_token
+                save_oauth_token("instagram", ig_token)
+                session["instagram_oauth_token"] = ig_token
+                instagram_name = " and Instagram @" + username
+        elif len(unique_accounts) > 1:
+            instagram_lookup_errors.append("More than one Instagram professional account is linked; select one explicitly")
 
         if len(page_options) == 1:
             from services.oauth_token_store import save_oauth_token
