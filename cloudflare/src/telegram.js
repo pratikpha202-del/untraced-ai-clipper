@@ -3,11 +3,9 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
+import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
-function allowedIds(env) {
-  return new Set(String(env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
-}
 async function telegram(env, method, payload, timeoutMs = 45000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -29,6 +27,85 @@ async function sendText(env, chatId, text, replyMarkup) {
     await telegram(env, "sendMessage", payload);
   }
 }
+async function sendAccessNotice(env, chatId, userId, prefix = "") {
+  const access = await ensureUserAccess(env, userId);
+  if (canUseBot(access)) {
+    await beginWizard(env, chatId, userId);
+    return;
+  }
+  const status = (value) => value === "verified" ? "Verified" : "Pending";
+  const message = [
+    prefix,
+    "WELCOME TO UNTRACED",
+    "Before using the Creator Bot, follow our Instagram and subscribe to our YouTube channel.",
+    "Instagram: " + status(access?.instagram_status),
+    "YouTube: " + status(access?.youtube_status),
+    "If both checks are verified by the trusted verification service, access is approved automatically.",
+    "If verification stays pending, you can choose Request Admin Approval. No request is sent to the Admin unless you tap that button.",
+    "A self-declared confirmation is not treated as verified."
+  ].filter(Boolean).join("\n");
+  await sendText(env, chatId, message, {
+    inline_keyboard: [
+      [{ text: "Follow Instagram", url: SOCIAL_LINKS.instagram }],
+      [{ text: "Subscribe on YouTube", url: SOCIAL_LINKS.youtube }],
+      [{ text: "Request Admin Approval", callback_data: "access:request" }]
+    ]
+  });
+}
+
+async function submitAdminApprovalRequest(env, chatId, user) {
+  const result = await requestAdminApproval(env, user);
+  const adminId = adminUserId(env);
+  if (result.created && adminId) {
+    const username = user.username ? "@" + user.username : (user.first_name || "Telegram user");
+    await sendText(env, adminId,
+      "UNTRACED ADMIN APPROVAL REQUEST\nUser: " + username +
+      "\nTelegram ID: " + user.id +
+      "\nRequested at: " + result.request.created_at +
+      "\nReview with /approve " + user.id + " or /reject " + user.id + "."
+    );
+  }
+  await sendText(env, chatId, result.created
+    ? "Your Admin approval request has been sent. Your access remains pending until the Admin reviews it."
+    : "Your Admin approval request is already pending. Please wait for the review.");
+}
+
+async function handleAdminAccessCommand(env, chatId, text, command) {
+  if (command === "/requests") {
+    const requests = await listPendingAdminRequests(env);
+    if (!requests.length) {
+      await sendText(env, chatId, "No user-requested approvals are pending.");
+      return true;
+    }
+    const lines = requests.map((item) =>
+      (item.username ? "@" + item.username : (item.first_name || "Telegram user")) +
+      " | ID: " + item.user_id + " | " + item.created_at
+    );
+    await sendText(env, chatId, "USER-REQUESTED APPROVALS\n" + lines.join("\n") +
+      "\n\nApprove: /approve USER_ID\nReject: /reject USER_ID");
+    return true;
+  }
+  if (command === "/approve" || command === "/reject") {
+    const targetId = text.split(/\s+/)[1] || "";
+    if (!/^\d+$/.test(targetId)) {
+      await sendText(env, chatId, "Usage: " + command + " TELEGRAM_USER_ID");
+      return true;
+    }
+    const decision = command === "/approve" ? "approved" : "rejected";
+    const updated = await reviewAdminRequest(env, targetId, decision);
+    await sendText(env, chatId, updated
+      ? "User " + targetId + " access " + decision + "."
+      : "No pending Admin approval request found for user " + targetId + ".");
+    if (updated) {
+      await sendText(env, Number(targetId), decision === "approved"
+        ? "Your UNTRACED Bot access has been approved. Send /start to begin."
+        : "Your UNTRACED Bot access request was rejected. You may contact the Admin if you need help.");
+    }
+    return true;
+  }
+  return false;
+}
+
 async function sendAudioFile(env, chatId, audio, filename, caption) {
   const form = new FormData();
   form.append("chat_id", String(chatId));
@@ -148,14 +225,27 @@ async function handleMessage(env, update) {
   const sender = message?.from || {};
   const chatId = Number(chat.id);
   const userId = String(sender.id || "");
-  if (!chatId || !userId) return;
-  if (!allowedIds(env).has(userId) || chat.type !== "private") {
-    if (chat.type === "private") await sendText(env, chatId, "This UNTRACED bot is private and not authorized for this account.");
-    return;
-  }
+  if (!chatId || !userId || chat.type !== "private") return;
   const text = String(message.text || "").trim();
   if (!text) return;
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+  const admin = isAdmin(env, userId);
+
+  if (admin && await handleAdminAccessCommand(env, chatId, text, command)) return;
+
+  if (!admin) {
+    const access = await ensureUserAccess(env, userId);
+    if (!canUseBot(access)) {
+      if (command === "/requestapproval") {
+        await submitAdminApprovalRequest(env, chatId, sender);
+        return;
+      }
+      await sendAccessNotice(env, chatId, userId,
+        command === "/start" ? "" : "Your Bot access is not active yet. Complete the social tasks or request Admin approval.");
+      return;
+    }
+  }
+
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
@@ -266,8 +356,7 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/usage" || command === "/admin") {
-    const admins = new Set(String(env.TELEGRAM_ADMIN_USER_IDS || env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((v) => v.trim()).filter((v) => /^\d+$/.test(v)));
-    if (!admins.has(userId)) { await sendText(env, chatId, "Admin access required."); return; }
+    if (!admin) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
     return;
   }
@@ -288,7 +377,20 @@ async function handleCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
   const callbackId = callback?.id;
   const chatId = Number(callback?.message?.chat?.id || userId);
-  if (!allowedIds(env).has(userId)) { await answerCallback(env, callbackId, "You are not authorized to control this bot."); return; }
+  const admin = isAdmin(env, userId);
+  if (String(callback?.data || "") === "access:request") {
+    if (admin) { await answerCallback(env, callbackId, "Admin accounts do not need user approval."); return; }
+    await submitAdminApprovalRequest(env, chatId, callback.from || {});
+    await answerCallback(env, callbackId, "Admin approval request sent.");
+    return;
+  }
+  if (!admin) {
+    const access = await ensureUserAccess(env, userId);
+    if (!canUseBot(access)) {
+      await answerCallback(env, callbackId, "Bot access is pending. Use /start to see your options.");
+      return;
+    }
+  }
   const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
   if (handled) return;
   const [action, ref] = String(callback?.data || "").split(":", 2);
