@@ -1,5 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -14,7 +14,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
-      if (String(update.callback_query?.data || "").startsWith("approve:")) {
+      if (update.auto_image_resume) {
+        await step.do("resume-free-scene-images", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => generateApprovedImagesStage(this.env, update));
+      } else if (String(update.callback_query?.data || "").startsWith("approve:")) {
         await step.do("approved-production-voice", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "1 hour"
@@ -27,6 +32,10 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
           timeout: "10 minutes"
         }, async () => deliverApprovedFlowManifest(this.env, update));
+        await step.do("approved-production-free-images", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => generateApprovedImagesStage(this.env, update));
       }
       return { processed: true };
     } catch (error) {

@@ -30,6 +30,29 @@ export default {
         }
       }
     }
+    const today = new Date().toISOString().slice(0, 10);
+    const paused = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'paused_daily_free_limit' AND date(p.updated_at) < date('now') ORDER BY p.updated_at ASC LIMIT 10"
+    ).all();
+    for (const row of paused.results || []) {
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_image_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      try {
+        await env.TELEGRAM_WORKFLOW.create({ id: "resume-images-" + row.project_id + "-" + today, params: { update } });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("Could not resume daily-capped images", row.project_id, error);
+        }
+      }
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
