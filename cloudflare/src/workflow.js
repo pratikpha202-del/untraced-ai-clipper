@@ -19,6 +19,10 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
           timeout: "1 hour"
         }, async () => generateApprovedImagesStage(this.env, update));
+        await step.do("resume-self-hosted-render", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "1 hour"
+        }, async () => dispatchApprovedRender(this.env, update));
       } else if (String(update.callback_query?.data || "").startsWith("approve:")) {
         await step.do("approved-production-voice", {
           retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
