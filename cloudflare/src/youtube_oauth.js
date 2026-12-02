@@ -104,13 +104,13 @@ export async function handleYoutubeOAuthCallback(request, env) {
     if (!tokenResponse.ok || !tokenPayload.access_token) throw new Error(tokenPayload?.error_description || tokenPayload?.error || "Google token exchange failed.");
     const subscribed = await fetchTargetSubscription(tokenPayload.access_token, env.YOUTUBE_TARGET_CHANNEL_ID);
     await setSocialVerification(env, userId, "youtube", subscribed);
-    await sendTelegramText(env, Number(userId), subscribed
+    await notifyTelegram(env, Number(userId), subscribed
       ? "YouTube subscription verified for UNTRACED. Instagram is still pending; request Admin approval if you want access now."
       : "Google login succeeded, but this account is not subscribed to UNTRACED yet. Subscribe, then run verification again. You can also request Admin approval.");
     return callbackHtml(subscribed ? "YouTube subscription verified successfully." : "We could not find an active subscription to UNTRACED on this Google account.", subscribed);
   } catch (error) {
     console.error("YouTube OAuth verification failed", error);
-    await sendTelegramText(env, Number(userId), "YouTube verification could not be completed: " + String(error?.message || error).slice(0, 350) + ". Please retry or request Admin approval.");
+    await notifyTelegram(env, Number(userId), "YouTube verification could not be completed: " + String(error?.message || error).slice(0, 350) + ". Please retry or request Admin approval.");
     return callbackHtml("Verification could not be completed. Return to Telegram and try again.");
   }
 }
