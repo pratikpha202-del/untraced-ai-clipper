@@ -352,7 +352,7 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project) { await sendText(env, chatId, "No saved project found. Send /story first."); return; }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
       await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
       return;
     }
