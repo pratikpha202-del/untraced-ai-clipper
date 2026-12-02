@@ -5,6 +5,7 @@ import { generateNarrationAudio, generateProductionPack, buildFlowManifest } fro
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
+import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -236,6 +237,75 @@ async function saveProject(env, project) {
     .bind(project.project_id, String(project.owner_user_id), project.topic, project.status,
       project.created_at || now, now, JSON.stringify(project)).run();
 }
+async function startPublishingMetadataReview(env, chatId, project) {
+  if (project.metadata?.status === "awaiting_approval" || project.metadata?.status === "approved") {
+    return { skipped: true, status: project.metadata.status };
+  }
+  project.status = "metadata_generating";
+  project.metadata = { ...(project.metadata || {}), status: "generating", started_at: new Date().toISOString() };
+  await saveProject(env, project);
+  await sendText(env, chatId, "UNTRACED is preparing separate publishing metadata for YouTube Shorts, YouTube Long Video, Instagram Reels, Facebook Reels and Facebook Feed. Nothing will be published during this step.");
+  try {
+    const generated = await generateWithFallback(env, buildMetadataPrompt(project), {
+      maxOutputTokens: 5200,
+      maxRetryRounds: 3,
+      maxAutoWaitMs: 60000,
+      jsonMode: true
+    });
+    const platforms = parseMetadataPack(generated.text);
+    project.metadata = {
+      status: "awaiting_approval",
+      platforms,
+      generated_at: new Date().toISOString(),
+      provider: generated.provider
+    };
+    project.status = "awaiting_metadata_approval";
+    await saveProject(env, project);
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) throw new Error("Project review reference is missing.");
+    for (const item of PLATFORM_METADATA) {
+      await sendText(env, chatId, metadataReviewText(item, platforms[item.key]), metadataReviewKeyboard(refRow.ref, item.key));
+    }
+    await sendText(env, chatId, "Review each platform separately. Use Approve or Edit copy. Metadata approval does not publish anything.");
+    return { status: project.status, platforms: PLATFORM_METADATA.length };
+  } catch (error) {
+    project.status = "video_approved";
+    project.metadata = {
+      ...(project.metadata || {}),
+      status: "generation_failed",
+      error: String(error?.message || error).slice(0, 500),
+      failed_at: new Date().toISOString()
+    };
+    await saveProject(env, project);
+    await sendText(env, chatId, "Metadata generation could not finish: " + String(error?.message || error).slice(0, 350) + "\nYour approved videos and project data are preserved. Send /metadata to retry.");
+    return { status: project.status, error: String(error?.message || error) };
+  }
+}
+
+async function handleMetadataEditText(env, chatId, userId, text) {
+  const projectId = await getLatestProject(env, userId);
+  const project = projectId ? await getProject(env, projectId) : null;
+  const key = project?.metadata?.edit_request;
+  if (!project || project.status !== "awaiting_metadata_approval" || !key || !project.metadata?.platforms?.[key]) return false;
+  const value = String(text || "").trim();
+  if (!value || value.startsWith("/")) return false;
+  const max = key === "instagram_reels" ? 2200 : 5000;
+  if (value.length > max) {
+    await sendText(env, chatId, "That copy is too long. Maximum " + max + " characters. Please send a shorter version.");
+    return true;
+  }
+  const metadata = project.metadata.platforms[key];
+  metadata.caption = value;
+  metadata.status = "pending";
+  delete project.metadata.edit_request;
+  await saveProject(env, project);
+  const item = PLATFORM_METADATA.find((entry) => entry.key === key);
+  const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+  await sendText(env, chatId, "Updated copy saved for " + item.label + ". Review it again below.", metadataReviewKeyboard(refRow?.ref || "", key));
+  await sendText(env, chatId, metadataReviewText(item, metadata));
+  return true;
+}
+
 async function setLatestProject(env, userId, projectId) {
   await env.DB.prepare(`INSERT INTO user_latest_projects (user_id, project_id, updated_at)
     VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET project_id=excluded.project_id, updated_at=excluded.updated_at`)
@@ -531,7 +601,7 @@ async function handleMessage(env, update) {
     }
   }
 
-  if (command === "/start") { await beginWizard(env, chatId, userId); return; }
+  if (command === "/metadata") {\n    const projectId = await getLatestProject(env, userId);\n    const project = projectId ? await getProject(env, projectId) : null;\n    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }\n    await startPublishingMetadataReview(env, chatId, project);\n    return;\n  }\n  if (await handleMetadataEditText(env, chatId, userId, text)) return;\n  if (command === "/start") { await beginWizard(env, chatId, userId); return; }
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
@@ -725,6 +795,40 @@ async function handleCallback(env, callback) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
     return;
   }
+  if (action === "meta_approve" || action === "meta_edit") {
+    const item = PLATFORM_METADATA.find((entry) => entry.key === variant);
+    if (!item || project.status !== "awaiting_metadata_approval" || project.metadata?.status !== "awaiting_approval") {
+      await answerCallback(env, callbackId, "Metadata review is not active for this platform.");
+      return;
+    }
+    const metadata = project.metadata.platforms?.[variant];
+    if (!metadata) { await answerCallback(env, callbackId, "Platform metadata not found."); return; }
+    if (action === "meta_edit") {
+      project.metadata.edit_request = variant;
+      await saveProject(env, project);
+      await answerCallback(env, callbackId, "Send revised caption text.");
+      await sendText(env, chatId, "EDIT " + item.label + "\nSend the new caption/description text in your next message. Other fields will stay unchanged.", { force_reply: true, input_field_placeholder: "Type revised caption or description" });
+      return;
+    }
+    if (metadata.status === "approved") {
+      await answerCallback(env, callbackId, item.label + " is already approved.");
+      return;
+    }
+    metadata.status = "approved";
+    metadata.approved_at = new Date().toISOString();
+    const complete = allMetadataApproved(project.metadata.platforms);
+    if (complete) {
+      project.metadata.status = "approved";
+      project.metadata.approved_at = new Date().toISOString();
+      project.status = "metadata_approved";
+    }
+    await saveProject(env, project);
+    await answerCallback(env, callbackId, item.label + " metadata approved.");
+    await sendText(env, chatId, complete
+      ? "All five platform metadata packs are approved. Nothing has been published. The next step is connecting the final publishing and retry system."
+      : item.label + " metadata approved. Please review the remaining platforms.");
+    return;
+  }
   if (action === "variant_approve" || action === "variant_reject") {
     const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
     if (!aspect) { await answerCallback(env, callbackId, "Unknown video format."); return; }
@@ -749,8 +853,9 @@ async function handleCallback(env, callback) {
       await saveProject(env, project);
       await answerCallback(env, callbackId, aspect + " preview approved.");
       await sendText(env, chatId, allApproved
-        ? "All three video formats approved. Next step: publishing metadata and platform approval."
+        ? "All three video formats approved. Generating platform-specific metadata now."
         : aspect + " approved. Please review the remaining format previews.");
+      if (allApproved) await startPublishingMetadataReview(env, chatId, project);
     } else {
       project.render.variants[aspect] = { ...current, status: "rejected", rejected_at: new Date().toISOString() };
       project.status = "video_rejected";
