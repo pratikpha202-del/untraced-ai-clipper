@@ -80,7 +80,23 @@ def main() -> None:
     )
     rows = pending.get("results") or []
     if not rows:
-        print("No images_ready project is waiting for free cloud rendering.")
+        diagnostic = d1_query(
+            base, database_id, cf_token,
+            """SELECT project_id, status,
+                      json_extract(project_json, '$.script.status') AS script_status,
+                      json_extract(project_json, '$.voice.status') AS voice_status,
+                      CASE WHEN json_extract(project_json, '$.voice.file_id') IS NULL OR json_extract(project_json, '$.voice.file_id') = '' THEN 0 ELSE 1 END AS has_voice_file,
+                      COALESCE(json_array_length(json_extract(project_json, '$.production.scenes')), 0) AS scene_count,
+                      json_extract(project_json, '$.images.status') AS images_status,
+                      json_extract(project_json, '$.render.status') AS render_status,
+                      updated_at
+               FROM projects
+               ORDER BY updated_at DESC LIMIT 15"""
+        )
+        recent = diagnostic.get("results") or []
+        print("No eligible render row. Recent project diagnostics (no secrets or media IDs):")
+        for item in recent:
+            print(json.dumps(item, separators=(",", ":")))
         return
 
     row = rows[0]
