@@ -78,6 +78,8 @@ test('estimates scene count from narration runtime at a 7-second visual pace', (
   // 135 words/minute: 945 words is exactly 7 minutes, or 60 seven-second scenes.
   assert.equal(estimateSceneCount(Array(945).fill('word').join(' ')), 60);
   assert.equal(estimateSceneCount(Array(1540).fill('word').join(' ')), 98);
+  assert.equal(estimateSceneCount(Array(1540).fill('word').join(' '), 7, 135, 420), 60);
+  assert.equal(estimateSceneCount(Array(1540).fill('word').join(' '), 7, 135, 490), 70);
   assert.equal(estimateSceneCount('one two three four five', 2, 150), 1);
   assert.throws(() => estimateSceneCount('words', 0), /positive numbers/);
 });
