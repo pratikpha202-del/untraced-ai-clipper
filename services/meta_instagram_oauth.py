@@ -185,7 +185,7 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
             suffix = " Encrypted connection saved." if persisted else " Connected for this session; configure private R2 + OAUTH_TOKEN_ENCRYPTION_KEY for persistence."
             return f"Facebook Page connected: {page['name']}{instagram_name}.{suffix}"
         if len(page_options) > 1:
-            return f"Meta login succeeded. {len(page_options)} Facebook Pages found; choose the Page in Settings to finish connecting.{instagram_name}."
+            return f"Meta login succeeded. {len(page_options)} Facebook Pages found; choose the Page in Settings to finish connecting{instagram_name}."
         return "Meta login succeeded, but no Facebook Pages were returned. Add the Page to this Login for Business configuration and grant pages_show_list, pages_read_engagement and pages_manage_posts."
     except requests.RequestException as exc:
         response = getattr(exc, "response", None)
