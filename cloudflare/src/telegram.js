@@ -6,7 +6,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -490,9 +490,10 @@ export async function dispatchApprovedRender(env, update) {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
-  if (!youtubeConnection) {
-    await sendText(env, chatId, "Before rendering, connect YouTube once with /connectyoutube. This also authorizes UNTRACED to save the approved MP4s in your private Google Drive folder. After connecting, send /render to continue.");
-    return { skipped: true, status: project.status, reason: "YouTube and private Drive connection required before rendering" };
+  const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
+  if (!youtubeConnection || !driveConnection) {
+    await sendText(env, chatId, "Before rendering, connect both accounts: /connectyoutube for YouTube publishing and /connectdrive for private Google Drive storage. Then send /render to continue. Nothing is published during connection.");
+    return { skipped: true, status: project.status, reason: "Separate YouTube and private Drive connections required before rendering" };
   }
   // Older /produce and /voice paths did not persist Telegram's audio file_id.
   // Repair the narration attachment before the D1 render queue attempts to download it.
@@ -611,10 +612,25 @@ async function handleMessage(env, update) {
   if (command === "/connectyoutube") {
     try {
       const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
-      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload and private Drive file permission. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
+      await sendText(env, chatId, "Connect the YouTube channel that should receive UNTRACED videos. Google will request YouTube upload permission only. Private Drive is connected separately with /connectdrive. Nothing publishes during connection.", { inline_keyboard: [[{ text: "Connect YouTube", url: authorizationUrl }]] });
     } catch (error) {
       await sendText(env, chatId, "YouTube connection is not ready: " + String(error?.message || error).slice(0, 300));
     }
+    return;
+  }
+  if (command === "/connectdrive") {
+    try {
+      const authorizationUrl = await createGoogleDriveAuthorizationUrl(env, userId);
+      await sendText(env, chatId, "Connect the private Google Drive account where UNTRACED will store temporary MP4s. Google will request Drive file permission only. Nothing is uploaded or published during connection.", { inline_keyboard: [[{ text: "Connect Private Drive", url: authorizationUrl }]] });
+    } catch (error) {
+      await sendText(env, chatId, "Private Drive connection is not ready: " + String(error?.message || error).slice(0, 300));
+    }
+    return;
+  }
+  if (command === "/connections") {
+    const yt = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
+    const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
+    await sendText(env, chatId, "UNTRACED CONNECTION STATUS\nYouTube: " + (yt ? "Connected" : "Not connected — /connectyoutube") + "\nPrivate Google Drive: " + (drive ? "Connected" : "Not connected — /connectdrive"));
     return;
   }
   if (command === "/publish") {
@@ -625,8 +641,9 @@ async function handleMessage(env, update) {
       return;
     }
     const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
-    if (!token) {
-      await sendText(env, chatId, "YouTube is not connected yet. Send /connectyoutube and complete Google's permission screen.");
+    const driveToken = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
+    if (!token || !driveToken) {
+      await sendText(env, chatId, "Both connections are required. Check /connections, then use /connectyoutube and /connectdrive for any missing account.");
       return;
     }
     const shortsId = project.render?.variants?.["9:16"]?.drive_file_id;

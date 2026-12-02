@@ -74,6 +74,9 @@ jobs:
       - name: Apply publishing jobs and encrypted token schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0008_publishing_jobs.sql
+      - name: Apply separate Google Drive OAuth token schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0009_separate_google_oauth_tokens.sql
       - name: Deploy Worker and Workflow
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy

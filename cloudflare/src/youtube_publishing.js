@@ -61,11 +61,58 @@ export async function createYoutubePublishAuthorizationUrl(env, userId) {
   const url = new URL(GOOGLE_AUTHORIZE);
   url.search = new URLSearchParams({
     client_id: config.client_id, redirect_uri: config.redirect_uri,
-    response_type: "code", scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE,
+    response_type: "code", scope: YOUTUBE_UPLOAD_SCOPE,
     access_type: "offline", prompt: "consent", include_granted_scopes: "false", state
   }).toString();
   return url.toString();
 }
+export async function createGoogleDriveAuthorizationUrl(env, userId) {
+  const config = oauthConfig(env);
+  if (!/^\d+$/.test(String(userId))) throw new Error("Invalid Telegram user.");
+  const state = base64(crypto.getRandomValues(new Uint8Array(32))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  const now = new Date();
+  await env.DB.prepare("INSERT INTO google_drive_oauth_states (state_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256(state), String(userId), now.toISOString(), new Date(now.getTime() + 10 * 60 * 1000).toISOString()).run();
+  const url = new URL(GOOGLE_AUTHORIZE);
+  url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: config.redirect_uri, response_type: "code", scope: DRIVE_FILE_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "false", state }).toString();
+  return url.toString();
+}
+async function getDriveAccessToken(env, userId) {
+  const row = await env.DB.prepare("SELECT ciphertext FROM google_drive_tokens WHERE user_id = ?").bind(String(userId)).first();
+  if (!row?.ciphertext) throw new Error("Connect private Google Drive first with /connectdrive.");
+  const token = await decryptYoutubeToken(env, row.ciphertext);
+  if (token.access_token && Number(token.expires_at) > Date.now() + 60000) return token.access_token;
+  const config = oauthConfig(env);
+  const response = await fetch(GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: config.client_id, client_secret: config.client_secret, refresh_token: token.refresh_token, grant_type: "refresh_token" }) });
+  const payload = await response.json();
+  if (!response.ok || !payload.access_token) throw new Error(payload.error_description || payload.error || "Google Drive token refresh failed. Reconnect with /connectdrive.");
+  token.access_token = payload.access_token; token.expires_at = Date.now() + Number(payload.expires_in || 3600) * 1000;
+  const ciphertext = await encryptYoutubeToken(env, token);
+  await env.DB.prepare("UPDATE google_drive_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?").bind(ciphertext, new Date().toISOString(), String(userId)).run();
+  return token.access_token;
+}
+export async function handleGoogleDriveOAuthCallback(request, env) {
+  const url = new URL(request.url); const state = url.searchParams.get("state") || ""; let userId = null;
+  if (state && state.length <= 200) {
+    const hash = await sha256(state);
+    const row = await env.DB.prepare("SELECT user_id, expires_at FROM google_drive_oauth_states WHERE state_hash = ?").bind(hash).first();
+    if (row) { await env.DB.prepare("DELETE FROM google_drive_oauth_states WHERE state_hash = ?").bind(hash).run(); if (Date.parse(row.expires_at) > Date.now()) userId = String(row.user_id); }
+  }
+  if (!userId) return null;
+  if (url.searchParams.get("error")) { await notifyTelegram(env, userId, "Private Google Drive connection was cancelled. No video was uploaded or published."); return callbackPage("Google Drive authorization was cancelled."); }
+  const code = url.searchParams.get("code"); if (!code) return callbackPage("Google did not return an authorization code.");
+  try {
+    const config = oauthConfig(env);
+    const response = await fetch(GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: config.client_id, client_secret: config.client_secret, redirect_uri: config.redirect_uri, grant_type: "authorization_code" }) });
+    const payload = await response.json();
+    if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline Drive refresh token.");
+    if (!new Set(String(payload.scope || "").split(/\s+/)).has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant private Drive file permission.");
+    const ciphertext = await encryptYoutubeToken(env, { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: DRIVE_FILE_SCOPE });
+    await env.DB.prepare("INSERT INTO google_drive_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at").bind(userId, ciphertext, new Date().toISOString()).run();
+    await notifyTelegram(env, userId, "Private Google Drive connected securely. Your Drive refresh token is encrypted separately. Both Google connections are now separate; nothing was published.");
+    return callbackPage("Private Google Drive is connected securely. Return to Telegram.", true);
+  } catch (error) { console.error("Google Drive OAuth callback failed", error); await notifyTelegram(env, userId, "Private Google Drive connection failed: " + String(error?.message || error).slice(0, 300) + ". No video was published."); return callbackPage("Google Drive connection failed. Return to Telegram."); }
+}
+
 async function notifyTelegram(env, userId, message) {
   const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
     method: "POST", headers: { "content-type": "application/json" },
@@ -106,12 +153,12 @@ export async function handleYoutubePublishOAuthCallback(request, env) {
     const payload = await response.json();
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline refresh token.");
     const grantedScopes = new Set(String(payload.scope || "").split(/\s+/));
-    if (!grantedScopes.has(YOUTUBE_UPLOAD_SCOPE) || !grantedScopes.has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant both YouTube upload and private Drive file permissions.");
-    const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE + " " + DRIVE_FILE_SCOPE };
+    if (!grantedScopes.has(YOUTUBE_UPLOAD_SCOPE)) throw new Error("Google did not grant YouTube upload permission.");
+    const token = { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: YOUTUBE_UPLOAD_SCOPE };
     const ciphertext = await encryptYoutubeToken(env, token);
     await env.DB.prepare("INSERT INTO youtube_publish_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at")
       .bind(userId, ciphertext, new Date().toISOString()).run();
-    await notifyTelegram(env, userId, "YouTube publishing connected securely. Your refresh token is encrypted before storage. Review/approve your videos and metadata, then use APPROVE PUBLISH when that button appears.");
+    await notifyTelegram(env, userId, "YouTube publishing connected securely. Your refresh token is encrypted before storage. Now connect private Drive with /connectdrive. Nothing was published.");
     return callbackPage("YouTube publishing is connected securely. You can return to Telegram.", true);
   } catch (error) {
     console.error("YouTube publishing OAuth callback failed", error);
@@ -182,7 +229,7 @@ export async function handleRenderAssetUpload(request, env) {
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
     const project = JSON.parse(row.project_json || "{}");
     if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
-    const accessToken = await getAccessToken(env, userId);
+    const accessToken = await getDriveAccessToken(env, userId);
     const folderId = await findOrCreatePrivateFolder(accessToken);
     const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_" + aspect.replace(":", "x") + ".mp4";
     const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
@@ -215,10 +262,11 @@ export async function handleRenderAssetUpload(request, env) {
   }
 }
 export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadata) {
-  const accessToken = await getAccessToken(env, userId);
+  const driveAccessToken = await getDriveAccessToken(env, userId);
+  const youtubeAccessToken = await getAccessToken(env, userId);
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(driveFileId || ""))) throw new Error("Private Google Drive video ID is invalid.");
   const mediaResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId) + "?alt=media", {
-    headers: { authorization: "Bearer " + accessToken }
+    headers: { authorization: "Bearer " + driveAccessToken }
   });
   if (!mediaResponse.ok) throw new Error("Private Google Drive video download failed with HTTP " + mediaResponse.status + ".");
   const video = await mediaResponse.arrayBuffer();
@@ -240,7 +288,7 @@ export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadat
   const init = await fetch(YOUTUBE_UPLOAD_URL + "?uploadType=resumable&part=snippet,status", {
     method: "POST",
     headers: {
-      authorization: "Bearer " + accessToken,
+      authorization: "Bearer " + youtubeAccessToken,
       "content-type": "application/json; charset=UTF-8",
       "x-upload-content-type": "video/mp4",
       "x-upload-content-length": String(video.byteLength)

@@ -1,6 +1,6 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
-import { handleYoutubePublishOAuthCallback, handleRenderAssetUpload } from "./youtube_publishing.js";
+import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload } from "./youtube_publishing.js";
 export { TelegramUpdateWorkflow };
 
 async function webhookSecret(token) {
@@ -115,6 +115,8 @@ export default {
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
       const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
       if (publishingResponse) return publishingResponse;
+      const driveResponse = await handleGoogleDriveOAuthCallback(request, env);
+      if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
     if (request.method === "GET" && url.pathname === "/health") {

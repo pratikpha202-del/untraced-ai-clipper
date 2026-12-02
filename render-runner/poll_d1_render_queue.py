@@ -76,12 +76,13 @@ def main() -> None:
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
                  AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
+                 AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
                  AND (json_extract(p.project_json, '$.render.status') IS NULL
                       OR json_extract(p.project_json, '$.render.status') = 'queued')
                ORDER BY p.updated_at ASC LIMIT 1""",
         )
     except RuntimeError as exc:
-        if "no such table: youtube_publish_tokens" in str(exc):
+        if "no such table: youtube_publish_tokens" in str(exc) or "no such table: google_drive_tokens" in str(exc):
             print("Publishing migration is still being applied; the scheduled queue will retry on its next run.")
             return
         raise
