@@ -37,6 +37,7 @@ export default {
     for (const row of paused.results || []) {
       const userId = String(row.user_id);
       const update = {
+        auto_approved_project: true,
         auto_image_resume: true,
         callback_query: {
           from: { id: Number(userId) },
