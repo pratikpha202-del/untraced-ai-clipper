@@ -161,7 +161,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
 
 
 def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
-                      frame_index: int) -> Image.Image:
+                      frame_index: int, asset_cache: dict[tuple[str, int, int, float], Image.Image] | None = None) -> Image.Image:
     """Compose still-image background layers with subtle independent parallax and atmosphere."""
     width, height = size
     base_name = scene.get("background")
@@ -177,12 +177,18 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     for layer_spec in layers:
         if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
             raise EngineError("each background layer requires an asset")
-        layer = Image.open(_inside(root, str(layer_spec["asset"]), "background layer")).convert("RGBA")
+        asset_name = str(layer_spec["asset"])
         state = _motion(layer_spec, seconds)
         scale = state["scale"]
         if scale <= 0: raise EngineError("background layer scale must be positive")
-        layer = layer.resize((max(1, round(layer.width * scale * width / 1080)),
-                              max(1, round(layer.height * scale * height / 1920))), Image.Resampling.LANCZOS)
+        cache = asset_cache if asset_cache is not None else {}
+        cache_key = (asset_name, width, height, scale)
+        if cache_key not in cache:
+            source = Image.open(_inside(root, asset_name, "background layer")).convert("RGBA")
+            cache[cache_key] = source.resize((max(1, round(source.width * scale * width / 1080)),
+                                               max(1, round(source.height * scale * height / 1920))),
+                                              Image.Resampling.LANCZOS)
+        layer = cache[cache_key].copy()
         depth = _num(layer_spec.get("depth", 0.5), "background layer depth")
         offset_x = state["x"] + math.sin(seconds * 0.7) * drift * depth
         offset_y = state["y"] + math.sin(seconds * 0.43) * drift * depth * 0.35
@@ -279,10 +285,11 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             paths: list[Path] = []
             camera = scene.get("camera") or {}
             dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
-            background = _scene_background(scene, root, (width, height), 0, 0)
+            background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
+            background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
             for local_frame in range(max(1, round(duration * rate))):
                 timestamp = local_frame / rate
-                frame = (_scene_background(scene, root, (width, height), timestamp, local_frame)
+                frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
