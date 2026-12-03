@@ -1,0 +1,36 @@
+name: UNTRACED Owned Animation Director Tests
+
+on:
+  pull_request:
+    paths:
+      - "services/procedural_scene_director.py"
+      - "services/local_2d_video_provider.py"
+      - "services/animation_pipeline.py"
+      - "tests/test_procedural_scene_director.py"
+      - ".github/workflows/owned-animation-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/procedural_scene_director.py"
+      - "services/local_2d_video_provider.py"
+      - "services/animation_pipeline.py"
+      - "tests/test_procedural_scene_director.py"
+      - ".github/workflows/owned-animation-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Test script-to-rig animation compilation
+        run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
+      - name: Test provider routing policy
+        run: python -m unittest discover -s tests -p "test_video_provider_router.py" -v
