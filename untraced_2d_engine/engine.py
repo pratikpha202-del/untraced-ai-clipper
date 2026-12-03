@@ -270,8 +270,8 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         temp_root = Path(temp)
         for scene_index, scene in enumerate(scenes):
             duration = _num(scene.get("duration"), "scene duration", 0.001)
-            bg = _inside(root, str(scene.get("background", "")), "background")
-            background = _scene_background(scene, root, (width, height), 0, 0)
+            if not scene.get("background") and not scene.get("background_layers"):
+                raise EngineError("scene requires background or background_layers")
             sprites = scene.get("sprites") or []
             if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
