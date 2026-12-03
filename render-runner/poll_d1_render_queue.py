@@ -101,10 +101,16 @@ def main() -> None:
         render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
         if not worker_url or not render_token:
             raise RuntimeError("Automatic YouTube publishing queue is not configured.")
-        auto_publish = request_json(
-            worker_url + "/internal/auto-publish", render_token, method="POST",
-            payload={"project_id": auto_row["project_id"], "user_id": str(auto_row["user_id"])},
-        )
+        try:
+            auto_publish = request_json(
+                worker_url + "/internal/auto-publish", render_token, method="POST",
+                payload={"project_id": auto_row["project_id"], "user_id": str(auto_row["user_id"])},
+            )
+        except RuntimeError as exc:
+            if "API request failed (404)" in str(exc):
+                print("Auto-publish endpoint is not deployed on the configured Worker yet; leaving the project unmarked so the next scheduled poll can retry.")
+                return
+            raise
         if not auto_publish.get("ok") or not auto_publish.get("queued"):
             raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
         queued_at = datetime.now(timezone.utc).isoformat()
