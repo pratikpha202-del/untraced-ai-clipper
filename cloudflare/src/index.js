@@ -3,6 +3,7 @@ import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
+import { handleLegalPage } from "./legal.js";
 export { TelegramUpdateWorkflow };
 
 async function webhookSecret(token) {
@@ -114,6 +115,8 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    const legalResponse = handleLegalPage(request);
+    if (legalResponse) return legalResponse;
     if (request.method === "GET" && url.pathname === "/oauth/meta/callback") { const response = await handleMetaOAuthCallback(request, env); return response || new Response("Invalid or expired Meta OAuth state", { status: 400 }); }
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
       const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
