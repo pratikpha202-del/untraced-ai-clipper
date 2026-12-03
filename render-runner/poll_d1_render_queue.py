@@ -230,11 +230,21 @@ def main() -> None:
                      AND json_extract(project_json, '$.render.status') = 'rendering'""",
                 [delivered_at, delivered_at, delivered_at, row["project_id"]],
             )
+            worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+            render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+            if not worker_url or not render_token:
+                raise RuntimeError("Automatic YouTube publishing queue is not configured.")
+            auto_publish = request_json(
+                worker_url + "/internal/auto-publish", render_token, method="POST",
+                payload={"project_id": row["project_id"], "user_id": str(row["user_id"])},
+            )
+            if not auto_publish.get("ok") or not auto_publish.get("queued"):
+                raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
             notice_text = (
                 "✅ UNTRACED PRIVATE DRIVE REPAIR COMPLETE\\n"
                 f"Project: {row['project_id']}\\n"
                 "Saved privately: 9:16 YouTube Shorts/Reels, 16:9 YouTube Long, 4:5 archive.\\n"
-                "Your approvals and metadata were preserved. Nothing was published."
+                "Your approvals and metadata were preserved. Automatic YouTube Shorts + Long uploads have been queued using the approved visibility settings."
             )
             notice = urllib.request.Request(
                 f"https://api.telegram.org/bot{telegram_token}/sendMessage",
