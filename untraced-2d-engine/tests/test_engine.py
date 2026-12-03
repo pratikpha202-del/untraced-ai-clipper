@@ -123,6 +123,52 @@ class EngineTests(unittest.TestCase):
         state = _motion({"x": 0, "keyframes": [{"time": 0, "x": 0}, {"time": 1, "x": 10}]}, 0.25)
         self.assertAlmostEqual(state["x"], 1.5625)
 
+
+    def test_project_locked_character_rig_animates_named_parts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (8, 8), (0, 0, 0, 255)).save(root / "bg.png")
+            Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(root / "body.png")
+            Image.new("RGBA", (4, 4), (0, 255, 0, 255)).save(root / "arm.png")
+            project = {
+                "fps": 1,
+                "characters": {"hero_v1": {"identity_lock": True, "rig": [
+                    {"id": "body", "asset": "body.png", "x": 0, "y": 0},
+                    {"id": "right_arm", "asset": "arm.png", "x": 10, "y": 0}
+                ]}},
+                "scenes": [{"duration": 2, "background": "bg.png", "sprites": [{
+                    "character_id": "hero_v1", "x": 540, "y": 675,
+                    "part_motion": {"right_arm": {
+                        "keyframes": [{"time": 0, "x": 10, "rotation": 0},
+                                      {"time": 1, "x": 30, "rotation": 25}]
+                    }}
+                }]}]
+            }
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            render_project(path, root / "out", aspect="4:5", fps=1)
+            first = Image.open(root / "out" / "frame_000000.png").convert("RGBA")
+            second = Image.open(root / "out" / "frame_000001.png").convert("RGBA")
+            self.assertEqual(first.getpixel((540, 675))[:3], (255, 0, 0))
+            self.assertEqual(first.getpixel((550, 675))[:3], (0, 255, 0))
+            self.assertEqual(second.getpixel((570, 675))[:3], (0, 255, 0))
+
+    def test_rig_rejects_unknown_part_motion_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (8, 8), (0, 0, 0, 255)).save(root / "bg.png")
+            Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(root / "body.png")
+            project = {"characters": {"hero_v1": {"rig": [
+                {"id": "body", "asset": "body.png"}
+            ]}}, "scenes": [{"duration": 1, "background": "bg.png", "sprites": [{
+                "character_id": "hero_v1", "x": 4, "y": 4,
+                "part_motion": {"unknown_arm": {"rotation": 30}}
+            }]}]}
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            with self.assertRaisesRegex(EngineError, "unknown rig part motion ids"):
+                render_project(path, root / "out", aspect="4:5", fps=1)
+
     def test_rejects_unknown_aspect(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "project.json"
