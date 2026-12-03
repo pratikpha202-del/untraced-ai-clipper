@@ -36,8 +36,26 @@ class AnimationPipelineTests(unittest.TestCase):
         self.assertEqual(result[0]["reference_images"], [
             "characters/hero-front.png", "characters/hero-side.png"
         ])
+        self.assertEqual(result[0]["character_references"]["hero"], [
+            "characters/hero-front.png", "characters/hero-side.png"
+        ])
         self.assertIn("CHARACTER IDENTITY LOCK — hero", result[0]["prompt"])
         self.assertIn("thumb stops scrolling", result[0]["prompt"])
+
+    def test_multi_character_references_are_not_mixed(self):
+        project = sample_project()
+        project["characters"]["friend"] = {
+            "description": "young woman, long black hair, lavender kurti",
+            "reference_images": ["characters/friend-front.png"],
+        }
+        project["scenes"][0]["character_ids"] = ["hero", "friend"]
+        result = compile_animation_prompts(project)[0]
+        self.assertEqual(result["reference_images"], [])
+        self.assertEqual(set(result["character_references"]), {"hero", "friend"})
+        self.assertEqual(
+            result["character_references"]["friend"],
+            ["characters/friend-front.png"],
+        )
 
     def test_unknown_character_is_rejected(self):
         project = sample_project()
