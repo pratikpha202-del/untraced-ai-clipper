@@ -1,0 +1,256 @@
+{
+  "title": "UNTRACED — One Scene 5.5s Flow Test",
+  "fps": 24,
+  "characters": {
+    "hero_rig_v1": {
+      "display_name": "Hero Rig V1",
+      "identity_lock": true,
+      "rig": [
+        {
+          "id": "left_leg",
+          "asset": "assets/hero_rig/left_leg.png",
+          "x": -54,
+          "y": 250,
+          "pivot": [
+            210,
+            30
+          ]
+        },
+        {
+          "id": "right_leg",
+          "asset": "assets/hero_rig/right_leg.png",
+          "x": 34,
+          "y": 243,
+          "pivot": [
+            45,
+            30
+          ]
+        },
+        {
+          "id": "torso",
+          "asset": "assets/hero_rig/torso.png",
+          "x": 0,
+          "y": 30
+        },
+        {
+          "id": "left_arm",
+          "asset": "assets/hero_rig/left_arm.png",
+          "x": -117,
+          "y": 62,
+          "pivot": [
+            189,
+            30
+          ]
+        },
+        {
+          "id": "right_arm",
+          "asset": "assets/hero_rig/right_arm.png",
+          "x": 113,
+          "y": 63,
+          "pivot": [
+            60,
+            30
+          ]
+        },
+        {
+          "id": "head",
+          "asset": "assets/hero_rig/head.png",
+          "x": 0,
+          "y": -210,
+          "pivot": [
+            207,
+            651
+          ]
+        }
+      ],
+      "art_scale": 3
+    }
+  },
+  "scenes": [
+    {
+      "id": "one_scene_rainy_wave",
+      "duration": 5.5,
+      "background": "assets/rainy_city_night.png",
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1110,
+          "scale": 0.41666667,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1120,
+              "rotation": -1
+            },
+            {
+              "time": 2.75,
+              "x": 540,
+              "y": 1100,
+              "rotation": 0
+            },
+            {
+              "time": 5.5,
+              "x": 540,
+              "y": 1120,
+              "rotation": 1
+            }
+          ],
+          "part_motion": {
+            "right_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                },
+                {
+                  "time": 0.55,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.1,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.65,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 2.2,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 2.75,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 3.3,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 3.85,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 4.4,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 4.95,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 5.5,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                }
+              ]
+            },
+            "left_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 2,
+                  "x": -117,
+                  "y": 62
+                },
+                {
+                  "time": 2.75,
+                  "rotation": -2,
+                  "x": -117,
+                  "y": 62
+                },
+                {
+                  "time": 5.5,
+                  "rotation": 2,
+                  "x": -117,
+                  "y": 62
+                }
+              ]
+            },
+            "torso": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 1.375,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 2.75,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 4.125,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 5.5,
+                  "y": 30,
+                  "rotation": -1
+                }
+              ]
+            },
+            "head": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": -210,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.8,
+                  "y": -214,
+                  "rotation": 2
+                },
+                {
+                  "time": 3.7,
+                  "y": -208,
+                  "rotation": -2
+                },
+                {
+                  "time": 5.5,
+                  "y": -210,
+                  "rotation": 0
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "transition": {
+    "type": "cut",
+    "duration": 0
+  }
+}
