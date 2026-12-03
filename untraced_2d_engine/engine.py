@@ -73,9 +73,61 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
     return str(assets[expression])
 
 
+def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
+                scale: float, rotation: float, opacity: float) -> None:
+    asset = _inside(root, asset_name, "sprite asset")
+    layer = Image.open(asset).convert("RGBA")
+    size = (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
+    layer = layer.resize(size, Image.Resampling.LANCZOS)
+    if rotation: layer = layer.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
+    if opacity < 1:
+        layer.putalpha(layer.getchannel("A").point(lambda p: round(p * opacity)))
+    # Clip before compositing so rig parts can safely move beyond the frame.
+    left, top = round(center_x - layer.width / 2), round(center_y - layer.height / 2)
+    right, bottom = left + layer.width, top + layer.height
+    dst_left, dst_top = max(0, left), max(0, top)
+    dst_right, dst_bottom = min(canvas.width, right), min(canvas.height, bottom)
+    if dst_left >= dst_right or dst_top >= dst_bottom: return
+    crop = layer.crop((dst_left-left, dst_top-top, dst_right-left, dst_bottom-top))
+    canvas.alpha_composite(crop, (dst_left, dst_top))
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float, characters: dict[str, Any] | None = None) -> None:
     character_id = sprite.get("character_id")
-    character_assets = (characters or {}).get(character_id, {}).get("expressions", {}) if character_id else {}
+    character = (characters or {}).get(character_id, {}) if character_id else {}
+    root_state = _motion(sprite, seconds)
+
+    # A character's rig is defined once in the project character registry.
+    # Scenes animate named parts only; they cannot silently swap the identity assets.
+    rig = character.get("rig") if character_id else None
+    if rig is not None:
+        if not isinstance(rig, list) or not rig:
+            raise EngineError(f"character {character_id} rig must be a non-empty list")
+        motions = sprite.get("part_motion") or {}
+        if not isinstance(motions, dict):
+            raise EngineError("part_motion must be an object keyed by rig part id")
+        seen: set[str] = set()
+        for part in rig:
+            part_id = str(part.get("id", ""))
+            if not part_id or part_id in seen:
+                raise EngineError(f"character {character_id} rig part ids must be unique and non-empty")
+            seen.add(part_id)
+            if not part.get("asset"):
+                raise EngineError(f"rig part {part_id} is missing its asset")
+            animated = dict(part)
+            animated.update(motions.get(part_id, {}))
+            part_state = _motion(animated, seconds)
+            _draw_layer(canvas, root, str(part["asset"]),
+                        root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
+                        root_state["scale"] * part_state["scale"],
+                        root_state["rotation"] + part_state["rotation"],
+                        root_state["opacity"] * part_state["opacity"])
+        unknown = set(motions) - seen
+        if unknown:
+            raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
+        return
+
+    character_assets = character.get("expressions", {}) if character_id else {}
     asset_name = _character_asset(sprite, characters or {})
     states = sprite.get("states") or []
     if not isinstance(states, list): raise EngineError("sprite states must be a list")
@@ -85,24 +137,9 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         for candidate in ordered:
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
-        asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if sprite.get("character_id") else asset_name))
-    asset = _inside(root, asset_name, "sprite asset")
-    state = _motion(sprite, seconds); layer = Image.open(asset).convert("RGBA")
-    size = (max(1, round(layer.width * state["scale"])), max(1, round(layer.height * state["scale"])))
-    layer = layer.resize(size, Image.Resampling.LANCZOS)
-    if state["rotation"]: layer = layer.rotate(-state["rotation"], resample=Image.Resampling.BICUBIC, expand=True)
-    if state["opacity"] < 1:
-        layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
-    # Clip sprites to the canvas before alpha compositing. Negative/off-screen
-    # positions are valid for camera pans and partial entrances/exits.
-    left = round(state["x"] - layer.width / 2)
-    top = round(state["y"] - layer.height / 2)
-    right, bottom = left + layer.width, top + layer.height
-    dst_left, dst_top = max(0, left), max(0, top)
-    dst_right, dst_bottom = min(canvas.width, right), min(canvas.height, bottom)
-    if dst_left >= dst_right or dst_top >= dst_bottom: return
-    crop = layer.crop((dst_left-left, dst_top-top, dst_right-left, dst_bottom-top))
-    canvas.alpha_composite(crop, (dst_left, dst_top))
+        asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
+    _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
+                root_state["scale"], root_state["rotation"], root_state["opacity"])
 
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
