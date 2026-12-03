@@ -214,6 +214,64 @@ export async function deriveRenderUploadToken(env) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V1:" + clientSecret));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+export async function handleDemoAssetUpload(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const jobId = String(form.get("job_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const file = form.get("video");
+    if (!/^[A-Za-z0-9-]{16,80}$/.test(jobId) || !/^[1-9]\\d{0,19}$/.test(userId) ||
+        !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "Invalid demo job, private-chat user, or video upload." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "Demo video must be between 1 byte and 49 MB." }, { status: 413 });
+    }
+    const job = await env.DB.prepare("SELECT chat_id FROM demo_jobs WHERE id = ?").bind(jobId).first();
+    if (!job || String(job.chat_id) !== userId) return Response.json({ error: "Demo job owner mismatch." }, { status: 403 });
+    const accessToken = await getDriveAccessToken(env, userId);
+    const folderId = await findOrCreatePrivateFolder(accessToken);
+    const filename = "UNTRACED_2D_DEMO_" + jobId + ".mp4";
+    const metadata = {
+      name: filename,
+      mimeType: "video/mp4",
+      parents: [folderId],
+      appProperties: { untraced_demo_job_id: jobId, untraced_temporary: "true" }
+    };
+    const bytes = await file.arrayBuffer();
+    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + accessToken,
+        "content-type": "application/json; charset=UTF-8",
+        "x-upload-content-type": "video/mp4",
+        "x-upload-content-length": String(bytes.byteLength)
+      },
+      body: JSON.stringify(metadata)
+    });
+    if (!init.ok) throw new Error("Private Google Drive upload initialization failed: " + (await init.text()).slice(0, 300));
+    const uploadUrl = init.headers.get("location");
+    if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) {
+      throw new Error("Google Drive did not return a valid resumable upload URL.");
+    }
+    const upload = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
+    const saved = await upload.json();
+    if (!upload.ok || !saved.id) throw new Error("Private Google Drive upload failed: " + String(saved.error?.message || upload.status));
+    return Response.json({
+      ok: true, job_id: jobId, drive_file_id: String(saved.id),
+      drive_file_name: filename, size_bytes: Number(saved.size || file.size),
+      folder: "UNTRACED_PRIVATE_STORAGE", visibility: "private"
+    });
+  } catch (error) {
+    console.error("Private 2D demo review upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}
+
 export async function handleRenderAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
   const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
