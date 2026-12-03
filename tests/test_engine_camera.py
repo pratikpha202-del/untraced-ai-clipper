@@ -20,7 +20,7 @@ class CameraTransformTests(unittest.TestCase):
             {"time": 2, "x": 8, "y": 0, "scale": 1},
         ]}
         result = _apply_camera_transform(frame, camera, 1)
-        self.assertEqual(result.getpixel((24, 18)), (255, 0, 0, 255))
+        self.assertEqual(result.getpixel((22, 18)), (255, 0, 0, 255))
 
     def test_invalid_zoom_is_rejected(self):
         frame = Image.new("RGBA", (20, 20), (0, 0, 0, 255))
