@@ -100,3 +100,21 @@ The background plates and facial overlays are authored locally. User-supplied ch
 and background images can use the same layered scene format once separated into transparent
 parts; a single flattened image cannot reveal hidden areas behind moving limbs, so those
 areas need to be reconstructed or supplied as separate layers.
+
+## Preparing existing character artwork for animation (offline)
+
+Run the local atlas authoring helper:
+
+```bash
+python -m untraced_2d_engine.rig_authoring character_atlas.png rig_spec.json --output assets/hero_v1
+```
+
+The spec uses pixel rectangles for transparent separated parts (head, torso, arms,
+legs, eyes and mouth), optional joint pivots, and named face states. It emits
+reusable PNG layers and an identity-locked `character.json` manifest for the renderer.
+An example spec is in `character_atlas_spec.example.json`.
+
+A flattened PNG alone cannot reveal hidden pixels behind moving limbs or hair.
+Such areas must be reconstructed, and parts must be separated into a transparent
+atlas before this deterministic offline helper can package them. No paid service,
+hosted AI, or generation credits are used.
