@@ -41,10 +41,12 @@ jobs:
               -H "Authorization: Bearer $TELEGRAM_BOT_TOKEN" \
               "https://untraced-telegram-control.pratikpha202.workers.dev/internal/demo-queue")"
             chat_id="$(printf '%s' "$result" | jq -r '.job.chat_id // empty')"
+            job_id="$(printf '%s' "$result" | jq -r '.job.id // empty')"
           fi
           if [ -n "$chat_id" ]; then
             echo "has_job=true" >> "$GITHUB_OUTPUT"
             echo "chat_id=$chat_id" >> "$GITHUB_OUTPUT"
+            echo "job_id=$job_id" >> "$GITHUB_OUTPUT"
           else
             echo "has_job=false" >> "$GITHUB_OUTPUT"
             echo "No queued 2D demo."
@@ -90,6 +92,25 @@ jobs:
           path: untraced-living-image-scene-9x16.mp4
           if-no-files-found: error
           retention-days: 7
+      - name: Save private review copy to Google Drive
+        if: steps.queue.outputs.has_job == 'true'
+        continue-on-error: true
+        env:
+          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+          DEMO_CHAT_ID: ${{ steps.queue.outputs.chat_id }}
+          DEMO_JOB_ID: ${{ steps.queue.outputs.job_id }}
+        run: |
+          if ! [[ "$DEMO_CHAT_ID" =~ ^[1-9][0-9]*$ ]] || [ -z "$DEMO_JOB_ID" ] || [ -z "$RENDER_RUNNER_TOKEN" ]; then
+            echo "Private Drive copy skipped: a private-chat user ID, job ID, or render token is unavailable."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error \
+            -H "Authorization: Bearer $RENDER_RUNNER_TOKEN" \
+            -F "job_id=$DEMO_JOB_ID" \
+            -F "user_id=$DEMO_CHAT_ID" \
+            -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
+            "https://untraced-telegram-control.pratikpha202.workers.dev/internal/demo-asset"
+
       - name: Send demo MP4 directly to Telegram
         if: steps.queue.outputs.has_job == 'true'
         env:
