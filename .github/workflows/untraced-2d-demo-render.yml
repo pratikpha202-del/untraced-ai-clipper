@@ -30,6 +30,10 @@ jobs:
         run: python untraced_2d_engine/examples/build_demo.py
       - name: Render 9:16 frames
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/project.json --output /tmp/untraced-2d-demo-frames --aspect 9:16 --fps 24
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - name: Encode MP4 with FFmpeg
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-2d-demo-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-2d-demo-9x16.mp4
