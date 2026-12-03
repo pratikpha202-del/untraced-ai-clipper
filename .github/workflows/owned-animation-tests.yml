@@ -10,6 +10,7 @@ on:
       - "tests/test_engine_rig_offsets.py"
       - "tests/test_engine_camera.py"
       - "tests/test_engine_lipsync.py"
+      - "tests/test_engine_render_contracts.py"
       - "untraced_2d_engine/**"
       - ".github/workflows/owned-animation-tests.yml"
   push:
@@ -42,6 +43,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_engine_camera.py" -v
       - name: Test scene-aligned audio lip-sync timeline
         run: python -m unittest discover -s tests -p "test_engine_lipsync.py" -v
+      - name: Test render aspect and character-scoped lip-sync contracts
+        run: python -m unittest discover -s tests -p "test_engine_render_contracts.py" -v
       - name: Test provider routing policy
         run: python -m unittest discover -s tests -p "test_video_provider_router.py" -v
 
