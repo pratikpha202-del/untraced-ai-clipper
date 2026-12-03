@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 
 from untraced_2d_engine.engine import _active_part_asset, _scene_background
+from untraced_2d_engine.lipsync import rms_to_mouth_timeline
 
 
 class LivingImageSceneTests(unittest.TestCase):
@@ -32,6 +33,14 @@ class LivingImageSceneTests(unittest.TestCase):
         self.assertIn("open", parts["mouth"]["states"])
         self.assertIn("closed", parts["eyes"]["states"])
         self.assertIn("mouth", scene["sprites"][0]["part_states"])
+
+
+    def test_audio_amplitude_generates_mouth_open_close_keyframes(self):
+        samples = ([0] * 200) + ([12000] * 300) + ([0] * 200)
+        timeline = rms_to_mouth_timeline(samples, sample_rate=1000, fps=10, threshold=0.018)
+        self.assertEqual(timeline[0], {"time": 0.0, "state": "closed"})
+        self.assertEqual(timeline[1], {"time": 0.2, "state": "open"})
+        self.assertEqual(timeline[2], {"time": 0.5, "state": "closed"})
 
     def test_rain_and_parallax_are_animated_deterministically(self):
         with tempfile.TemporaryDirectory() as temp:
