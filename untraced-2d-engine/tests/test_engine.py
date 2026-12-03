@@ -58,6 +58,47 @@ class EngineTests(unittest.TestCase):
             # Sprite is centered at (10, 10); canvas center is unrelated.
             self.assertEqual(second.getpixel((10, 10))[:3], (0, 255, 0))
 
+
+    def test_character_identity_lock_resolves_registered_expressions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (20, 20), (0, 0, 0, 255)).save(root / "bg.png")
+            Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(root / "hero_neutral.png")
+            Image.new("RGBA", (4, 4), (0, 255, 0, 255)).save(root / "hero_sad.png")
+            project = {
+                "fps": 1,
+                "characters": {"hero_v1": {"identity_lock": True, "expressions": {
+                    "neutral": "hero_neutral.png", "sad": "hero_sad.png"
+                }}},
+                "scenes": [
+                    {"duration": 1, "background": "bg.png", "sprites": [
+                        {"character_id": "hero_v1", "expression": "neutral", "x": 10, "y": 10}
+                    ]},
+                    {"duration": 1, "background": "bg.png", "sprites": [
+                        {"character_id": "hero_v1", "expression": "sad", "x": 10, "y": 10}
+                    ]}
+                ]
+            }
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            render_project(path, root / "out", aspect="4:5", fps=1)
+            first = Image.open(root / "out" / "frame_000000.png").convert("RGBA")
+            second = Image.open(root / "out" / "frame_000001.png").convert("RGBA")
+            self.assertEqual(first.getpixel((10, 10))[:3], (255, 0, 0))
+            self.assertEqual(second.getpixel((10, 10))[:3], (0, 255, 0))
+
+    def test_rejects_unknown_character_identity(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (8, 8), (0, 0, 0, 255)).save(root / "bg.png")
+            project = {"scenes": [{"duration": 1, "background": "bg.png", "sprites": [
+                {"character_id": "missing_hero", "expression": "neutral", "x": 4, "y": 4}
+            ]}]}
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            with self.assertRaisesRegex(EngineError, "unknown character_id"):
+                render_project(path, root / "out", aspect="4:5", fps=1)
+
     def test_rejects_unknown_aspect(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "project.json"
