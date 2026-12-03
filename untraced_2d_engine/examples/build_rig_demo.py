@@ -78,7 +78,7 @@ def paint_head(d):
     d.ellipse((123, 55, 237, 258), fill=SKIN)
     # Soft cheek/jaw shadows and warm highlights.
     d.ellipse((126, 167, 160, 221), fill=(216, 151, 132, 255))
-    d.ellipse((202, 167, 234, 221), fill=(210, 145, 126, 100))
+    d.ellipse((202, 167, 234, 221), fill=(216, 151, 132, 255))
     d.ellipse((145, 67, 214, 119), fill=(239, 195, 166, 255))
     d.arc((128, 92, 235, 258), 8, 172, fill=(139, 84, 78, 190), width=2)
     # Layered hair cap, fringe and individual locks.
