@@ -216,7 +216,7 @@ export async function deriveRenderUploadToken(env) {
 }
 export async function handleDemoAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
   try {
@@ -224,7 +224,7 @@ export async function handleDemoAssetUpload(request, env) {
     const jobId = String(form.get("job_id") || "");
     const userId = String(form.get("user_id") || "");
     const file = form.get("video");
-    if (!/^[A-Za-z0-9-]{16,80}$/.test(jobId) || !/^[1-9]\\d{0,19}$/.test(userId) ||
+    if (!/^[A-Za-z0-9-]{16,80}$/.test(jobId) || !/^[1-9]\d{0,19}$/.test(userId) ||
         !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid demo job, private-chat user, or video upload." }, { status: 400 });
     }
