@@ -71,7 +71,9 @@ def main() -> None:
                       (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id
                        ORDER BY c.created_at DESC LIMIT 1) AS callback_ref
                FROM projects p
-               WHERE p.status = 'images_ready'
+               WHERE (p.status = 'images_ready'
+                      OR (p.status = 'video_rejected'
+                          AND json_extract(p.project_json, '$.render.status') = 'needs_revision'))
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
@@ -131,7 +133,7 @@ def main() -> None:
         base,
         database_id,
         cf_token,
-        "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'images_ready' RETURNING project_id",
+        "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status IN ('images_ready', 'video_rejected') RETURNING project_id",
         ["awaiting_video_approval", now, json.dumps(project, separators=(",", ":")), row["project_id"]],
     )
     if not claimed.get("results"):
