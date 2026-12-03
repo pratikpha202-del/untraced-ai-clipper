@@ -305,6 +305,38 @@ def _scene_timeline_offsets(scene_frame_counts: list[int], overlaps: list[int], 
     return offsets
 
 
+def _scene_transition_overlaps(
+    scenes: list[dict[str, Any]], scene_frames: list[list[Path]],
+    transition_type: str, transition_seconds: float, fps: int,
+) -> list[int]:
+    """Calculate overlaps from each incoming scene's authored transition."""
+    if len(scenes) != len(scene_frames):
+        raise EngineError("one scene frame list is required per scene")
+    overlaps: list[int] = []
+    for index in range(len(scene_frames) - 1):
+        incoming_spec = scenes[index + 1].get("transition_in")
+        if isinstance(incoming_spec, dict):
+            incoming_type = incoming_spec.get("type", transition_type)
+            incoming_seconds = _num(
+                incoming_spec.get("duration", transition_seconds),
+                "scene transition duration", 0,
+            )
+        else:
+            incoming_type = incoming_spec or transition_type
+            incoming_seconds = transition_seconds
+        if incoming_type == "match_action":
+            incoming_type = "crossfade"
+        if incoming_type not in ("cut", "crossfade"):
+            raise EngineError("scene transition_in must be cut, crossfade or match_action")
+        if incoming_type == "cut" or incoming_seconds <= 0:
+            overlaps.append(0)
+            continue
+        requested = round(incoming_seconds * fps)
+        limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
+        overlaps.append(max(0, min(requested, limit)))
+    return overlaps
+
+
 def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float) -> list[dict[str, Any]]:
     """Slice a global state timeline into scene-local time, carrying its active state in."""
     offset = _num(offset_seconds, "timeline offset", 0)
@@ -469,23 +501,9 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
 
-        overlaps: list[int] = []
-        for index in range(len(scene_frames) - 1):
-            incoming_spec = scenes[index + 1].get("transition_in")
-            if isinstance(incoming_spec, dict):
-                incoming_type = incoming_spec.get("type", transition_type)
-                incoming_seconds = _num(incoming_spec.get("duration", transition_seconds), "scene transition duration", 0)
-            else:
-                incoming_type = incoming_spec or transition_type
-                incoming_seconds = transition_seconds
-            if incoming_type == "match_action": incoming_type = "crossfade"
-            if incoming_type not in ("cut", "crossfade"):
-                raise EngineError("scene transition_in must be cut, crossfade or match_action")
-            if incoming_type == "cut" or incoming_seconds <= 0:
-                overlaps.append(0); continue
-            requested = round(incoming_seconds * rate)
-            limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
-            overlaps.append(max(0, min(requested, limit)))
+        overlaps = _scene_transition_overlaps(
+            scenes, scene_frames, transition_type, transition_seconds, rate,
+        )
 
         # Lip-sync is derived once from the full narration. Each scene must receive
         # only the segment matching its start on the final output timeline. Crossfade
