@@ -18,12 +18,15 @@ class AspectDimensionsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             aspect_dimensions("1:1")
 
-    def test_vertical_canvas_uses_blurred_background_not_black_padding(self):
-        video_filter = build_video_filter(1080, 1920)
-        self.assertIn("boxblur", video_filter)
-        self.assertIn("overlay=", video_filter)
-        self.assertIn("force_original_aspect_ratio=decrease", video_filter)
-        self.assertNotIn("pad=", video_filter)
+    def test_canvas_is_filled_by_cover_crop_without_bars_or_empty_margins(self):
+        for aspect in ("9:16", "16:9", "4:5"):
+            width, height = aspect_dimensions(aspect)
+            video_filter = build_video_filter(width, height)
+            self.assertIn("force_original_aspect_ratio=increase", video_filter)
+            self.assertIn(f"crop={width}:{height}", video_filter)
+            self.assertNotIn("pad=", video_filter)
+            self.assertNotIn("boxblur", video_filter)
+            self.assertNotIn("overlay=", video_filter)
 
     def test_invalid_canvas_dimensions_are_rejected(self):
         with self.assertRaises(ValueError):
