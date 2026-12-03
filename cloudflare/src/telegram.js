@@ -7,6 +7,7 @@ import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, reques
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
+import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
@@ -731,6 +732,25 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, lines.join("\n"));
     return;
   }
+  if (command === "/connectall") {
+    try {
+      const [youtubeUrl, driveUrl, metaUrl] = await Promise.all([
+        createYoutubePublishAuthorizationUrl(env, userId),
+        createGoogleDriveAuthorizationUrl(env, userId),
+        createMetaAuthorizationUrl(env, userId)
+      ]);
+      await sendText(env, chatId,
+        "🔐 UNTRACED — CONNECT ALL ACCOUNTS\\nComplete each permission screen below using the same Google/Meta accounts you want UNTRACED to publish to.\\n\\n1) YouTube upload permission\\n2) Private Google Drive file permission\\n3) Facebook Page + linked Instagram Professional permissions\\n\\nTokens are encrypted before storage. Connecting does not upload or publish anything. After all three, send /connections.",
+        { inline_keyboard: [
+          [{ text: "1. Connect YouTube", url: youtubeUrl }],
+          [{ text: "2. Connect Private Drive", url: driveUrl }],
+          [{ text: "3. Connect Facebook + Instagram", url: metaUrl }]
+        ] });
+    } catch (error) {
+      await sendText(env, chatId, "Connect-all setup is not ready: " + String(error?.message || error).slice(0, 350));
+    }
+    return;
+  }
   if (command === "/connectyoutube") {
     try {
       const authorizationUrl = await createYoutubePublishAuthorizationUrl(env, userId);
@@ -752,11 +772,14 @@ async function handleMessage(env, update) {
   if (command === "/connections") {
     const yt = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
     const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
-    const allConnected = Boolean(yt && drive);
+    const meta = await env.DB.prepare("SELECT page_name, instagram_username FROM meta_social_tokens WHERE user_id = ?").bind(userId).first();
+    const allConnected = Boolean(yt && drive && meta);
     await sendText(env, chatId, (allConnected ? "✅ UNTRACED — ALL CONNECTIONS SUCCESSFUL" : "UNTRACED CONNECTION STATUS") +
       "\nYouTube: " + (yt ? "Connected" : "Not connected — /connectyoutube") +
       "\nPrivate Google Drive: " + (drive ? "Connected" : "Not connected — /connectdrive") +
-      (allConnected ? "\n\nBoth private connections are ready. Nothing has been published." : ""));
+      "\nFacebook Page: " + (meta ? (meta.page_name || "Connected") : "Not connected — /connectall") +
+      "\nInstagram: " + (meta ? ("@" + (meta.instagram_username || "Professional account")) : "Not connected — /connectall") +
+      (allConnected ? "\n\nAll three connections are ready. Credentials are encrypted. Nothing has been published." : ""));
     return;
   }
   if (command === "/publish") {
