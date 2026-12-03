@@ -70,6 +70,8 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
 
 
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float, characters: dict[str, Any] | None = None) -> None:
+    character_id = sprite.get("character_id")
+    character_assets = (characters or {}).get(character_id, {}).get("expressions", {}) if character_id else {}
     asset_name = _character_asset(sprite, characters or {})
     states = sprite.get("states") or []
     if not isinstance(states, list): raise EngineError("sprite states must be a list")
