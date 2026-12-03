@@ -337,6 +337,42 @@ def _scene_transition_overlaps(
     return overlaps
 
 
+
+def _prepare_scene_timing(
+    scenes: list[dict[str, Any]],
+    transition_type: str,
+    transition_seconds: float,
+    fps: int,
+    mouth_timeline: list[dict[str, Any]] | None = None,
+    part_id: str | None = None,
+    character_id: str | None = None,
+) -> tuple[list[int], list[int]]:
+    """Resolve output timing and attach lip-sync before any scene frames are rendered."""
+    if fps <= 0:
+        raise EngineError("fps must be positive")
+    frame_counts: list[int] = []
+    elapsed = 0.0
+    for scene in scenes:
+        duration = _num(scene.get("duration"), "scene duration", 0.001)
+        start_frame = round(elapsed * fps)
+        elapsed += duration
+        end_frame = round(elapsed * fps)
+        frame_counts.append(max(1, end_frame - start_frame))
+    # Only frame counts are needed to resolve crossfade overlaps; no images exist yet.
+    overlaps = _scene_transition_overlaps(
+        scenes, [[None] * count for count in frame_counts],
+        transition_type, transition_seconds, fps,
+    )
+    if mouth_timeline is not None:
+        if not part_id:
+            raise EngineError("audio_lipsync requires local asset and part_id")
+        offsets = _scene_timeline_offsets(frame_counts, overlaps, fps)
+        _apply_lipsync_to_scenes(
+            scenes, mouth_timeline, part_id, offsets, character_id=character_id,
+        )
+    return frame_counts, overlaps
+
+
 def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float) -> list[dict[str, Any]]:
     """Slice a global state timeline into scene-local time, carrying its active state in."""
     offset = _num(offset_seconds, "timeline offset", 0)
@@ -471,6 +507,14 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
     scene_frames: list[list[Path]] = []
     duration_total = 0.0
+    # Resolve transition overlaps and attach narration mouth states BEFORE drawing.
+    # Applying them after the frame loop silently produced videos with no lip-sync.
+    scene_frame_counts, overlaps = _prepare_scene_timing(
+        scenes, transition_type, transition_seconds, rate,
+        mouth_timeline=mouth_timeline,
+        part_id=str(audio_lipsync["part_id"]) if mouth_timeline is not None else None,
+        character_id=audio_lipsync.get("character_id") if mouth_timeline is not None else None,
+    )
     scheduled_duration = 0.0
     with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
         temp_root = Path(temp)
@@ -502,22 +546,6 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
-
-        overlaps = _scene_transition_overlaps(
-            scenes, scene_frames, transition_type, transition_seconds, rate,
-        )
-
-        # Lip-sync is derived once from the full narration. Each scene must receive
-        # only the segment matching its start on the final output timeline. Crossfade
-        # overlap advances the incoming scene's visible start by the overlap duration.
-        if mouth_timeline is not None:
-            scene_offsets = _scene_timeline_offsets(
-                [len(paths) for paths in scene_frames], overlaps, rate,
-            )
-            _apply_lipsync_to_scenes(
-                scenes, mouth_timeline, str(audio_lipsync["part_id"]), scene_offsets,
-                character_id=audio_lipsync.get("character_id"),
-            )
 
         output_index = 0
         for scene_index, paths in enumerate(scene_frames):
