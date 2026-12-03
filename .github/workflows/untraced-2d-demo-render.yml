@@ -66,12 +66,12 @@ jobs:
       - name: Generate articulated character with separate eyes and mouth
         if: steps.queue.outputs.has_job == 'true'
         run: python -m untraced_2d_engine.examples.build_rig_demo
-      - name: Generate separable living-scene background plates
+      - name: Generate moonlit bedroom plates for silent reaction shot
         if: steps.queue.outputs.has_job == 'true'
-        run: python untraced_2d_engine/examples/build_living_scene.py
-      - name: Render living image scene with parallax, weather and speaking face
+        run: python -m untraced_2d_engine.examples.build_emotional_scene
+      - name: Render silent emotional reaction with blink, breathing and camera push-in
         if: steps.queue.outputs.has_job == 'true'
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json --output /tmp/untraced-living-scene-frames --aspect 9:16 --fps 24
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/emotional_reaction_scene.json --output /tmp/untraced-emotional-reaction-frames --aspect 9:16 --fps 24
       - name: Install FFmpeg
         if: steps.queue.outputs.has_job == 'true'
         run: |
@@ -125,7 +125,7 @@ jobs:
             -F "document=@untraced-gemini-visual-review.md;type=text/markdown" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
 
-      - name: Upload living-scene MP4
+      - name: Upload emotional-reaction MP4
         if: steps.queue.outputs.has_job == 'true'
         uses: actions/upload-artifact@v4
         with:
