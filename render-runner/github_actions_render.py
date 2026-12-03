@@ -79,7 +79,7 @@ def main() -> dict:
             height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
             subprocess.run([
                 "ffmpeg", "-hide_banner", "-y", "-i", str(source),
-                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2",
+                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(final)
             ], check=True, capture_output=True, text=True)

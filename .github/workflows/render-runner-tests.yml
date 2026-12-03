@@ -5,6 +5,8 @@ on:
     paths:
       - "render-runner/**"
       - "services/video_renderer.py"
+      - "untraced-2d-engine/**"
+      - "untraced_2d_engine/**"
       - ".github/workflows/render-runner-tests.yml"
   push:
     branches: [main]
@@ -23,8 +25,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check GitHub Actions render entry point syntax
         run: python -m py_compile render-runner/github_actions_render.py render-runner/poll_d1_render_queue.py render-runner/app.py
+      - name: Install 2D engine test dependency
+        run: python -m pip install "Pillow>=10,<13"
       - name: Test supported social video aspect dimensions
         run: python -m unittest discover -s render-runner/tests -p 'test_*.py'
+      - name: Test deterministic UNTRACED 2D engine
+        run: python -m unittest discover -s untraced-2d-engine/tests -p 'test_*.py'
       - name: Build self-hosted FFmpeg runner image
         run: docker build -f render-runner/Dockerfile -t untraced-render-runner:test .
       - name: Verify container health endpoint and FFmpeg

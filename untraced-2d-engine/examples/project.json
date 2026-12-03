@@ -1,0 +1,27 @@
+{
+  "title": "UNTRACED 2D Engine Prototype",
+  "fps": 12,
+  "scenes": [
+    {
+      "id": "scene_001",
+      "duration": 2,
+      "background": "assets/background.png",
+      "sprites": [
+        {
+          "id": "character_01",
+          "asset": "assets/character.png",
+          "x": 540,
+          "y": 1250,
+          "scale": 0.8,
+          "rotation": 0,
+          "opacity": 1,
+          "keyframes": [
+            { "time": 0, "x": 540, "y": 1250, "rotation": -2 },
+            { "time": 1, "x": 550, "y": 1235, "rotation": 2 },
+            { "time": 2, "x": 540, "y": 1250, "rotation": 0 }
+          ]
+        }
+      ]
+    }
+  ]
+}

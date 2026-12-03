@@ -1112,12 +1112,19 @@ async function handleCallback(env, callback) {
       await answerCallback(env, callbackId, "Reel preview approved. Entire package approved.");
       await sendText(env, chatId, "✅ Reel preview approved. The entire package is approved: YouTube Shorts + Long, Instagram Reels, Facebook Reels + Long. Other formats remain private in Drive; no extra previews or metadata approvals are needed.");
     } else {
-      project.render.variants["9:16"] = { ...current, status: "rejected", rejected_at: new Date().toISOString() };
+      const rejectedAt = new Date().toISOString();
+      project.render.variants["9:16"] = { ...current, status: "rejected", rejected_at: rejectedAt };
       project.status = "video_rejected";
       project.render.status = "needs_revision";
+      project.render.regeneration = {
+        status: "queued",
+        requested_at: rejectedAt,
+        attempt: Number(project.render.regeneration?.attempt || 0) + 1,
+        reason: "reel_preview_rejected",
+      };
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Reel preview rejected. Nothing will be published.");
-      await sendText(env, chatId, "❌ Reel preview rejected. The entire package is paused and nothing will be published.");
+      await answerCallback(env, callbackId, "Reel preview rejected. Regeneration queued; nothing will be published.");
+      await sendText(env, chatId, "❌ Reel preview rejected. Nothing will be published.\n🔄 Regeneration starting… Your existing approved script, narration and scene assets will be reused to render a fresh preview. I’ll send one new 9:16 preview when it is ready.");
     }
     return;
   }

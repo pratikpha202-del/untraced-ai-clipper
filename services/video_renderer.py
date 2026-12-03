@@ -8,16 +8,12 @@ import math
 
 
 def build_video_filter(width: int, height: int) -> str:
-    """Fill the canvas with a blurred scene background and preserve the full image in front."""
+    """Cover the complete canvas with the scene; crop overflow instead of adding bars."""
     if width <= 0 or height <= 0:
         raise ValueError("Video canvas dimensions must be positive.")
     return (
-        f"[0:v]split=2[background][foreground];"
-        f"[background]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},boxblur=24:12,setsar=1[blurred];"
-        f"[foreground]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-        f"setsar=1[clear];"
-        f"[blurred][clear]overlay=(W-w)/2:(H-h)/2,"
+        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1,"
         "fps=30,format=yuv420p"
     )
 
