@@ -217,6 +217,17 @@ def main() -> None:
             uploaded = {item.get("aspect") for item in (variants or []) if item.get("drive_file_id")}
             if uploaded != expected:
                 raise RuntimeError("Private Drive repair did not save all required video variants.")
+            # Persist the newly uploaded Drive IDs into the canonical project JSON.
+            # Preserve any existing per-variant metadata while replacing stale/missing asset IDs.
+            persisted_variants = dict(variants_state)
+            for item in variants:
+                aspect = item["aspect"]
+                persisted_variants[aspect] = {
+                    **(persisted_variants.get(aspect) or {}),
+                    "status": "uploaded",
+                    "drive_file_id": item["drive_file_id"],
+                    "size_mb": item.get("size_mb"),
+                }
             d1_query(
                 base, database_id, cf_token,
                 """UPDATE projects
@@ -224,6 +235,7 @@ def main() -> None:
                        project_json = json_set(
                            project_json,
                            '$.render.status', 'approved',
+                           '$.render.variants', json(?),
                            '$.render.repair_only', json('false'),
                            '$.render.repair_completed_at', ?,
                            '$.render.repair_error', NULL,
@@ -231,7 +243,8 @@ def main() -> None:
                        )
                    WHERE project_id = ? AND status = 'metadata_approved'
                      AND json_extract(project_json, '$.render.status') = 'rendering'""",
-                [delivered_at, delivered_at, delivered_at, row["project_id"]],
+                [delivered_at, json.dumps(persisted_variants, separators=(",", ":")),
+                 delivered_at, delivered_at, row["project_id"]],
             )
             worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
             render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
