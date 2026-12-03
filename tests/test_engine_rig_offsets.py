@@ -25,7 +25,7 @@ class EngineRigOffsetTests(unittest.TestCase):
                 {"character_id": "hero", "x": 10, "y": 10},
                 0.0, characters,
             )
-            self.assertEqual(canvas.getpixel((14, 8)), (255, 0, 0, 255))
+            self.assertEqual(canvas.getpixel((14, 7)), (255, 0, 0, 255))
             self.assertEqual(canvas.getpixel((9, 10)), (0, 0, 0, 0))
 
 
