@@ -92,19 +92,6 @@ def paint_head(d):
     d.line([(180, 63),(205, 34),(218, 30)], fill=(83, 94, 119, 220), width=2)
     d.line([(220, 81),(239, 67),(246, 91)], fill=(77, 88, 111, 210), width=2)
     d.line([(145, 93),(157, 67),(176, 49)], fill=(47, 55, 78, 255), width=2)
-    # Brows, layered irises, pupils and specular eye highlights.
-    d.line([(139, 145),(153, 139),(168, 143)], fill=INK, width=4)
-    d.line([(193, 143),(208, 139),(222, 145)], fill=INK, width=4)
-    for x in (151, 201):
-        d.ellipse((x-9, 148, x+10, 174), fill=(48, 69, 91, 255))
-        d.ellipse((x-5, 151, x+6, 171), fill=(17, 24, 37, 255))
-        d.ellipse((x-3, 152, x+2, 157), fill=WHITE)
-        d.ellipse((x+3, 163, x+6, 166), fill=(160, 198, 213, 255))
-        d.arc((x-12, 145, x+13, 178), 185, 350, fill=INK, width=2)
-    d.line([(178, 157),(174, 183),(181, 185)], fill=(161, 103, 91, 220), width=2)
-    d.arc((165, 190, 197, 211), 15, 165, fill=(117, 57, 67, 255), width=3)
-    d.arc((151, 181, 169, 193), 195, 330, fill=(235, 173, 147, 170), width=2)
-    d.arc((191, 181, 209, 193), 210, 345, fill=(235, 173, 147, 170), width=2)
     # Ear details and small rim light.
     d.arc((116, 119, 142, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
     d.arc((220, 119, 246, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
@@ -166,16 +153,53 @@ def paint_right_leg(d):
     d.line([(241, 683),(286, 683)], fill=WHITE, width=3)
 
 
+
+def paint_eyes_open(d):
+    for x in (151, 201):
+        d.ellipse((x-9,148,x+10,174),fill=(48,69,91,255))
+        d.ellipse((x-5,151,x+6,171),fill=(17,24,37,255))
+        d.ellipse((x-3,152,x+2,157),fill=WHITE)
+        d.ellipse((x+3,163,x+6,166),fill=(160,198,213,255))
+        d.arc((x-12,145,x+13,178),185,350,fill=INK,width=2)
+    d.line([(139,145),(153,139),(168,143)],fill=INK,width=4)
+    d.line([(193,143),(208,139),(222,145)],fill=INK,width=4)
+
+
+def paint_eyes_closed(d):
+    d.arc((139,145,170,166),10,170,fill=INK,width=5)
+    d.arc((190,145,222,166),10,170,fill=INK,width=5)
+
+
+def paint_mouth_closed(d):
+    d.arc((165,190,197,211),15,165,fill=(117,57,67,255),width=3)
+
+
+def paint_mouth_open(d):
+    d.ellipse((166,188,196,215),fill=(73,29,42,255))
+    d.arc((169,191,193,212),5,175,fill=(221,116,127,255),width=3)
+
+
 def main():
+    head = save_layer("head", paint_head)
+    eyes = save_layer("eyes_open", paint_eyes_open)
+    eyes_closed = save_layer("eyes_closed", paint_eyes_closed)
+    mouth = save_layer("mouth_closed", paint_mouth_closed)
+    mouth_open = save_layer("mouth_open", paint_mouth_open)
+    eyes["id"] = "eyes"
+    eyes["states"] = {"open": eyes["asset"], "closed": eyes_closed["asset"]}
+    mouth["id"] = "mouth"
+    mouth["states"] = {"closed": mouth["asset"], "open": mouth_open["asset"]}
     parts = [
-        save_layer("head", paint_head),
+        head,
         save_layer("torso", paint_torso),
         save_layer("left_arm", paint_left_arm),
         save_layer("right_arm", paint_right_arm),
         save_layer("left_leg", paint_left_leg),
         save_layer("right_leg", paint_right_leg),
+        eyes,
+        mouth,
     ]
-    order = ["left_leg", "right_leg", "torso", "left_arm", "right_arm", "head"]
+    order = ["left_leg", "right_leg", "torso", "left_arm", "right_arm", "head", "eyes", "mouth"]
     by_id = {part["id"]: part for part in parts}
     ordered = [by_id[name] for name in order]
     print(f"Generated {len(ordered)} supersampled transparent rig layers ({ART_SCALE}x) in {ASSETS}")
