@@ -508,3 +508,23 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for offset in range(incoming):
                     left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
                     right = Image.open(paths[offset]).convert("RGBA")
+                    amount = (offset + 1) / (incoming + 1)
+                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png")
+                    output_index += 1
+            stop = len(paths) - outgoing
+            for path in paths[incoming:stop]:
+                shutil.copyfile(path, output / f"frame_{output_index:06d}.png")
+                output_index += 1
+
+    actual_duration = round(output_index / rate, 3)
+    return {"frames": output_index, "fps": rate, "duration": actual_duration, "scene_duration_total": round(duration_total, 3),
+            "transition": {"type": transition_type, "duration_seconds": transition_seconds},
+            "width": width, "height": height, "aspect": aspect, "output_dir": str(output)}
+
+def encode_video(frame_dir: str | Path, output_file: str | Path, fps: int = 24, ffmpeg: str = "ffmpeg") -> str:
+    directory = Path(frame_dir).resolve(); target = Path(output_file).resolve(); target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([ffmpeg, "-hide_banner", "-y", "-framerate", str(fps), "-i", str(directory / "frame_%06d.png"),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
+                   check=True, capture_output=True, text=True)
+    if not target.is_file() or target.stat().st_size == 0: raise RuntimeError("FFmpeg did not create a valid MP4")
+    return str(target)
