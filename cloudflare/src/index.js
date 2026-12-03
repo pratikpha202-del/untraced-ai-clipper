@@ -1,4 +1,5 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
+import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload } from "./youtube_publishing.js";
 export { TelegramUpdateWorkflow };
@@ -118,6 +119,29 @@ export default {
       const driveResponse = await handleGoogleDriveOAuthCallback(request, env);
       if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/internal/auto-publish") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
+      if (!env.DB || !env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
+      let body; try { body = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
+      const projectId = String(body?.project_id || ""); const userId = String(body?.user_id || "");
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)) return Response.json({ error: "invalid_project_or_user" }, { status: 400 });
+      const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+      if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
+      let project; try { project = JSON.parse(row.project_json); } catch { return Response.json({ error: "invalid_project_data" }, { status: 409 }); }
+      const variants = project.render?.variants || {}; const metadata = project.metadata?.platforms || {};
+      const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
+      const allApproved = required.every((key) => metadata[key]?.status === "approved");
+      if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package" || project.render?.status !== "approved" || !project.render?.repair_completed_at || !allApproved || !variants["9:16"]?.drive_file_id || !variants["16:9"]?.drive_file_id) return Response.json({ error: "project_not_fully_approved_or_repaired" }, { status: 409 });
+      const youtube = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
+      const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
+      const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(projectId).first();
+      if (!youtube || !drive || !refRow?.ref) return Response.json({ error: "publishing_connection_or_reference_missing" }, { status: 409 });
+      try { await env.TELEGRAM_WORKFLOW.create({ id: "auto-youtube-publish-" + projectId, params: { update: { callback_query: { from: { id: Number(userId) }, message: { chat: { id: Number(userId) } }, data: "publish_youtube:" + refRow.ref } } } }); }
+      catch (error) { if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error; }
+      return Response.json({ ok: true, queued: true, project_id: projectId, platforms: ["youtube_shorts", "youtube_long"] });
     }
     if (request.method === "POST" && url.pathname === "/internal/demo-asset") return handleDemoAssetUpload(request, env);
     if (request.method === "GET" && url.pathname === "/internal/demo-queue") {
