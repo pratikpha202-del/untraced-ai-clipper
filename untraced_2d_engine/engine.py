@@ -134,7 +134,8 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             animated = dict(part)
             animated.update(motions.get(part_id, {}))
             part_state = _motion(animated, seconds)
-            part_asset = _active_part_asset(part, sprite, part_id, seconds)\n            _draw_layer(canvas, root, part_asset,
+            part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            _draw_layer(canvas, root, part_asset,
                         root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
                         root_state["scale"] * part_state["scale"],
                         root_state["rotation"] + part_state["rotation"],
