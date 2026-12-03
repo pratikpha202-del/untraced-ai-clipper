@@ -89,6 +89,36 @@ class EngineRenderContractTests(unittest.TestCase):
         frames = [[None] * 10, [None] * 10]
         self.assertEqual(_scene_transition_overlaps(scenes, frames, "crossfade", 0.18, 24), [4])
 
+
+    def test_scene_timing_applies_lipsync_before_render_with_crossfade_offsets(self):
+        from untraced_2d_engine.engine import _prepare_scene_timing
+
+        scenes = [
+            {"duration": 1.0, "sprites": [{"character_id": "hero"}]},
+            {"duration": 1.0, "transition_in": {"type": "crossfade", "duration": 0.25},
+             "sprites": [{"character_id": "hero"}]},
+        ]
+        timeline = [
+            {"time": 0.0, "state": "closed"},
+            {"time": 0.8, "state": "open"},
+            {"time": 1.2, "state": "closed"},
+        ]
+        counts, overlaps = _prepare_scene_timing(
+            scenes, "cut", 0.0, 24, timeline, "mouth", "hero",
+        )
+        self.assertEqual(counts, [24, 24])
+        self.assertEqual(overlaps, [6])
+        # Scene 2 begins at 0.75s on the final output timeline; its active
+        # mouth state at that instant must be present at local t=0.
+        self.assertEqual(
+            scenes[1]["sprites"][0]["part_states"]["mouth"][0],
+            {"time": 0.0, "state": "closed"},
+        )
+        self.assertEqual(
+            scenes[1]["sprites"][0]["part_states"]["mouth"][1],
+            {"time": 0.050000000000000044, "state": "open"},
+        )
+
     def test_lipsync_requires_one_offset_per_scene(self):
         with self.assertRaisesRegex(EngineError, "one lip-sync offset"):
             _apply_lipsync_to_scenes([{"sprites": []}], [], "mouth", [])
