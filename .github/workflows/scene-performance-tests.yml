@@ -1,0 +1,22 @@
+name: UNTRACED Scene Performance Intelligence Tests
+
+on:
+  pull_request:
+    paths:
+      - "services/scene_performance.py"
+      - "tests/test_scene_performance.py"
+      - ".github/workflows/scene-performance-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test script preservation, emotion acting and audio cue compilation
+        run: python -m unittest discover -s tests -p "test_scene_performance.py" -v
