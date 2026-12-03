@@ -1,6 +1,6 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
-import json, math, subprocess, tempfile
+import json, math, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
@@ -115,6 +115,45 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _resolve_rig_transforms(
+    rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
+    root_state: dict[str, float],
+) -> dict[str, dict[str, float]]:
+    """Resolve optional parent-child transforms; legacy unparented rigs keep root offsets."""
+    parts = {str(part["id"]): part for part in rig}
+    local = {}
+    for part_id, part in parts.items():
+        animated = dict(part)
+        animated.update(motions.get(part_id, {}))
+        local[part_id] = _motion(animated, seconds)
+    resolved: dict[str, dict[str, float]] = {}
+    visiting: set[str] = set()
+    def resolve(part_id: str) -> dict[str, float]:
+        if part_id in resolved: return resolved[part_id]
+        if part_id in visiting: raise EngineError(f"rig parent cycle includes part: {part_id}")
+        visiting.add(part_id)
+        part, state = parts[part_id], local[part_id]
+        parent_id = part.get("parent")
+        if parent_id is None: parent = root_state
+        else:
+            parent_id = str(parent_id)
+            if parent_id not in parts: raise EngineError(f"rig part {part_id} has unknown parent: {parent_id}")
+            parent = resolve(parent_id)
+        radians = math.radians(parent["rotation"])
+        local_x, local_y = state["x"] * parent["scale"], state["y"] * parent["scale"]
+        world = {
+            "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
+            "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
+            "scale": parent["scale"] * state["scale"],
+            "rotation": parent["rotation"] + state["rotation"],
+            "opacity": parent["opacity"] * state["opacity"],
+        }
+        visiting.remove(part_id); resolved[part_id] = world
+        return world
+    for part_id in parts: resolve(part_id)
+    return resolved
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -139,18 +178,16 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             seen.add(part_id)
             if not part.get("asset"):
                 raise EngineError(f"rig part {part_id} is missing its asset")
-            animated = dict(part)
-            animated.update(motions.get(part_id, {}))
-            part_state = _motion(animated, seconds)
-            part_asset = _active_part_asset(part, sprite, part_id, seconds)
-            _draw_layer(canvas, root, part_asset,
-                        root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
-                        root_state["scale"] * part_state["scale"],
-                        root_state["rotation"] + part_state["rotation"],
-                        root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
+        transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
+        for part in rig:
+            part_id = str(part["id"]); state = transforms[part_id]
+            part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            _draw_layer(canvas, root, part_asset, state["x"], state["y"],
+                        state["scale"], state["rotation"], state["opacity"],
+                        part.get("pivot"), asset_cache)
         return
 
     character_assets = character.get("expressions", {}) if character_id else {}
@@ -230,7 +267,10 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
         if not isinstance(glow, list): raise EngineError("glow effect must be a list")
         overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
         for light in glow:
-            x = _num(light.get("x"), "glow x"); y = _num(light.get("y"), "glow y")
+            x = (_num(light["x_ratio"], "glow x_ratio") * width
+                 if "x_ratio" in light else _num(light.get("x"), "glow x"))
+            y = (_num(light["y_ratio"], "glow y_ratio") * height
+                 if "y_ratio" in light else _num(light.get("y"), "glow y"))
             radius = _num(light.get("radius", 80), "glow radius", 1)
             period = _num(light.get("period", 3), "glow period", 0.01)
             strength = _num(light.get("opacity", 55), "glow opacity", 0)
@@ -431,9 +471,19 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
 
         overlaps: list[int] = []
         for index in range(len(scene_frames) - 1):
-            if transition_type != "crossfade" or transition_seconds <= 0:
+            incoming_spec = scenes[index + 1].get("transition_in")
+            if isinstance(incoming_spec, dict):
+                incoming_type = incoming_spec.get("type", transition_type)
+                incoming_seconds = _num(incoming_spec.get("duration", transition_seconds), "scene transition duration", 0)
+            else:
+                incoming_type = incoming_spec or transition_type
+                incoming_seconds = transition_seconds
+            if incoming_type == "match_action": incoming_type = "crossfade"
+            if incoming_type not in ("cut", "crossfade"):
+                raise EngineError("scene transition_in must be cut, crossfade or match_action")
+            if incoming_type == "cut" or incoming_seconds <= 0:
                 overlaps.append(0); continue
-            requested = round(transition_seconds * rate)
+            requested = round(incoming_seconds * rate)
             limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
             overlaps.append(max(0, min(requested, limit)))
 
@@ -458,23 +508,3 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for offset in range(incoming):
                     left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
                     right = Image.open(paths[offset]).convert("RGBA")
-                    amount = (offset + 1) / (incoming + 1)
-                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png")
-                    output_index += 1
-            stop = len(paths) - outgoing
-            for path in paths[incoming:stop]:
-                Image.open(path).save(output / f"frame_{output_index:06d}.png")
-                output_index += 1
-
-    actual_duration = round(output_index / rate, 3)
-    return {"frames": output_index, "fps": rate, "duration": actual_duration, "scene_duration_total": round(duration_total, 3),
-            "transition": {"type": transition_type, "duration_seconds": transition_seconds},
-            "width": width, "height": height, "aspect": aspect, "output_dir": str(output)}
-
-def encode_video(frame_dir: str | Path, output_file: str | Path, fps: int = 24, ffmpeg: str = "ffmpeg") -> str:
-    directory = Path(frame_dir).resolve(); target = Path(output_file).resolve(); target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ffmpeg, "-hide_banner", "-y", "-framerate", str(fps), "-i", str(directory / "frame_%06d.png"),
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
-                   check=True, capture_output=True, text=True)
-    if not target.is_file() or target.stat().st_size == 0: raise RuntimeError("FFmpeg did not create a valid MP4")
-    return str(target)
