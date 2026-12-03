@@ -172,3 +172,7 @@ Implemented on the current feature branch:
 - Regression tests verify that default paid adapter calls do not send network requests and that router selection never chooses paid providers.
 
 This is a safety gate, not a finished local generative video model. The current FFmpeg renderer is still a slideshow renderer; the 2D rig is a deterministic prototype. The next engineering milestone is an owned script-to-motion scene renderer that produces actual animated frames and assembles them on the existing self-hosted render runner. No paid cloud generation is required or invoked by this work.
+
+- `services/local_2d_video_provider.py` wraps the owned `untraced_2d_engine`: it renders frame sequences and encodes MP4 with FFmpeg, with no hosted generation API.
+- `build_free_only_router()` now creates this local provider automatically when no local provider is supplied, making the owned engine the first/default route.
+- The local provider consumes a project JSON plus its local image/rig/audio assets; it does not invent character artwork from a script. Script-to-art/rig authoring and higher-quality automatic motion remain separate development work.
