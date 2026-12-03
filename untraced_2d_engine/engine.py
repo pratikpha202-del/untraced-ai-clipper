@@ -143,8 +143,14 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             animated.update(motions.get(part_id, {}))
             part_state = _motion(animated, seconds)
             part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            # Rig-authoring stores each cropped part's anchor offset from the
+            # character origin. Apply that static placement before animated offsets;
+            # otherwise every authored layer collapses onto the character root.
+            base_x = _num(part.get("x", 0), f"rig part {part_id} x")
+            base_y = _num(part.get("y", 0), f"rig part {part_id} y")
             _draw_layer(canvas, root, part_asset,
-                        root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
+                        root_state["x"] + base_x + part_state["x"],
+                        root_state["y"] + base_y + part_state["y"],
                         root_state["scale"] * part_state["scale"],
                         root_state["rotation"] + part_state["rotation"],
                         root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
