@@ -55,7 +55,8 @@ class EngineTests(unittest.TestCase):
             path.write_text(json.dumps(project), encoding="utf-8")
             render_project(path, root / "out", aspect="4:5", fps=2)
             second = Image.open(root / "out" / "frame_000001.png").convert("RGBA")
-            self.assertEqual(second.getpixel((540, 675))[:3], (0, 255, 0))
+            # Sprite is centered at (10, 10); canvas center is unrelated.
+            self.assertEqual(second.getpixel((10, 10))[:3], (0, 255, 0))
 
     def test_rejects_unknown_aspect(self):
         with tempfile.TemporaryDirectory() as temp:
