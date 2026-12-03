@@ -78,6 +78,7 @@ def main() -> None:
                       OR (p.status = 'metadata_approved'
                           AND json_extract(p.project_json, '$.metadata.status') = 'approved'
                           AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''))
                  )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
@@ -95,6 +96,7 @@ def main() -> None:
                       OR (
                           p.status = 'metadata_approved'
                           AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                       )
                  )
@@ -155,6 +157,7 @@ def main() -> None:
             """UPDATE projects SET updated_at = ?, project_json = ?
                WHERE project_id = ? AND status = 'metadata_approved'
                  AND json_extract(project_json, '$.render.approval_scope') = 'entire_package'
+                 AND COALESCE(json_extract(project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                  AND (json_extract(project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                RETURNING project_id""",
             [now, json.dumps(project, separators=(",", ":")), row["project_id"]],
