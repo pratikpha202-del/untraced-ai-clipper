@@ -94,11 +94,13 @@ class VideoProviderRouter:
         return generate(*args, **kwargs)
 
 
-def build_free_only_router(local_provider: Any, free_providers: dict[str, Any] | None = None) -> VideoProviderRouter:
-    """Build the production-safe router; paid providers are deliberately not accepted."""
+def build_free_only_router(local_provider: Any = None, free_providers: dict[str, Any] | None = None) -> VideoProviderRouter:
+    """Build the production-safe router; default to UNTRACED's owned offline engine."""
     router = VideoProviderRouter(policy="free_only")
-    if local_provider is not None:
-        router.register("untraced_local", local_provider, cost_class="local")
+    if local_provider is None:
+        from services.local_2d_video_provider import Local2DVideoProvider
+        local_provider = Local2DVideoProvider()
+    router.register("untraced_local", local_provider, cost_class="local")
     for name, provider in (free_providers or {}).items():
         router.register(name, provider, cost_class="free_verified")
     return router
