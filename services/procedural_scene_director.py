@@ -90,6 +90,14 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
                 ]}
             elif reach and _has(role, "left", "right", "arm", "hand"):
                 part_motion[pid] = {"keyframes": _track(duration, {"rotation": 0.0}, {"rotation": -14.0}, start_at=0.2)}
+        elif _has(role, "leg", "foot"):
+            if walk:
+                side = -1.0 if "left" in role else 1.0
+                part_motion[pid] = {"keyframes": [
+                    {"time": 0.0, "rotation": -7.0 * side},
+                    {"time": duration * 0.5, "rotation": 7.0 * side},
+                    {"time": duration, "rotation": -7.0 * side},
+                ]}
         elif _has(role, "hair", "fringe", "bang", "hood_string", "hoodie_string"):
             part_motion[pid] = {"keyframes": [
                 {"time": 0.0, "rotation": -1.5}, {"time": duration * 0.5, "rotation": 1.5},
@@ -156,6 +164,35 @@ def compile_owned_scene_project(
         rig = definition["rig"]
         if not all(isinstance(part, dict) and part.get("id") and part.get("asset") for part in rig):
             raise SceneDirectorError(f"character {character_id} rig parts require unique ids and asset paths")
+        part_ids = [str(part["id"]) for part in rig]
+        if len(part_ids) != len(set(part_ids)):
+            raise SceneDirectorError(f"character {character_id} rig part ids must be unique")
+        roles = [str(part.get("role") or part.get("id") or "").lower().replace("-", "_") for part in rig]
+        def has_role(*tokens: str) -> bool:
+            return any(any(token in role for token in tokens) for role in roles)
+        required = {
+            "head": has_role("head"),
+            "torso": has_role("torso", "body", "chest"),
+            "left arm": any("arm" in role and "left" in role for role in roles),
+            "right arm": any("arm" in role and "right" in role for role in roles),
+            "left leg": any("leg" in role and "left" in role for role in roles),
+            "right leg": any("leg" in role and "right" in role for role in roles),
+            "eyes": has_role("eye", "eyes"),
+            "mouth": has_role("mouth", "lips"),
+            "hair": has_role("hair", "fringe", "bang"),
+        }
+        missing = [name for name, present in required.items() if not present]
+        if missing:
+            raise SceneDirectorError(
+                f"character {character_id} rig is incomplete; missing: {', '.join(missing)}"
+            )
+        eyes = next(part for part in rig if any(token in str(part.get("role") or part.get("id") or "").lower() for token in ("eye", "eyes")))
+        mouth = next(part for part in rig if any(token in str(part.get("role") or part.get("id") or "").lower() for token in ("mouth", "lips")))
+        eye_states, mouth_states = eyes.get("states") or {}, mouth.get("states") or {}
+        if not (("open" in eye_states or "default" in eye_states) and "closed" in eye_states):
+            raise SceneDirectorError(f"character {character_id} eyes need open/default and closed image states")
+        if not {"open", "closed"}.issubset(set(mouth_states)):
+            raise SceneDirectorError(f"character {character_id} mouth needs open and closed image states")
         characters[character_id] = {
             "identity_lock": True,
             "rig": [dict(part) for part in rig],
