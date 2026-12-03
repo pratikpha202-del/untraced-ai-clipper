@@ -13,6 +13,8 @@ on:
     paths:
       - "render-runner/**"
       - "services/video_renderer.py"
+      - "untraced-2d-engine/**"
+      - "untraced_2d_engine/**"
       - ".github/workflows/render-runner-tests.yml"
 
 permissions:
