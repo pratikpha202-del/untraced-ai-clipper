@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from untraced_2d_engine.engine import EngineError, _motion, render_project
+from untraced_2d_engine.engine import EngineError, _draw_layer, _motion, render_project
 
 
 class EngineTests(unittest.TestCase):
@@ -152,6 +152,26 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(first.getpixel((540, 675))[:3], (255, 0, 0))
             self.assertEqual(first.getpixel((550, 675))[:3], (0, 255, 0))
             self.assertEqual(second.getpixel((570, 675))[:3], (0, 255, 0))
+
+    def test_rig_rotation_keeps_joint_pivot_fixed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            layer = Image.new("RGBA", (20, 10), (0, 0, 0, 0))
+            from PIL import ImageDraw
+            ImageDraw.Draw(layer).ellipse((0, 3, 4, 7), fill=(255, 0, 0, 255))
+            layer.save(root / "arm.png")
+            canvas = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            _draw_layer(canvas, root, "arm.png", 30, 30, 1, 90, 1, [2, 5])
+            # The marked shoulder joint stays at the requested world anchor.
+            self.assertGreater(canvas.getpixel((30, 30))[0], 200)
+
+    def test_rig_rejects_pivot_outside_layer(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (10, 10), (255, 0, 0, 255)).save(root / "arm.png")
+            canvas = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+            with self.assertRaisesRegex(EngineError, "pivot must be inside"):
+                _draw_layer(canvas, root, "arm.png", 16, 16, 1, 20, 1, [20, 5])
 
     def test_rig_rejects_unknown_part_motion_id(self):
         with tempfile.TemporaryDirectory() as temp:

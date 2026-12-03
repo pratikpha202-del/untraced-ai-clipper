@@ -74,16 +74,33 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
 
 
 def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
-                scale: float, rotation: float, opacity: float) -> None:
+                scale: float, rotation: float, opacity: float,
+                pivot: list[float] | tuple[float, float] | None = None) -> None:
     asset = _inside(root, asset_name, "sprite asset")
     layer = Image.open(asset).convert("RGBA")
     size = (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
     layer = layer.resize(size, Image.Resampling.LANCZOS)
+    # When a pivot is supplied, center_x/center_y represent the world position
+    # of that joint (shoulder, hip, neck), not the image center. Keep the joint
+    # stationary while the cropped part rotates around it.
+    offset_x = offset_y = 0.0
+    if pivot is not None:
+        if not isinstance(pivot, (list, tuple)) or len(pivot) != 2:
+            raise EngineError("rig pivot must be a two-number [x, y] pair")
+        px = _num(pivot[0], "pivot x") * scale
+        py = _num(pivot[1], "pivot y") * scale
+        if not (0 <= px <= layer.width and 0 <= py <= layer.height):
+            raise EngineError("rig pivot must be inside its layer")
+        dx, dy = px - layer.width / 2, py - layer.height / 2
+        radians = math.radians(rotation)
+        # Match PIL's rotate(-rotation) convention in screen coordinates.
+        offset_x = math.cos(radians) * dx - math.sin(radians) * dy
+        offset_y = math.sin(radians) * dx + math.cos(radians) * dy
     if rotation: layer = layer.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
     if opacity < 1:
         layer.putalpha(layer.getchannel("A").point(lambda p: round(p * opacity)))
     # Clip before compositing so rig parts can safely move beyond the frame.
-    left, top = round(center_x - layer.width / 2), round(center_y - layer.height / 2)
+    left, top = round(center_x - offset_x - layer.width / 2), round(center_y - offset_y - layer.height / 2)
     right, bottom = left + layer.width, top + layer.height
     dst_left, dst_top = max(0, left), max(0, top)
     dst_right, dst_bottom = min(canvas.width, right), min(canvas.height, bottom)
@@ -121,7 +138,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
                         root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
                         root_state["scale"] * part_state["scale"],
                         root_state["rotation"] + part_state["rotation"],
-                        root_state["opacity"] * part_state["opacity"])
+                        root_state["opacity"] * part_state["opacity"], part.get("pivot"))
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")

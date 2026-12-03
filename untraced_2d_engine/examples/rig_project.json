@@ -10,13 +10,21 @@
           "id": "left_leg",
           "asset": "assets/hero_rig/left_leg.png",
           "x": -54,
-          "y": 250
+          "y": 250,
+          "pivot": [
+            70,
+            10
+          ]
         },
         {
           "id": "right_leg",
           "asset": "assets/hero_rig/right_leg.png",
           "x": 34,
-          "y": 243
+          "y": 243,
+          "pivot": [
+            15,
+            10
+          ]
         },
         {
           "id": "torso",
@@ -28,19 +36,31 @@
           "id": "left_arm",
           "asset": "assets/hero_rig/left_arm.png",
           "x": -117,
-          "y": 62
+          "y": 62,
+          "pivot": [
+            63,
+            10
+          ]
         },
         {
           "id": "right_arm",
           "asset": "assets/hero_rig/right_arm.png",
           "x": 113,
-          "y": 63
+          "y": 63,
+          "pivot": [
+            20,
+            10
+          ]
         },
         {
           "id": "head",
           "asset": "assets/hero_rig/head.png",
           "x": 0,
-          "y": -210
+          "y": -210,
+          "pivot": [
+            69,
+            217
+          ]
         }
       ]
     }
@@ -164,15 +184,33 @@
               "keyframes": [
                 {
                   "time": 0,
-                  "rotation": 0
+                  "rotation": -8,
+                  "x": -54,
+                  "y": 250
+                },
+                {
+                  "time": 0.4,
+                  "rotation": 18,
+                  "x": -49,
+                  "y": 252
                 },
                 {
                   "time": 0.8,
-                  "rotation": -12
+                  "rotation": 0,
+                  "x": -54,
+                  "y": 250
+                },
+                {
+                  "time": 1.2,
+                  "rotation": -18,
+                  "x": -59,
+                  "y": 252
                 },
                 {
                   "time": 1.6,
-                  "rotation": 0
+                  "rotation": -8,
+                  "x": -54,
+                  "y": 250
                 }
               ]
             },
@@ -180,15 +218,33 @@
               "keyframes": [
                 {
                   "time": 0,
-                  "rotation": 0
+                  "rotation": 8,
+                  "x": 34,
+                  "y": 243
+                },
+                {
+                  "time": 0.4,
+                  "rotation": -18,
+                  "x": 29,
+                  "y": 245
                 },
                 {
                   "time": 0.8,
-                  "rotation": 12
+                  "rotation": 0,
+                  "x": 34,
+                  "y": 243
+                },
+                {
+                  "time": 1.2,
+                  "rotation": 18,
+                  "x": 39,
+                  "y": 245
                 },
                 {
                   "time": 1.6,
-                  "rotation": 0
+                  "rotation": 8,
+                  "x": 34,
+                  "y": 243
                 }
               ]
             },
@@ -196,15 +252,33 @@
               "keyframes": [
                 {
                   "time": 0,
-                  "rotation": 0
+                  "rotation": 8,
+                  "x": -117,
+                  "y": 62
+                },
+                {
+                  "time": 0.4,
+                  "rotation": -10,
+                  "x": -120,
+                  "y": 60
                 },
                 {
                   "time": 0.8,
-                  "rotation": 10
+                  "rotation": 8,
+                  "x": -117,
+                  "y": 62
+                },
+                {
+                  "time": 1.2,
+                  "rotation": 18,
+                  "x": -114,
+                  "y": 60
                 },
                 {
                   "time": 1.6,
-                  "rotation": 0
+                  "rotation": 8,
+                  "x": -117,
+                  "y": 62
                 }
               ]
             },
@@ -212,14 +286,90 @@
               "keyframes": [
                 {
                   "time": 0,
-                  "rotation": 0
+                  "rotation": -8,
+                  "x": 113,
+                  "y": 63
+                },
+                {
+                  "time": 0.4,
+                  "rotation": 10,
+                  "x": 116,
+                  "y": 61
                 },
                 {
                   "time": 0.8,
-                  "rotation": -10
+                  "rotation": -8,
+                  "x": 113,
+                  "y": 63
+                },
+                {
+                  "time": 1.2,
+                  "rotation": -18,
+                  "x": 110,
+                  "y": 61
                 },
                 {
                   "time": 1.6,
+                  "rotation": -8,
+                  "x": 113,
+                  "y": 63
+                }
+              ]
+            },
+            "torso": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 0.4,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 0.8,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 1.2,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 1.6,
+                  "y": 30,
+                  "rotation": -1
+                }
+              ]
+            },
+            "head": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": -210,
+                  "rotation": 0
+                },
+                {
+                  "time": 0.4,
+                  "y": -216,
+                  "rotation": 1
+                },
+                {
+                  "time": 0.8,
+                  "y": -210,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.2,
+                  "y": -216,
+                  "rotation": -1
+                },
+                {
+                  "time": 1.6,
+                  "y": -210,
                   "rotation": 0
                 }
               ]
