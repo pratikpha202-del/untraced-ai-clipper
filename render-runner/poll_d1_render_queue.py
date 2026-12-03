@@ -62,6 +62,63 @@ def main() -> None:
         raise RuntimeError("UNTRACED D1 database was not found.")
     database_id = database["uuid"]
 
+    # Projects approved before this auto-publish feature may already have private Drive
+    # assets. Queue those uploads separately instead of waiting for a Drive repair.
+    auto_publish_pending = d1_query(
+        base, database_id, cf_token,
+        """SELECT p.project_id, p.user_id
+           FROM projects p
+           WHERE p.status = 'metadata_approved'
+             AND json_extract(p.project_json, '$.metadata.status') = 'approved'
+             AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+             AND json_extract(p.project_json, '$.render.status') = 'approved'
+             AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
+             AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> ''
+             AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') <> ''
+             AND json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.youtube_long.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.instagram_reels.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.facebook_reels.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.facebook_feed.status') = 'approved'
+             AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
+             AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
+           ORDER BY p.updated_at ASC LIMIT 1""",
+    )
+    auto_rows = auto_publish_pending.get("results") or []
+    if auto_rows:
+        auto_row = auto_rows[0]
+        worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+        render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+        if not worker_url or not render_token:
+            raise RuntimeError("Automatic YouTube publishing queue is not configured.")
+        auto_publish = request_json(
+            worker_url + "/internal/auto-publish", render_token, method="POST",
+            payload={"project_id": auto_row["project_id"], "user_id": str(auto_row["user_id"])},
+        )
+        if not auto_publish.get("ok") or not auto_publish.get("queued"):
+            raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+        queued_at = datetime.now(timezone.utc).isoformat()
+        marked = d1_query(
+            base, database_id, cf_token,
+            """UPDATE projects
+               SET updated_at = ?,
+                   project_json = json_set(
+                       project_json,
+                       '$.render.auto_publish_queued_at', ?,
+                       '$.render.auto_publish_queue_source', 'scheduled D1 queue',
+                       '$.updated_at', ?
+                   )
+               WHERE project_id = ? AND status = 'metadata_approved'
+                 AND COALESCE(json_extract(project_json, '$.render.auto_publish_queued_at'), '') = ''
+               RETURNING project_id""",
+            [queued_at, queued_at, queued_at, auto_row["project_id"]],
+        )
+        if not marked.get("results"):
+            print(f"Automatic YouTube publishing was already marked queued for {auto_row['project_id']}.")
+        else:
+            print(f"Automatic YouTube Shorts + Long publishing queued for {auto_row['project_id']}.")
+        return
+
     try:
         pending = d1_query(
             base,
