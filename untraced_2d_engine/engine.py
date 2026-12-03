@@ -147,7 +147,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             if transition_type != "crossfade" or transition_seconds <= 0:
                 overlaps.append(0); continue
             requested = round(transition_seconds * rate)
-            limit = min((len(scene_frames[index]) - 1) // 2, (len(scene_frames[index + 1]) - 1) // 2)
+            limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
             overlaps.append(max(0, min(requested, limit)))
 
         output_index = 0
