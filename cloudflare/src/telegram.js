@@ -684,15 +684,34 @@ async function handleMessage(env, update) {
     }
     const error = project.last_production_error || project.production?.last_error;
     const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
+    const scenes = project.production?.scenes || [];
+    const scenesWithFiles = scenes.filter((scene) => Boolean(scene.image_file_id || scene.drive_file_id || scene.storage?.file_id)).length;
+    const hasNarrationFile = Boolean(project.voice?.file_id || project.voice?.drive_file_id || project.voice?.storage?.file_id);
+    const [youtubeConnection, driveConnection] = await Promise.all([
+      env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
+      env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
+    ]);
+    const blockers = [];
+    if (!hasNarrationFile) blockers.push("Narration source file ID is missing");
+    if (scenes.length && scenesWithFiles !== scenes.length) blockers.push("Scene source files missing: " + scenesWithFiles + "/" + scenes.length);
+    if (!youtubeConnection) blockers.push("YouTube connection missing");
+    if (!driveConnection) blockers.push("Private Drive connection missing");
+    const renderStatus = project.render?.status || "not started";
     const lines = [
       "UNTRACED PROJECT STATUS",
       "Project: " + project.project_id,
       "Current status: " + project.status,
       "Script: " + (project.script?.status || "not created"),
       "Narration: " + (project.voice?.status || "not started"),
+      "Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
       "Scene images: " + images,
-      "Video render: " + (project.render?.status || "not started")
+      "Scene source files: " + scenesWithFiles + "/" + scenes.length,
+      "YouTube: " + (youtubeConnection ? "connected" : "not connected"),
+      "Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
+      "Video render: " + renderStatus
     ];
+    if (blockers.length) lines.push("RENDER BLOCKERS\n- " + blockers.join("\n- "));
+    else if (renderStatus === "queued") lines.push("Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
     if (error) lines.push("LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
     else lines.push("Last production error: none");
     await sendText(env, chatId, lines.join("\n"));
