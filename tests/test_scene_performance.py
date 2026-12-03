@@ -73,5 +73,27 @@ class ScenePerformanceTests(unittest.TestCase):
         self.assertEqual(result["preserve_character_voice_ids"],
                          {"arya": "ARYA_V1", "shanaya": "SHANAYA_V1"})
 
+    def test_dialogue_beats_are_bound_to_exact_original_script_spans(self):
+        project = sample()
+        result = compile_scene_performance(project, "scene_1")
+        first = result["voice_cues"][0]
+        self.assertEqual(project["original_script"][first["script_start"]:first["script_end"]],
+                         first["text"])
+        self.assertEqual(first["script_start"], project["original_script"].index("Tu thik ahes?"))
+
+    def test_mismatched_dialogue_text_is_rejected(self):
+        project = sample()
+        project["scenes"][0]["beats"][0]["text"] = "Tu kasa ahes?"
+        with self.assertRaisesRegex(PerformancePlanError, "missing from or out of order"):
+            validate_performance_project(project)
+
+    def test_explicit_beat_offsets_must_match_exact_source_text(self):
+        project = sample()
+        beat = project["scenes"][0]["beats"][0]
+        beat["script_start"] = 0
+        beat["script_end"] = 13
+        with self.assertRaisesRegex(PerformancePlanError, "does not match the original script"):
+            validate_performance_project(project)
+
 if __name__ == "__main__":
     unittest.main()

@@ -111,6 +111,7 @@ def validate_performance_project(project: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(beats, list):
             raise PerformancePlanError(f"{sid}.beats must be a list")
         checked_beats = []
+        beat_source_cursor = start
         for bi, beat in enumerate(beats, 1):
             if not isinstance(beat, dict):
                 raise PerformancePlanError(f"{sid} beat {bi} must be an object")
@@ -126,9 +127,36 @@ def validate_performance_project(project: dict[str, Any]) -> dict[str, Any]:
             targets = beat.get("reaction_character_ids", [])
             if not isinstance(targets, list) or any(t not in checked_characters for t in targets):
                 raise PerformancePlanError(f"{sid} has unknown reaction character")
+            beat_text = beat.get("text", "")
+            if not isinstance(beat_text, str):
+                raise PerformancePlanError(f"{sid} beat {bi}.text must be a string")
+            source_start = source_end = None
+            if beat_text:
+                has_start, has_end = "script_start" in beat, "script_end" in beat
+                if has_start != has_end:
+                    raise PerformancePlanError(f"{sid} beat {bi} must provide both script_start and script_end")
+                if has_start:
+                    source_start, source_end = beat["script_start"], beat["script_end"]
+                    if (isinstance(source_start, bool) or not isinstance(source_start, int)
+                            or isinstance(source_end, bool) or not isinstance(source_end, int)):
+                        raise PerformancePlanError(f"{sid} beat {bi} source offsets must be integers")
+                    if source_start < start or source_end <= source_start or source_end > end:
+                        raise PerformancePlanError(f"{sid} beat {bi} source offsets must stay inside its scene")
+                    if source_start < beat_source_cursor:
+                        raise PerformancePlanError(f"{sid} beat {bi} source text is out of order or overlaps")
+                    if script[source_start:source_end] != beat_text:
+                        raise PerformancePlanError(f"{sid} beat {bi} text does not match the original script at its source offsets")
+                else:
+                    source_start = script.find(beat_text, beat_source_cursor, end)
+                    if source_start < 0:
+                        raise PerformancePlanError(f"{sid} beat {bi} text is missing from or out of order in the original script")
+                    source_end = source_start + len(beat_text)
+                beat_source_cursor = source_end
             checked_beats.append({**deepcopy(beat), "emotion": emotion, "start_seconds": begin,
                                   "end_seconds": finish, "intensity": intensity,
-                                  "speaker_id": speaker, "reaction_character_ids": list(dict.fromkeys(targets))})
+                                  "speaker_id": speaker, "text": beat_text,
+                                  "source_script_start": source_start, "source_script_end": source_end,
+                                  "reaction_character_ids": list(dict.fromkeys(targets))})
         checked_scenes.append({**deepcopy(scene), "id": sid, "script_start": start, "script_end": end,
                                "duration_seconds": duration, "character_ids": list(dict.fromkeys(ids)),
                                "beats": checked_beats, "script_text": script[start:end]})
@@ -158,7 +186,9 @@ def compile_scene_performance(project: dict[str, Any], scene_id: str) -> dict[st
         voice_cues.append({"start_seconds": beat["start_seconds"], "end_seconds": beat["end_seconds"],
                            "speaker_id": speaker, "emotion": emotion, "intensity": intensity,
                            "delivery": beat.get("delivery", "natural"), "voice_direction": voice,
-                           "text": beat.get("text", "")})
+                           "text": beat.get("text", ""),
+                           "script_start": beat.get("source_script_start"),
+                           "script_end": beat.get("source_script_end")})
         face, body = ACTING_DIRECTIONS[emotion]
         acting_cues.append({"start_seconds": beat["start_seconds"], "end_seconds": beat["end_seconds"],
                             "character_id": speaker, "reaction_character_ids": beat["reaction_character_ids"],
