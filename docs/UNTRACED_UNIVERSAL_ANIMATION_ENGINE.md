@@ -176,3 +176,26 @@ This is a safety gate, not a finished local generative video model. The current 
 - `services/local_2d_video_provider.py` wraps the owned `untraced_2d_engine`: it renders frame sequences and encodes MP4 with FFmpeg, with no hosted generation API.
 - `build_free_only_router()` now creates this local provider automatically when no local provider is supplied, making the owned engine the first/default route.
 - The local provider consumes a project JSON plus its local image/rig/audio assets; it does not invent character artwork from a script. Script-to-art/rig authoring and higher-quality automatic motion remain separate development work.
+
+
+## Owned script-to-motion director (implementation milestone)
+
+The feature branch now includes `services/procedural_scene_director.py`. It
+validates the already-approved scene plan and compiles it into the exact project
+schema consumed by `untraced_2d_engine.render_project`. It maps described
+actions/emotions to timed head, torso, arm/hand, hair, eye-state and mouth-state
+tracks, with scene-specific rain/screen-glow atmosphere. Character definitions
+are copied into an identity-locked registry and remain separate per character.
+
+`Local2DVideoProvider.generate_from_scene_plan()` connects that compiler to
+the owned offline renderer and FFmpeg encoder. No network model, API key,
+subscription, GPU session or generation credit is used by this route.
+
+Important asset constraint: this director requires transparent, separated
+character rig layers and a separate scene background. A single flattened PNG
+does not contain hidden anatomy; the compiler intentionally rejects it rather
+than faking limb animation. The existing Telegram FLUX image stage and the
+existing render queue are not switched over yet. That production integration
+must wait until the project stores/loads these rig assets and a real sample MP4
+passes visual review. Do not describe this milestone as completed reference-
+quality generative anime video.
