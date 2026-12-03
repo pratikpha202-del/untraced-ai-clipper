@@ -34,21 +34,43 @@ def _has(role: str, *tokens: str) -> bool:
     return any(token in role for token in tokens)
 
 
-def _blink_timeline(duration: float, open_state: str) -> list[dict[str, Any]]:
-    """Schedule deterministic, staggered blinks; never blink both eyes in a single pop."""
+def _blink_timeline(duration: float, open_state: str, half_state: str | None = None) -> list[dict[str, Any]]:
+    """Schedule a short eased-looking blink using authored half-lid art when available."""
     events: list[dict[str, Any]] = [{"time": 0.0, "state": open_state}]
-    # Natural resting blink cadence; vary spacing slightly to avoid a mechanical loop.
     at = 1.35
     gaps = (2.9, 3.6, 3.1, 4.0)
     index = 0
-    while at + 0.16 < duration - 0.2:
-        events.extend([
-            {"time": round(at, 3), "state": "closed"},
-            {"time": round(at + 0.12, 3), "state": open_state},
-        ])
+    while at + 0.18 < duration - 0.2:
+        if half_state:
+            events.extend([
+                {"time": round(at, 3), "state": half_state},
+                {"time": round(at + 0.045, 3), "state": "closed"},
+                {"time": round(at + 0.14, 3), "state": open_state},
+            ])
+        else:
+            events.extend([
+                {"time": round(at, 3), "state": "closed"},
+                {"time": round(at + 0.14, 3), "state": open_state},
+            ])
         at += gaps[index % len(gaps)]
         index += 1
     return events
+
+
+def _camera_motion(description: str, duration: float) -> dict[str, Any]:
+    """Translate common authored camera directions into real engine keyframes."""
+    words = _words(description)
+    start = {"time": 0.0, "x": 0.0, "y": 0.0, "scale": 1.0}
+    end = {"time": duration, "x": 0.0, "y": 0.0, "scale": 1.0}
+    if words & {"push", "push-in", "zoom-in", "zoom"} and not words & {"out", "back", "pull"}:
+        end["scale"] = 1.08
+    elif words & {"pull", "back", "zoom-out"}:
+        start["scale"] = 1.08
+    if "left" in words: end["x"] = -36.0
+    elif "right" in words: end["x"] = 36.0
+    if "up" in words: end["y"] = -24.0
+    elif "down" in words: end["y"] = 24.0
+    return {"parallax_pixels": 10, "easing": "smoothstep", "keyframes": [start, end]}
 
 
 def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -138,7 +160,8 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
             states = part.get("states") or {}
             if "closed" in states and ("open" in states or "default" in states):
                 open_state = "open" if "open" in states else "default"
-                part_states[pid] = _blink_timeline(duration, open_state)
+                half_state = next((name for name in ("half", "half_closed", "half-closed") if name in states), None)
+                part_states[pid] = _blink_timeline(duration, open_state, half_state)
         elif _has(role, "mouth", "lips") and part.get("states"):
             states = part["states"]
             if "open" in states and "closed" in states:
@@ -240,15 +263,22 @@ def compile_owned_scene_project(
             effects["rain"] = {"count": 180, "speed": 330, "opacity": 68, "length": 20, "seed": 19}
         if words & {"phone", "screen", "moonlight", "glow", "notification"}:
             effects["glow"] = [{
-                "x": 540, "y": 980, "radius": 145, "period": 2.6,
+                "x_ratio": 0.5, "y_ratio": 0.53, "radius": 145, "period": 2.6,
                 "opacity": 42, "color": [95, 174, 255],
             }]
-        scenes_out.append({
+        scene_out = {
             "id": scene["id"], "duration": scene["duration_seconds"],
             "background": scene_backgrounds[scene["id"]], "sprites": sprites,
-            "camera": {"parallax_pixels": 10 if len(words) else 0},
+            "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
             "effects": effects,
-        })
+            "transition_in": scene["transition_in"],
+        }
+        if scene.get("transition_duration_seconds") is not None:
+            scene_out["transition_in"] = {
+                "type": scene["transition_in"],
+                "duration": scene["transition_duration_seconds"],
+            }
+        scenes_out.append(scene_out)
 
     return {
         "title": checked["title"], "fps": int(fps),
