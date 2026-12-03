@@ -113,18 +113,15 @@ def render_slideshow(
         if subtitles:
             command.extend(["-i", str(subtitles)])
 
-        command.extend([
-            "-filter_complex",
-            build_video_filter(width, height) + "[outv]",
-            "-map", "[outv]",
-        ])
+        filter_graph = build_video_filter(width, height) + "[outv]"
         if music:
-            command.extend([
-                "-filter_complex",
-                "[1:a]volume=1.0[voice];[2:a]volume=0.14[music];"
-                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-                "-map", "[aout]",
-            ])
+            filter_graph += (
+                ";[1:a]volume=1.0[voice];[2:a]volume=0.14[music];"
+                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+            )
+        command.extend(["-filter_complex", filter_graph, "-map", "[outv]"])
+        if music:
+            command.extend(["-map", "[aout]"])
         else:
             command.extend(["-map", "1:a:0"])
         if subtitles:
