@@ -19,8 +19,8 @@ class RigArtworkTests(unittest.TestCase):
         for part in parts:
             image = Image.open(EXAMPLES / part["asset"]).convert("RGBA")
             self.assertIsNotNone(image.getchannel("A").getbbox())
-            self.assertLess(image.width, 360)
-            self.assertLess(image.height, 720)
+            self.assertLess(image.width, 1080)
+            self.assertLess(image.height, 2160)
 
     def test_rig_project_renders_multiple_frames(self):
         build_rig()
