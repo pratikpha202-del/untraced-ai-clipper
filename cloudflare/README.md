@@ -49,7 +49,7 @@ Do not place any secret in source code or commit it.
 
 ## Bot commands
 
-- `/start`, `/help`
+- `/start`, `/help`, `/demo` (runs the offline 2D demo and sends its MP4 directly to the requesting Telegram chat)
 - `/story topic | English | 8`
 - `/script topic | Marathi | 10`
 - Plain text topic messages
