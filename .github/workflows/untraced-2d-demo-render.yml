@@ -30,20 +30,29 @@ jobs:
         run: python untraced_2d_engine/examples/build_demo.py
       - name: Render 9:16 frames
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/project.json --output /tmp/untraced-2d-demo-frames --aspect 9:16 --fps 24
+      - name: Generate articulated rig character layers
+        run: python -m untraced_2d_engine.examples.build_rig_demo
+      - name: Render articulated rig 9:16 frames
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/rig_project.json --output /tmp/untraced-2d-rig-frames --aspect 9:16 --fps 24
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - name: Encode MP4 with FFmpeg
+      - name: Encode and validate MP4 demos
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-2d-demo-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-2d-demo-9x16.mp4
-          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-2d-demo-9x16.mp4
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-2d-demo-9x16.mp4)" = "1080"
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-2d-demo-9x16.mp4)" = "1920"
-      - name: Upload rendered MP4
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-2d-rig-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-2d-rig-demo-9x16.mp4
+          for file in untraced-2d-demo-9x16.mp4 untraced-2d-rig-demo-9x16.mp4; do
+            ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$file"
+            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$file")" = "1080"
+            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$file")" = "1920"
+          done
+      - name: Upload rendered MP4 demos
         uses: actions/upload-artifact@v4
         with:
-          name: untraced-2d-demo-9x16
-          path: untraced-2d-demo-9x16.mp4
+          name: untraced-2d-demos-9x16
+          path: |
+            untraced-2d-demo-9x16.mp4
+            untraced-2d-rig-demo-9x16.mp4
           if-no-files-found: error
           retention-days: 7
