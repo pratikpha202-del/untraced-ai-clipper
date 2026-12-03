@@ -76,11 +76,16 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
 
 def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
                 scale: float, rotation: float, opacity: float,
-                pivot: list[float] | tuple[float, float] | None = None) -> None:
-    asset = _inside(root, asset_name, "sprite asset")
-    layer = Image.open(asset).convert("RGBA")
-    size = (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
-    layer = layer.resize(size, Image.Resampling.LANCZOS)
+                pivot: list[float] | tuple[float, float] | None = None,
+                asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
+    cache = asset_cache if asset_cache is not None else {}
+    cache_key = (asset_name, scale)
+    if cache_key not in cache:
+        asset = _inside(root, asset_name, "sprite asset")
+        source = Image.open(asset).convert("RGBA")
+        size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+        cache[cache_key] = source.resize(size, Image.Resampling.LANCZOS)
+    layer = cache[cache_key].copy()
     # When a pivot is supplied, center_x/center_y represent the world position
     # of that joint (shoulder, hip, neck), not the image center. Keep the joint
     # stationary while the cropped part rotates around it.
@@ -110,7 +115,9 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
-def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float, characters: dict[str, Any] | None = None) -> None:
+def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
+          characters: dict[str, Any] | None = None,
+          asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
     character_id = sprite.get("character_id")
     character = (characters or {}).get(character_id, {}) if character_id else {}
     root_state = _motion(sprite, seconds)
@@ -140,7 +147,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
                         root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
                         root_state["scale"] * part_state["scale"],
                         root_state["rotation"] + part_state["rotation"],
-                        root_state["opacity"] * part_state["opacity"], part.get("pivot"))
+                        root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
@@ -158,7 +165,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
     _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
-                root_state["scale"], root_state["rotation"], root_state["opacity"])
+                root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
 
 
 def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
@@ -300,12 +307,13 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             camera = scene.get("camera") or {}
             dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
             background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
+            sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
             for local_frame in range(max(1, round(duration * rate))):
                 timestamp = local_frame / rate
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
-                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
+                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
