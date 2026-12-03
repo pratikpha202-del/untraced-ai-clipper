@@ -125,3 +125,37 @@ the Studio queue. Mocked tests validate request construction only.
 
 Official documentation (checked 2026-12-03):
 - https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-references
+
+
+## Non-negotiable cost policy: zero-paid default
+
+UNTRACED must not depend on paid APIs, subscriptions, prepaid credits or
+per-generation charges to create its normal videos. This is a product requirement,
+not a temporary preference.
+
+Routing order:
+1. Use the UNTRACED-owned local/open-source generation and rendering path first.
+2. Use genuinely free providers only when their current free access, quotas and
+   terms are verified; treat free-tier limits as variable, not guaranteed.
+3. If a free provider is unavailable, rate-limited or cannot meet the quality bar,
+   fall back to UNTRACED's own generation pipeline and local rendering rather
+   than silently switching to a paid endpoint.
+4. Never purchase credits, enable paid billing, or submit a chargeable generation
+   request without the user's explicit approval.
+
+Paid provider adapters (including hosted Veo/Gemini Omni paths) may remain as
+optional experiments or future opt-in integrations, but must be disabled by
+default and must never be required for the standard workflow. No automatic
+paid fallback is allowed.
+
+The owned engine roadmap must therefore prioritize open-source/local models,
+reusable character assets, procedural animation, scene compositing, motion
+synthesis, audio/lip-sync and FFmpeg assembly. The app should disclose compute
+requirements and use available local/free compute; it must not promise unlimited
+high-quality video generation at zero cost. Quality checks remain mandatory:
+if the local result is not good enough, mark it for improvement/review rather
+than disguising a still-image slideshow as completed animation.
+
+Any future provider router must enforce this policy in code, not only in
+documentation: default mode is `free_only`, remote paid providers are excluded,
+and paid calls require a separate explicit opt-in that is not enabled by default.
