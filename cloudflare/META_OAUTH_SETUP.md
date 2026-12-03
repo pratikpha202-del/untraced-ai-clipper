@@ -15,6 +15,7 @@ does not publish any media.
    - `pages_show_list`
    - `pages_read_engagement`
    - `pages_manage_posts`
+   - `pages_manage_metadata` (Page management operations)
    - `instagram_basic`
    - `instagram_content_publish`
 4. The Facebook Page must be accessible to the authorizing user and linked to
