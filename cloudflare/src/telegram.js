@@ -785,6 +785,38 @@ async function handleMessage(env, update) {
     });
     return;
   }
+  if (command === "/repairrender") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package") {
+      await sendText(env, chatId, "Drive repair requires the already-approved project and all five metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
+      return;
+    }
+    const [youtubeConnection, driveConnection] = await Promise.all([
+      env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
+      env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
+    ]);
+    if (!youtubeConnection || !driveConnection) {
+      await sendText(env, chatId, "Connect YouTube and Private Google Drive before repairing approved video copies. Nothing was rendered or published.");
+      return;
+    }
+    const scenes = project.production?.scenes || [];
+    const missingSceneFiles = scenes.filter((scene) => !scene.image_file_id).length;
+    if (!project.voice?.file_id || !scenes.length || missingSceneFiles) {
+      await sendText(env, chatId, "Drive repair paused: narration or scene source files are missing (" + (scenes.length - missingSceneFiles) + "/" + scenes.length + " scene files). Existing project data is preserved.");
+      return;
+    }
+    project.render = {
+      ...(project.render || {}),
+      status: "repair_queued",
+      repair_only: true,
+      repair_requested_at: new Date().toISOString(),
+      repair_previous_status: project.status
+    };
+    await saveProject(env, project);
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    return;
+  }
   if (command === "/render") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
