@@ -66,7 +66,7 @@
           "id": "eyes",
           "asset": "assets/hero_rig/eyes_open.png",
           "x": 0,
-          "y": -302,
+          "y": -300,
           "states": {
             "open": "assets/hero_rig/eyes_open.png",
             "closed": "assets/hero_rig/eyes_closed.png"
@@ -76,7 +76,7 @@
           "id": "mouth",
           "asset": "assets/hero_rig/mouth_closed.png",
           "x": 1,
-          "y": -248,
+          "y": -215,
           "states": {
             "closed": "assets/hero_rig/mouth_closed.png",
             "open": "assets/hero_rig/mouth_open.png"
