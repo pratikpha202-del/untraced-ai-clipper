@@ -6,7 +6,7 @@
       "id": "scene_001_neutral",
       "duration": 1.7,
       "background": "assets/rainy_city_night.png",
-      "sprites": [{"id":"hero","asset":"assets/character_neutral.png","x":540,"y":1180,"scale":1.45,"rotation":0,"keyframes":[{"time":0,"x":540,"y":1190,"rotation":-1},{"time":1.7,"x":540,"y":1170,"rotation":1}]}]
+      "sprites": [{"id":"hero","asset":"assets/character_neutral.png","states":[{"time":0,"asset":"assets/character_neutral.png"},{"time":0.72,"asset":"assets/character_blink.png"},{"time":0.84,"asset":"assets/character_neutral.png"},{"time":1.48,"asset":"assets/character_blink.png"},{"time":1.60,"asset":"assets/character_neutral.png"}],"x":540,"y":1180,"scale":1.45,"rotation":0,"keyframes":[{"time":0,"x":540,"y":1190,"rotation":-1},{"time":1.7,"x":540,"y":1170,"rotation":1}]}]
     },
     {
       "id": "scene_002_sad",
