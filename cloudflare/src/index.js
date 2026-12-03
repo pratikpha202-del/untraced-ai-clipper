@@ -122,12 +122,12 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/internal/auto-publish") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
       if (!env.DB || !env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
       let body; try { body = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
       const projectId = String(body?.project_id || ""); const userId = String(body?.user_id || "");
-      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)) return Response.json({ error: "invalid_project_or_user" }, { status: 400 });
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)) return Response.json({ error: "invalid_project_or_user" }, { status: 400 });
       const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
       let project; try { project = JSON.parse(row.project_json); } catch { return Response.json({ error: "invalid_project_data" }, { status: 409 }); }
