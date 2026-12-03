@@ -66,7 +66,11 @@ def character(expression: str) -> None:
     d.pieslice((113,32,249,205), 180, 360, fill=(22,25,36,255))
     d.polygon([(119,112),(111,59),(145,26),(180,42),(210,18),(251,67),(240,133),(219,98),(194,124),(180,82),(153,125),(137,93)], fill=(19,23,34,255))
     # Eyes and brows vary by expression.
-    if expression == "sad":
+    if expression == "blink":
+        d.arc((143,139,169,158), 10, 170, fill=(35,31,34,255), width=5)
+        d.arc((191,139,217,158), 10, 170, fill=(35,31,34,255), width=5)
+        d.arc((164,184,198,205), 10, 165, fill=(106,51,57,255), width=4)
+    elif expression == "sad":
         d.line((143,142,164,149), fill=(48,38,37,255), width=5); d.line((194,149,216,142), fill=(48,38,37,255), width=5)
         d.ellipse((149,151,166,165), fill=(29,37,49,255)); d.ellipse((195,151,212,165), fill=(29,37,49,255))
         d.arc((164,184,198,218), 205, 335, fill=(106,51,57,255), width=4)
@@ -87,7 +91,7 @@ def character(expression: str) -> None:
 
 def main() -> None:
     background()
-    for mood in ("neutral","sad","surprised"):
+    for mood in ("neutral","sad","surprised","blink"):
         character(mood)
     print(f"Generated reusable demo artwork in {ASSETS}")
 

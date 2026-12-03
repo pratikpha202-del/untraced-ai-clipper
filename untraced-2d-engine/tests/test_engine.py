@@ -26,6 +26,38 @@ class EngineTests(unittest.TestCase):
             self.assertEqual((result["width"], result["height"]), (1080, 1350))
             self.assertTrue((root / "out" / "frame_000001.png").is_file())
 
+    def test_sprite_can_extend_beyond_canvas_edges(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (20, 20), (0, 0, 0, 255)).save(root / "bg.png")
+            Image.new("RGBA", (12, 12), (255, 0, 0, 255)).save(root / "sprite.png")
+            project = {"fps": 1, "scenes": [{"duration": 1, "background": "bg.png", "sprites": [
+                {"asset": "sprite.png", "x": 0, "y": 10}
+            ]}]}
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            render_project(path, root / "out", aspect="4:5", fps=1)
+            frame = Image.open(root / "out" / "frame_000000.png").convert("RGBA")
+            self.assertEqual(frame.getpixel((0, 10))[0], 255)
+
+    def test_timed_sprite_states_switch_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (20, 20), (0, 0, 0, 255)).save(root / "bg.png")
+            Image.new("RGBA", (4, 4), (255, 0, 0, 255)).save(root / "red.png")
+            Image.new("RGBA", (4, 4), (0, 255, 0, 255)).save(root / "green.png")
+            project = {"fps": 2, "scenes": [{"duration": 1, "background": "bg.png", "sprites": [
+                {"asset": "red.png", "x": 10, "y": 10, "states": [
+                    {"time": 0, "asset": "red.png"}, {"time": 0.5, "asset": "green.png"}
+                ]}
+            ]}]}
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            render_project(path, root / "out", aspect="4:5", fps=2)
+            second = Image.open(root / "out" / "frame_000001.png").convert("RGBA")
+            # Sprite is centered at (10, 10); canvas center is unrelated.
+            self.assertEqual(second.getpixel((10, 10))[:3], (0, 255, 0))
+
     def test_rejects_unknown_aspect(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "project.json"
