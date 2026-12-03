@@ -5,8 +5,7 @@ dimensions. All assets are deterministic local Pillow artwork; no hosted AI,
 subscriptions, or generation credits are used.
 """
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
-import math
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "assets" / "hero_rig"
@@ -78,9 +77,9 @@ def paint_head(d):
     d.ellipse((219, 99, 247, 169), fill=SKIN)
     d.ellipse((123, 55, 237, 258), fill=SKIN)
     # Soft cheek/jaw shadows and warm highlights.
-    d.ellipse((126, 167, 160, 221), fill=(210, 145, 126, 100))
+    d.ellipse((126, 167, 160, 221), fill=(216, 151, 132, 255))
     d.ellipse((202, 167, 234, 221), fill=(210, 145, 126, 100))
-    d.ellipse((145, 67, 214, 119), fill=(246, 207, 178, 115))
+    d.ellipse((145, 67, 214, 119), fill=(239, 195, 166, 255))
     d.arc((128, 92, 235, 258), 8, 172, fill=(139, 84, 78, 190), width=2)
     # Layered hair cap, fringe and individual locks.
     d.pieslice((106, 25, 254, 190), 180, 360, fill=HAIR)
