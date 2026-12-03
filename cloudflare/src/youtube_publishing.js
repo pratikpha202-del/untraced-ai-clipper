@@ -206,6 +206,19 @@ async function findOrCreatePrivateFolder(accessToken) {
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
+export function isApprovedYoutubeAutoPublishReady(project) {
+  const variants = project?.render?.variants || {};
+  const metadata = project?.metadata?.platforms || {};
+  const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
+  return project?.status === "metadata_approved"
+    && project?.metadata?.status === "approved"
+    && project?.render?.approval_scope === "entire_package"
+    && project?.render?.status === "approved"
+    && required.every((key) => metadata[key]?.status === "approved")
+    && Boolean(variants["9:16"]?.drive_file_id)
+    && Boolean(variants["16:9"]?.drive_file_id);
+}
+
 export async function deriveRenderUploadToken(env) {
   const configured = String(env.RENDER_RUNNER_TOKEN || "");
   if (configured) return configured;
