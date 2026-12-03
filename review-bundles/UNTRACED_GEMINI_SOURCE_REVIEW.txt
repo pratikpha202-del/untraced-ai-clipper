@@ -1,0 +1,876 @@
+# UNTRACED 2D Engine — Gemini review source bundle
+
+Snapshot branch: feat/universal-script-driven-animation-foundation
+Prepared: 2026-12-03
+Read-only review copy. Do not treat this bundle as permission to modify the repository.
+
+## FILE: untraced_2d_engine/engine.py
+Git blob SHA: 628432eb5f4e972b4aad3bfcc50fa0e6b3a8b7a5
+
+```python
+"""Local-asset 2D renderer. No hosted AI generation or credit dependency."""
+from __future__ import annotations
+import json, math, subprocess, tempfile
+from pathlib import Path
+from typing import Any
+from PIL import Image
+from .lipsync import audio_file_to_mouth_timeline
+
+ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
+
+class EngineError(ValueError):
+    """Invalid project data or missing local assets."""
+
+def _num(value: Any, name: str, minimum: float | None = None) -> float:
+    try: result = float(value)
+    except (TypeError, ValueError) as exc: raise EngineError(f"{name} must be numeric") from exc
+    if not math.isfinite(result) or (minimum is not None and result < minimum):
+        raise EngineError(f"{name} is outside its allowed range")
+    return result
+
+def _inside(root: Path, relative: str, label: str) -> Path:
+    path = (root / relative).resolve()
+    if root.resolve() not in path.parents:
+        raise EngineError(f"{label} must stay inside the project folder")
+    if not path.is_file(): raise EngineError(f"{label} not found: {relative}")
+    return path
+
+def _cover(image: Image.Image, size: tuple[int, int]) -> Image.Image:
+    w, h = size; ratio = max(w / image.width, h / image.height)
+    resized = image.resize((round(image.width * ratio), round(image.height * ratio)), Image.Resampling.LANCZOS)
+    left, top = (resized.width - w) // 2, (resized.height - h) // 2
+    return resized.crop((left, top, left + w, top + h)).convert("RGBA")
+
+def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
+    base = {k: _num(sprite.get(k, d), k) for k, d in (("x", 0), ("y", 0), ("scale", 1), ("rotation", 0), ("opacity", 1))}
+    if base["scale"] <= 0 or not 0 <= base["opacity"] <= 1: raise EngineError("invalid sprite scale or opacity")
+    keys = sprite.get("keyframes") or []
+    if not keys: return base
+    ordered = sorted(keys, key=lambda item: _num(item.get("time"), "keyframe time", 0))
+    def values(item: dict[str, Any]) -> dict[str, float]:
+        return {k: _num(item[k], k) for k in base if k in item}
+    if seconds <= float(ordered[0]["time"]): return {**base, **values(ordered[0])}
+    for left, right in zip(ordered, ordered[1:]):
+        t0, t1 = float(left["time"]), float(right["time"])
+        if t0 <= seconds <= t1:
+            amount = 0 if t1 == t0 else (seconds - t0) / (t1 - t0)
+            easing = sprite.get("easing", "smoothstep")
+            if easing == "smoothstep": amount = amount * amount * (3 - 2 * amount)
+            elif easing != "linear": raise EngineError("easing must be smoothstep or linear")
+            result = dict(base)
+            for key in base:
+                if key in left or key in right:
+                    a, b = float(left.get(key, base[key])), float(right.get(key, base[key]))
+                    result[key] = a + (b - a) * amount
+            return result
+    return {**base, **values(ordered[-1])}
+
+def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
+    """Resolve a project-locked character expression to its registered local asset."""
+    character_id = sprite.get("character_id")
+    if character_id is None:
+        return str(sprite.get("asset", ""))
+    if not isinstance(character_id, str) or character_id not in characters:
+        raise EngineError(f"unknown character_id: {character_id}")
+    definition = characters[character_id]
+    if not isinstance(definition, dict):
+        raise EngineError(f"character {character_id} definition must be an object")
+    assets = definition.get("expressions")
+    if not isinstance(assets, dict) or not assets:
+        raise EngineError(f"character {character_id} must define expression assets")
+    expression = str(sprite.get("expression", "neutral"))
+    if expression not in assets:
+        raise EngineError(f"character {character_id} has no expression: {expression}")
+    return str(assets[expression])
+
+
+def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
+                scale: float, rotation: float, opacity: float,
+                pivot: list[float] | tuple[float, float] | None = None,
+                asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
+    cache = asset_cache if asset_cache is not None else {}
+    cache_key = (asset_name, scale)
+    if cache_key not in cache:
+        asset = _inside(root, asset_name, "sprite asset")
+        source = Image.open(asset).convert("RGBA")
+        size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+        cache[cache_key] = source.resize(size, Image.Resampling.LANCZOS)
+    layer = cache[cache_key].copy()
+    # When a pivot is supplied, center_x/center_y represent the world position
+    # of that joint (shoulder, hip, neck), not the image center. Keep the joint
+    # stationary while the cropped part rotates around it.
+    offset_x = offset_y = 0.0
+    if pivot is not None:
+        if not isinstance(pivot, (list, tuple)) or len(pivot) != 2:
+            raise EngineError("rig pivot must be a two-number [x, y] pair")
+        px = _num(pivot[0], "pivot x") * scale
+        py = _num(pivot[1], "pivot y") * scale
+        if not (0 <= px <= layer.width and 0 <= py <= layer.height):
+            raise EngineError("rig pivot must be inside its layer")
+        dx, dy = px - layer.width / 2, py - layer.height / 2
+        radians = math.radians(rotation)
+        # Match PIL's rotate(-rotation) convention in screen coordinates.
+        offset_x = math.cos(radians) * dx - math.sin(radians) * dy
+        offset_y = math.sin(radians) * dx + math.cos(radians) * dy
+    if rotation: layer = layer.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
+    if opacity < 1:
+        layer.putalpha(layer.getchannel("A").point(lambda p: round(p * opacity)))
+    # Clip before compositing so rig parts can safely move beyond the frame.
+    left, top = round(center_x - offset_x - layer.width / 2), round(center_y - offset_y - layer.height / 2)
+    right, bottom = left + layer.width, top + layer.height
+    dst_left, dst_top = max(0, left), max(0, top)
+    dst_right, dst_bottom = min(canvas.width, right), min(canvas.height, bottom)
+    if dst_left >= dst_right or dst_top >= dst_bottom: return
+    crop = layer.crop((dst_left-left, dst_top-top, dst_right-left, dst_bottom-top))
+    canvas.alpha_composite(crop, (dst_left, dst_top))
+
+
+def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
+          characters: dict[str, Any] | None = None,
+          asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
+    character_id = sprite.get("character_id")
+    character = (characters or {}).get(character_id, {}) if character_id else {}
+    root_state = _motion(sprite, seconds)
+
+    # A character's rig is defined once in the project character registry.
+    # Scenes animate named parts only; they cannot silently swap the identity assets.
+    rig = character.get("rig") if character_id else None
+    if rig is not None:
+        if not isinstance(rig, list) or not rig:
+            raise EngineError(f"character {character_id} rig must be a non-empty list")
+        motions = sprite.get("part_motion") or {}
+        if not isinstance(motions, dict):
+            raise EngineError("part_motion must be an object keyed by rig part id")
+        seen: set[str] = set()
+        for part in rig:
+            part_id = str(part.get("id", ""))
+            if not part_id or part_id in seen:
+                raise EngineError(f"character {character_id} rig part ids must be unique and non-empty")
+            seen.add(part_id)
+            if not part.get("asset"):
+                raise EngineError(f"rig part {part_id} is missing its asset")
+            animated = dict(part)
+            animated.update(motions.get(part_id, {}))
+            part_state = _motion(animated, seconds)
+            part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            _draw_layer(canvas, root, part_asset,
+                        root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
+                        root_state["scale"] * part_state["scale"],
+                        root_state["rotation"] + part_state["rotation"],
+                        root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
+        unknown = set(motions) - seen
+        if unknown:
+            raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
+        return
+
+    character_assets = character.get("expressions", {}) if character_id else {}
+    asset_name = _character_asset(sprite, characters or {})
+    states = sprite.get("states") or []
+    if not isinstance(states, list): raise EngineError("sprite states must be a list")
+    if states:
+        ordered = sorted(states, key=lambda item: _num(item.get("time"), "state time", 0))
+        active = ordered[0]
+        for candidate in ordered:
+            if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
+            else: break
+        asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
+    _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
+                root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+
+
+def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
+                      frame_index: int, asset_cache: dict[tuple[str, int, int, float], Image.Image] | None = None) -> Image.Image:
+    """Compose still-image background layers with subtle independent parallax and atmosphere."""
+    width, height = size
+    base_name = scene.get("background")
+    if base_name:
+        canvas = _cover(Image.open(_inside(root, str(base_name), "background")).convert("RGBA"), size)
+    else:
+        canvas = Image.new("RGBA", size, (5, 8, 18, 255))
+    layers = scene.get("background_layers") or []
+    if not isinstance(layers, list):
+        raise EngineError("background_layers must be a list")
+    camera = scene.get("camera") or {}
+    drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
+    for layer_spec in layers:
+        if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
+            raise EngineError("each background layer requires an asset")
+        asset_name = str(layer_spec["asset"])
+        state = _motion(layer_spec, seconds)
+        scale = state["scale"]
+        if scale <= 0: raise EngineError("background layer scale must be positive")
+        cache = asset_cache if asset_cache is not None else {}
+        cache_key = (asset_name, width, height, scale)
+        if cache_key not in cache:
+            source = Image.open(_inside(root, asset_name, "background layer")).convert("RGBA")
+            cache[cache_key] = source.resize((max(1, round(source.width * scale * width / 1080)),
+                                               max(1, round(source.height * scale * height / 1920))),
+                                              Image.Resampling.LANCZOS)
+        layer = cache[cache_key].copy()
+        depth = _num(layer_spec.get("depth", 0.5), "background layer depth")
+        offset_x = state["x"] + math.sin(seconds * 0.7) * drift * depth
+        offset_y = state["y"] + math.sin(seconds * 0.43) * drift * depth * 0.35
+        if state["opacity"] < 1:
+            layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
+        x, y = round((width-layer.width)/2 + offset_x), round((height-layer.height)/2 + offset_y)
+        canvas.alpha_composite(layer, (x, y))
+    effects = scene.get("effects") or {}
+    if not isinstance(effects, dict): raise EngineError("effects must be an object")
+    rain = effects.get("rain")
+    if rain:
+        from PIL import ImageDraw
+        import random
+        if not isinstance(rain, dict): raise EngineError("rain effect must be an object")
+        count = int(_num(rain.get("count", 100), "rain count", 0))
+        if count > 2000: raise EngineError("rain count cannot exceed 2000")
+        speed = _num(rain.get("speed", 360), "rain speed", 0)
+        opacity = int(min(255, _num(rain.get("opacity", 75), "rain opacity", 0)))
+        length = _num(rain.get("length", 22), "rain length", 1)
+        seed = int(rain.get("seed", 17))
+        rng = random.Random(seed)
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for _ in range(count):
+            x = rng.randrange(width); y0 = rng.randrange(height)
+            y = int((y0 + seconds * speed) % (height + length))
+            draw.line((x, y, x-5, y+length), fill=(174, 207, 232, opacity), width=1)
+        canvas.alpha_composite(overlay)
+    glow = effects.get("glow")
+    if glow:
+        from PIL import ImageDraw, ImageFilter
+        if not isinstance(glow, list): raise EngineError("glow effect must be a list")
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for light in glow:
+            x = _num(light.get("x"), "glow x"); y = _num(light.get("y"), "glow y")
+            radius = _num(light.get("radius", 80), "glow radius", 1)
+            period = _num(light.get("period", 3), "glow period", 0.01)
+            strength = _num(light.get("opacity", 55), "glow opacity", 0)
+            pulse = 0.78 + 0.22 * math.sin(2 * math.pi * seconds / period)
+            color = tuple(light.get("color", [255, 177, 105]))
+            if len(color) != 3 or any(not 0 <= int(v) <= 255 for v in color):
+                raise EngineError("glow color must be an RGB triplet")
+            alpha = int(min(255, strength * pulse))
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*map(int, color), alpha))
+        canvas.alpha_composite(overlay.filter(ImageFilter.GaussianBlur(24)))
+    return canvas
+
+
+def _scene_timeline_offsets(scene_frame_counts: list[int], overlaps: list[int], fps: int) -> list[float]:
+    """Return each scene's start time on the final, crossfaded output timeline."""
+    if fps <= 0:
+        raise EngineError("fps must be positive")
+    if len(overlaps) != max(0, len(scene_frame_counts) - 1):
+        raise EngineError("one overlap is required between each pair of scenes")
+    offsets: list[float] = []
+    output_start_frame = 0
+    for index, frame_count in enumerate(scene_frame_counts):
+        if frame_count < 0:
+            raise EngineError("scene frame counts cannot be negative")
+        offsets.append(output_start_frame / fps)
+        output_start_frame += frame_count
+        if index < len(overlaps):
+            overlap = overlaps[index]
+            if overlap < 0 or overlap > min(frame_count, scene_frame_counts[index + 1]):
+                raise EngineError("scene overlap is outside the adjacent scene frame range")
+            output_start_frame -= overlap
+    return offsets
+
+
+def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float) -> list[dict[str, Any]]:
+    """Slice a global state timeline into scene-local time, carrying its active state in."""
+    offset = _num(offset_seconds, "timeline offset", 0)
+    ordered = sorted(timeline, key=lambda item: _num(item.get("time"), "part state time", 0))
+    local: list[dict[str, Any]] = []
+    active = None
+    for item in ordered:
+        item_time = _num(item.get("time"), "part state time", 0)
+        if item_time <= offset:
+            active = item
+        else:
+            local.append({"time": item_time - offset, "state": str(item.get("state", ""))})
+    if active is not None:
+        local.insert(0, {"time": 0.0, "state": str(active.get("state", ""))})
+    return local
+
+
+def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float) -> str:
+    """Resolve timed mouth/eye/face states without changing the locked character identity."""
+    asset = str(part["asset"])
+    states = part.get("states") or {}
+    timeline = (sprite.get("part_states") or {}).get(part_id) or []
+    if not states or not timeline: return asset
+    active = None
+    for item in sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0)):
+        if _num(item.get("time"), "part state time", 0) <= seconds: active = item
+        else: break
+    if active is None: return asset
+    state_name = str(active.get("state", ""))
+    if state_name not in states:
+        raise EngineError(f"rig part {part_id} has no state: {state_name}")
+    return str(states[state_name])
+
+def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
+    """Apply authored pan/zoom to the complete composited frame, not just the background."""
+    if not camera:
+        return frame
+    state = _motion({
+        "x": camera.get("x", 0),
+        "y": camera.get("y", 0),
+        "scale": camera.get("zoom", 1),
+        "keyframes": camera.get("keyframes") or [],
+        "easing": camera.get("easing", "smoothstep"),
+    }, seconds)
+    zoom = state["scale"]
+    if not 0.5 <= zoom <= 3:
+        raise EngineError("camera zoom must be between 0.5 and 3")
+    width, height = frame.size
+    scaled = frame.resize((max(1, round(width * zoom)), max(1, round(height * zoom))), Image.Resampling.LANCZOS)
+    # A smaller-than-frame image is centered on a blurred copy to avoid hard empty borders.
+    if zoom < 1:
+        from PIL import ImageFilter
+        backdrop = frame.filter(ImageFilter.GaussianBlur(max(8, round(24 * (1 - zoom)))))
+        backdrop = backdrop.resize((width, height), Image.Resampling.LANCZOS)
+        x = round((width - scaled.width) / 2 + state["x"])
+        y = round((height - scaled.height) / 2 + state["y"])
+        backdrop.alpha_composite(scaled, (x, y))
+        return backdrop
+    x = round((width - scaled.width) / 2 + state["x"])
+    y = round((height - scaled.height) / 2 + state["y"])
+    output = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    # Crop the zoomed composite to the viewport. Translation is applied in screen pixels.
+    output.alpha_composite(scaled.crop((max(0, -x), max(0, -y),
+        min(scaled.width, width - x), min(scaled.height, height - y))),
+        (max(0, x), max(0, y)))
+    return output
+
+
+def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
+    source = Path(project_file).resolve(); root = source.parent
+    if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
+    try: project = json.loads(source.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc: raise EngineError(f"invalid project JSON: {exc}") from exc
+    if aspect not in ASPECTS: raise EngineError("aspect must be 9:16, 16:9 or 4:5")
+    width, height = ASPECTS[aspect]; rate = int(fps or project.get("fps", 24))
+    if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
+    characters = project.get("characters") or {}
+    if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
+    audio_lipsync = project.get("audio_lipsync")
+    mouth_timeline = None
+    if audio_lipsync:
+        if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
+            raise EngineError("audio_lipsync requires local asset and part_id")
+        audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
+        mouth_timeline = audio_file_to_mouth_timeline(
+            audio_path, fps=rate,
+            threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+        )
+    scenes = project.get("scenes")
+    if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
+    transition = project.get("transition") or {}
+    if not isinstance(transition, dict): raise EngineError("transition must be an object")
+    transition_type = transition.get("type", "cut")
+    if transition_type not in ("cut", "crossfade"): raise EngineError("transition type must be cut or crossfade")
+    transition_seconds = _num(transition.get("duration", 0), "transition duration", 0)
+    if transition_type == "cut": transition_seconds = 0
+    output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
+    scene_frames: list[list[Path]] = []
+    duration_total = 0.0
+    scheduled_duration = 0.0
+    with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
+        temp_root = Path(temp)
+        for scene_index, scene in enumerate(scenes):
+            duration = _num(scene.get("duration"), "scene duration", 0.001)
+            # Allocate frames from cumulative timeline boundaries. Rounding each
+            # scene independently can silently drop frames (e.g. 1.7+1.7+1.6s at 2fps).
+            frame_start = round(scheduled_duration * rate)
+            scheduled_duration += duration
+            frame_end = round(scheduled_duration * rate)
+            scene_frame_count = max(1, frame_end - frame_start)
+            if not scene.get("background") and not scene.get("background_layers"):
+                raise EngineError("scene requires background or background_layers")
+            sprites = scene.get("sprites") or []
+            if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
+            scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
+            paths: list[Path] = []
+            camera = scene.get("camera") or {}
+            dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
+            background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
+            sprite_cache: dict[tuple[str, float], Image.Image] = {}
+            background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
+            for local_frame in range(scene_frame_count):
+                timestamp = local_frame / rate
+                frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
+                         if dynamic_background else background.copy())
+                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+                frame = _apply_camera_transform(frame, camera, timestamp)
+                frame_path = scene_dir / f"frame_{local_frame:06d}.png"
+                frame.save(frame_path); paths.append(frame_path)
+            scene_frames.append(paths); duration_total += duration
+
+        overlaps: list[int] = []
+        for index in range(len(scene_frames) - 1):
+            if transition_type != "crossfade" or transition_seconds <= 0:
+                overlaps.append(0); continue
+            requested = round(transition_seconds * rate)
+            limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
+            overlaps.append(max(0, min(requested, limit)))
+
+        # Lip-sync is derived once from the full narration. Each scene must receive
+        # only the segment matching its start on the final output timeline. Crossfade
+        # overlap advances the incoming scene's visible start by the overlap duration.
+        if mouth_timeline is not None:
+            scene_offsets = _scene_timeline_offsets(
+                [len(paths) for paths in scene_frames], overlaps, rate,
+            )
+            part_id = str(audio_lipsync["part_id"])
+            for scene, scene_offset in zip(scenes, scene_offsets):
+                for sprite in scene.get("sprites") or []:
+                    part_states = sprite.setdefault("part_states", {})
+                    part_states[part_id] = _timeline_from_offset(mouth_timeline, scene_offset)
+
+        output_index = 0
+        for scene_index, paths in enumerate(scene_frames):
+            incoming = overlaps[scene_index - 1] if scene_index > 0 else 0
+            outgoing = overlaps[scene_index] if scene_index < len(overlaps) else 0
+            if scene_index > 0 and incoming:
+                previous = scene_frames[scene_index - 1]
+                for offset in range(incoming):
+                    left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
+                    right = Image.open(paths[offset]).convert("RGBA")
+                    amount = (offset + 1) / (incoming + 1)
+                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png")
+                    output_index += 1
+            stop = len(paths) - outgoing
+            for path in paths[incoming:stop]:
+                Image.open(path).save(output / f"frame_{output_index:06d}.png")
+                output_index += 1
+
+    actual_duration = round(output_index / rate, 3)
+    return {"frames": output_index, "fps": rate, "duration": actual_duration, "scene_duration_total": round(duration_total, 3),
+            "transition": {"type": transition_type, "duration_seconds": transition_seconds},
+            "width": width, "height": height, "aspect": aspect, "output_dir": str(output)}
+
+def encode_video(frame_dir: str | Path, output_file: str | Path, fps: int = 24, ffmpeg: str = "ffmpeg") -> str:
+    directory = Path(frame_dir).resolve(); target = Path(output_file).resolve(); target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([ffmpeg, "-hide_banner", "-y", "-framerate", str(fps), "-i", str(directory / "frame_%06d.png"),
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
+                   check=True, capture_output=True, text=True)
+    if not target.is_file() or target.stat().st_size == 0: raise RuntimeError("FFmpeg did not create a valid MP4")
+    return str(target)
+
+```
+
+## FILE: services/animation_pipeline.py
+Git blob SHA: 55733497cc5268b39a1a2105bf0e717be9babdfb
+
+```python
+"""Script-driven animation plan validation and prompt compilation.
+
+This module does not generate video. It turns a reviewed scene plan into
+provider-neutral motion prompts while locking recurring character references.
+"""
+from __future__ import annotations
+from typing import Any
+
+class AnimationPlanError(ValueError):
+    """Raised when a script-driven animation project is incomplete."""
+
+
+_ALLOWED_DURATIONS = {4, 6, 8}
+_ALLOWED_ASPECTS = {"9:16", "16:9"}
+
+
+def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
+    """Validate a complete scene plan and return a normalized copy."""
+    if not isinstance(project, dict):
+        raise AnimationPlanError("project must be an object")
+    title = str(project.get("title", "")).strip()
+    if not title:
+        raise AnimationPlanError("project.title is required")
+    aspect = str(project.get("aspect_ratio", "9:16"))
+    if aspect not in _ALLOWED_ASPECTS:
+        raise AnimationPlanError("aspect_ratio must be 9:16 or 16:9")
+
+    characters = project.get("characters")
+    if not isinstance(characters, dict) or not characters:
+        raise AnimationPlanError("characters must contain at least one character")
+    normalized_characters: dict[str, dict[str, Any]] = {}
+    for character_id, character in characters.items():
+        if not isinstance(character_id, str) or not character_id.strip():
+            raise AnimationPlanError("character IDs must be non-empty strings")
+        if not isinstance(character, dict):
+            raise AnimationPlanError(f"character {character_id} must be an object")
+        description = str(character.get("description", "")).strip()
+        refs = character.get("reference_images")
+        if not description:
+            raise AnimationPlanError(f"character {character_id} needs a visual description")
+        if not isinstance(refs, list) or not refs or any(
+            not isinstance(ref, str) or not ref.strip() for ref in refs
+        ):
+            raise AnimationPlanError(f"character {character_id} needs reference_images")
+        normalized_characters[character_id] = {
+            "description": description,
+            "reference_images": list(refs[:3]),
+            "continuity_notes": str(character.get("continuity_notes", "")).strip(),
+        }
+
+    scenes = project.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise AnimationPlanError("scenes must contain at least one scene")
+    normalized_scenes = []
+    seen_scene_ids: set[str] = set()
+    for index, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict):
+            raise AnimationPlanError(f"scene {index} must be an object")
+        scene_id = str(scene.get("id", f"scene_{index:03d}")).strip()
+        if not scene_id or scene_id in seen_scene_ids:
+            raise AnimationPlanError(f"scene {index} has a missing or duplicate id")
+        seen_scene_ids.add(scene_id)
+        try:
+            duration = int(scene.get("duration_seconds", 8))
+        except (TypeError, ValueError) as exc:
+            raise AnimationPlanError(f"{scene_id}.duration_seconds must be an integer") from exc
+        if duration not in _ALLOWED_DURATIONS:
+            raise AnimationPlanError(f"{scene_id}.duration_seconds must be 4, 6, or 8")
+        required = ("narration", "visual_description", "action", "emotion", "camera")
+        values = {key: str(scene.get(key, "")).strip() for key in required}
+        missing = [key for key, value in values.items() if not value]
+        if missing:
+            raise AnimationPlanError(f"{scene_id} missing: {', '.join(missing)}")
+        character_ids = scene.get("character_ids", [])
+        if not isinstance(character_ids, list):
+            raise AnimationPlanError(f"{scene_id}.character_ids must be a list")
+        unknown = sorted(set(character_ids) - set(normalized_characters))
+        if unknown:
+            raise AnimationPlanError(f"{scene_id} references unknown characters: {', '.join(unknown)}")
+        normalized_scenes.append({
+            "id": scene_id, "duration_seconds": duration, **values,
+            "character_ids": list(dict.fromkeys(character_ids)),
+            "transition_in": str(scene.get("transition_in", "match_action")).strip(),
+            "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
+        })
+    return {
+        "title": title, "aspect_ratio": aspect,
+        "style_guide": str(project.get("style_guide", "")).strip(),
+        "characters": normalized_characters, "scenes": normalized_scenes,
+    }
+
+
+def compile_scene_prompt(project: dict[str, Any], scene: dict[str, Any]) -> str:
+    """Compile one prompt with explicit character identity locks."""
+    checked = validate_animation_project(project)
+    scene_id = str(scene.get("id", ""))
+    match = next((item for item in checked["scenes"] if item["id"] == scene_id), None)
+    if match is None:
+        raise AnimationPlanError(f"unknown scene id: {scene_id}")
+    character_blocks = []
+    for character_id in match["character_ids"]:
+        character = checked["characters"][character_id]
+        block = f"CHARACTER IDENTITY LOCK — {character_id}: {character['description']}. "
+        if character["continuity_notes"]:
+            block += f"Continuity: {character['continuity_notes']}. "
+        character_blocks.append(block)
+    parts = [
+        f"Create a polished 2D anime-style animated shot for '{checked['title']}'.",
+        f"Aspect ratio {checked['aspect_ratio']}; duration {match['duration_seconds']} seconds.",
+        f"Art direction: {checked['style_guide'] or 'consistent cinematic 2D anime illustration, clean linework and expressive acting'}.",
+        *character_blocks,
+        f"Visual scene: {match['visual_description']}.",
+        f"Character action and physical motion: {match['action']}.",
+        f"Emotional acting: {match['emotion']}.",
+        f"Camera and composition: {match['camera']}.",
+        f"Story/dialogue context (do not render as on-screen text): {match['narration']}.",
+        f"Transition continuity: {match['transition_in']}.",
+        f"Scene continuity: {match['continuity_notes']}.",
+        "Keep face, hairstyle, clothing, proportions and palette consistent with supplied references. "
+        "Animate the described action with natural in-between motion, secondary hair/clothing "
+        "movement, coherent lighting and stable anatomy. No captions, logos or watermarks.",
+    ]
+    return "\n".join(part for part in parts if part)
+
+
+def compile_animation_prompts(project: dict[str, Any]) -> list[dict[str, Any]]:
+    """Validate the project and compile provider-neutral prompts in scene order."""
+    checked = validate_animation_project(project)
+    return [{
+        "scene_id": scene["id"],
+        "duration_seconds": scene["duration_seconds"],
+        "aspect_ratio": checked["aspect_ratio"],
+        # Keep each character's identity references grouped. Veo's subject-reference
+        # endpoint accepts up to three images for ONE subject, not mixed characters.
+        "character_references": {
+            character_id: list(checked["characters"][character_id]["reference_images"])
+            for character_id in scene["character_ids"]
+        },
+        # Convenience for single-character shots only; never flatten multiple identities.
+        "reference_images": (
+            list(checked["characters"][scene["character_ids"][0]]["reference_images"])
+            if len(scene["character_ids"]) == 1 else []
+        ),
+        "prompt": compile_scene_prompt(checked, scene),
+    } for scene in checked["scenes"]]
+
+```
+
+## FILE: services/procedural_scene_director.py
+Git blob SHA: 7f7fd3e2f4f5b739ee3a8d389f05f956ac968589
+
+```python
+"""Compile approved story beats into deterministic, expressive 2D character animation.
+
+This is a local rig director, not an image-to-video model. It animates pre-authored
+transparent character parts; it never pretends camera movement is character motion.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from services.animation_pipeline import validate_animation_project
+
+
+class SceneDirectorError(ValueError):
+    """Raised when a script cannot be mapped safely to prepared 2D assets."""
+
+
+def _words(value: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9']+", value.lower()))
+
+
+def _track(duration: float, start: dict[str, float], end: dict[str, float],
+           *, start_at: float = 0.0, end_at: float | None = None) -> list[dict[str, float]]:
+    finish = duration if end_at is None else min(duration, end_at)
+    begin = max(0.0, min(finish, start_at))
+    return [{"time": round(begin, 3), **start}, {"time": round(finish, 3), **end}]
+
+
+def _part_role(part: dict[str, Any]) -> str:
+    return str(part.get("role") or part.get("id") or "").lower().replace("-", "_")
+
+
+def _has(role: str, *tokens: str) -> bool:
+    return any(token in role for token in tokens)
+
+
+def _blink_timeline(duration: float, open_state: str) -> list[dict[str, Any]]:
+    """Schedule deterministic, staggered blinks; never blink both eyes in a single pop."""
+    events: list[dict[str, Any]] = [{"time": 0.0, "state": open_state}]
+    # Natural resting blink cadence; vary spacing slightly to avoid a mechanical loop.
+    at = 1.35
+    gaps = (2.9, 3.6, 3.1, 4.0)
+    index = 0
+    while at + 0.16 < duration - 0.2:
+        events.extend([
+            {"time": round(at, 3), "state": "closed"},
+            {"time": round(at + 0.12, 3), "state": open_state},
+        ])
+        at += gaps[index % len(gaps)]
+        index += 1
+    return events
+
+
+def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return part transforms and expression-state timelines for one prepared character."""
+    duration = float(scene["duration_seconds"])
+    words = _words(" ".join((scene["action"], scene["emotion"], scene["visual_description"])))
+    part_motion: dict[str, Any] = {}
+    part_states: dict[str, Any] = {}
+
+    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned"})
+    concern = bool(words & {"concern", "worried", "worry", "anxious", "fear", "afraid", "nervous", "pensive"})
+    smile = bool(words & {"smile", "smiles", "smiling", "happy", "joy", "laugh", "laughs", "laughter"})
+    phone = bool(words & {"phone", "screen", "scroll", "scrolling", "message", "text", "notification"})
+    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze"})
+    tap = bool(words & {"tap", "taps", "tapping", "touch", "touches", "press", "presses"})
+    walk = bool(words & {"walk", "walks", "walking", "run", "runs", "running"})
+    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises"})
+    hold = bool(words & {"hold", "holds", "holding", "grip", "grips"})
+
+    for part in rig:
+        pid = str(part.get("id", ""))
+        role = _part_role(part)
+        if not pid:
+            continue
+        if _has(role, "head", "neck"):
+            angle = -4.0 if turn else (2.5 if concern else 0.0)
+            if surprise:
+                angle = -1.5
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "rotation": 0.0, "y": 0.0},
+                {"time": round(duration * 0.32, 3), "rotation": angle, "y": -1.5},
+                {"time": round(duration * 0.68, 3), "rotation": angle * 0.45, "y": 0.5},
+                {"time": duration, "rotation": angle, "y": 0.0},
+            ]}
+        elif _has(role, "torso", "body", "chest"):
+            # Gentle breathing with a slight action accent; not a whole-body bob loop.
+            lift = 2.2 if not walk else 3.2
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "y": 0.0},
+                {"time": round(duration * 0.22, 3), "y": -lift},
+                {"time": round(duration * 0.48, 3), "y": 0.0},
+                {"time": round(duration * 0.73, 3), "y": -lift * 0.72},
+                {"time": duration, "y": 0.0},
+            ]}
+        elif _has(role, "arm", "hand"):
+            if phone and (("right" in role) or ("phone" in role) or role == "hand" or hold):
+                angle = -10.0 if reach else (-4.0 if turn else -2.0)
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": 0.0},
+                    {"time": round(duration * 0.22, 3), "rotation": angle},
+                    {"time": round(duration * 0.52, 3), "rotation": angle + (3.0 if tap else 0.0)},
+                    {"time": round(duration * 0.76, 3), "rotation": angle},
+                    {"time": duration, "rotation": angle},
+                ]}
+            elif walk:
+                side = -1.0 if "left" in role else 1.0
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": -7.0 * side},
+                    {"time": round(duration * 0.25, 3), "rotation": 5.0 * side},
+                    {"time": round(duration * 0.5, 3), "rotation": 7.0 * side},
+                    {"time": round(duration * 0.75, 3), "rotation": -5.0 * side},
+                    {"time": duration, "rotation": -7.0 * side},
+                ]}
+            elif reach:
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": _track(
+                    duration, {"rotation": 0.0}, {"rotation": -13.0}, start_at=0.18,
+                    end_at=duration * 0.62)}
+        elif _has(role, "leg", "foot"):
+            if walk:
+                side = -1.0 if "left" in role else 1.0
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": -10.0 * side, "y": 0.0},
+                    {"time": round(duration * 0.25, 3), "rotation": 8.0 * side, "y": -3.0},
+                    {"time": round(duration * 0.5, 3), "rotation": 10.0 * side, "y": 0.0},
+                    {"time": round(duration * 0.75, 3), "rotation": -8.0 * side, "y": -3.0},
+                    {"time": duration, "rotation": -10.0 * side, "y": 0.0},
+                ]}
+        elif _has(role, "hair", "fringe", "bang", "hood_string", "hoodie_string"):
+            amplitude = 2.0 if turn or walk else 1.1
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "rotation": -amplitude},
+                {"time": round(duration * 0.33, 3), "rotation": amplitude},
+                {"time": round(duration * 0.66, 3), "rotation": -amplitude * 0.55},
+                {"time": duration, "rotation": amplitude * 0.35},
+            ]}
+        elif _has(role, "eye", "eyes"):
+            states = part.get("states") or {}
+            if "closed" in states and ("open" in states or "default" in states):
+                open_state = "open" if "open" in states else "default"
+                part_states[pid] = _blink_timeline(duration, open_state)
+        elif _has(role, "mouth", "lips") and part.get("states"):
+            states = part["states"]
+            if "open" in states and "closed" in states:
+                # Emotional mouth poses only. Voiceover is not falsely treated as dialogue lip-sync.
+                open_at = duration * (0.56 if surprise else 0.34)
+                part_states[pid] = [
+                    {"time": 0.0, "state": "closed"},
+                    {"time": round(open_at, 3), "state": "open" if smile or surprise else "closed"},
+                    {"time": round(min(duration, open_at + 0.22), 3), "state": "closed"},
+                    {"time": round(duration * 0.84, 3), "state": "open" if smile else "closed"},
+                    {"time": duration, "state": "closed"},
+                ]
+
+    return part_motion, part_states
+
+
+def compile_owned_scene_project(
+    animation_plan: dict[str, Any],
+    *,
+    scene_backgrounds: dict[str, str],
+    character_rigs: dict[str, dict[str, Any]],
+    fps: int = 24,
+) -> dict[str, Any]:
+    """Build the JSON contract consumed by the owned local renderer.
+
+    Character art must be supplied as transparent separated parts; a flattened
+    PNG cannot reveal hidden anatomy and is intentionally rejected.
+    """
+    checked = validate_animation_project(animation_plan)
+    if not isinstance(scene_backgrounds, dict):
+        raise SceneDirectorError("scene_backgrounds must map scene IDs to local background assets")
+    if not isinstance(character_rigs, dict):
+        raise SceneDirectorError("character_rigs must map character IDs to prepared rig definitions")
+    if not 1 <= int(fps) <= 60:
+        raise SceneDirectorError("fps must be between 1 and 60")
+
+    for scene in checked["scenes"]:
+        if not scene_backgrounds.get(scene["id"]):
+            raise SceneDirectorError(f"{scene['id']} needs a prepared background image asset")
+        for character_id in scene["character_ids"]:
+            definition = character_rigs.get(character_id)
+            if not isinstance(definition, dict) or not isinstance(definition.get("rig"), list) or not definition["rig"]:
+                raise SceneDirectorError(
+                    f"{scene['id']} needs a separated transparent rig for character {character_id}; "
+                    "a flattened reference image cannot be safely puppet-animated"
+                )
+
+    characters: dict[str, Any] = {}
+    for character_id in checked["characters"]:
+        definition = character_rigs[character_id]
+        rig = definition["rig"]
+        if not all(isinstance(part, dict) and part.get("id") and part.get("asset") for part in rig):
+            raise SceneDirectorError(f"character {character_id} rig parts require unique ids and asset paths")
+        part_ids = [str(part["id"]) for part in rig]
+        if len(part_ids) != len(set(part_ids)):
+            raise SceneDirectorError(f"character {character_id} rig part ids must be unique")
+        roles = [_part_role(part) for part in rig]
+        def has_role(*tokens: str) -> bool:
+            return any(_has(role, *tokens) for role in roles)
+        required = {
+            "head": has_role("head"), "torso": has_role("torso", "body", "chest"),
+            "left arm": any("arm" in role and "left" in role for role in roles),
+            "right arm": any("arm" in role and "right" in role for role in roles),
+            "left leg": any("leg" in role and "left" in role for role in roles),
+            "right leg": any("leg" in role and "right" in role for role in roles),
+            "eyes": has_role("eye", "eyes"), "mouth": has_role("mouth", "lips"),
+            "hair": has_role("hair", "fringe", "bang"),
+        }
+        missing = [name for name, present in required.items() if not present]
+        if missing:
+            raise SceneDirectorError(f"character {character_id} rig is incomplete; missing: {', '.join(missing)}")
+        eyes = next(part for part in rig if _has(_part_role(part), "eye", "eyes"))
+        mouth = next(part for part in rig if _has(_part_role(part), "mouth", "lips"))
+        eye_states, mouth_states = eyes.get("states") or {}, mouth.get("states") or {}
+        if not (("open" in eye_states or "default" in eye_states) and "closed" in eye_states):
+            raise SceneDirectorError(f"character {character_id} eyes need open/default and closed image states")
+        if not {"open", "closed"}.issubset(set(mouth_states)):
+            raise SceneDirectorError(f"character {character_id} mouth needs open and closed image states")
+        characters[character_id] = {"identity_lock": True, "rig": [dict(part) for part in rig]}
+
+    scenes_out = []
+    for scene in checked["scenes"]:
+        sprites = []
+        for character_id in scene["character_ids"]:
+            definition = character_rigs[character_id]
+            part_motion, part_states = _character_motion(definition["rig"], scene)
+            placement = definition.get("placement") or {}
+            sprites.append({
+                "character_id": character_id,
+                "x": float(placement.get("x", 540)),
+                "y": float(placement.get("y", 1080)),
+                "scale": float(placement.get("scale", 1.0)),
+                "part_motion": part_motion,
+                "part_states": part_states,
+            })
+        words = _words(scene["visual_description"] + " " + scene["action"])
+        effects: dict[str, Any] = {}
+        if words & {"rain", "raining", "storm", "drizzle"}:
+            effects["rain"] = {"count": 180, "speed": 330, "opacity": 68, "length": 20, "seed": 19}
+        if words & {"phone", "screen", "moonlight", "glow", "notification"}:
+            effects["glow"] = [{
+                "x": 540, "y": 980, "radius": 145, "period": 2.6,
+                "opacity": 42, "color": [95, 174, 255],
+            }]
+        scenes_out.append({
+            "id": scene["id"], "duration": scene["duration_seconds"],
+            "background": scene_backgrounds[scene["id"]], "sprites": sprites,
+            "camera": {"parallax_pixels": 10 if len(words) else 0},
+            "effects": effects,
+        })
+
+    return {
+        "title": checked["title"], "fps": int(fps),
+        "aspect_ratio": checked["aspect_ratio"], "characters": characters,
+        "scenes": scenes_out, "transition": {"type": "crossfade", "duration": 0.18},
+    }
+
+```
