@@ -127,7 +127,7 @@ export default {
       if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503 });
       const now = new Date().toISOString();
       const job = await env.DB.prepare(
-        "UPDATE demo_jobs SET status = 'claimed', claimed_at = ? WHERE id = (SELECT id FROM demo_jobs WHERE status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes') ORDER BY created_at ASC LIMIT 1) AND (status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes'))) RETURNING id, chat_id"
+        "UPDATE demo_jobs SET status = 'claimed', claimed_at = ? WHERE id = (SELECT id FROM demo_jobs WHERE status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes')) ORDER BY created_at ASC LIMIT 1) AND (status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes'))) RETURNING id, chat_id"
       ).bind(now).first();
       return Response.json({ job: job || null });
     }
