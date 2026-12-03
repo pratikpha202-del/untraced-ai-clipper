@@ -17,10 +17,10 @@ Keep a project JSON file beside its private `assets/` folder. Use transparent PN
 From the repository root:
 
 ```bash
-python -m untraced-2d-engine.cli untraced-2d-engine/examples/project.json --output /tmp/untraced-frames --aspect 9:16
+python -m untraced_2d_engine.cli /path/to/project.json --output /tmp/untraced-frames --aspect 9:16
 ```
 
-The example is a schema template: provide `assets/background.png` and `assets/character.png` in a real project folder before rendering.
+The example schema template lives in this folder. The importable Python package is `untraced_2d_engine/`. For a real project, provide `assets/background.png` and `assets/character.png` in a real project folder before rendering.
 
 ## JSON contract
 
