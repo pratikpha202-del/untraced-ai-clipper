@@ -35,6 +35,7 @@ class VeoProviderTests(unittest.TestCase):
             output_uri="gs://private-bucket/untraced/",
             credentials=FakeCredentials(),
             session=self.session,
+            allow_paid_generation=True,
             sleep=lambda _: None,
             monotonic=iter([0, 1, 2, 3, 4, 5]).__next__,
         )
@@ -44,6 +45,15 @@ class VeoProviderTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_paid_generation_is_blocked_by_default(self):
+        blocked = VeoReferenceVideoProvider(
+            project_id="test-project", output_uri="gs://private-bucket/out",
+            credentials=FakeCredentials(), session=self.session,
+        )
+        with self.assertRaisesRegex(VideoProviderError, "zero-paid policy"):
+            blocked.submit("A scene", [self.image])
+        self.session.post.assert_not_called()
 
     def test_submit_uses_ga_model_and_encodes_reference(self):
         self.session.post.return_value = FakeResponse({
