@@ -96,8 +96,7 @@ def paint_head(d):
     d.line([(178, 157),(174, 183),(181, 185)], fill=(161, 103, 91, 220), width=2)
     d.arc((151, 181, 169, 193), 195, 330, fill=(235, 173, 147, 170), width=2)
     d.arc((191, 181, 209, 193), 210, 345, fill=(235, 173, 147, 170), width=2)
-    d.arc((165, 190, 197, 211), 15, 165, fill=(117, 57, 67, 255), width=3)
-    # Ear details and small rim light.
+        # Ear details and small rim light.
     d.arc((116, 119, 142, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
     d.arc((220, 119, 246, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
 
@@ -161,27 +160,27 @@ def paint_right_leg(d):
 
 def paint_eyes_open(d):
     for x in (151, 201):
-        d.ellipse((x-9,148,x+10,174),fill=(48,69,91,255))
-        d.ellipse((x-5,151,x+6,171),fill=(17,24,37,255))
-        d.ellipse((x-3,152,x+2,157),fill=WHITE)
-        d.ellipse((x+3,163,x+6,166),fill=(160,198,213,255))
-        d.arc((x-12,145,x+13,178),185,350,fill=INK,width=2)
-    d.line([(139,145),(153,139),(168,143)],fill=INK,width=4)
-    d.line([(193,143),(208,139),(222,145)],fill=INK,width=4)
+        d.ellipse((x-9,128,x+10,154),fill=(48,69,91,255))
+        d.ellipse((x-5,131,x+6,151),fill=(17,24,37,255))
+        d.ellipse((x-3,132,x+2,137),fill=WHITE)
+        d.ellipse((x+3,143,x+6,146),fill=(160,198,213,255))
+        d.arc((x-12,125,x+13,158),185,350,fill=INK,width=2)
+    d.line([(139,125),(153,119),(168,123)],fill=INK,width=4)
+    d.line([(193,123),(208,119),(222,125)],fill=INK,width=4)
 
 
 def paint_eyes_closed(d):
-    d.arc((139,145,170,166),10,170,fill=INK,width=5)
-    d.arc((190,145,222,166),10,170,fill=INK,width=5)
+    d.arc((139,125,170,146),10,170,fill=INK,width=5)
+    d.arc((190,125,222,146),10,170,fill=INK,width=5)
 
 
 def paint_mouth_closed(d):
-    d.arc((165,190,197,211),15,165,fill=(117,57,67,255),width=3)
+    d.arc((165,180,197,201),15,165,fill=(117,57,67,255),width=3)
 
 
 def paint_mouth_open(d):
-    d.ellipse((166,188,196,215),fill=(73,29,42,255))
-    d.arc((169,191,193,212),5,175,fill=(221,116,127,255),width=3)
+    d.ellipse((166,178,196,205),fill=(73,29,42,255))
+    d.arc((169,181,193,202),5,175,fill=(221,116,127,255),width=3)
 
 
 def main():
