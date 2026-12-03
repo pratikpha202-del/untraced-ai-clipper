@@ -50,7 +50,7 @@ export async function createMetaAuthorizationUrl(env, userId) {
     redirect_uri: cfg.redirectUri,
     response_type: "code",
     state,
-    scope: "pages_show_list,pages_read_engagement,pages_manage_posts,business_management,instagram_basic,instagram_content_publish"
+    scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_metadata,business_management,instagram_basic,instagram_content_publish"
   }).toString();
   return url.toString();
 }
@@ -109,7 +109,7 @@ export async function handleMetaOAuthCallback(request, env) {
       page_name: String(page.name || ""),
       instagram_user_id: String(page.instagram.id),
       instagram_username: String(page.instagram.username || ""),
-      scope: "pages_show_list,pages_read_engagement,pages_manage_posts,business_management,instagram_basic,instagram_content_publish"
+      scope: "pages_show_list,pages_read_engagement,pages_manage_posts,pages_manage_metadata,business_management,instagram_basic,instagram_content_publish"
     });
     await env.DB.prepare("INSERT INTO meta_social_tokens (user_id, ciphertext, page_id, instagram_user_id, page_name, instagram_username, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, page_id=excluded.page_id, instagram_user_id=excluded.instagram_user_id, page_name=excluded.page_name, instagram_username=excluded.instagram_username, updated_at=excluded.updated_at")
       .bind(userId, encrypted, String(page.id), String(page.instagram.id), String(page.name || ""), String(page.instagram.username || ""), new Date().toISOString()).run();
