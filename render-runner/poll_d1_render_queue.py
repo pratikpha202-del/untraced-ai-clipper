@@ -161,8 +161,9 @@ def main() -> None:
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
         delivery = github_actions_render.main()
-        if not isinstance(delivery, dict) or not delivery.get("telegram_videos") or len(delivery["telegram_videos"]) != 3:
-            raise RuntimeError("Render runner did not deliver all three Telegram video previews.")
+        previews = delivery.get("telegram_videos") if isinstance(delivery, dict) else None
+        if not previews or len(previews) != 1 or previews[0].get("aspect") != "9:16":
+            raise RuntimeError("Render runner did not deliver exactly one 9:16 Reel preview.")
         delivered_at = datetime.now(timezone.utc).isoformat()
         # Merge delivery fields into the latest D1 JSON so a fast Telegram
         # approval click cannot be overwritten by this runner's stale snapshot.
