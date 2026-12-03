@@ -77,8 +77,8 @@ def main() -> None:
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision')
                       OR (p.status = 'metadata_approved'
                           AND json_extract(p.project_json, '$.metadata.status') = 'approved'
-                          AND json_extract(p.project_json, '$.render.repair_only') = 1
-                          AND json_extract(p.project_json, '$.render.status') = 'repair_queued')
+                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''))
                  )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
@@ -94,8 +94,8 @@ def main() -> None:
                       )
                       OR (
                           p.status = 'metadata_approved'
-                          AND json_extract(p.project_json, '$.render.repair_only') = 1
-                          AND json_extract(p.project_json, '$.render.status') = 'repair_queued'
+                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                       )
                  )
                ORDER BY p.updated_at ASC LIMIT 1""",
@@ -134,11 +134,13 @@ def main() -> None:
         raise RuntimeError(f"Project {row.get('project_id')} is missing callback_ref or user_id.")
 
     now = datetime.now(timezone.utc).isoformat()
+    render_state = project.get("render") or {}
+    variants_state = render_state.get("variants") or {}
     repair_only = (
         project.get("status") == "metadata_approved"
-        and (project.get("render") or {}).get("repair_only") is True
-        and (project.get("render") or {}).get("status") == "repair_queued"
+        and render_state.get("approval_scope") == "entire_package"
         and (project.get("metadata") or {}).get("status") == "approved"
+        and (render_state.get("status") == "repair_queued" or not (variants_state.get("9:16") or {}).get("drive_file_id") or not (variants_state.get("16:9") or {}).get("drive_file_id"))
     )
     if repair_only:
         project["updated_at"] = now
@@ -152,8 +154,8 @@ def main() -> None:
             base, database_id, cf_token,
             """UPDATE projects SET updated_at = ?, project_json = ?
                WHERE project_id = ? AND status = 'metadata_approved'
-                 AND json_extract(project_json, '$.render.status') = 'repair_queued'
-                 AND json_extract(project_json, '$.render.repair_only') = 1
+                 AND json_extract(project_json, '$.render.approval_scope') = 'entire_package'
+                 AND (json_extract(project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                RETURNING project_id""",
             [now, json.dumps(project, separators=(",", ":")), row["project_id"]],
         )
