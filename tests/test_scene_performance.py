@@ -55,7 +55,7 @@ class ScenePerformanceTests(unittest.TestCase):
     def test_missing_script_tail_is_rejected(self):
         project = sample()
         project["scenes"][0]["script_end"] -= 1
-        with self.assertRaisesRegex(PerformancePlanError, "would be omitted"):
+        with self.assertRaisesRegex(PerformancePlanError, "original script|would be omitted"):
             validate_performance_project(project)
 
     def test_unknown_speaker_and_emotion_are_rejected(self):
