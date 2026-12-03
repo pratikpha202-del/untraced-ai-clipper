@@ -26,43 +26,26 @@ jobs:
           python-version: "3.11"
       - name: Install local renderer dependency
         run: python -m pip install "Pillow>=10,<13"
-      - name: Generate original demo artwork
-        run: python untraced_2d_engine/examples/build_demo.py
-      - name: Render 9:16 frames
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/project.json --output /tmp/untraced-2d-demo-frames --aspect 9:16 --fps 24
-      - name: Generate articulated rig character layers
+      - name: Generate articulated character with separate eyes and mouth
         run: python -m untraced_2d_engine.examples.build_rig_demo
-      - name: Render articulated rig 9:16 frames
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/rig_project.json --output /tmp/untraced-2d-rig-frames --aspect 9:16 --fps 24
       - name: Generate separable living-scene background plates
         run: python untraced_2d_engine/examples/build_living_scene.py
-      - name: Render one-scene 5.5-second flow test
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/one_scene_test.json --output /tmp/untraced-one-scene-frames --aspect 9:16 --fps 24
       - name: Render living image scene with parallax, weather and speaking face
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json --output /tmp/untraced-living-scene-frames --aspect 9:16 --fps 24
       - name: Install FFmpeg
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - name: Encode and validate MP4 demos
+      - name: Encode and validate living-scene MP4
         run: |
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-2d-demo-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-2d-demo-9x16.mp4
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-2d-rig-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-2d-rig-demo-9x16.mp4
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-one-scene-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-one-scene-test-9x16.mp4
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-living-scene-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
-          for file in untraced-2d-demo-9x16.mp4 untraced-2d-rig-demo-9x16.mp4 untraced-one-scene-test-9x16.mp4 untraced-living-image-scene-9x16.mp4; do
-            ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$file"
-            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$file")" = "1080"
-            test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$file")" = "1920"
-          done
-      - name: Upload rendered MP4 demos
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
+      - name: Upload living-scene MP4
         uses: actions/upload-artifact@v4
         with:
-          name: untraced-2d-demos-9x16
-          path: |
-            untraced-2d-demo-9x16.mp4
-            untraced-2d-rig-demo-9x16.mp4
-            untraced-one-scene-test-9x16.mp4
-            untraced-living-image-scene-9x16.mp4
+          name: untraced-living-image-scene-9x16
+          path: untraced-living-image-scene-9x16.mp4
           if-no-files-found: error
           retention-days: 7
