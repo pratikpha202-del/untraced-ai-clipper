@@ -79,8 +79,14 @@ def main() -> None:
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
                  AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
                  AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
-                 AND (json_extract(p.project_json, '$.render.status') IS NULL
-                      OR json_extract(p.project_json, '$.render.status') = 'queued')
+                 AND (
+                      json_extract(p.project_json, '$.render.status') IS NULL
+                      OR json_extract(p.project_json, '$.render.status') = 'queued'
+                      OR (
+                          p.status = 'video_rejected'
+                          AND json_extract(p.project_json, '$.render.status') = 'needs_revision'
+                      )
+                 )
                ORDER BY p.updated_at ASC LIMIT 1""",
         )
     except RuntimeError as exc:
