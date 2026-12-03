@@ -1121,9 +1121,36 @@ async function handleCallback(env, callback) {
     }
     await saveProject(env, project);
     await answerCallback(env, callbackId, item.label + " metadata approved.");
-    await sendText(env, chatId, complete
-      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then send /publish to review the final approval button. Instagram and Facebook publishing will be enabled separately."
-      : item.label + " metadata approved. Please review the remaining platforms.");
+    if (complete) {
+      const variants = project.render?.variants || {};
+      const [youtubeConnection, driveConnection] = await Promise.all([
+        env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
+        env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
+      ]);
+      if (youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
+        try {
+          await env.TELEGRAM_WORKFLOW.create({
+            id: "auto-youtube-publish-" + projectId,
+            params: { update: { callback_query: {
+              from: { id: Number(userId) },
+              message: { chat: { id: Number(userId) } },
+              data: "publish_youtube:" + ref
+            } } }
+          });
+          await sendText(env, chatId, "All five platform metadata packs are approved. YouTube Shorts + Long uploads are starting automatically using the approved visibility settings. No /publish command or extra publish approval is needed. Instagram and Facebook publishing are not enabled yet.");
+        } catch (error) {
+          if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+            await sendText(env, chatId, "All five metadata packs are approved. Automatic YouTube publishing is already queued; no further command is needed.");
+          } else {
+            throw error;
+          }
+        }
+      } else {
+        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies automatically when both connections are available, then start the approved YouTube uploads. No metadata re-approval or /publish command is needed.");
+      }
+    } else {
+      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining platforms.");
+    }
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {
