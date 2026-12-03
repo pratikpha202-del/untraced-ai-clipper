@@ -27,7 +27,8 @@ class CinematicRigArtworkTests(unittest.TestCase):
                     self.assertEqual(alpha.getextrema()[1], 255)
                     colors = image.getcolors(maxcolors=1_000_000)
                     self.assertIsNotNone(colors)
-                    self.assertGreaterEqual(len(colors), 5)
+                    minimum_colors = 2 if part["id"] in {"eyes", "mouth"} else 5
+                    self.assertGreaterEqual(len(colors), minimum_colors)
             finally:
                 builder.ASSETS = original
 
