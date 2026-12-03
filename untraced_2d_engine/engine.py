@@ -51,14 +51,33 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
     return {**base, **values(ordered[-1])}
 
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float) -> None:
-    asset = _inside(root, str(sprite.get("asset", "")), "sprite asset")
+    asset_name = str(sprite.get("asset", ""))
+    states = sprite.get("states") or []
+    if not isinstance(states, list): raise EngineError("sprite states must be a list")
+    if states:
+        ordered = sorted(states, key=lambda item: _num(item.get("time"), "state time", 0))
+        active = ordered[0]
+        for candidate in ordered:
+            if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
+            else: break
+        asset_name = str(active.get("asset", asset_name))
+    asset = _inside(root, asset_name, "sprite asset")
     state = _motion(sprite, seconds); layer = Image.open(asset).convert("RGBA")
     size = (max(1, round(layer.width * state["scale"])), max(1, round(layer.height * state["scale"])))
     layer = layer.resize(size, Image.Resampling.LANCZOS)
     if state["rotation"]: layer = layer.rotate(-state["rotation"], resample=Image.Resampling.BICUBIC, expand=True)
     if state["opacity"] < 1:
         layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
-    canvas.alpha_composite(layer, (round(state["x"] - layer.width / 2), round(state["y"] - layer.height / 2)))
+    # Clip sprites to the canvas before alpha compositing. Negative/off-screen
+    # positions are valid for camera pans and partial entrances/exits.
+    left = round(state["x"] - layer.width / 2)
+    top = round(state["y"] - layer.height / 2)
+    right, bottom = left + layer.width, top + layer.height
+    dst_left, dst_top = max(0, left), max(0, top)
+    dst_right, dst_bottom = min(canvas.width, right), min(canvas.height, bottom)
+    if dst_left >= dst_right or dst_top >= dst_bottom: return
+    crop = layer.crop((dst_left-left, dst_top-top, dst_right-left, dst_bottom-top))
+    canvas.alpha_composite(crop, (dst_left, dst_top))
 
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
