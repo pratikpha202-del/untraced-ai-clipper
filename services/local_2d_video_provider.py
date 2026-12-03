@@ -26,7 +26,7 @@ class Local2DVideoProvider:
         project_file: str,
         output_file: str,
         *,
-        aspect: str = "9:16",
+        aspect: str | None = None,
         fps: int | None = None,
         frame_dir: str | None = None,
     ) -> dict[str, Any]:
@@ -34,8 +34,8 @@ class Local2DVideoProvider:
         target = Path(output_file).expanduser().resolve()
         if not source.is_file():
             raise FileNotFoundError(f"UNTRACED 2D project not found: {source}")
-        rate = int(fps or 24)
-        if not 1 <= rate <= 60:
+        rate = int(fps) if fps is not None else None
+        if rate is not None and not 1 <= rate <= 60:
             raise ValueError("fps must be between 1 and 60")
         if shutil.which("ffmpeg") is None:
             raise RuntimeError("FFmpeg is required for local MP4 encoding.")
@@ -44,7 +44,7 @@ class Local2DVideoProvider:
             if frame_dir else target.parent / f"{target.stem}_frames"
         )
         result = render_project(source, frames, aspect=aspect, fps=rate)
-        video_path = encode_video(frames, target, fps=rate)
+        video_path = encode_video(frames, target, fps=int(result["fps"]))
         return {
             "provider": self.name,
             "cost_class": self.cost_class,
