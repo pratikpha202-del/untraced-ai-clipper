@@ -1,6 +1,6 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
-import json, math, subprocess
+import json, math, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
@@ -42,7 +42,11 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
     for left, right in zip(ordered, ordered[1:]):
         t0, t1 = float(left["time"]), float(right["time"])
         if t0 <= seconds <= t1:
-            amount = 0 if t1 == t0 else (seconds - t0) / (t1 - t0); result = dict(base)
+            amount = 0 if t1 == t0 else (seconds - t0) / (t1 - t0)
+            easing = sprite.get("easing", "smoothstep")
+            if easing == "smoothstep": amount = amount * amount * (3 - 2 * amount)
+            elif easing != "linear": raise EngineError("easing must be smoothstep or linear")
+            result = dict(base)
             for key in base:
                 if key in left or key in right:
                     a, b = float(left.get(key, base[key])), float(right.get(key, base[key]))
@@ -112,21 +116,61 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
+    transition = project.get("transition") or {}
+    if not isinstance(transition, dict): raise EngineError("transition must be an object")
+    transition_type = transition.get("type", "cut")
+    if transition_type not in ("cut", "crossfade"): raise EngineError("transition type must be cut or crossfade")
+    transition_seconds = _num(transition.get("duration", 0), "transition duration", 0)
+    if transition_type == "cut": transition_seconds = 0
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
-    index = 0; duration_total = 0.0
-    for scene in scenes:
-        duration = _num(scene.get("duration"), "scene duration", 0.001)
-        bg = _inside(root, str(scene.get("background", "")), "background")
-        background = _cover(Image.open(bg).convert("RGBA"), (width, height))
-        sprites = scene.get("sprites") or []
-        if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
-        for local_frame in range(max(1, round(duration * rate))):
-            frame = background.copy(); timestamp = local_frame / rate
-            for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
-            frame.save(output / f"frame_{index:06d}.png"); index += 1
-        duration_total += duration
-    return {"frames": index, "fps": rate, "duration": round(duration_total, 3), "width": width,
-            "height": height, "aspect": aspect, "output_dir": str(output)}
+    scene_frames: list[list[Path]] = []
+    duration_total = 0.0
+    with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
+        temp_root = Path(temp)
+        for scene_index, scene in enumerate(scenes):
+            duration = _num(scene.get("duration"), "scene duration", 0.001)
+            bg = _inside(root, str(scene.get("background", "")), "background")
+            background = _cover(Image.open(bg).convert("RGBA"), (width, height))
+            sprites = scene.get("sprites") or []
+            if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
+            scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
+            paths: list[Path] = []
+            for local_frame in range(max(1, round(duration * rate))):
+                frame = background.copy(); timestamp = local_frame / rate
+                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
+                frame_path = scene_dir / f"frame_{local_frame:06d}.png"
+                frame.save(frame_path); paths.append(frame_path)
+            scene_frames.append(paths); duration_total += duration
+
+        overlaps: list[int] = []
+        for index in range(len(scene_frames) - 1):
+            if transition_type != "crossfade" or transition_seconds <= 0:
+                overlaps.append(0); continue
+            requested = round(transition_seconds * rate)
+            limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
+            overlaps.append(max(0, min(requested, limit)))
+
+        output_index = 0
+        for scene_index, paths in enumerate(scene_frames):
+            incoming = overlaps[scene_index - 1] if scene_index > 0 else 0
+            outgoing = overlaps[scene_index] if scene_index < len(overlaps) else 0
+            if scene_index > 0 and incoming:
+                previous = scene_frames[scene_index - 1]
+                for offset in range(incoming):
+                    left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
+                    right = Image.open(paths[offset]).convert("RGBA")
+                    amount = (offset + 1) / (incoming + 1)
+                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png")
+                    output_index += 1
+            stop = len(paths) - outgoing
+            for path in paths[incoming:stop]:
+                Image.open(path).save(output / f"frame_{output_index:06d}.png")
+                output_index += 1
+
+    actual_duration = round(output_index / rate, 3)
+    return {"frames": output_index, "fps": rate, "duration": actual_duration, "scene_duration_total": round(duration_total, 3),
+            "transition": {"type": transition_type, "duration_seconds": transition_seconds},
+            "width": width, "height": height, "aspect": aspect, "output_dir": str(output)}
 
 def encode_video(frame_dir: str | Path, output_file: str | Path, fps: int = 24, ffmpeg: str = "ffmpeg") -> str:
     directory = Path(frame_dir).resolve(); target = Path(output_file).resolve(); target.parent.mkdir(parents=True, exist_ok=True)
