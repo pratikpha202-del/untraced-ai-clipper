@@ -85,12 +85,16 @@ jobs:
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
       - name: Run independent Gemini visual quality review
-        if: steps.queue.outputs.has_job == 'true' && (secrets.GOOGLE_API_KEY != '' || secrets.GEMINI_API_KEY != '')
+        if: steps.queue.outputs.has_job == 'true'
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_REVIEW_MODEL: ${{ vars.GEMINI_REVIEW_MODEL }}
         run: |
+          if [ -z "$GOOGLE_API_KEY" ] && [ -z "$GEMINI_API_KEY" ]; then
+            echo "Gemini visual review skipped: configure GOOGLE_API_KEY or GEMINI_API_KEY in repository Actions secrets."
+            exit 0
+          fi
           python -m pip install "google-genai"
           mkdir -p /tmp/untraced-review-frames
           ffmpeg -hide_banner -loglevel error -i untraced-living-image-scene-9x16.mp4 \
