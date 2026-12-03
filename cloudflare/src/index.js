@@ -114,7 +114,7 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (request.method === "GET" && url.pathname === "/oauth/meta/callback") return handleMetaOAuthCallback(request, env) || new Response("Invalid or expired Meta OAuth state", { status: 400 });
+    if (request.method === "GET" && url.pathname === "/oauth/meta/callback") { const response = await handleMetaOAuthCallback(request, env); return response || new Response("Invalid or expired Meta OAuth state", { status: 400 }); }
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
       const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
       if (publishingResponse) return publishingResponse;
