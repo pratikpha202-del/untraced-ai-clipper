@@ -44,6 +44,7 @@ class GeminiOmniReferenceVideoProvider:
         monotonic: Callable[[], float] = time.monotonic,
         poll_interval: float = 10,
         timeout_seconds: float = 900,
+        allow_paid_generation: bool = False,
     ) -> None:
         self.project_id = (project_id or os.getenv("GOOGLE_CLOUD_PROJECT") or "").strip()
         self.output_uri = (output_uri or os.getenv("UNTRACED_VIDEO_OUTPUT_GCS_URI") or "").strip()
@@ -54,6 +55,8 @@ class GeminiOmniReferenceVideoProvider:
         self.monotonic = monotonic
         self.poll_interval = max(1.0, float(poll_interval))
         self.timeout_seconds = max(1.0, float(timeout_seconds))
+        # Paid cloud generation is blocked unless a caller explicitly opts in.
+        self.allow_paid_generation = bool(allow_paid_generation)
         if not self.project_id:
             raise GeminiOmniVideoError("Set GOOGLE_CLOUD_PROJECT for Gemini Omni on Vertex AI.")
         if not self.output_uri.startswith("gs://"):
@@ -116,6 +119,11 @@ class GeminiOmniReferenceVideoProvider:
         resolution: str = "720p",
     ) -> dict[str, str]:
         """Submit an asynchronous reference-to-video generation request."""
+        if not self.allow_paid_generation:
+            raise GeminiOmniVideoError(
+                "Paid video generation is disabled by UNTRACED's zero-paid policy. "
+                "Use the free/local provider router instead."
+            )
         prompt = str(prompt or "").strip()
         if not prompt:
             raise GeminiOmniVideoError("A non-empty scene prompt is required.")
