@@ -119,6 +119,7 @@ export default {
       if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/internal/demo-asset") return handleDemoAssetUpload(request, env);
     if (request.method === "GET" && url.pathname === "/internal/demo-queue") {
       const supplied = request.headers.get("Authorization") || "";
       if (!env.TELEGRAM_BOT_TOKEN || supplied !== "Bearer " + env.TELEGRAM_BOT_TOKEN) {
