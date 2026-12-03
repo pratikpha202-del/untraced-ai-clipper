@@ -785,6 +785,38 @@ async function handleMessage(env, update) {
     });
     return;
   }
+  if (command === "/repairrender") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package") {
+      await sendText(env, chatId, "Drive repair requires the already-approved project and all five metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
+      return;
+    }
+    const [youtubeConnection, driveConnection] = await Promise.all([
+      env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
+      env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
+    ]);
+    if (!youtubeConnection || !driveConnection) {
+      await sendText(env, chatId, "Connect YouTube and Private Google Drive before repairing approved video copies. Nothing was rendered or published.");
+      return;
+    }
+    const scenes = project.production?.scenes || [];
+    const missingSceneFiles = scenes.filter((scene) => !scene.image_file_id).length;
+    if (!project.voice?.file_id || !scenes.length || missingSceneFiles) {
+      await sendText(env, chatId, "Drive repair paused: narration or scene source files are missing (" + (scenes.length - missingSceneFiles) + "/" + scenes.length + " scene files). Existing project data is preserved.");
+      return;
+    }
+    project.render = {
+      ...(project.render || {}),
+      status: "repair_queued",
+      repair_only: true,
+      repair_requested_at: new Date().toISOString(),
+      repair_previous_status: project.status
+    };
+    await saveProject(env, project);
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    return;
+  }
   if (command === "/render") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
@@ -1089,9 +1121,36 @@ async function handleCallback(env, callback) {
     }
     await saveProject(env, project);
     await answerCallback(env, callbackId, item.label + " metadata approved.");
-    await sendText(env, chatId, complete
-      ? "All five platform metadata packs are approved. YouTube publishing is ready to connect. Send /connectyoutube, then send /publish to review the final approval button. Instagram and Facebook publishing will be enabled separately."
-      : item.label + " metadata approved. Please review the remaining platforms.");
+    if (complete) {
+      const variants = project.render?.variants || {};
+      const [youtubeConnection, driveConnection] = await Promise.all([
+        env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
+        env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
+      ]);
+      if (project.render?.approval_scope === "entire_package" && project.render?.status === "approved" && youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
+        try {
+          await env.TELEGRAM_WORKFLOW.create({
+            id: "auto-youtube-publish-" + projectId,
+            params: { update: { callback_query: {
+              from: { id: Number(userId) },
+              message: { chat: { id: Number(userId) } },
+              data: "publish_youtube:" + ref
+            } } }
+          });
+          await sendText(env, chatId, "All five platform metadata packs are approved. YouTube Shorts + Long uploads are starting automatically using the approved visibility settings. No /publish command or extra publish approval is needed. Instagram and Facebook publishing are not enabled yet.");
+        } catch (error) {
+          if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+            await sendText(env, chatId, "All five metadata packs are approved. Automatic YouTube publishing is already queued; no further command is needed.");
+          } else {
+            throw error;
+          }
+        }
+      } else {
+        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies automatically when both connections are available, then start the approved YouTube uploads. No metadata re-approval or /publish command is needed.");
+      }
+    } else {
+      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining platforms.");
+    }
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {

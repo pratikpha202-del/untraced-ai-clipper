@@ -22,6 +22,16 @@ def request_json(url: str, token: str, method: str = "GET", payload: dict | None
             "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            # Cloudflare Browser Integrity Check rejects Python-urllib's default UA
+            # before the authenticated Worker route can evaluate its bearer token.
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+            "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Linux"',
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
         },
         method=method,
     )
@@ -62,6 +72,69 @@ def main() -> None:
         raise RuntimeError("UNTRACED D1 database was not found.")
     database_id = database["uuid"]
 
+    # Projects approved before this auto-publish feature may already have private Drive
+    # assets. Queue those uploads separately instead of waiting for a Drive repair.
+    auto_publish_pending = d1_query(
+        base, database_id, cf_token,
+        """SELECT p.project_id, p.user_id
+           FROM projects p
+           WHERE p.status = 'metadata_approved'
+             AND json_extract(p.project_json, '$.metadata.status') = 'approved'
+             AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+             AND json_extract(p.project_json, '$.render.status') = 'approved'
+             AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
+             AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> ''
+             AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') <> ''
+             AND json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.youtube_long.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.instagram_reels.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.facebook_reels.status') = 'approved'
+             AND json_extract(p.project_json, '$.metadata.platforms.facebook_feed.status') = 'approved'
+             AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
+             AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
+           ORDER BY p.updated_at ASC LIMIT 1""",
+    )
+    auto_rows = auto_publish_pending.get("results") or []
+    if auto_rows:
+        auto_row = auto_rows[0]
+        worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+        render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+        if not worker_url or not render_token:
+            raise RuntimeError("Automatic YouTube publishing queue is not configured.")
+        try:
+            auto_publish = request_json(
+                worker_url + "/internal/auto-publish", render_token, method="POST",
+                payload={"project_id": auto_row["project_id"], "user_id": str(auto_row["user_id"])},
+            )
+        except RuntimeError as exc:
+            if "API request failed (404)" in str(exc):
+                print("Auto-publish endpoint is not deployed on the configured Worker yet; leaving the project unmarked so the next scheduled poll can retry.")
+                return
+            raise
+        if not auto_publish.get("ok") or not auto_publish.get("queued"):
+            raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+        queued_at = datetime.now(timezone.utc).isoformat()
+        marked = d1_query(
+            base, database_id, cf_token,
+            """UPDATE projects
+               SET updated_at = ?,
+                   project_json = json_set(
+                       project_json,
+                       '$.render.auto_publish_queued_at', ?,
+                       '$.render.auto_publish_queue_source', 'scheduled D1 queue',
+                       '$.updated_at', ?
+                   )
+               WHERE project_id = ? AND status = 'metadata_approved'
+                 AND COALESCE(json_extract(project_json, '$.render.auto_publish_queued_at'), '') = ''
+               RETURNING project_id""",
+            [queued_at, queued_at, queued_at, auto_row["project_id"]],
+        )
+        if not marked.get("results"):
+            print(f"Automatic YouTube publishing was already marked queued for {auto_row['project_id']}.")
+        else:
+            print(f"Automatic YouTube Shorts + Long publishing queued for {auto_row['project_id']}.")
+        return
+
     try:
         pending = d1_query(
             base,
@@ -71,9 +144,16 @@ def main() -> None:
                       (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id
                        ORDER BY c.created_at DESC LIMIT 1) AS callback_ref
                FROM projects p
-               WHERE (p.status = 'images_ready'
+               WHERE (
+                      p.status = 'images_ready'
                       OR (p.status = 'video_rejected'
-                          AND json_extract(p.project_json, '$.render.status') = 'needs_revision'))
+                          AND json_extract(p.project_json, '$.render.status') = 'needs_revision')
+                      OR (p.status = 'metadata_approved'
+                          AND json_extract(p.project_json, '$.metadata.status') = 'approved'
+                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''))
+                 )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
@@ -85,6 +165,12 @@ def main() -> None:
                       OR (
                           p.status = 'video_rejected'
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision'
+                      )
+                      OR (
+                          p.status = 'metadata_approved'
+                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                       )
                  )
                ORDER BY p.updated_at ASC LIMIT 1""",
@@ -100,11 +186,18 @@ def main() -> None:
             base, database_id, cf_token,
             """SELECT project_id, status,
                       json_extract(project_json, '$.script.status') AS script_status,
+                      json_extract(project_json, '$.metadata.status') AS metadata_status,
+                      json_extract(project_json, '$.render.status') AS render_status,
+                      json_extract(project_json, '$.render.approval_scope') AS render_approval_scope,
+                      CASE WHEN json_extract(project_json, '$.render.variants."9:16".drive_file_id') IS NULL OR json_extract(project_json, '$.render.variants."9:16".drive_file_id') = '' THEN 0 ELSE 1 END AS has_shorts_drive_id,
+                      CASE WHEN json_extract(project_json, '$.render.variants."16:9".drive_file_id') IS NULL OR json_extract(project_json, '$.render.variants."16:9".drive_file_id') = '' THEN 0 ELSE 1 END AS has_long_drive_id,
                       json_extract(project_json, '$.voice.status') AS voice_status,
                       CASE WHEN json_extract(project_json, '$.voice.file_id') IS NULL OR json_extract(project_json, '$.voice.file_id') = '' THEN 0 ELSE 1 END AS has_voice_file,
                       COALESCE(json_array_length(json_extract(project_json, '$.production.scenes')), 0) AS scene_count,
                       json_extract(project_json, '$.images.status') AS images_status,
-                      json_extract(project_json, '$.render.status') AS render_status,
+                      CASE WHEN EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_youtube_connection,
+                      CASE WHEN EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_drive_connection,
+                      CASE WHEN EXISTS (SELECT 1 FROM callback_refs c WHERE c.project_id = projects.project_id) THEN 1 ELSE 0 END AS has_callback_ref,
                       updated_at
                FROM projects
                ORDER BY updated_at DESC LIMIT 15"""
@@ -123,25 +216,52 @@ def main() -> None:
         raise RuntimeError(f"Project {row.get('project_id')} is missing callback_ref or user_id.")
 
     now = datetime.now(timezone.utc).isoformat()
-    project["status"] = "awaiting_video_approval"
-    project["updated_at"] = now
-    project["render"] = {
-        "status": "rendering",
-        "runner": "GitHub Actions scheduled D1 queue",
-        "started_at": now,
-        "variants": {
-            "9:16": {"status": "pending"},
-            "16:9": {"status": "pending"},
-            "4:5": {"status": "pending"},
-        },
-    }
-    claimed = d1_query(
-        base,
-        database_id,
-        cf_token,
-        "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status IN ('images_ready', 'video_rejected') RETURNING project_id",
-        ["awaiting_video_approval", now, json.dumps(project, separators=(",", ":")), row["project_id"]],
+    render_state = project.get("render") or {}
+    variants_state = render_state.get("variants") or {}
+    repair_only = (
+        project.get("status") == "metadata_approved"
+        and render_state.get("approval_scope") == "entire_package"
+        and (project.get("metadata") or {}).get("status") == "approved"
+        and (render_state.get("status") == "repair_queued" or not (variants_state.get("9:16") or {}).get("drive_file_id") or not (variants_state.get("16:9") or {}).get("drive_file_id"))
     )
+    if repair_only:
+        project["updated_at"] = now
+        project["render"] = {
+            **(project.get("render") or {}),
+            "status": "rendering",
+            "runner": "GitHub Actions scheduled D1 queue",
+            "repair_started_at": now,
+        }
+        claimed = d1_query(
+            base, database_id, cf_token,
+            """UPDATE projects SET updated_at = ?, project_json = ?
+               WHERE project_id = ? AND status = 'metadata_approved'
+                 AND json_extract(project_json, '$.render.approval_scope') = 'entire_package'
+                 AND COALESCE(json_extract(project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
+                 AND (json_extract(project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
+               RETURNING project_id""",
+            [now, json.dumps(project, separators=(",", ":")), row["project_id"]],
+        )
+    else:
+        project["status"] = "awaiting_video_approval"
+        project["updated_at"] = now
+        project["render"] = {
+            "status": "rendering",
+            "runner": "GitHub Actions scheduled D1 queue",
+            "started_at": now,
+            "variants": {
+                "9:16": {"status": "pending"},
+                "16:9": {"status": "pending"},
+                "4:5": {"status": "pending"},
+            },
+        }
+        claimed = d1_query(
+            base,
+            database_id,
+            cf_token,
+            "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status IN ('images_ready', 'video_rejected') RETURNING project_id",
+            ["awaiting_video_approval", now, json.dumps(project, separators=(",", ":")), row["project_id"]],
+        )
     if not claimed.get("results"):
         print(f"Project {row['project_id']} was claimed by another render worker.")
         return
@@ -162,6 +282,7 @@ def main() -> None:
         "chat_id": chat_id,
         "callback_ref": callback_ref,
         "aspects": ["9:16", "16:9", "4:5"],
+        "repair_only": repair_only,
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
     try:
@@ -169,47 +290,124 @@ def main() -> None:
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
         delivery = github_actions_render.main()
-        previews = delivery.get("telegram_videos") if isinstance(delivery, dict) else None
-        if not previews or len(previews) != 1 or previews[0].get("aspect") != "9:16":
-            raise RuntimeError("Render runner did not deliver exactly one 9:16 Reel preview.")
         delivered_at = datetime.now(timezone.utc).isoformat()
-        # Merge delivery fields into the latest D1 JSON so a fast Telegram
-        # approval click cannot be overwritten by this runner's stale snapshot.
-        d1_query(
-            base, database_id, cf_token,
-            """UPDATE projects
-               SET updated_at = ?,
-                   project_json = json_set(
-                       project_json,
-                       '$.render.status', 'delivered_for_approval',
-                       '$.render.runner', 'GitHub Actions scheduled D1 queue',
-                       '$.render.delivered_at', ?,
-                       '$.render.telegram_video_file_id', ?,
-                       '$.render.telegram_videos', json(?),
-                       '$.render.scene_count', ?,
-                       '$.updated_at', ?
-                   )
-               WHERE project_id = ? AND status = 'awaiting_video_approval'""",
-            [
-                delivered_at, delivered_at, delivery["telegram_video_file_id"],
-                json.dumps(delivery["telegram_videos"], separators=(",", ":")),
-                delivery["scene_count"], delivered_at, row["project_id"],
-            ],
-        )
+        if repair_only:
+            variants = delivery.get("variants") if isinstance(delivery, dict) else None
+            expected = {"9:16", "16:9", "4:5"}
+            uploaded = {item.get("aspect") for item in (variants or []) if item.get("drive_file_id")}
+            if uploaded != expected:
+                raise RuntimeError("Private Drive repair did not save all required video variants.")
+            # Persist the newly uploaded Drive IDs into the canonical project JSON.
+            # Preserve any existing per-variant metadata while replacing stale/missing asset IDs.
+            persisted_variants = dict(variants_state)
+            for item in variants:
+                aspect = item["aspect"]
+                persisted_variants[aspect] = {
+                    **(persisted_variants.get(aspect) or {}),
+                    "status": "uploaded",
+                    "drive_file_id": item["drive_file_id"],
+                    "size_mb": item.get("size_mb"),
+                }
+            d1_query(
+                base, database_id, cf_token,
+                """UPDATE projects
+                   SET updated_at = ?,
+                       project_json = json_set(
+                           project_json,
+                           '$.render.status', 'approved',
+                           '$.render.variants', json(?),
+                           '$.render.repair_only', json('false'),
+                           '$.render.repair_completed_at', ?,
+                           '$.render.repair_error', NULL,
+                           '$.updated_at', ?
+                       )
+                   WHERE project_id = ? AND status = 'metadata_approved'
+                     AND json_extract(project_json, '$.render.status') = 'rendering'""",
+                [delivered_at, json.dumps(persisted_variants, separators=(",", ":")),
+                 delivered_at, delivered_at, row["project_id"]],
+            )
+            worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+            render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+            if not worker_url or not render_token:
+                raise RuntimeError("Automatic YouTube publishing queue is not configured.")
+            auto_publish = request_json(
+                worker_url + "/internal/auto-publish", render_token, method="POST",
+                payload={"project_id": row["project_id"], "user_id": str(row["user_id"])},
+            )
+            if not auto_publish.get("ok") or not auto_publish.get("queued"):
+                raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+            notice_text = (
+                "✅ UNTRACED PRIVATE DRIVE REPAIR COMPLETE\\n"
+                f"Project: {row['project_id']}\\n"
+                "Saved privately: 9:16 YouTube Shorts/Reels, 16:9 YouTube Long, 4:5 archive.\\n"
+                "Your approvals and metadata were preserved. Automatic YouTube Shorts + Long uploads have been queued using the approved visibility settings."
+            )
+            notice = urllib.request.Request(
+                f"https://api.telegram.org/bot{telegram_token}/sendMessage",
+                data=json.dumps({"chat_id": chat_id, "text": notice_text}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(notice, timeout=30) as response:
+                response.read()
+        else:
+            previews = delivery.get("telegram_videos") if isinstance(delivery, dict) else None
+            if not previews or len(previews) != 1 or previews[0].get("aspect") != "9:16":
+                raise RuntimeError("Render runner did not deliver exactly one 9:16 Reel preview.")
+            # Merge delivery fields into the latest D1 JSON so a fast Telegram
+            # approval click cannot be overwritten by this runner's stale snapshot.
+            d1_query(
+                base, database_id, cf_token,
+                """UPDATE projects
+                   SET updated_at = ?,
+                       project_json = json_set(
+                           project_json,
+                           '$.render.status', 'delivered_for_approval',
+                           '$.render.runner', 'GitHub Actions scheduled D1 queue',
+                           '$.render.delivered_at', ?,
+                           '$.render.telegram_video_file_id', ?,
+                           '$.render.telegram_videos', json(?),
+                           '$.render.scene_count', ?,
+                           '$.updated_at', ?
+                       )
+                   WHERE project_id = ? AND status = 'awaiting_video_approval'""",
+                [
+                    delivered_at, delivered_at, delivery["telegram_video_file_id"],
+                    json.dumps(delivery["telegram_videos"], separators=(",", ":")),
+                    delivery["scene_count"], delivered_at, row["project_id"],
+                ],
+            )
     except Exception as exc:
         failed_at = datetime.now(timezone.utc).isoformat()
-        project["render"] = {
-            "status": "failed",
-            "runner": "GitHub Actions scheduled D1 queue",
-            "error": str(exc)[:500],
-            "failed_at": failed_at,
-        }
-        project["updated_at"] = failed_at
-        d1_query(
-            base, database_id, cf_token,
-            "UPDATE projects SET status = 'images_ready', updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
-            [failed_at, json.dumps(project, separators=(",", ":")), row["project_id"]],
-        )
+        if repair_only:
+            d1_query(
+                base, database_id, cf_token,
+                """UPDATE projects
+                   SET updated_at = ?,
+                       project_json = json_set(
+                           project_json,
+                           '$.render.status', 'repair_failed',
+                           '$.render.repair_error', ?,
+                           '$.render.repair_failed_at', ?,
+                           '$.updated_at', ?
+                       )
+                   WHERE project_id = ? AND status = 'metadata_approved'
+                     AND json_extract(project_json, '$.render.status') = 'rendering'""",
+                [failed_at, str(exc)[:500], failed_at, failed_at, row["project_id"]],
+            )
+        else:
+            project["render"] = {
+                "status": "failed",
+                "runner": "GitHub Actions scheduled D1 queue",
+                "error": str(exc)[:500],
+                "failed_at": failed_at,
+            }
+            project["updated_at"] = failed_at
+            d1_query(
+                base, database_id, cf_token,
+                "UPDATE projects SET status = 'images_ready', updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
+                [failed_at, json.dumps(project, separators=(",", ":")), row["project_id"]],
+            )
         notice = urllib.request.Request(
             f"https://api.telegram.org/bot{telegram_token}/sendMessage",
             data=json.dumps({
