@@ -62,9 +62,9 @@ def _camera_motion(description: str, duration: float) -> dict[str, Any]:
     words = _words(description)
     start = {"time": 0.0, "x": 0.0, "y": 0.0, "scale": 1.0}
     end = {"time": duration, "x": 0.0, "y": 0.0, "scale": 1.0}
-    if words & {"push", "push-in", "zoom-in", "zoom"} and not words & {"out", "back", "pull"}:
+    if "push" in words or ("zoom" in words and "in" in words):
         end["scale"] = 1.08
-    elif words & {"pull", "back", "zoom-out"}:
+    elif "pull" in words or "back" in words or ("zoom" in words and "out" in words):
         start["scale"] = 1.08
     if "left" in words: end["x"] = -36.0
     elif "right" in words: end["x"] = 36.0
