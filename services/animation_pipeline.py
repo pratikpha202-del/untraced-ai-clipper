@@ -71,6 +71,17 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         missing = [key for key, value in values.items() if not value]
         if missing:
             raise AnimationPlanError(f"{scene_id} missing: {', '.join(missing)}")
+        transition_in = str(scene.get("transition_in", "match_action")).strip()
+        if transition_in not in {"match_action", "cut", "crossfade"}:
+            raise AnimationPlanError(f"{scene_id}.transition_in must be match_action, cut or crossfade")
+        transition_duration = scene.get("transition_duration_seconds")
+        if transition_duration is not None:
+            try:
+                transition_duration = float(transition_duration)
+            except (TypeError, ValueError) as exc:
+                raise AnimationPlanError(f"{scene_id}.transition_duration_seconds must be numeric") from exc
+            if transition_duration < 0 or transition_duration > 2:
+                raise AnimationPlanError(f"{scene_id}.transition_duration_seconds must be between 0 and 2")
         character_ids = scene.get("character_ids", [])
         if not isinstance(character_ids, list):
             raise AnimationPlanError(f"{scene_id}.character_ids must be a list")
@@ -80,7 +91,8 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         normalized_scenes.append({
             "id": scene_id, "duration_seconds": duration, **values,
             "character_ids": list(dict.fromkeys(character_ids)),
-            "transition_in": str(scene.get("transition_in", "match_action")).strip(),
+            "transition_in": transition_in,
+            "transition_duration_seconds": transition_duration,
             "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
         })
     return {
