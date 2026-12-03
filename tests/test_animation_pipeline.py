@@ -75,6 +75,27 @@ class AnimationPipelineTests(unittest.TestCase):
         with self.assertRaisesRegex(AnimationPlanError, "4, 6, or 8"):
             validate_animation_project(project)
 
+
+    def test_scene_transition_choice_and_duration_are_preserved(self):
+        project = sample_project()
+        project["scenes"][0]["transition_in"] = "cut"
+        project["scenes"][0]["transition_duration_seconds"] = 0.4
+        checked = validate_animation_project(project)
+        self.assertEqual(checked["scenes"][0]["transition_in"], "cut")
+        self.assertEqual(checked["scenes"][0]["transition_duration_seconds"], 0.4)
+
+    def test_invalid_scene_transition_is_rejected(self):
+        project = sample_project()
+        project["scenes"][0]["transition_in"] = "wipe"
+        with self.assertRaisesRegex(AnimationPlanError, "transition_in"):
+            validate_animation_project(project)
+
+    def test_scene_transition_duration_is_bounded(self):
+        project = sample_project()
+        project["scenes"][0]["transition_duration_seconds"] = 3
+        with self.assertRaisesRegex(AnimationPlanError, "between 0 and 2"):
+            validate_animation_project(project)
+
     def test_duplicate_scene_ids_are_rejected(self):
         project = sample_project()
         project["scenes"].append(dict(project["scenes"][0]))
