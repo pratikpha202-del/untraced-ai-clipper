@@ -113,11 +113,18 @@ def main() -> None:
             base, database_id, cf_token,
             """SELECT project_id, status,
                       json_extract(project_json, '$.script.status') AS script_status,
+                      json_extract(project_json, '$.metadata.status') AS metadata_status,
+                      json_extract(project_json, '$.render.status') AS render_status,
+                      json_extract(project_json, '$.render.approval_scope') AS render_approval_scope,
+                      CASE WHEN json_extract(project_json, '$.render.variants."9:16".drive_file_id') IS NULL OR json_extract(project_json, '$.render.variants."9:16".drive_file_id') = '' THEN 0 ELSE 1 END AS has_shorts_drive_id,
+                      CASE WHEN json_extract(project_json, '$.render.variants."16:9".drive_file_id') IS NULL OR json_extract(project_json, '$.render.variants."16:9".drive_file_id') = '' THEN 0 ELSE 1 END AS has_long_drive_id,
                       json_extract(project_json, '$.voice.status') AS voice_status,
                       CASE WHEN json_extract(project_json, '$.voice.file_id') IS NULL OR json_extract(project_json, '$.voice.file_id') = '' THEN 0 ELSE 1 END AS has_voice_file,
                       COALESCE(json_array_length(json_extract(project_json, '$.production.scenes')), 0) AS scene_count,
                       json_extract(project_json, '$.images.status') AS images_status,
-                      json_extract(project_json, '$.render.status') AS render_status,
+                      CASE WHEN EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_youtube_connection,
+                      CASE WHEN EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_drive_connection,
+                      CASE WHEN EXISTS (SELECT 1 FROM callback_refs c WHERE c.project_id = projects.project_id) THEN 1 ELSE 0 END AS has_callback_ref,
                       updated_at
                FROM projects
                ORDER BY updated_at DESC LIMIT 15"""
