@@ -260,6 +260,41 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
         raise EngineError(f"rig part {part_id} has no state: {state_name}")
     return str(states[state_name])
 
+def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
+    """Apply authored pan/zoom to the complete composited frame, not just the background."""
+    if not camera:
+        return frame
+    state = _motion({
+        "x": camera.get("x", 0),
+        "y": camera.get("y", 0),
+        "scale": camera.get("zoom", 1),
+        "keyframes": camera.get("keyframes") or [],
+        "easing": camera.get("easing", "smoothstep"),
+    }, seconds)
+    zoom = state["scale"]
+    if not 0.5 <= zoom <= 3:
+        raise EngineError("camera zoom must be between 0.5 and 3")
+    width, height = frame.size
+    scaled = frame.resize((max(1, round(width * zoom)), max(1, round(height * zoom))), Image.Resampling.LANCZOS)
+    # A smaller-than-frame image is centered on a blurred copy to avoid hard empty borders.
+    if zoom < 1:
+        from PIL import ImageFilter
+        backdrop = frame.filter(ImageFilter.GaussianBlur(max(8, round(24 * (1 - zoom)))))
+        backdrop = backdrop.resize((width, height), Image.Resampling.LANCZOS)
+        x = round((width - scaled.width) / 2 + state["x"])
+        y = round((height - scaled.height) / 2 + state["y"])
+        backdrop.alpha_composite(scaled, (x, y))
+        return backdrop
+    x = round((width - scaled.width) / 2 + state["x"])
+    y = round((height - scaled.height) / 2 + state["y"])
+    output = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    # Crop the zoomed composite to the viewport. Translation is applied in screen pixels.
+    output.alpha_composite(scaled.crop((max(0, -x), max(0, -y),
+        min(scaled.width, width - x), min(scaled.height, height - y))),
+        (max(0, x), max(0, y)))
+    return output
+
+
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
     if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
@@ -321,6 +356,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+                frame = _apply_camera_transform(frame, camera, timestamp)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
