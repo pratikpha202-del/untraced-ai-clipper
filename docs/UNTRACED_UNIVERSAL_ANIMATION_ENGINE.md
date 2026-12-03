@@ -199,3 +199,47 @@ existing render queue are not switched over yet. That production integration
 must wait until the project stores/loads these rig assets and a real sample MP4
 passes visual review. Do not describe this milestone as completed reference-
 quality generative anime video.
+
+
+## Reference-video analysis findings (48-second vertical anime short)
+
+The analysed reference contains eight shots (not seven): two character phone reactions,
+a phone pickup insert, an emotional close-up, two additional bedroom reactions, a
+stacked split-screen, and a rainy-window profile. Its voice is narration/voiceover,
+not character dialogue; therefore the observed mouth poses are emotional acting and
+must not be described as phoneme lip-sync.
+
+Observable quality targets:
+- Keep the two leads' face silhouette, eye design, hair silhouette, outfit, accessories
+  and palette stable across shots; use canonical turnarounds and approved transparent
+  rig layers rather than re-prompting identity from scratch.
+- Separate genuine acting (blink, gaze, brow, mouth, hand/phone action, body shift,
+  rain and curtain movement) from camera push-in. Camera zoom alone is not animation.
+- Build scenes from foreground, middle-ground and distant background, with different
+  focus, lighting and subtle parallax. Use cool moonlight, warm practical light and
+  motivated phone-screen glow as separate sources.
+- Use restrained shot language: medium shots, insert/prop close-ups, emotional close-ups,
+  split-screen and profile framing. Match shot duration and transitions to narration beats.
+- The clip does not establish the exact model, FPS, resolution, rig method or generation
+  architecture. Those remain unknown until the source file metadata or production pipeline
+  is inspected.
+
+Implemented after this analysis:
+- The local scene director now schedules multiple deterministic blinks over longer shots
+  instead of a single blink at a fixed percentage.
+- It creates multi-phase, eased head/torso tracks, a four-phase leg/arm gait for walking,
+  and separate hand/phone reach/tap tracks where the scene text supports those actions.
+- Hair/fringe/hood details receive restrained secondary motion.
+- Mouth open/closed poses remain emotional expression states. Voiceover is explicitly
+  not treated as spoken dialogue lip-sync.
+
+Still required before reference-quality production:
+- A camera transform stage that applies authored zoom/pan curves to the complete composite;
+  current parallax drift is not a full cinematic camera system.
+- Proper articulated joint hierarchy, hand/finger poses, occlusion/Z-order management,
+  cloth/hair deformation and independently layered foreground/midground/background art.
+- An automatic art/asset authoring route that produces clean, animation-ready transparent
+  character parts and reconstructs occluded anatomy. The current rig compiler requires
+  those assets to be supplied.
+- Per-shot render and visual QA against an actual MP4. Unit tests cannot prove anime
+  artwork quality, natural acting or temporal stability.
