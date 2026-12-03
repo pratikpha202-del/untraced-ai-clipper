@@ -244,6 +244,44 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return canvas
 
 
+def _scene_timeline_offsets(scene_frame_counts: list[int], overlaps: list[int], fps: int) -> list[float]:
+    """Return each scene's start time on the final, crossfaded output timeline."""
+    if fps <= 0:
+        raise EngineError("fps must be positive")
+    if len(overlaps) != max(0, len(scene_frame_counts) - 1):
+        raise EngineError("one overlap is required between each pair of scenes")
+    offsets: list[float] = []
+    output_start_frame = 0
+    for index, frame_count in enumerate(scene_frame_counts):
+        if frame_count < 0:
+            raise EngineError("scene frame counts cannot be negative")
+        offsets.append(output_start_frame / fps)
+        output_start_frame += frame_count
+        if index < len(overlaps):
+            overlap = overlaps[index]
+            if overlap < 0 or overlap > min(frame_count, scene_frame_counts[index + 1]):
+                raise EngineError("scene overlap is outside the adjacent scene frame range")
+            output_start_frame -= overlap
+    return offsets
+
+
+def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float) -> list[dict[str, Any]]:
+    """Slice a global state timeline into scene-local time, carrying its active state in."""
+    offset = _num(offset_seconds, "timeline offset", 0)
+    ordered = sorted(timeline, key=lambda item: _num(item.get("time"), "part state time", 0))
+    local: list[dict[str, Any]] = []
+    active = None
+    for item in ordered:
+        item_time = _num(item.get("time"), "part state time", 0)
+        if item_time <= offset:
+            active = item
+        else:
+            local.append({"time": item_time - offset, "state": str(item.get("state", ""))})
+    if active is not None:
+        local.insert(0, {"time": 0.0, "state": str(active.get("state", ""))})
+    return local
+
+
 def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float) -> str:
     """Resolve timed mouth/eye/face states without changing the locked character identity."""
     asset = str(part["asset"])
@@ -306,6 +344,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     characters = project.get("characters") or {}
     if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
     audio_lipsync = project.get("audio_lipsync")
+    mouth_timeline = None
     if audio_lipsync:
         if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
             raise EngineError("audio_lipsync requires local asset and part_id")
@@ -314,10 +353,6 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             audio_path, fps=rate,
             threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
         )
-        for scene in project.get("scenes") or []:
-            for sprite in scene.get("sprites") or []:
-                part_states = sprite.setdefault("part_states", {})
-                part_states[str(audio_lipsync["part_id"])] = mouth_timeline
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
@@ -368,6 +403,19 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             requested = round(transition_seconds * rate)
             limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
             overlaps.append(max(0, min(requested, limit)))
+
+        # Lip-sync is derived once from the full narration. Each scene must receive
+        # only the segment matching its start on the final output timeline. Crossfade
+        # overlap advances the incoming scene's visible start by the overlap duration.
+        if mouth_timeline is not None:
+            scene_offsets = _scene_timeline_offsets(
+                [len(paths) for paths in scene_frames], overlaps, rate,
+            )
+            part_id = str(audio_lipsync["part_id"])
+            for scene, scene_offset in zip(scenes, scene_offsets):
+                for sprite in scene.get("sprites") or []:
+                    part_states = sprite.setdefault("part_states", {})
+                    part_states[part_id] = _timeline_from_offset(mouth_timeline, scene_offset)
 
         output_index = 0
         for scene_index, paths in enumerate(scene_frames):
