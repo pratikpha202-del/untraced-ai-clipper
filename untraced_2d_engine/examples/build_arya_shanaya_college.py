@@ -93,8 +93,14 @@ def make_rigs(asset_root: Path) -> tuple[list[dict], list[dict]]:
         rig_art.HAIR, rig_art.HAIR_LIGHT, rig_art.JACKET, rig_art.JACKET_LIGHT, rig_art.PANTS = old_palette
 
     pivots = {"left_arm": [189, 15], "right_arm": [75, 15], "left_leg": [123, 12], "right_leg": [81, 12]}
-    for rig in (arya, shanaya):
+    for rig, folder in ((arya, "arya"), (shanaya, "shanaya")):
         for part in rig:
+            # The shared demo artist writes a generic asset prefix; rewrite only
+            # the returned manifest paths to this character's own isolated folder.
+            part["asset"] = part["asset"].replace("assets/hero_rig/", f"assets/{folder}/")
+            if "states" in part:
+                part["states"] = {state: asset.replace("assets/hero_rig/", f"assets/{folder}/")
+                                  for state, asset in part["states"].items()}
             if part["id"] in pivots:
                 part["pivot"] = pivots[part["id"]]
     return arya, shanaya
