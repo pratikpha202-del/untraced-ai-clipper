@@ -1,6 +1,7 @@
 """Tests for the free-only provider router."""
 import unittest
 
+from services.local_2d_video_provider import Local2DVideoProvider
 from services.video_provider_router import (
     ProviderPolicyError,
     VideoProviderRouter,
@@ -19,6 +20,12 @@ class FakeProvider:
 
 
 class VideoProviderRouterTests(unittest.TestCase):
+    def test_default_router_uses_owned_offline_engine(self):
+        router = build_free_only_router()
+        selected = router.resolve()
+        self.assertEqual(selected.name, "untraced_local")
+        self.assertIsInstance(selected.provider, Local2DVideoProvider)
+
     def test_local_provider_is_preferred_over_free_remote(self):
         local = FakeProvider("local")
         remote = FakeProvider("free")
