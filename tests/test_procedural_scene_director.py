@@ -1,7 +1,7 @@
 import unittest
 
 from services.procedural_scene_director import (
-    SceneDirectorError, compile_owned_scene_project,
+    SceneDirectorError, _blink_timeline, _camera_motion, compile_owned_scene_project,
 )
 
 
@@ -65,6 +65,26 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertIn("right_arm", sprite["part_motion"])
         self.assertIn("eyes", sprite["part_states"])
         self.assertIn("glow", result["scenes"][0]["effects"])
+        self.assertIn("x_ratio", result["scenes"][0]["effects"]["glow"][0])
+        self.assertIn("keyframes", result["scenes"][0]["camera"])
+
+
+    def test_camera_description_compiles_to_real_zoom_keyframes(self):
+        camera = _camera_motion("slow controlled push-in, eye-level", 8)
+        self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
+        self.assertEqual(camera["keyframes"][-1]["scale"], 1.08)
+        self.assertEqual(camera["keyframes"][-1]["time"], 8)
+
+    def test_camera_description_compiles_pan_direction(self):
+        camera = _camera_motion("pan right and tilt up", 6)
+        self.assertEqual(camera["keyframes"][-1]["x"], 36.0)
+        self.assertEqual(camera["keyframes"][-1]["y"], -24.0)
+
+    def test_blink_uses_half_lid_art_when_available(self):
+        events = _blink_timeline(8, "open", "half")
+        self.assertIn({"time": 1.35, "state": "half"}, events)
+        self.assertIn({"time": 1.395, "state": "closed"}, events)
+        self.assertIn({"time": 1.49, "state": "open"}, events)
 
     def test_refuses_flattened_character_image_as_a_rig(self):
         with self.assertRaisesRegex(SceneDirectorError, "separated transparent rig"):
