@@ -1,0 +1,419 @@
+{
+  "title": "UNTRACED — Living Image Scene (5.5s)",
+  "fps": 24,
+  "characters": {
+    "hero_rig_v1": {
+      "display_name": "Hero Rig V1",
+      "identity_lock": true,
+      "rig": [
+        {
+          "id": "left_leg",
+          "asset": "assets/hero_rig/left_leg.png",
+          "x": -54,
+          "y": 250,
+          "pivot": [
+            210,
+            30
+          ]
+        },
+        {
+          "id": "right_leg",
+          "asset": "assets/hero_rig/right_leg.png",
+          "x": 34,
+          "y": 243,
+          "pivot": [
+            45,
+            30
+          ]
+        },
+        {
+          "id": "torso",
+          "asset": "assets/hero_rig/torso.png",
+          "x": 0,
+          "y": 30
+        },
+        {
+          "id": "left_arm",
+          "asset": "assets/hero_rig/left_arm.png",
+          "x": -117,
+          "y": 62,
+          "pivot": [
+            189,
+            30
+          ]
+        },
+        {
+          "id": "right_arm",
+          "asset": "assets/hero_rig/right_arm.png",
+          "x": 113,
+          "y": 63,
+          "pivot": [
+            60,
+            30
+          ]
+        },
+        {
+          "id": "head",
+          "asset": "assets/hero_rig/head.png",
+          "x": 0,
+          "y": -210,
+          "pivot": [
+            207,
+            651
+          ]
+        },
+        {
+          "id": "eyes",
+          "asset": "assets/hero_rig/eyes_open.png",
+          "x": 0,
+          "y": -302,
+          "states": {
+            "open": "assets/hero_rig/eyes_open.png",
+            "closed": "assets/hero_rig/eyes_closed.png"
+          }
+        },
+        {
+          "id": "mouth",
+          "asset": "assets/hero_rig/mouth_closed.png",
+          "x": 1,
+          "y": -248,
+          "states": {
+            "closed": "assets/hero_rig/mouth_closed.png",
+            "open": "assets/hero_rig/mouth_open.png"
+          }
+        }
+      ],
+      "art_scale": 3
+    }
+  },
+  "scenes": [
+    {
+      "id": "living_image_scene_5s",
+      "duration": 5.5,
+      "background_layers": [
+        {
+          "asset": "assets/living_city/sky.png",
+          "depth": 0,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        },
+        {
+          "asset": "assets/living_city/city.png",
+          "depth": 0.35,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        },
+        {
+          "asset": "assets/living_city/wet_road.png",
+          "depth": 0.8,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        },
+        {
+          "asset": "assets/living_city/streetlamp.png",
+          "depth": 0.55,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        }
+      ],
+      "camera": {
+        "parallax_pixels": 9
+      },
+      "effects": {
+        "rain": {
+          "count": 230,
+          "speed": 420,
+          "opacity": 82,
+          "length": 27,
+          "seed": 29
+        },
+        "glow": [
+          {
+            "x": 730,
+            "y": 315,
+            "radius": 125,
+            "color": [
+              255,
+              170,
+              96
+            ],
+            "opacity": 80,
+            "period": 2.7
+          }
+        ]
+      },
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1120,
+          "scale": 0.41666667,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1126,
+              "rotation": -1
+            },
+            {
+              "time": 2.75,
+              "x": 540,
+              "y": 1108,
+              "rotation": 0
+            },
+            {
+              "time": 5.5,
+              "x": 540,
+              "y": 1120,
+              "rotation": 1
+            }
+          ],
+          "part_motion": {
+            "right_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                },
+                {
+                  "time": 0.55,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.1,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.65,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 2.2,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 2.75,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 3.3,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 3.85,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 4.4,
+                  "rotation": -10,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 4.95,
+                  "rotation": -36,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 5.5,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                }
+              ]
+            },
+            "torso": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 1.375,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 2.75,
+                  "y": 30,
+                  "rotation": -1
+                },
+                {
+                  "time": 4.125,
+                  "y": 24,
+                  "rotation": 1
+                },
+                {
+                  "time": 5.5,
+                  "y": 30,
+                  "rotation": -1
+                }
+              ]
+            },
+            "head": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": -210,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.8,
+                  "y": -214,
+                  "rotation": 2
+                },
+                {
+                  "time": 3.7,
+                  "y": -208,
+                  "rotation": -2
+                },
+                {
+                  "time": 5.5,
+                  "y": -210,
+                  "rotation": 0
+                }
+              ]
+            }
+          },
+          "part_states": {
+            "mouth": [
+              {
+                "time": 0,
+                "state": "closed"
+              },
+              {
+                "time": 0.22,
+                "state": "open"
+              },
+              {
+                "time": 0.48,
+                "state": "open"
+              },
+              {
+                "time": 0.74,
+                "state": "closed"
+              },
+              {
+                "time": 1.02,
+                "state": "open"
+              },
+              {
+                "time": 1.3,
+                "state": "open"
+              },
+              {
+                "time": 1.58,
+                "state": "closed"
+              },
+              {
+                "time": 1.86,
+                "state": "open"
+              },
+              {
+                "time": 2.14,
+                "state": "open"
+              },
+              {
+                "time": 2.42,
+                "state": "closed"
+              },
+              {
+                "time": 2.7,
+                "state": "open"
+              },
+              {
+                "time": 2.98,
+                "state": "open"
+              },
+              {
+                "time": 3.26,
+                "state": "closed"
+              },
+              {
+                "time": 3.54,
+                "state": "open"
+              },
+              {
+                "time": 3.82,
+                "state": "open"
+              },
+              {
+                "time": 4.1,
+                "state": "closed"
+              },
+              {
+                "time": 4.38,
+                "state": "open"
+              },
+              {
+                "time": 4.66,
+                "state": "open"
+              },
+              {
+                "time": 4.94,
+                "state": "closed"
+              },
+              {
+                "time": 5.22,
+                "state": "open"
+              },
+              {
+                "time": 5.5,
+                "state": "open"
+              }
+            ],
+            "eyes": [
+              {
+                "time": 0,
+                "state": "open"
+              },
+              {
+                "time": 1.35,
+                "state": "closed"
+              },
+              {
+                "time": 1.48,
+                "state": "open"
+              },
+              {
+                "time": 3.9,
+                "state": "closed"
+              },
+              {
+                "time": 4.03,
+                "state": "open"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "transition": {
+    "type": "cut",
+    "duration": 0
+  }
+}

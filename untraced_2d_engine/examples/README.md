@@ -69,3 +69,34 @@ deformation or hand-drawn in-between frames.
 The articulated demo now uses locally authored 3x supersampled character layers with additional facial structure, iris highlights, hair strands, jacket seams, fabric folds, and shaded clothing. The project scales those source layers into the same 9:16 composition while retaining the project-locked character identity and independent body-part motion. This improves edge quality and visual detail without hosted generation services or AI credits.
 
 This is still an authored 2D illustration and cutout-rig prototype—not a finished hand-drawn anime production. Matching a specific reference image closely requires that reference artwork to be supplied and separated into consistent animation layers; fluid character acting also needs more in-between drawings and articulated hand/face parts.
+
+
+## Living-image scenes
+
+Still images can be composed as independent transparent background plates with optional
+parallax depth, animated rain, and pulsing light. A character rig can keep the same locked
+identity while its eyes and mouth use named image states:
+
+- Each facial rig part may define `states: {open: "...", closed: "..."}`.
+- A scene sprite selects states with `part_states.<part_id>` time/state keyframes.
+- To drive the mouth from a local narration file, set project-level
+  `audio_lipsync: { "asset": "assets/dialogue.wav", "part_id": "mouth", "threshold": 0.018 }`.
+  FFmpeg decodes supported local audio formats; the renderer derives open/closed mouth
+  keyframes from the audio envelope. The audio asset must live inside the project folder.
+- The current audio lip-sync is offline amplitude-based mouth opening/closing, not
+  phoneme-level visemes. Accurate Marathi/English syllable shapes and emotional facial
+  acting are a later quality layer.
+
+The runnable 5.5-second example is `living_image_scene.json`. Generate its own local
+artwork and render it with:
+
+```bash
+python -m untraced_2d_engine.examples.build_rig_demo
+python untraced_2d_engine/examples/build_living_scene.py
+python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json --output /tmp/untraced-living-frames --aspect 9:16 --fps 24
+``
+
+The background plates and facial overlays are authored locally. User-supplied character
+and background images can use the same layered scene format once separated into transparent
+parts; a single flattened image cannot reveal hidden areas behind moving limbs, so those
+areas need to be reconstructed or supplied as separate layers.

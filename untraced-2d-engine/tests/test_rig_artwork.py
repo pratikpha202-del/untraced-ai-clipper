@@ -15,7 +15,7 @@ class RigArtworkTests(unittest.TestCase):
     def test_generator_creates_independent_transparent_character_layers(self):
         parts = build_rig()
         self.assertEqual({part["id"] for part in parts},
-                         {"head", "torso", "left_arm", "right_arm", "left_leg", "right_leg"})
+                         {"head", "torso", "left_arm", "right_arm", "left_leg", "right_leg", "eyes", "mouth"})
         for part in parts:
             image = Image.open(EXAMPLES / part["asset"]).convert("RGBA")
             self.assertIsNotNone(image.getchannel("A").getbbox())

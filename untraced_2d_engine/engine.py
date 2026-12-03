@@ -4,6 +4,7 @@ import json, math, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
+from .lipsync import audio_file_to_mouth_timeline
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -75,11 +76,16 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
 
 def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
                 scale: float, rotation: float, opacity: float,
-                pivot: list[float] | tuple[float, float] | None = None) -> None:
-    asset = _inside(root, asset_name, "sprite asset")
-    layer = Image.open(asset).convert("RGBA")
-    size = (max(1, round(layer.width * scale)), max(1, round(layer.height * scale)))
-    layer = layer.resize(size, Image.Resampling.LANCZOS)
+                pivot: list[float] | tuple[float, float] | None = None,
+                asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
+    cache = asset_cache if asset_cache is not None else {}
+    cache_key = (asset_name, scale)
+    if cache_key not in cache:
+        asset = _inside(root, asset_name, "sprite asset")
+        source = Image.open(asset).convert("RGBA")
+        size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+        cache[cache_key] = source.resize(size, Image.Resampling.LANCZOS)
+    layer = cache[cache_key].copy()
     # When a pivot is supplied, center_x/center_y represent the world position
     # of that joint (shoulder, hip, neck), not the image center. Keep the joint
     # stationary while the cropped part rotates around it.
@@ -109,7 +115,9 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
-def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float, characters: dict[str, Any] | None = None) -> None:
+def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
+          characters: dict[str, Any] | None = None,
+          asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
     character_id = sprite.get("character_id")
     character = (characters or {}).get(character_id, {}) if character_id else {}
     root_state = _motion(sprite, seconds)
@@ -134,11 +142,12 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             animated = dict(part)
             animated.update(motions.get(part_id, {}))
             part_state = _motion(animated, seconds)
-            _draw_layer(canvas, root, str(part["asset"]),
+            part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            _draw_layer(canvas, root, part_asset,
                         root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
                         root_state["scale"] * part_state["scale"],
                         root_state["rotation"] + part_state["rotation"],
-                        root_state["opacity"] * part_state["opacity"], part.get("pivot"))
+                        root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
@@ -156,7 +165,100 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
     _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
-                root_state["scale"], root_state["rotation"], root_state["opacity"])
+                root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+
+
+def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
+                      frame_index: int, asset_cache: dict[tuple[str, int, int, float], Image.Image] | None = None) -> Image.Image:
+    """Compose still-image background layers with subtle independent parallax and atmosphere."""
+    width, height = size
+    base_name = scene.get("background")
+    if base_name:
+        canvas = _cover(Image.open(_inside(root, str(base_name), "background")).convert("RGBA"), size)
+    else:
+        canvas = Image.new("RGBA", size, (5, 8, 18, 255))
+    layers = scene.get("background_layers") or []
+    if not isinstance(layers, list):
+        raise EngineError("background_layers must be a list")
+    camera = scene.get("camera") or {}
+    drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
+    for layer_spec in layers:
+        if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
+            raise EngineError("each background layer requires an asset")
+        asset_name = str(layer_spec["asset"])
+        state = _motion(layer_spec, seconds)
+        scale = state["scale"]
+        if scale <= 0: raise EngineError("background layer scale must be positive")
+        cache = asset_cache if asset_cache is not None else {}
+        cache_key = (asset_name, width, height, scale)
+        if cache_key not in cache:
+            source = Image.open(_inside(root, asset_name, "background layer")).convert("RGBA")
+            cache[cache_key] = source.resize((max(1, round(source.width * scale * width / 1080)),
+                                               max(1, round(source.height * scale * height / 1920))),
+                                              Image.Resampling.LANCZOS)
+        layer = cache[cache_key].copy()
+        depth = _num(layer_spec.get("depth", 0.5), "background layer depth")
+        offset_x = state["x"] + math.sin(seconds * 0.7) * drift * depth
+        offset_y = state["y"] + math.sin(seconds * 0.43) * drift * depth * 0.35
+        if state["opacity"] < 1:
+            layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
+        x, y = round((width-layer.width)/2 + offset_x), round((height-layer.height)/2 + offset_y)
+        canvas.alpha_composite(layer, (x, y))
+    effects = scene.get("effects") or {}
+    if not isinstance(effects, dict): raise EngineError("effects must be an object")
+    rain = effects.get("rain")
+    if rain:
+        from PIL import ImageDraw
+        import random
+        if not isinstance(rain, dict): raise EngineError("rain effect must be an object")
+        count = int(_num(rain.get("count", 100), "rain count", 0))
+        if count > 2000: raise EngineError("rain count cannot exceed 2000")
+        speed = _num(rain.get("speed", 360), "rain speed", 0)
+        opacity = int(min(255, _num(rain.get("opacity", 75), "rain opacity", 0)))
+        length = _num(rain.get("length", 22), "rain length", 1)
+        seed = int(rain.get("seed", 17))
+        rng = random.Random(seed)
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for _ in range(count):
+            x = rng.randrange(width); y0 = rng.randrange(height)
+            y = int((y0 + seconds * speed) % (height + length))
+            draw.line((x, y, x-5, y+length), fill=(174, 207, 232, opacity), width=1)
+        canvas.alpha_composite(overlay)
+    glow = effects.get("glow")
+    if glow:
+        from PIL import ImageDraw, ImageFilter
+        if not isinstance(glow, list): raise EngineError("glow effect must be a list")
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for light in glow:
+            x = _num(light.get("x"), "glow x"); y = _num(light.get("y"), "glow y")
+            radius = _num(light.get("radius", 80), "glow radius", 1)
+            period = _num(light.get("period", 3), "glow period", 0.01)
+            strength = _num(light.get("opacity", 55), "glow opacity", 0)
+            pulse = 0.78 + 0.22 * math.sin(2 * math.pi * seconds / period)
+            color = tuple(light.get("color", [255, 177, 105]))
+            if len(color) != 3 or any(not 0 <= int(v) <= 255 for v in color):
+                raise EngineError("glow color must be an RGB triplet")
+            alpha = int(min(255, strength * pulse))
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*map(int, color), alpha))
+        canvas.alpha_composite(overlay.filter(ImageFilter.GaussianBlur(24)))
+    return canvas
+
+
+def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float) -> str:
+    """Resolve timed mouth/eye/face states without changing the locked character identity."""
+    asset = str(part["asset"])
+    states = part.get("states") or {}
+    timeline = (sprite.get("part_states") or {}).get(part_id) or []
+    if not states or not timeline: return asset
+    active = None
+    for item in sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0)):
+        if _num(item.get("time"), "part state time", 0) <= seconds: active = item
+        else: break
+    if active is None: return asset
+    state_name = str(active.get("state", ""))
+    if state_name not in states:
+        raise EngineError(f"rig part {part_id} has no state: {state_name}")
+    return str(states[state_name])
 
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
@@ -168,6 +270,19 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
     characters = project.get("characters") or {}
     if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
+    audio_lipsync = project.get("audio_lipsync")
+    if audio_lipsync:
+        if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
+            raise EngineError("audio_lipsync requires local asset and part_id")
+        audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
+        mouth_timeline = audio_file_to_mouth_timeline(
+            audio_path, fps=rate,
+            threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+        )
+        for scene in project.get("scenes") or []:
+            for sprite in scene.get("sprites") or []:
+                part_states = sprite.setdefault("part_states", {})
+                part_states[str(audio_lipsync["part_id"])] = mouth_timeline
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
@@ -183,15 +298,22 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         temp_root = Path(temp)
         for scene_index, scene in enumerate(scenes):
             duration = _num(scene.get("duration"), "scene duration", 0.001)
-            bg = _inside(root, str(scene.get("background", "")), "background")
-            background = _cover(Image.open(bg).convert("RGBA"), (width, height))
+            if not scene.get("background") and not scene.get("background_layers"):
+                raise EngineError("scene requires background or background_layers")
             sprites = scene.get("sprites") or []
             if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
             paths: list[Path] = []
+            camera = scene.get("camera") or {}
+            dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
+            background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
+            sprite_cache: dict[tuple[str, float], Image.Image] = {}
+            background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
             for local_frame in range(max(1, round(duration * rate))):
-                frame = background.copy(); timestamp = local_frame / rate
-                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
+                timestamp = local_frame / rate
+                frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
+                         if dynamic_background else background.copy())
+                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
