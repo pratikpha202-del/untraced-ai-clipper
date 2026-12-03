@@ -373,7 +373,7 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
 def _resolve_aspect(project: dict[str, Any], requested: str | None) -> str:
     """Use an explicit render override, otherwise honor the aspect authored in the project."""
     aspect = requested if requested is not None else project.get("aspect_ratio", "9:16")
-    if aspect not in ASPECTS:
+    if not isinstance(aspect, str) or aspect not in ASPECTS:
         raise EngineError("aspect must be 9:16, 16:9 or 4:5")
     return str(aspect)
 
@@ -453,6 +453,8 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             not isinstance(target_character_id, str) or not target_character_id.strip()
         ):
             raise EngineError("audio_lipsync character_id must be a non-empty string")
+        if target_character_id is not None and target_character_id not in characters:
+            raise EngineError(f"unknown audio_lipsync character_id: {target_character_id}")
         audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
         mouth_timeline = audio_file_to_mouth_timeline(
             audio_path, fps=rate,
