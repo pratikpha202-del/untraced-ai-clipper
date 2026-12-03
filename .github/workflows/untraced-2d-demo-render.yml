@@ -4,9 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       chat_id:
-        description: 'Telegram chat ID for direct demo delivery (set by /demo)'
+        description: 'Optional Telegram chat ID for a manual demo'
         required: false
         type: string
+  schedule:
+    - cron: '*/5 * * * *'
   pull_request:
     paths:
       - "untraced_2d_engine/**"
@@ -25,31 +27,63 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Claim one queued demo from the private Worker
+        id: queue
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          INPUT_CHAT_ID: ${{ inputs.chat_id }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          chat_id="$INPUT_CHAT_ID"
+          if [ -z "$chat_id" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            test -n "$TELEGRAM_BOT_TOKEN"
+            result="$(curl --fail-with-body --silent --show-error \
+              -H "Authorization: Bearer $TELEGRAM_BOT_TOKEN" \
+              "https://untraced-telegram-control.pratikpha202.workers.dev/internal/demo-queue")"
+            chat_id="$(printf '%s' "$result" | jq -r '.job.chat_id // empty')"
+          fi
+          if [ -n "$chat_id" ]; then
+            echo "has_job=true" >> "$GITHUB_OUTPUT"
+            echo "chat_id=$chat_id" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_job=false" >> "$GITHUB_OUTPUT"
+            echo "No queued 2D demo."
+          fi
       - uses: actions/checkout@v4
+        if: steps.queue.outputs.has_job == 'true'
       - uses: actions/setup-python@v5
+        if: steps.queue.outputs.has_job == 'true'
         with:
           python-version: "3.11"
       - name: Install local renderer dependency
+        if: steps.queue.outputs.has_job == 'true'
         run: python -m pip install "Pillow>=10,<13"
       - name: Test offline atlas-to-rig authoring
+        if: steps.queue.outputs.has_job == 'true'
         run: python -m unittest discover -s untraced_2d_engine/tests -v
       - name: Generate articulated character with separate eyes and mouth
+        if: steps.queue.outputs.has_job == 'true'
         run: python -m untraced_2d_engine.examples.build_rig_demo
       - name: Generate separable living-scene background plates
+        if: steps.queue.outputs.has_job == 'true'
         run: python untraced_2d_engine/examples/build_living_scene.py
       - name: Render living image scene with parallax, weather and speaking face
+        if: steps.queue.outputs.has_job == 'true'
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json --output /tmp/untraced-living-scene-frames --aspect 9:16 --fps 24
       - name: Install FFmpeg
+        if: steps.queue.outputs.has_job == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
       - name: Encode and validate living-scene MP4
+        if: steps.queue.outputs.has_job == 'true'
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-living-scene-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
       - name: Upload living-scene MP4
+        if: steps.queue.outputs.has_job == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: untraced-living-image-scene-9x16
@@ -57,10 +91,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Send demo MP4 directly to Telegram
-        if: ${{ inputs.chat_id != '' }}
+        if: steps.queue.outputs.has_job == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
+          TELEGRAM_CHAT_ID: ${{ steps.queue.outputs.chat_id }}
         run: |
           test -n "$TELEGRAM_BOT_TOKEN"
           test -n "$TELEGRAM_CHAT_ID"

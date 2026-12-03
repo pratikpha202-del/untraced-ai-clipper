@@ -119,6 +119,18 @@ export default {
       if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
+    if (request.method === "GET" && url.pathname === "/internal/demo-queue") {
+      const supplied = request.headers.get("Authorization") || "";
+      if (!env.TELEGRAM_BOT_TOKEN || supplied !== "Bearer " + env.TELEGRAM_BOT_TOKEN) {
+        return Response.json({ error: "unauthorized" }, { status: 401 });
+      }
+      if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503 });
+      const now = new Date().toISOString();
+      const job = await env.DB.prepare(
+        "UPDATE demo_jobs SET status = 'claimed', claimed_at = ? WHERE id = (SELECT id FROM demo_jobs WHERE status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes')) ORDER BY created_at ASC LIMIT 1) AND (status = 'queued' OR (status = 'claimed' AND julianday(claimed_at) < julianday('now', '-20 minutes'))) RETURNING id, chat_id"
+      ).bind(now).first();
+      return Response.json({ job: job || null });
+    }
     if (request.method === "GET" && url.pathname === "/health") {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }

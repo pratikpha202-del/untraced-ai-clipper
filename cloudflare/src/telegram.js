@@ -676,20 +676,16 @@ async function handleMessage(env, update) {
   }
 
   if (command === "/demo") {
-    if (!env.GITHUB_ACTIONS_TOKEN) {
-      await sendText(env, chatId, "UNTRACED demo delivery is not configured yet. The GitHub Actions token is missing from the private Worker settings.");
-      return;
-    }
-    await sendText(env, chatId, "🎬 UNTRACED 2D DEMO\nStarting the offline demo renderer. I will send the MP4 directly here when rendering finishes. This does not publish anything.");
+    const jobId = crypto.randomUUID();
     try {
-      const response = await fetch("https://api.github.com/repos/pratikpha202-del/untraced-ai-clipper/actions/workflows/untraced-2d-demo-render.yml/dispatches", {
-        method: "POST",
-        headers: { "authorization": "Bearer " + env.GITHUB_ACTIONS_TOKEN, "accept": "application/vnd.github+json", "content-type": "application/json", "x-github-api-version": "2022-11-28" },
-        body: JSON.stringify({ ref: "main", inputs: { chat_id: String(chatId) } })
-      });
-      if (response.status !== 204) throw new Error("GitHub Actions dispatch failed (" + response.status + "): " + (await response.text()).slice(0, 240));
+      await env.DB.prepare(
+        "INSERT INTO demo_jobs (id, chat_id, status, created_at) VALUES (?, ?, 'queued', ?)"
+      ).bind(jobId, String(chatId), new Date().toISOString()).run();
+      await sendText(env, chatId,
+        "🎬 UNTRACED 2D DEMO\nYour offline demo is in the free render queue. GitHub Actions will pick it up automatically and send the MP4 directly here. No publishing, no extra token setup."
+      );
     } catch (error) {
-      await sendText(env, chatId, "Demo could not be started. " + String(error?.message || error).slice(0, 400));
+      await sendText(env, chatId, "Demo could not be queued. " + String(error?.message || error).slice(0, 300));
     }
     return;
   }
