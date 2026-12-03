@@ -36,7 +36,10 @@ def rig():
             "rig": [
                 {"id": "head", "asset": "hero/head.png", "pivot": [120, 100]},
                 {"id": "torso", "asset": "hero/torso.png"},
+                {"id": "left_arm", "asset": "hero/left_arm.png", "pivot": [35, 40]},
                 {"id": "right_arm", "asset": "hero/right_arm.png", "pivot": [35, 40]},
+                {"id": "left_leg", "asset": "hero/left_leg.png", "pivot": [45, 30]},
+                {"id": "right_leg", "asset": "hero/right_leg.png", "pivot": [45, 30]},
                 {"id": "hair", "asset": "hero/hair.png", "pivot": [120, 110]},
                 {"id": "eyes", "asset": "hero/eyes_open.png",
                  "states": {"open": "hero/eyes_open.png", "closed": "hero/eyes_closed.png"}},
@@ -68,6 +71,17 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
             compile_owned_scene_project(
                 plan(), scene_backgrounds={"scene_001": "background.png"},
                 character_rigs={"hero": {"image": "hero.png"}},
+            )
+
+    def test_rejects_incomplete_character_rig(self):
+        incomplete = rig()
+        incomplete["hero"]["rig"] = [
+            part for part in incomplete["hero"]["rig"] if part["id"] != "left_leg"
+        ]
+        with self.assertRaisesRegex(SceneDirectorError, "missing: left leg"):
+            compile_owned_scene_project(
+                plan(), scene_backgrounds={"scene_001": "background.png"},
+                character_rigs=incomplete,
             )
 
     def test_requires_background_for_every_scene(self):
