@@ -294,10 +294,17 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
     scene_frames: list[list[Path]] = []
     duration_total = 0.0
+    scheduled_duration = 0.0
     with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
         temp_root = Path(temp)
         for scene_index, scene in enumerate(scenes):
             duration = _num(scene.get("duration"), "scene duration", 0.001)
+            # Allocate frames from cumulative timeline boundaries. Rounding each
+            # scene independently can silently drop frames (e.g. 1.7+1.7+1.6s at 2fps).
+            frame_start = round(scheduled_duration * rate)
+            scheduled_duration += duration
+            frame_end = round(scheduled_duration * rate)
+            scene_frame_count = max(1, frame_end - frame_start)
             if not scene.get("background") and not scene.get("background_layers"):
                 raise EngineError("scene requires background or background_layers")
             sprites = scene.get("sprites") or []
@@ -309,7 +316,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
             sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
-            for local_frame in range(max(1, round(duration * rate))):
+            for local_frame in range(scene_frame_count):
                 timestamp = local_frame / rate
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
