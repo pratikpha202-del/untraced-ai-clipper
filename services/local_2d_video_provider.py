@@ -1,19 +1,22 @@
 """Owned, offline UNTRACED 2D animation provider.
 
-Renders project-authored scenes into PNG frames and encodes them as MP4.
-This path does not call hosted generation APIs or consume generation credits.
+Renders prepared transparent character rigs into MP4 scenes. No hosted
+image/video generation API, subscription, credit or paid fallback is used.
 """
 from __future__ import annotations
 
+import json
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
+from services.procedural_scene_director import compile_owned_scene_project
 from untraced_2d_engine.engine import encode_video, render_project
 
 
 class Local2DVideoProvider:
-    """Render an existing UNTRACED 2D project entirely from local assets."""
+    """Render authored 2D projects or compile approved script beats locally."""
 
     name = "untraced_local"
     cost_class = "local"
@@ -50,3 +53,45 @@ class Local2DVideoProvider:
             "frame_dir": str(frames),
             **result,
         }
+
+    def generate_from_scene_plan(
+        self,
+        animation_plan: dict[str, Any],
+        *,
+        assets_dir: str,
+        scene_backgrounds: dict[str, str],
+        character_rigs: dict[str, dict[str, Any]],
+        output_file: str,
+        fps: int = 24,
+        frame_dir: str | None = None,
+    ) -> dict[str, Any]:
+        """Compile script actions into rig motion and render them with local FFmpeg.
+
+        All background and rig-part asset paths are relative to assets_dir.
+        Character art must be supplied as transparent separated parts; this
+        method deliberately refuses to fake limb movement from a flattened PNG.
+        """
+        root = Path(assets_dir).expanduser().resolve()
+        if not root.is_dir():
+            raise NotADirectoryError(f"UNTRACED assets directory not found: {root}")
+        project = compile_owned_scene_project(
+            animation_plan,
+            scene_backgrounds=scene_backgrounds,
+            character_rigs=character_rigs,
+            fps=fps,
+        )
+        handle = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", suffix=".json",
+            prefix=".untraced_scene_", dir=root, delete=False,
+        )
+        project_path = Path(handle.name)
+        try:
+            with handle:
+                json.dump(project, handle, ensure_ascii=False, indent=2)
+                handle.write("\n")
+            return self.generate(
+                str(project_path), output_file,
+                aspect=project["aspect_ratio"], fps=fps, frame_dir=frame_dir,
+            )
+        finally:
+            project_path.unlink(missing_ok=True)
