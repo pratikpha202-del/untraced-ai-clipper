@@ -159,3 +159,16 @@ than disguising a still-image slideshow as completed animation.
 Any future provider router must enforce this policy in code, not only in
 documentation: default mode is `free_only`, remote paid providers are excluded,
 and paid calls require a separate explicit opt-in that is not enabled by default.
+
+
+## Zero-paid policy enforcement (code, not documentation only)
+
+Implemented on the current feature branch:
+- `services/video_provider_router.py` provides a fail-closed `free_only` router.
+- Owned/local providers are selected before explicitly verified-free providers.
+- Paid providers are excluded from automatic discovery and cannot be selected by name.
+- If no local or verified-free provider is available, routing stops with a clear error; it never falls back to a paid service.
+- Veo and Gemini Omni adapters now reject `submit()` by default unless a caller explicitly constructs them with `allow_paid_generation=True`. Normal app code must not set this flag; tests use it only to validate mocked request construction.
+- Regression tests verify that default paid adapter calls do not send network requests and that router selection never chooses paid providers.
+
+This is a safety gate, not a finished local generative video model. The current FFmpeg renderer is still a slideshow renderer; the 2D rig is a deterministic prototype. The next engineering milestone is an owned script-to-motion scene renderer that produces actual animated frames and assembles them on the existing self-hosted render runner. No paid cloud generation is required or invoked by this work.
