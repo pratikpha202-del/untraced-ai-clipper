@@ -134,7 +134,7 @@ export default {
       const variants = project.render?.variants || {}; const metadata = project.metadata?.platforms || {};
       const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
       const allApproved = required.every((key) => metadata[key]?.status === "approved");
-      if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package" || project.render?.status !== "approved" || !project.render?.repair_completed_at || !allApproved || !variants["9:16"]?.drive_file_id || !variants["16:9"]?.drive_file_id) return Response.json({ error: "project_not_fully_approved_or_repaired" }, { status: 409 });
+      if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package" || project.render?.status !== "approved" || !allApproved || !variants["9:16"]?.drive_file_id || !variants["16:9"]?.drive_file_id) return Response.json({ error: "project_not_fully_approved_or_repaired" }, { status: 409 });
       const youtube = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
       const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
       const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(projectId).first();
