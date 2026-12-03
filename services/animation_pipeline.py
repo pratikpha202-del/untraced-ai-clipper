@@ -130,9 +130,16 @@ def compile_animation_prompts(project: dict[str, Any]) -> list[dict[str, Any]]:
         "scene_id": scene["id"],
         "duration_seconds": scene["duration_seconds"],
         "aspect_ratio": checked["aspect_ratio"],
-        "reference_images": [
-            ref for character_id in scene["character_ids"]
-            for ref in checked["characters"][character_id]["reference_images"]
-        ][:3],
+        # Keep each character's identity references grouped. Veo's subject-reference
+        # endpoint accepts up to three images for ONE subject, not mixed characters.
+        "character_references": {
+            character_id: list(checked["characters"][character_id]["reference_images"])
+            for character_id in scene["character_ids"]
+        },
+        # Convenience for single-character shots only; never flatten multiple identities.
+        "reference_images": (
+            list(checked["characters"][scene["character_ids"][0]]["reference_images"])
+            if len(scene["character_ids"]) == 1 else []
+        ),
         "prompt": compile_scene_prompt(checked, scene),
     } for scene in checked["scenes"]]
