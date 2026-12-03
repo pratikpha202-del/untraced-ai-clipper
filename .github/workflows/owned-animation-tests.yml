@@ -8,6 +8,7 @@ on:
       - "services/animation_pipeline.py"
       - "tests/test_procedural_scene_director.py"
       - "tests/test_engine_rig_offsets.py"
+      - "tests/test_engine_camera.py"
       - "untraced_2d_engine/**"
       - ".github/workflows/owned-animation-tests.yml"
   push:
