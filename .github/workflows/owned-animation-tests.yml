@@ -94,10 +94,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Install FFmpeg
+      - name: Ensure FFmpeg is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
       - name: Clone and install MIT-licensed OpenBone source
         run: |
           git clone --depth 1 https://github.com/UXCentury/open-bone.git /tmp/open-bone
