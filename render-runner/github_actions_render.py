@@ -42,6 +42,7 @@ def main() -> dict:
     project = payload.get("project") or {}
     chat_id = int(payload.get("chat_id") or 0)
     callback_ref = str(payload.get("callback_ref") or "")
+    repair_only = payload.get("repair_only") is True
     user_id = str(project.get("owner_user_id") or payload.get("user_id") or "")
     aspects = payload.get("aspects") or [payload.get("aspect") or "16:9"]
     supported_aspects = ("9:16", "16:9", "4:5")
@@ -49,8 +50,8 @@ def main() -> dict:
     if not aspects or any(value not in supported_aspects for value in aspects):
         raise SystemExit("Aspects must be selected from 9:16, 16:9 and 4:5.")
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    if not token or not chat_id or len(callback_ref) < 8:
-        raise SystemExit("Telegram token, chat_id and callback_ref are required.")
+    if not token or not chat_id or (not repair_only and len(callback_ref) < 8):
+        raise SystemExit("Telegram token and chat_id are required; normal preview rendering also requires callback_ref.")
 
     scenes = sorted(project.get("production", {}).get("scenes", []),
                     key=lambda item: int(item.get("scene", 0)))
@@ -94,7 +95,7 @@ def main() -> dict:
             }
             # Only the vertical Reel preview is sent to Telegram. Long-form and
             # alternate-ratio assets stay private in Drive for the approved package.
-            if aspect == "9:16":
+            if aspect == "9:16" and not repair_only:
                 result = _send_video(token, chat_id, final, project, callback_ref, aspect)
                 video = result.get("video") or {}
                 file_id = str(video.get("file_id") or "")
@@ -106,11 +107,18 @@ def main() -> dict:
                     "telegram_message_id": result.get("message_id"),
                 })
             variants.append(variant)
-        delivery = {
-            "telegram_video_file_id": variants[0]["telegram_video_file_id"],
-            "telegram_videos": variants,
-            "scene_count": len(scenes),
-        }
+        if repair_only:
+            delivery = {
+                "repair_only": True,
+                "variants": variants,
+                "scene_count": len(scenes),
+            }
+        else:
+            delivery = {
+                "telegram_video_file_id": variants[0]["telegram_video_file_id"],
+                "telegram_videos": variants,
+                "scene_count": len(scenes),
+            }
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
             "scene_count": len(scenes), "variants": [{"aspect": item["aspect"], "size_mb": item["size_mb"]} for item in variants]
