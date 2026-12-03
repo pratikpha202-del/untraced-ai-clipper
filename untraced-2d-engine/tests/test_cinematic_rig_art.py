@@ -1,0 +1,44 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+
+import untraced_2d_engine.examples.build_rig_demo as builder
+
+
+class CinematicRigArtworkTests(unittest.TestCase):
+    def test_rig_layers_are_supersampled_detailed_and_transparent(self):
+        with tempfile.TemporaryDirectory() as temp:
+            original = builder.ASSETS
+            builder.ASSETS = Path(temp)
+            try:
+                parts = builder.main()
+                self.assertEqual(len(parts), 6)
+                for part in parts:
+                    image = Image.open(Path(temp) / f"{part['id']}.png").convert("RGBA")
+                    self.assertGreaterEqual(image.width, 3 * 20)
+                    self.assertGreaterEqual(image.height, 3 * 20)
+                    alpha = image.getchannel("A")
+                    self.assertIsNotNone(alpha.getbbox())
+                    self.assertEqual(alpha.getextrema()[1], 255)
+                    colors = image.getcolors(maxcolors=1_000_000)
+                    self.assertIsNotNone(colors)
+                    self.assertGreaterEqual(len(colors), 5)
+            finally:
+                builder.ASSETS = original
+
+    def test_rig_project_uses_supersampled_asset_scale_and_pivots(self):
+        project = json.loads((Path(builder.ROOT) / "rig_project.json").read_text(encoding="utf-8"))
+        character = project["characters"]["hero_rig_v1"]
+        self.assertEqual(character["art_scale"], 3)
+        for scene in project["scenes"]:
+            for sprite in scene["sprites"]:
+                self.assertAlmostEqual(sprite["scale"], 1.25 / 3, places=6)
+        for part in character["rig"]:
+            if "pivot" in part:
+                self.assertTrue(all(value >= 0 for value in part["pivot"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

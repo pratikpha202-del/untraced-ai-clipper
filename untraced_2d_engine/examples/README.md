@@ -62,3 +62,10 @@ unique; scene motion that names an unknown part is rejected. The renderer suppor
 independent part position, scale, rotation and opacity animation. This is a deterministic
 cutout rig foundation; it does not yet provide automatic inverse kinematics, mesh
 deformation or hand-drawn in-between frames.
+
+
+## Cinematic rig artwork v2
+
+The articulated demo now uses locally authored 3x supersampled character layers with additional facial structure, iris highlights, hair strands, jacket seams, fabric folds, and shaded clothing. The project scales those source layers into the same 9:16 composition while retaining the project-locked character identity and independent body-part motion. This improves edge quality and visual detail without hosted generation services or AI credits.
+
+This is still an authored 2D illustration and cutout-rig prototype—not a finished hand-drawn anime production. Matching a specific reference image closely requires that reference artwork to be supplied and separated into consistent animation layers; fluid character acting also needs more in-between drawings and articulated hand/face parts.
