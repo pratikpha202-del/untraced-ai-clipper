@@ -84,6 +84,43 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
+      - name: Run independent Gemini visual quality review
+        if: steps.queue.outputs.has_job == 'true' && (secrets.GOOGLE_API_KEY != '' || secrets.GEMINI_API_KEY != '')
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_REVIEW_MODEL: ${{ vars.GEMINI_REVIEW_MODEL }}
+        run: |
+          python -m pip install "google-genai"
+          mkdir -p /tmp/untraced-review-frames
+          ffmpeg -hide_banner -loglevel error -i untraced-living-image-scene-9x16.mp4 \
+            -vf "fps=2,scale=480:-1" -frames:v 12 \
+            /tmp/untraced-review-frames/frame_%02d.jpg
+          python -m services.gemini_visual_review \
+            --frames-dir /tmp/untraced-review-frames \
+            --output untraced-gemini-visual-review.md
+
+      - name: Upload Gemini quality review
+        if: steps.queue.outputs.has_job == 'true' && hashFiles('untraced-gemini-visual-review.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-gemini-visual-review
+          path: untraced-gemini-visual-review.md
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Send Gemini review report to Telegram
+        if: steps.queue.outputs.has_job == 'true' && hashFiles('untraced-gemini-visual-review.md') != ''
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ steps.queue.outputs.chat_id }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -F "chat_id=$TELEGRAM_CHAT_ID" \
+            -F "caption=UNTRACED — independent Gemini visual quality review" \
+            -F "document=@untraced-gemini-visual-review.md;type=text/markdown" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument"
+
       - name: Upload living-scene MP4
         if: steps.queue.outputs.has_job == 'true'
         uses: actions/upload-artifact@v4
