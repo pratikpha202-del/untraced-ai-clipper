@@ -1127,7 +1127,7 @@ async function handleCallback(env, callback) {
         env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
         env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
       ]);
-      if (youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
+      if (project.render?.approval_scope === "entire_package" && project.render?.status === "approved" && youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
         try {
           await env.TELEGRAM_WORKFLOW.create({
             id: "auto-youtube-publish-" + projectId,
