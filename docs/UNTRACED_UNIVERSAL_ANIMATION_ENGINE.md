@@ -36,7 +36,7 @@ does not reveal the hidden model or production method.
 - services/studio_project.py: basic narration-beat image prompts, not a full shot planner.
 - services/animation_pipeline.py: validates structured scene plans and compiles prompts
   with recurring-character reference locks.
-- No hosted video-generation adapter is wired into the app yet.
+- Provider adapters now exist for Veo 3.1 subject-reference shots and Gemini Omni 1.2 Flash image/video-reference shots; neither is wired into the app queue yet.
 - No end-to-end reference-to-video job has been run from this repository.
 - PR #108 remains a prototype branch and is not the final engine.
 
@@ -99,3 +99,29 @@ characters into one subject-reference list. Multi-character shots need a planned
 composition/shot strategy and visual QA; the current adapter intentionally accepts
 only one subject's reference set per shot. Provider tests use mocked HTTP responses;
 they do not incur generation charges and do not prove project quota or credentials.
+
+
+## Second hosted video provider: Gemini Omni 1.2 Flash
+
+`services/gemini_omni_video_provider.py` adds a second provider adapter using
+the Vertex AI global Interactions API and Google Cloud ADC/workload identity.
+Unlike the Veo subject-reference adapter, it accepts image and video reference
+assets as Cloud Storage URIs and supports documented 3–15 second outputs.
+The request uses `gemini-omni-1.2-flash`, asynchronous background generation,
+and a private GCS output URI.
+
+Configuration:
+- `GOOGLE_CLOUD_PROJECT`: Google Cloud project ID.
+- `UNTRACED_VIDEO_OUTPUT_GCS_URI`: private GCS output prefix.
+- Input reference assets must already be in a GCS bucket readable by the
+  configured workload identity. Supported MIME types are validated in code.
+
+The provider's reference assets are contextual inputs, not a guarantee of exact
+character identity or style reproduction. The six reference clips still need
+to be tested as style/continuity inputs against generated output. No live
+Gemini Omni request has been submitted from this repository, and the adapter
+does not upload assets, download output, orchestrate scenes, or integrate with
+the Studio queue. Mocked tests validate request construction only.
+
+Official documentation (checked 2026-12-03):
+- https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-references
