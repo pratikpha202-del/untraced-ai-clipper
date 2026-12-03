@@ -33,6 +33,7 @@ jobs:
           node --check cloudflare/src/access.js
           node --check cloudflare/src/youtube_oauth.js
           node --check cloudflare/src/youtube_publishing.js
+          node --check cloudflare/src/meta_oauth.js
           node --check cloudflare/src/telegram_wizard.js
           node --check cloudflare/src/index.js
           node --check cloudflare/src/workflow.js

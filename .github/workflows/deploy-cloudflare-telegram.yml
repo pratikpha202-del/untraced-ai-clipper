@@ -30,6 +30,9 @@ jobs:
       GITHUB_ACTIONS_TOKEN: ${{ secrets.GITHUB_ACTIONS_TOKEN }}
       RENDER_RUNNER_URL: ${{ secrets.RENDER_RUNNER_URL }}
       RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+      META_APP_ID: ${{ secrets.META_APP_ID }}
+      META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+      META_GRAPH_API_VERSION: ${{ secrets.META_GRAPH_API_VERSION }}
     steps:
       - name: Check deployment credentials
         id: gate
@@ -80,6 +83,9 @@ jobs:
       - name: Apply 2D demo queue schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0010_demo_jobs.sql
+      - name: Apply Meta OAuth connection schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0011_meta_social_oauth.sql
       - name: Deploy Worker and Workflow
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy
@@ -105,6 +111,10 @@ jobs:
             echo "WARNING: RENDER_RUNNER_TOKEN unavailable; private Drive uploads will remain disabled."
           fi
           printf '%s' "https://untraced-telegram-control.pratikpha202.workers.dev/oauth/youtube/callback" | npx --yes wrangler@4.50.0 secret put YOUTUBE_OAUTH_REDIRECT_URI
+          printf '%s' "https://untraced-telegram-control.pratikpha202.workers.dev/oauth/meta/callback" | npx --yes wrangler@4.50.0 secret put META_OAUTH_REDIRECT_URI
+          if [ -n "$META_APP_ID" ]; then printf '%s' "$META_APP_ID" | npx --yes wrangler@4.50.0 secret put META_APP_ID; fi
+          if [ -n "$META_APP_SECRET" ]; then printf '%s' "$META_APP_SECRET" | npx --yes wrangler@4.50.0 secret put META_APP_SECRET; fi
+          if [ -n "$META_GRAPH_API_VERSION" ]; then printf '%s' "$META_GRAPH_API_VERSION" | npx --yes wrangler@4.50.0 secret put META_GRAPH_API_VERSION; fi
       - name: Register Telegram webhook
         if: steps.gate.outputs.ready == 'true'
         run: node scripts/register-webhook.mjs
