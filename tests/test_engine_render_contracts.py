@@ -114,10 +114,9 @@ class EngineRenderContractTests(unittest.TestCase):
             scenes[1]["sprites"][0]["part_states"]["mouth"][0],
             {"time": 0.0, "state": "closed"},
         )
-        self.assertEqual(
-            scenes[1]["sprites"][0]["part_states"]["mouth"][1],
-            {"time": 0.050000000000000044, "state": "open"},
-        )
+        second_state = scenes[1]["sprites"][0]["part_states"]["mouth"][1]
+        self.assertAlmostEqual(second_state["time"], 0.05)
+        self.assertEqual(second_state["state"], "open")
 
     def test_lipsync_requires_one_offset_per_scene(self):
         with self.assertRaisesRegex(EngineError, "one lip-sync offset"):
