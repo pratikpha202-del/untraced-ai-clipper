@@ -81,7 +81,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         for candidate in ordered:
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
-        asset_name = str(active.get("asset", assets.get(str(active.get("expression")), asset_name) if sprite.get("character_id") else asset_name))
+        asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if sprite.get("character_id") else asset_name))
     asset = _inside(root, asset_name, "sprite asset")
     state = _motion(sprite, seconds); layer = Image.open(asset).convert("RGBA")
     size = (max(1, round(layer.width * state["scale"])), max(1, round(layer.height * state["scale"])))
