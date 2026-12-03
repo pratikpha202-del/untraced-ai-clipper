@@ -71,3 +71,31 @@ Generated clips must contain requested physical action and emotional acting, not
 camera movement over a still. Final video must pass motion, identity, audio and continuity
 review before it is marked complete. No target-quality claim until a representative
 multi-scene episode passes and the user can inspect the actual MP4.
+
+
+## First hosted video provider adapter
+
+`services/veo_video_provider.py` adds a provider adapter for the documented
+Vertex AI Veo 3.1 GA reference-to-video REST endpoint. It uses Google Cloud
+Application Default Credentials / workload identity (OAuth bearer token), not
+`GOOGLE_API_KEY` or a Gemini Developer API key.
+
+Configuration:
+- `GOOGLE_CLOUD_PROJECT`: Google Cloud project ID.
+- `UNTRACED_VIDEO_OUTPUT_GCS_URI`: private output bucket/prefix, e.g.
+  `gs://your-private-bucket/untraced/`.
+- Optional model: `veo-3.1-fast-generate-001` (default) or
+  `veo-3.1-generate-001`.
+- Location defaults to `us-central1`, matching the documented REST endpoint.
+
+The adapter submits one 8-second 9:16/16:9 shot, polls the long-running operation,
+and returns the resulting private `gs://` MP4 URI. It does not yet download that
+object, upload local reference assets, orchestrate multiple scenes, or call Veo
+automatically from the Studio UI/queue. Those are separate integration steps.
+
+Important identity constraint: Veo reference-to-video accepts up to three subject
+images for ONE subject. Do not combine reference images belonging to multiple
+characters into one subject-reference list. Multi-character shots need a planned
+composition/shot strategy and visual QA; the current adapter intentionally accepts
+only one subject's reference set per shot. Provider tests use mocked HTTP responses;
+they do not incur generation charges and do not prove project quota or credentials.
