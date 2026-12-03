@@ -278,7 +278,8 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
             paths: list[Path] = []
             for local_frame in range(max(1, round(duration * rate))):
-                timestamp = local_frame / rate\n                frame = _scene_background(scene, root, (width, height), timestamp, local_frame)
+                timestamp = local_frame / rate
+                frame = _scene_background(scene, root, (width, height), timestamp, local_frame)
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
