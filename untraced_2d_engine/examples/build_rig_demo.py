@@ -92,6 +92,11 @@ def paint_head(d):
     d.line([(180, 63),(205, 34),(218, 30)], fill=(83, 94, 119, 220), width=2)
     d.line([(220, 81),(239, 67),(246, 91)], fill=(77, 88, 111, 210), width=2)
     d.line([(145, 93),(157, 67),(176, 49)], fill=(47, 55, 78, 255), width=2)
+    # Keep a complete neutral face underneath the independently animated eye/mouth overlays.
+    d.line([(178, 157),(174, 183),(181, 185)], fill=(161, 103, 91, 220), width=2)
+    d.arc((151, 181, 169, 193), 195, 330, fill=(235, 173, 147, 170), width=2)
+    d.arc((191, 181, 209, 193), 210, 345, fill=(235, 173, 147, 170), width=2)
+    d.arc((165, 190, 197, 211), 15, 165, fill=(117, 57, 67, 255), width=3)
     # Ear details and small rim light.
     d.arc((116, 119, 142, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
     d.arc((220, 119, 246, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
