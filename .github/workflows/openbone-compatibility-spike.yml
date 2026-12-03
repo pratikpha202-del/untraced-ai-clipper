@@ -1,0 +1,57 @@
+name: OpenBone Zero-Cost CPU Compatibility Spike
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/openbone-compatibility-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openbone-cpu-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out UNTRACED
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Fetch OpenBone source for isolated compatibility test
+        run: |
+          git clone --depth 1 https://github.com/UXCentury/open-bone.git /tmp/open-bone
+          cd /tmp/open-bone
+          pnpm install --frozen-lockfile
+
+      - name: Validate upstream sample project
+        run: |
+          cd /tmp/open-bone
+          pnpm cli -- validate examples/knight.obone
+
+      - name: Render MP4 on CPU without paid services or GPU
+        run: |
+          cd /tmp/open-bone
+          mkdir -p /tmp/openbone-smoke
+          pnpm cli -- export examples/knight.obone --format mp4 --animation attack --out /tmp/openbone-smoke/
+          test -n "$(find /tmp/openbone-smoke -maxdepth 1 -type f -name '*.mp4' -print -quit)"
+          VIDEO="$(find /tmp/openbone-smoke -maxdepth 1 -type f -name '*.mp4' -print -quit)"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$VIDEO"
+          DURATION="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO")"
+          awk -v d="$DURATION" 'BEGIN { exit !(d > 0) }'
