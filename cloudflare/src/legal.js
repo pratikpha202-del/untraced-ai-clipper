@@ -80,10 +80,10 @@ function escapeHtml(value) {
 }
 
 export function handleLegalPage(request) {
-  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   const url = new URL(request.url);
   const page = pages[url.pathname.replace(/\/+$/, "") || "/"];
   if (!page) return null;
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   const nav = Object.entries(pages).map(([path, item]) => `<a href="${path}"${path === url.pathname ? ' aria-current="page"' : ""}>${escapeHtml(item.title)}</a>`).join("");
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="index,follow"><title>${escapeHtml(page.title)} — UNTRACED AI STUDIO</title><style>*{box-sizing:border-box}body{margin:0;background:#0b0d12;color:#e8eaf0;font:16px/1.7 system-ui,-apple-system,Segoe UI,sans-serif}.wrap{max-width:820px;margin:0 auto;padding:36px 22px 64px}.brand{font-size:13px;letter-spacing:.22em;color:#a9b3c5;font-weight:700}h1{font-size:clamp(30px,6vw,44px);line-height:1.15;margin:16px 0 8px}h2{font-size:20px;margin:30px 0 8px;color:#fff}p,li{color:#c9ced8}a{color:#9fc4ff}nav{display:flex;flex-wrap:wrap;gap:12px 20px;padding:18px 0 22px;border-bottom:1px solid #29303b;margin-bottom:26px}nav a{font-size:14px;text-decoration:none}footer{border-top:1px solid #29303b;margin-top:38px;padding-top:18px;color:#929bab;font-size:13px}.date{color:#929bab;font-size:13px}</style></head><body><main class="wrap"><div class="brand">UNTRACED AI STUDIO</div><h1>${escapeHtml(page.title)}</h1><div class="date">Last updated: ${UPDATED}</div><nav aria-label="Legal pages">${nav}</nav><article>${page.body}</article><footer>Contact: <a href="mailto:${CONTACT}">${CONTACT}</a></footer></main></body></html>`;
   return new Response(request.method === "HEAD" ? null : html, {
