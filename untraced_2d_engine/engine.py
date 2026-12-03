@@ -4,6 +4,7 @@ import json, math, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
+from .lipsync import audio_file_to_mouth_timeline
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -262,6 +263,19 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
     characters = project.get("characters") or {}
     if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
+    audio_lipsync = project.get("audio_lipsync")
+    if audio_lipsync:
+        if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
+            raise EngineError("audio_lipsync requires local asset and part_id")
+        audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
+        mouth_timeline = audio_file_to_mouth_timeline(
+            audio_path, fps=rate,
+            threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+        )
+        for scene in project.get("scenes") or []:
+            for sprite in scene.get("sprites") or []:
+                part_states = sprite.setdefault("part_states", {})
+                part_states[str(audio_lipsync["part_id"])] = mouth_timeline
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
