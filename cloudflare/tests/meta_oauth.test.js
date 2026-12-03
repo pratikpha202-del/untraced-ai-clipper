@@ -30,7 +30,7 @@ test("Meta authorization URL requests Page and Instagram publishing scopes with 
   assert.equal(url.searchParams.get("client_id"), "test-meta-app");
   assert.equal(url.searchParams.get("redirect_uri"), env.META_OAUTH_REDIRECT_URI);
   const scopes = new Set(url.searchParams.get("scope").split(","));
-  for (const scope of ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "instagram_basic", "instagram_content_publish"]) {
+  for (const scope of ["pages_show_list", "pages_read_engagement", "pages_manage_posts", "business_management", "instagram_basic", "instagram_content_publish"]) {
     assert.ok(scopes.has(scope), "missing " + scope);
   }
   assert.ok(url.searchParams.get("state").length >= 40);
