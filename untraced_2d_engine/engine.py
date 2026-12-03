@@ -123,7 +123,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         for local_frame in range(max(1, round(duration * rate))):
             frame = background.copy(); timestamp = local_frame / rate
             for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
-            frame.save(output / f"frame_{index:06d}.png", optimize=True); index += 1
+            frame.save(output / f"frame_{index:06d}.png"); index += 1
         duration_total += duration
     return {"frames": index, "fps": rate, "duration": round(duration_total, 3), "width": width,
             "height": height, "aspect": aspect, "output_dir": str(output)}
