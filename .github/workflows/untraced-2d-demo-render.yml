@@ -23,6 +23,43 @@ permissions:
   contents: read
 
 jobs:
+  validate-emotional-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Test 2D engine and emotional scene
+        run: python -m unittest discover -s untraced_2d_engine/tests -v
+      - name: Generate locked character rig
+        run: python -m untraced_2d_engine.examples.build_rig_demo
+      - name: Generate moonlit bedroom background plates
+        run: python -m untraced_2d_engine.examples.build_emotional_scene
+      - name: Render 5.5-second emotional reaction at 24 fps
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/emotional_reaction_scene.json --output /tmp/untraced-emotional-frames --aspect 9:16 --fps 24
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Encode and validate preview MP4
+        run: |
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-emotional-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-emotional-reaction-9x16.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-emotional-reaction-9x16.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-emotional-reaction-9x16.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-emotional-reaction-9x16.mp4)" = "1920"
+      - name: Upload rendered preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-emotional-reaction-preview
+          path: untraced-emotional-reaction-9x16.mp4
+          if-no-files-found: error
+          retention-days: 7
+
   render-demo:
     runs-on: ubuntu-latest
     timeout-minutes: 10
