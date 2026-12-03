@@ -1,0 +1,73 @@
+# UNTRACED Universal 2D Animation Engine
+
+## Product goal
+
+A user supplies a new script. UNTRACED converts it into a scene plan, preserves recurring
+character identity, generates motion-led 2D anime-style shots, and assembles the result
+with dialogue, sound and editing. The output must not be a still-image slideshow or a
+few procedural blinks presented as finished animation.
+
+The six Gemini reference clips define the visual target: consistent anime character design,
+expressive facial acting, natural body motion, subtle secondary motion, cinematic camera
+movement, lighting and scene continuity. Gemini's report describes visible qualities; it
+does not reveal the hidden model or production method.
+
+## Architecture
+
+1. Script understanding: preserve the original script and dialogue; build a beat-by-beat
+   plan with setting, characters, action, emotion, camera, timing and transitions. Flag
+   ambiguous beats for review instead of inventing story facts.
+2. Character Bible / identity lock: assign stable IDs; store approved front/side/three-quarter
+   references, face/hair/clothing descriptions, palette and continuity notes. Reuse those
+   references in every shot featuring the character.
+3. Motion generation: compile provider-neutral prompts. Prefer reference-to-video generation
+   for natural acting and temporal in-betweens. Keep the local rig renderer for deterministic
+   overlays, reusable simple motions and fallback shots—not as a substitute for generative acting.
+4. Continuity and editing: generate short shots within provider limits, review them, then
+   assemble. Match action, eyelines, screen direction, lighting and camera between shots.
+   Add TTS, lip-sync, ambience, music and captions after scene approval.
+5. Independent quality review: inspect actual video for motion, anatomy, facial acting,
+   identity drift, lip-sync, camera, lighting, continuity and audio. Block export on critical failures.
+
+## Current implementation status
+
+- Existing Pillow/OpenCV/FFmpeg renderer: useful deterministic backend, not target-quality
+  generative animation.
+- services/studio_project.py: basic narration-beat image prompts, not a full shot planner.
+- services/animation_pipeline.py: validates structured scene plans and compiles prompts
+  with recurring-character reference locks.
+- No hosted video-generation adapter is wired into the app yet.
+- No end-to-end reference-to-video job has been run from this repository.
+- PR #108 remains a prototype branch and is not the final engine.
+
+## Provider research checked 2026-12-03
+
+Google's current Gemini API video documentation reports that old Veo 3.1 Preview Gemini
+API model IDs were shut down on 2026-10-22. Do not build against those retired preview IDs.
+
+Google Cloud Gemini Enterprise Agent Platform documents GA Veo 3.1 models:
+veo-3.1-generate-001 and veo-3.1-fast-generate-001. Its reference-to-video workflow
+accepts up to three subject images for one subject, supports 9:16 and 16:9, and reference
+image generation is 8 seconds. This is a separate integration path from a simple Gemini
+API key and has regional availability, quota and fixed-quota constraints.
+
+Before implementing the adapter:
+- Confirm Google Cloud project, billing/quota eligibility and supported region.
+- Confirm secure service authentication and output storage.
+- Implement long-running operation polling, cancellation, retries, timeout and cost guard.
+- Never claim Google Flow has a public API unless an official supported API is verified.
+- Keep a provider interface so another approved video-generation provider can be added.
+
+Official references:
+- https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate
+- https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-references
+- https://ai.google.dev/gemini-api/docs/video
+
+## Acceptance tests
+
+A new script must produce a reviewed multi-scene plan with stable character IDs.
+Every recurring character must reuse approved identity references in each relevant shot.
+Generated clips must contain requested physical action and emotional acting, not merely
+camera movement over a still. Final video must pass motion, identity, audio and continuity
+review before it is marked complete. No target-quality claim until a representative
+multi-scene episode passes and the user can inspect the actual MP4.
