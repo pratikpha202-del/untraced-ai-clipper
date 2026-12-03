@@ -39,6 +39,8 @@ class OpenBoneVideoProviderTests(unittest.TestCase):
                 provider.generate(str(project), str(Path(tmp) / "out.mp4"), fps=90)
             with self.assertRaisesRegex(ValueError, "scale"):
                 provider.generate(str(project), str(Path(tmp) / "out.mp4"), scale=9)
+            with self.assertRaisesRegex(ValueError, "duration"):
+                provider.generate(str(project), str(Path(tmp) / "out.mp4"), duration=700)
 
     def test_generate_validates_then_exports_and_stages_output(self):
         provider = OpenBoneVideoProvider()
@@ -55,13 +57,15 @@ class OpenBoneVideoProviderTests(unittest.TestCase):
                 return type("Result", (), {"stdout": "rendered"})()
 
             with patch.object(provider, "_require_tools"), patch.object(provider, "_run", side_effect=fake_run) as run:
-                result = provider.generate(str(project), str(target), animation="talk", fps=24)
+                result = provider.generate(str(project), str(target), animation="talk", fps=24, duration=6)
             self.assertEqual(target.read_bytes(), b"local-mp4")
             self.assertEqual(result["provider"], "openbone_local")
             self.assertEqual(result["cost_class"], "local")
             self.assertFalse(result["paid_services"])
             self.assertEqual(run.call_args_list[0].args[0][0], "validate")
             self.assertEqual(run.call_args_list[1].args[0][:3], ["export", str(project.resolve()), "--format"])
+            self.assertIn("--duration", run.call_args_list[1].args[0])
+            self.assertIn("6.0", run.call_args_list[1].args[0])
 
     def test_failed_render_does_not_replace_existing_output(self):
         provider = OpenBoneVideoProvider()
