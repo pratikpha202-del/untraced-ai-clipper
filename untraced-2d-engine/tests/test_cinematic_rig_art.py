@@ -18,7 +18,7 @@ class CinematicRigArtworkTests(unittest.TestCase):
                 self.assertEqual({part['id'] for part in parts[-2:]}, {'eyes', 'mouth'})
                 self.assertEqual(set(parts[-1]['states']), {'closed', 'open'})
                 for part in parts:
-                    image = Image.open(Path(temp) / f"{part['id']}.png").convert("RGBA")
+                    image = Image.open(Path(temp) / Path(part["asset"]).name).convert("RGBA")
                     self.assertGreaterEqual(image.width, 3 * 20)
                     self.assertGreaterEqual(image.height, 3 * 20)
                     alpha = image.getchannel("A")
