@@ -19,7 +19,10 @@ import untraced_2d_engine.examples.build_demo as demo_art
 import untraced_2d_engine.examples.build_rig_demo as rig_art
 
 
-def build_sample(output_dir: str | Path) -> dict:
+def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
+    if not 1 <= int(fps) <= 60:
+        raise ValueError("fps must be between 1 and 60")
+    rate = int(fps)
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     assets = out / "assets"
@@ -72,7 +75,7 @@ def build_sample(output_dir: str | Path) -> dict:
 
     project = {
         "title": "UNTRACED Owned Animation — 6s Sample",
-        "fps": 12,
+        "fps": rate,
         "characters": characters,
         "scenes": [
             {
@@ -132,10 +135,12 @@ def build_sample(output_dir: str | Path) -> dict:
     project_path = out / "project.json"
     project_path.write_text(json.dumps(project, indent=2) + "\n", encoding="utf-8")
     frames_dir = out / "frames"
-    result = render_project(project_path, frames_dir, aspect="9:16", fps=12)
-    mp4 = encode_video(frames_dir, out / "untraced-owned-animation-sample.mp4", fps=12)
+    result = render_project(project_path, frames_dir, aspect="9:16", fps=rate)
+    mp4 = encode_video(frames_dir, out / "untraced-owned-animation-sample.mp4", fps=rate)
     return {"render": result, "video": mp4, "video_bytes": Path(mp4).stat().st_size}
 
 
 if __name__ == "__main__":
-    print(json.dumps(build_sample(sys.argv[1] if len(sys.argv) > 1 else "owned_sample_output"), indent=2))
+    output_dir = sys.argv[1] if len(sys.argv) > 1 else "owned_sample_output"
+    fps = int(sys.argv[2]) if len(sys.argv) > 2 else 30
+    print(json.dumps(build_sample(output_dir, fps=fps), indent=2))
