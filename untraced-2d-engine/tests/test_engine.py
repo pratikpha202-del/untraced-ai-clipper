@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from untraced_2d_engine.engine import EngineError, render_project
+from untraced_2d_engine.engine import EngineError, _motion, render_project
 
 
 class EngineTests(unittest.TestCase):
@@ -98,6 +98,30 @@ class EngineTests(unittest.TestCase):
             path.write_text(json.dumps(project), encoding="utf-8")
             with self.assertRaisesRegex(EngineError, "unknown character_id"):
                 render_project(path, root / "out", aspect="4:5", fps=1)
+
+
+    def test_crossfade_overlaps_adjacent_scenes_without_hard_cut(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (8, 8), (255, 0, 0, 255)).save(root / "red.png")
+            Image.new("RGBA", (8, 8), (0, 0, 255, 255)).save(root / "blue.png")
+            project = {"fps": 4, "transition": {"type": "crossfade", "duration": 0.5}, "scenes": [
+                {"duration": 1, "background": "red.png", "sprites": []},
+                {"duration": 1, "background": "blue.png", "sprites": []}
+            ]}
+            path = root / "project.json"
+            path.write_text(json.dumps(project), encoding="utf-8")
+            result = render_project(path, root / "out", aspect="4:5", fps=4)
+            self.assertEqual(result["frames"], 6)
+            blend = Image.open(root / "out" / "frame_000002.png").convert("RGBA")
+            red, green, blue, _ = blend.getpixel((540, 675))
+            self.assertGreater(red, 0)
+            self.assertGreater(blue, 0)
+            self.assertEqual(green, 0)
+
+    def test_motion_uses_smoothstep_easing_by_default(self):
+        state = _motion({"x": 0, "keyframes": [{"time": 0, "x": 0}, {"time": 1, "x": 10}]}, 0.25)
+        self.assertAlmostEqual(state["x"], 1.5625)
 
     def test_rejects_unknown_aspect(self):
         with tempfile.TemporaryDirectory() as temp:
