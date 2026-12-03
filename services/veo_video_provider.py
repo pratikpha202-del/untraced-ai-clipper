@@ -37,6 +37,7 @@ class VeoReferenceVideoProvider:
         monotonic: Callable[[], float] = time.monotonic,
         poll_interval: float = 15,
         timeout_seconds: float = 900,
+        allow_paid_generation: bool = False,
     ) -> None:
         self.project_id = (project_id or os.getenv("GOOGLE_CLOUD_PROJECT") or "").strip()
         self.output_uri = (output_uri or os.getenv("UNTRACED_VIDEO_OUTPUT_GCS_URI") or "").strip()
@@ -49,6 +50,8 @@ class VeoReferenceVideoProvider:
         self.monotonic = monotonic
         self.poll_interval = max(1.0, float(poll_interval))
         self.timeout_seconds = max(1.0, float(timeout_seconds))
+        # Paid cloud generation is blocked unless a caller explicitly opts in.
+        self.allow_paid_generation = bool(allow_paid_generation)
         if not self.project_id:
             raise VideoProviderError("Set GOOGLE_CLOUD_PROJECT for Vertex AI video generation.")
         if not self.output_uri.startswith("gs://"):
@@ -114,6 +117,11 @@ class VeoReferenceVideoProvider:
         negative_prompt: str | None = None,
     ) -> dict[str, str]:
         """Submit one 8-second shot; reference images must show one subject."""
+        if not self.allow_paid_generation:
+            raise VideoProviderError(
+                "Paid video generation is disabled by UNTRACED's zero-paid policy. "
+                "Use the free/local provider router instead."
+            )
         prompt = str(prompt or "").strip()
         if not prompt:
             raise VideoProviderError("A non-empty scene prompt is required.")
