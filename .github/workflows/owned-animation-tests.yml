@@ -52,7 +52,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
       - name: Build six-second articulated sample (no hosted generation)
-        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-sample
+        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-sample 30
       - name: Upload rendered MP4 and frame preview
         uses: actions/upload-artifact@v4
         with:
