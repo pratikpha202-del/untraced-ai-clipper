@@ -1,0 +1,40 @@
+name: UNTRACED Arya Shanaya College Anime Render
+
+on:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/examples/build_arya_shanaya_college.py"
+      - ".github/workflows/arya-shanaya-college-render.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-college-anime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer dependencies
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Render Arya and Shanaya animated college sequence
+        run: python untraced_2d_engine/examples/build_arya_shanaya_college.py /tmp/arya-shanaya-college
+      - name: Verify MP4 stream
+        run: |
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json /tmp/arya-shanaya-college/arya-shanaya-college.mp4
+          test -s /tmp/arya-shanaya-college/arya-shanaya-college.mp4
+      - name: Upload animated MP4 and preview frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: arya-shanaya-college-anime
+          path: |
+            /tmp/arya-shanaya-college/arya-shanaya-college.mp4
+            /tmp/arya-shanaya-college/frames/*.png
+          if-no-files-found: error
