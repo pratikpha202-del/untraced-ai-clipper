@@ -134,6 +134,7 @@ jobs:
               animation="attack",
               fps=24,
               scale=0.5,
+              duration=6,
           )
           print("Adapter result:", result)
           video = Path(result["video_path"])
