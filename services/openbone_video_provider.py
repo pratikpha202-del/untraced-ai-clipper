@@ -71,6 +71,7 @@ class OpenBoneVideoProvider:
         animation: str | None = None,
         fps: int | None = None,
         scale: float | None = None,
+        duration: float | None = None,
     ) -> dict[str, Any]:
         source = Path(project_file).expanduser().resolve()
         target = Path(output_file).expanduser().resolve()
@@ -82,6 +83,8 @@ class OpenBoneVideoProvider:
             raise ValueError("fps must be between 1 and 60")
         if scale is not None and not 0.05 <= float(scale) <= 4:
             raise ValueError("scale must be between 0.05 and 4")
+        if duration is not None and not 0.1 <= float(duration) <= 600:
+            raise ValueError("duration must be between 0.1 and 600 seconds")
         self._require_tools()
         validation = self._run(["validate", str(source)])
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -96,6 +99,8 @@ class OpenBoneVideoProvider:
                 args.extend(["--fps", str(int(fps))])
             if scale is not None:
                 args.extend(["--scale", str(float(scale))])
+            if duration is not None:
+                args.extend(["--duration", str(float(duration))])
             args.extend(["--out", tmp])
             rendered = self._run(args)
             candidates = list(Path(tmp).glob("*.mp4"))
@@ -117,6 +122,7 @@ class OpenBoneVideoProvider:
             "project_file": str(source),
             "animation": animation,
             "fps": fps,
+            "duration": duration,
             "validation": validation.stdout.strip(),
             "render_log": rendered.stdout.strip(),
             "paid_services": False,
