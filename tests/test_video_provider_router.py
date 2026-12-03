@@ -26,6 +26,13 @@ class VideoProviderRouterTests(unittest.TestCase):
         self.assertEqual(selected.name, "untraced_local")
         self.assertIsInstance(selected.provider, Local2DVideoProvider)
 
+
+    def test_local_provider_leaves_project_aspect_and_fps_as_defaults(self):
+        import inspect
+        signature = inspect.signature(Local2DVideoProvider.generate)
+        self.assertIsNone(signature.parameters["aspect"].default)
+        self.assertIsNone(signature.parameters["fps"].default)
+
     def test_local_provider_is_preferred_over_free_remote(self):
         local = FakeProvider("local")
         remote = FakeProvider("free")
