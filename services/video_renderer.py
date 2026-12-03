@@ -7,6 +7,21 @@ from pathlib import Path
 import math
 
 
+def build_video_filter(width: int, height: int) -> str:
+    """Fill the canvas with a blurred scene background and preserve the full image in front."""
+    if width <= 0 or height <= 0:
+        raise ValueError("Video canvas dimensions must be positive.")
+    return (
+        f"[0:v]split=2[background][foreground];"
+        f"[background]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},boxblur=24:12,setsar=1[blurred];"
+        f"[foreground]scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"setsar=1[clear];"
+        f"[blurred][clear]overlay=(W-w)/2:(H-h)/2,"
+        "fps=30,format=yuv420p"
+    )
+
+
 def aspect_dimensions(aspect: str) -> tuple[int, int]:
     """Return the full-resolution canvas for a supported social video format."""
     dimensions = {
@@ -99,11 +114,9 @@ def render_slideshow(
             command.extend(["-i", str(subtitles)])
 
         command.extend([
-            "-vf",
-            f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,"
-            "fps=30,format=yuv420p",
-            "-map", "0:v:0",
+            "-filter_complex",
+            build_video_filter(width, height) + "[outv]",
+            "-map", "[outv]",
         ])
         if music:
             command.extend([
