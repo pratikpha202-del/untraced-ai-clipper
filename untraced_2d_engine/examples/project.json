@@ -6,19 +6,128 @@
       "id": "scene_001_neutral",
       "duration": 1.7,
       "background": "assets/rainy_city_night.png",
-      "sprites": [{"id":"hero","asset":"assets/character_neutral.png","states":[{"time":0,"asset":"assets/character_neutral.png"},{"time":0.72,"asset":"assets/character_blink.png"},{"time":0.84,"asset":"assets/character_neutral.png"},{"time":1.48,"asset":"assets/character_blink.png"},{"time":1.60,"asset":"assets/character_neutral.png"}],"x":540,"y":1180,"scale":1.45,"rotation":0,"keyframes":[{"time":0,"x":540,"y":1190,"rotation":-1},{"time":1.7,"x":540,"y":1170,"rotation":1}]}]
+      "sprites": [
+        {
+          "id": "hero",
+          "asset": "assets/character_neutral.png",
+          "states": [
+            {
+              "time": 0,
+              "asset": "assets/character_neutral.png"
+            },
+            {
+              "time": 0.72,
+              "asset": "assets/character_blink.png"
+            },
+            {
+              "time": 0.84,
+              "asset": "assets/character_neutral.png"
+            },
+            {
+              "time": 1.48,
+              "asset": "assets/character_blink.png"
+            },
+            {
+              "time": 1.6,
+              "asset": "assets/character_neutral.png"
+            }
+          ],
+          "x": 540,
+          "y": 1180,
+          "scale": 1.45,
+          "rotation": 0,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1190,
+              "rotation": -1
+            },
+            {
+              "time": 1.7,
+              "x": 540,
+              "y": 1170,
+              "rotation": 1
+            }
+          ],
+          "character_id": "hero_v1",
+          "expression": "neutral"
+        }
+      ]
     },
     {
       "id": "scene_002_sad",
       "duration": 1.7,
       "background": "assets/rainy_city_night.png",
-      "sprites": [{"id":"hero","asset":"assets/character_sad.png","x":540,"y":1170,"scale":1.45,"rotation":0,"keyframes":[{"time":0,"x":540,"y":1170,"rotation":1},{"time":1.7,"x":530,"y":1180,"rotation":-2}]}]
+      "sprites": [
+        {
+          "id": "hero",
+          "asset": "assets/character_sad.png",
+          "x": 540,
+          "y": 1170,
+          "scale": 1.45,
+          "rotation": 0,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1170,
+              "rotation": 1
+            },
+            {
+              "time": 1.7,
+              "x": 530,
+              "y": 1180,
+              "rotation": -2
+            }
+          ],
+          "character_id": "hero_v1",
+          "expression": "sad"
+        }
+      ]
     },
     {
       "id": "scene_003_surprised",
       "duration": 1.6,
       "background": "assets/rainy_city_night.png",
-      "sprites": [{"id":"hero","asset":"assets/character_surprised.png","x":530,"y":1170,"scale":1.45,"rotation":0,"keyframes":[{"time":0,"x":530,"y":1170,"rotation":-2},{"time":1.6,"x":540,"y":1150,"rotation":1}]}]
+      "sprites": [
+        {
+          "id": "hero",
+          "asset": "assets/character_surprised.png",
+          "x": 530,
+          "y": 1170,
+          "scale": 1.45,
+          "rotation": 0,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 530,
+              "y": 1170,
+              "rotation": -2
+            },
+            {
+              "time": 1.6,
+              "x": 540,
+              "y": 1150,
+              "rotation": 1
+            }
+          ],
+          "character_id": "hero_v1",
+          "expression": "surprised"
+        }
+      ]
     }
-  ]
+  ],
+  "characters": {
+    "hero_v1": {
+      "display_name": "Hero",
+      "identity_lock": true,
+      "expressions": {
+        "neutral": "assets/character_neutral.png",
+        "sad": "assets/character_sad.png",
+        "surprised": "assets/character_surprised.png",
+        "blink": "assets/character_blink.png"
+      }
+    }
+  }
 }
