@@ -75,6 +75,12 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertEqual(camera["keyframes"][-1]["scale"], 1.08)
         self.assertEqual(camera["keyframes"][-1]["time"], 8)
 
+
+    def test_camera_description_compiles_zoom_out(self):
+        camera = _camera_motion("slow zoom out", 6)
+        self.assertEqual(camera["keyframes"][0]["scale"], 1.08)
+        self.assertEqual(camera["keyframes"][-1]["scale"], 1.0)
+
     def test_camera_description_compiles_pan_direction(self):
         camera = _camera_motion("pan right and tilt up", 6)
         self.assertEqual(camera["keyframes"][-1]["x"], 36.0)
