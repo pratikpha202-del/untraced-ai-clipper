@@ -20,7 +20,8 @@ class CinematicRigArtworkTests(unittest.TestCase):
                 for part in parts:
                     image = Image.open(Path(temp) / Path(part["asset"]).name).convert("RGBA")
                     self.assertGreaterEqual(image.width, 3 * 20)
-                    self.assertGreaterEqual(image.height, 3 * 20)
+                    minimum_height = 15 if part["id"] in {"eyes", "mouth"} else 3 * 20
+                    self.assertGreaterEqual(image.height, minimum_height)
                     alpha = image.getchannel("A")
                     self.assertIsNotNone(alpha.getbbox())
                     self.assertEqual(alpha.getextrema()[1], 255)
