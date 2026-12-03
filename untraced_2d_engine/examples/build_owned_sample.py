@@ -44,7 +44,6 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
         "right_arm": [75, 15],
         "left_leg": [123, 12],
         "right_leg": [81, 12],
-        "head": [222, 789],
     }
     for part in rig:
         if part["id"] in pivots:
