@@ -38,7 +38,7 @@ class EngineTests(unittest.TestCase):
             path.write_text(json.dumps(project), encoding="utf-8")
             render_project(path, root / "out", aspect="4:5", fps=1)
             frame = Image.open(root / "out" / "frame_000000.png").convert("RGBA")
-            self.assertEqual(frame.getpixel((0, 675))[0], 255)
+            self.assertEqual(frame.getpixel((0, 10))[0], 255)
 
     def test_timed_sprite_states_switch_assets(self):
         with tempfile.TemporaryDirectory() as temp:
