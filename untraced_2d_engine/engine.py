@@ -50,8 +50,27 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
             return result
     return {**base, **values(ordered[-1])}
 
-def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float) -> None:
-    asset_name = str(sprite.get("asset", ""))
+def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
+    """Resolve a project-locked character expression to its registered local asset."""
+    character_id = sprite.get("character_id")
+    if character_id is None:
+        return str(sprite.get("asset", ""))
+    if not isinstance(character_id, str) or character_id not in characters:
+        raise EngineError(f"unknown character_id: {character_id}")
+    definition = characters[character_id]
+    if not isinstance(definition, dict):
+        raise EngineError(f"character {character_id} definition must be an object")
+    assets = definition.get("expressions")
+    if not isinstance(assets, dict) or not assets:
+        raise EngineError(f"character {character_id} must define expression assets")
+    expression = str(sprite.get("expression", "neutral"))
+    if expression not in assets:
+        raise EngineError(f"character {character_id} has no expression: {expression}")
+    return str(assets[expression])
+
+
+def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float, characters: dict[str, Any] | None = None) -> None:
+    asset_name = _character_asset(sprite, characters or {})
     states = sprite.get("states") or []
     if not isinstance(states, list): raise EngineError("sprite states must be a list")
     if states:
@@ -60,7 +79,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         for candidate in ordered:
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
-        asset_name = str(active.get("asset", asset_name))
+        asset_name = str(active.get("asset", assets.get(str(active.get("expression")), asset_name) if sprite.get("character_id") else asset_name))
     asset = _inside(root, asset_name, "sprite asset")
     state = _motion(sprite, seconds); layer = Image.open(asset).convert("RGBA")
     size = (max(1, round(layer.width * state["scale"])), max(1, round(layer.height * state["scale"])))
@@ -87,6 +106,8 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     if aspect not in ASPECTS: raise EngineError("aspect must be 9:16, 16:9 or 4:5")
     width, height = ASPECTS[aspect]; rate = int(fps or project.get("fps", 24))
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
+    characters = project.get("characters") or {}
+    if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
@@ -99,7 +120,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
         for local_frame in range(max(1, round(duration * rate))):
             frame = background.copy(); timestamp = local_frame / rate
-            for sprite in sprites: _draw(frame, root, sprite, timestamp)
+            for sprite in sprites: _draw(frame, root, sprite, timestamp, characters)
             frame.save(output / f"frame_{index:06d}.png", optimize=True); index += 1
         duration_total += duration
     return {"frames": index, "fps": rate, "duration": round(duration_total, 3), "width": width,
