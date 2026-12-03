@@ -298,6 +298,34 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
         raise EngineError(f"rig part {part_id} has no state: {state_name}")
     return str(states[state_name])
 
+def _resolve_aspect(project: dict[str, Any], requested: str | None) -> str:
+    """Use an explicit render override, otherwise honor the aspect authored in the project."""
+    aspect = requested if requested is not None else project.get("aspect_ratio", "9:16")
+    if aspect not in ASPECTS:
+        raise EngineError("aspect must be 9:16, 16:9 or 4:5")
+    return str(aspect)
+
+
+def _apply_lipsync_to_scenes(
+    scenes: list[dict[str, Any]],
+    mouth_timeline: list[dict[str, Any]],
+    part_id: str,
+    scene_offsets: list[float],
+    character_id: str | None = None,
+) -> None:
+    """Attach a narration timeline only to the requested character, or all legacy targets."""
+    if len(scenes) != len(scene_offsets):
+        raise EngineError("one lip-sync offset is required for each scene")
+    if character_id is not None and (not isinstance(character_id, str) or not character_id.strip()):
+        raise EngineError("audio_lipsync character_id must be a non-empty string")
+    for scene, scene_offset in zip(scenes, scene_offsets):
+        for sprite in scene.get("sprites") or []:
+            if character_id is not None and sprite.get("character_id") != character_id:
+                continue
+            part_states = sprite.setdefault("part_states", {})
+            part_states[part_id] = _timeline_from_offset(mouth_timeline, scene_offset)
+
+
 def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
     """Apply authored pan/zoom to the complete composited frame, not just the background."""
     if not camera:
@@ -333,12 +361,12 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
     return output
 
 
-def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
+def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
     if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
     try: project = json.loads(source.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc: raise EngineError(f"invalid project JSON: {exc}") from exc
-    if aspect not in ASPECTS: raise EngineError("aspect must be 9:16, 16:9 or 4:5")
+    aspect = _resolve_aspect(project, aspect)
     width, height = ASPECTS[aspect]; rate = int(fps or project.get("fps", 24))
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
     characters = project.get("characters") or {}
@@ -348,6 +376,11 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     if audio_lipsync:
         if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
             raise EngineError("audio_lipsync requires local asset and part_id")
+        target_character_id = audio_lipsync.get("character_id")
+        if target_character_id is not None and (
+            not isinstance(target_character_id, str) or not target_character_id.strip()
+        ):
+            raise EngineError("audio_lipsync character_id must be a non-empty string")
         audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
         mouth_timeline = audio_file_to_mouth_timeline(
             audio_path, fps=rate,
@@ -411,11 +444,10 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             scene_offsets = _scene_timeline_offsets(
                 [len(paths) for paths in scene_frames], overlaps, rate,
             )
-            part_id = str(audio_lipsync["part_id"])
-            for scene, scene_offset in zip(scenes, scene_offsets):
-                for sprite in scene.get("sprites") or []:
-                    part_states = sprite.setdefault("part_states", {})
-                    part_states[part_id] = _timeline_from_offset(mouth_timeline, scene_offset)
+            _apply_lipsync_to_scenes(
+                scenes, mouth_timeline, str(audio_lipsync["part_id"]), scene_offsets,
+                character_id=audio_lipsync.get("character_id"),
+            )
 
         output_index = 0
         for scene_index, paths in enumerate(scene_frames):
