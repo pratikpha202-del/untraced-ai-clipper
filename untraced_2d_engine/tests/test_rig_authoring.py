@@ -30,6 +30,17 @@ class RigAuthoringTests(unittest.TestCase):
             self.assertTrue((root/"out"/"eyes_closed.png").is_file())
             self.assertEqual(json.loads((root/"out"/"character.json").read_text())["character_id"],"hero_v1")
 
+    def test_rejects_flattened_opaque_character_image(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGB", (40, 40), (240, 240, 240)).save(root / "flat.png")
+            (root / "spec.json").write_text(json.dumps({
+                "character_id": "hero",
+                "parts": [{"id": "head", "rect": [5, 5, 20, 20]}],
+            }))
+            with self.assertRaisesRegex(RigAuthoringError, "no transparent pixels"):
+                build_character_rig(root / "flat.png", root / "spec.json", root / "out")
+
     def test_rejects_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as temp:
             root=Path(temp); Image.new("RGBA",(20,20)).save(root/"a.png")
