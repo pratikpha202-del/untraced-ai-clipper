@@ -1,0 +1,236 @@
+{
+  "title": "UNTRACED — Articulated Hero Rig Demo",
+  "fps": 24,
+  "characters": {
+    "hero_rig_v1": {
+      "display_name": "Hero Rig V1",
+      "identity_lock": true,
+      "rig": [
+        {
+          "id": "left_leg",
+          "asset": "assets/hero_rig/left_leg.png",
+          "x": -54,
+          "y": 250
+        },
+        {
+          "id": "right_leg",
+          "asset": "assets/hero_rig/right_leg.png",
+          "x": 34,
+          "y": 243
+        },
+        {
+          "id": "torso",
+          "asset": "assets/hero_rig/torso.png",
+          "x": 0,
+          "y": 30
+        },
+        {
+          "id": "left_arm",
+          "asset": "assets/hero_rig/left_arm.png",
+          "x": -117,
+          "y": 62
+        },
+        {
+          "id": "right_arm",
+          "asset": "assets/hero_rig/right_arm.png",
+          "x": 113,
+          "y": 63
+        },
+        {
+          "id": "head",
+          "asset": "assets/hero_rig/head.png",
+          "x": 0,
+          "y": -210
+        }
+      ]
+    }
+  },
+  "scenes": [
+    {
+      "id": "intro_pose",
+      "duration": 1.6,
+      "background": "assets/rainy_city_night.png",
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1120,
+          "scale": 1.25,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1135,
+              "rotation": -1
+            },
+            {
+              "time": 1.6,
+              "x": 540,
+              "y": 1110,
+              "rotation": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wave",
+      "duration": 1.8,
+      "background": "assets/rainy_city_night.png",
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1110,
+          "scale": 1.25,
+          "part_motion": {
+            "right_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                },
+                {
+                  "time": 0.45,
+                  "rotation": -38,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 0.9,
+                  "rotation": -12,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.35,
+                  "rotation": -38,
+                  "x": 121,
+                  "y": 35
+                },
+                {
+                  "time": 1.8,
+                  "rotation": 0,
+                  "x": 113,
+                  "y": 63
+                }
+              ]
+            },
+            "head": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.8,
+                  "rotation": 7
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "step_forward",
+      "duration": 1.6,
+      "background": "assets/rainy_city_night.png",
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1110,
+          "scale": 1.25,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1110
+            },
+            {
+              "time": 1.6,
+              "x": 540,
+              "y": 1060
+            }
+          ],
+          "part_motion": {
+            "left_leg": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 0.8,
+                  "rotation": -12
+                },
+                {
+                  "time": 1.6,
+                  "rotation": 0
+                }
+              ]
+            },
+            "right_leg": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 0.8,
+                  "rotation": 12
+                },
+                {
+                  "time": 1.6,
+                  "rotation": 0
+                }
+              ]
+            },
+            "left_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 0.8,
+                  "rotation": 10
+                },
+                {
+                  "time": 1.6,
+                  "rotation": 0
+                }
+              ]
+            },
+            "right_arm": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 0.8,
+                  "rotation": -10
+                },
+                {
+                  "time": 1.6,
+                  "rotation": 0
+                }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "transition": {
+    "type": "crossfade",
+    "duration": 0.25
+  }
+}
