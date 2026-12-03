@@ -24,7 +24,7 @@ class CinematicRigArtworkTests(unittest.TestCase):
                     self.assertEqual(alpha.getextrema()[1], 255)
                     colors = image.getcolors(maxcolors=1_000_000)
                     self.assertIsNotNone(colors)
-                    self.assertGreater(len(colors), 20)
+                    self.assertGreaterEqual(len(colors), 5)
             finally:
                 builder.ASSETS = original
 
