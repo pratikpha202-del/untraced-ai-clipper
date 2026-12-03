@@ -2,6 +2,11 @@ name: UNTRACED 2D Demo Render
 
 on:
   workflow_dispatch:
+    inputs:
+      chat_id:
+        description: 'Telegram chat ID for direct demo delivery (set by /demo)'
+        required: false
+        type: string
   pull_request:
     paths:
       - "untraced_2d_engine/**"
@@ -51,3 +56,16 @@ jobs:
           path: untraced-living-image-scene-9x16.mp4
           if-no-files-found: error
           retention-days: 7
+      - name: Send demo MP4 directly to Telegram
+        if: ${{ inputs.chat_id != '' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          test -n "$TELEGRAM_BOT_TOKEN"
+          test -n "$TELEGRAM_CHAT_ID"
+          curl --fail-with-body --silent --show-error \
+            -F "chat_id=$TELEGRAM_CHAT_ID" \
+            -F "caption=UNTRACED 2D Engine Demo — offline render, 9:16 MP4" \
+            -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
