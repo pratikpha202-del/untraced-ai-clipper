@@ -75,7 +75,7 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
                 {"time": duration, "y": 0.0},
             ]}
         elif _has(role, "arm", "hand"):
-            if phone and _has(role, "right", "phone", "hand"):
+            if phone and ("right" in role or "phone" in role or role == "hand"):
                 angle = -9.0 if reach else -3.0
                 part_motion[pid] = {"keyframes": [
                     {"time": 0.0, "rotation": 0.0},
