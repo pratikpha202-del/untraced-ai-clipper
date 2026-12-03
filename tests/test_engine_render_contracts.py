@@ -4,6 +4,8 @@ from untraced_2d_engine.engine import (
     EngineError,
     _apply_lipsync_to_scenes,
     _resolve_aspect,
+    _resolve_rig_transforms,
+    _scene_transition_overlaps,
 )
 
 
@@ -42,6 +44,50 @@ class EngineRenderContractTests(unittest.TestCase):
         _apply_lipsync_to_scenes(scenes, timeline, "mouth", [0.0])
         self.assertEqual(scenes[0]["sprites"][0]["part_states"]["mouth"], timeline)
         self.assertEqual(scenes[0]["sprites"][1]["part_states"]["mouth"], timeline)
+
+
+    def test_parent_child_rig_transforms_inherit_rotation_and_scale(self):
+        rig = [
+            {"id": "torso", "asset": "torso.png", "x": 10, "y": 0},
+            {"id": "head", "asset": "head.png", "parent": "torso", "x": 5, "y": 0},
+        ]
+        root = {"x": 100, "y": 100, "scale": 2, "rotation": 90, "opacity": 1}
+        result = _resolve_rig_transforms(rig, {}, 0, root)
+        self.assertAlmostEqual(result["torso"]["x"], 100)
+        self.assertAlmostEqual(result["torso"]["y"], 120)
+        self.assertAlmostEqual(result["head"]["x"], 100)
+        self.assertAlmostEqual(result["head"]["y"], 130)
+        self.assertEqual(result["head"]["scale"], 2)
+        self.assertEqual(result["head"]["rotation"], 90)
+
+    def test_parent_child_rig_rejects_missing_parent(self):
+        rig = [{"id": "head", "asset": "head.png", "parent": "missing"}]
+        root = {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}
+        with self.assertRaisesRegex(EngineError, "unknown parent"):
+            _resolve_rig_transforms(rig, {}, 0, root)
+
+    def test_parent_child_rig_rejects_cycles(self):
+        rig = [
+            {"id": "head", "asset": "head.png", "parent": "body"},
+            {"id": "body", "asset": "body.png", "parent": "head"},
+        ]
+        root = {"x": 0, "y": 0, "scale": 1, "rotation": 0, "opacity": 1}
+        with self.assertRaisesRegex(EngineError, "parent cycle"):
+            _resolve_rig_transforms(rig, {}, 0, root)
+
+    def test_scene_transitions_honor_each_incoming_scene(self):
+        scenes = [
+            {"id": "one"},
+            {"id": "two", "transition_in": "cut"},
+            {"id": "three", "transition_in": {"type": "crossfade", "duration": 0.25}},
+        ]
+        frames = [[None] * 10, [None] * 10, [None] * 10]
+        self.assertEqual(_scene_transition_overlaps(scenes, frames, "crossfade", 0.18, 24), [0, 6])
+
+    def test_match_action_transition_uses_global_crossfade_fallback(self):
+        scenes = [{"id": "one"}, {"id": "two", "transition_in": "match_action"}]
+        frames = [[None] * 10, [None] * 10]
+        self.assertEqual(_scene_transition_overlaps(scenes, frames, "crossfade", 0.18, 24), [4])
 
     def test_lipsync_requires_one_offset_per_scene(self):
         with self.assertRaisesRegex(EngineError, "one lip-sync offset"):
