@@ -14,7 +14,9 @@ class CinematicRigArtworkTests(unittest.TestCase):
             builder.ASSETS = Path(temp)
             try:
                 parts = builder.main()
-                self.assertEqual(len(parts), 6)
+                self.assertEqual(len(parts), 8)
+                self.assertEqual({part['id'] for part in parts[-2:]}, {'eyes', 'mouth'})
+                self.assertEqual(set(parts[-1]['states']), {'closed', 'open'})
                 for part in parts:
                     image = Image.open(Path(temp) / f"{part['id']}.png").convert("RGBA")
                     self.assertGreaterEqual(image.width, 3 * 20)
