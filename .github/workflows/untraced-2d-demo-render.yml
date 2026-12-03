@@ -35,7 +35,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: |
           chat_id="$INPUT_CHAT_ID"
-          if [ -z "$chat_id" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+          if [ -z "$chat_id" ] && { [ "$GITHUB_EVENT_NAME" = "schedule" ] || [ "$GITHUB_EVENT_NAME" = "push" ]; }; then
             test -n "$TELEGRAM_BOT_TOKEN"
             result="$(curl --fail-with-body --silent --show-error \
               -H "Authorization: Bearer $TELEGRAM_BOT_TOKEN" \
