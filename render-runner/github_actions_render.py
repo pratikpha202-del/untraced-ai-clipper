@@ -87,19 +87,25 @@ def main() -> dict:
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
             drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
-            result = _send_video(token, chat_id, final, project, callback_ref, aspect)
-            video = result.get("video") or {}
-            file_id = str(video.get("file_id") or "")
-            if not file_id:
-                raise RuntimeError(f"Telegram did not return a video file ID for {aspect}.")
-            variants.append({
+            variant = {
                 "aspect": aspect,
-                "telegram_video_file_id": file_id,
-                "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
-                "telegram_message_id": result.get("message_id"),
                 "size_mb": round(size_mb, 2),
                 "drive_file_id": drive_asset["drive_file_id"],
-            })
+            }
+            # Only the vertical Reel preview is sent to Telegram. Long-form and
+            # alternate-ratio assets stay private in Drive for the approved package.
+            if aspect == "9:16":
+                result = _send_video(token, chat_id, final, project, callback_ref, aspect)
+                video = result.get("video") or {}
+                file_id = str(video.get("file_id") or "")
+                if not file_id:
+                    raise RuntimeError("Telegram did not return a Reel preview video file ID.")
+                variant.update({
+                    "telegram_video_file_id": file_id,
+                    "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
+                    "telegram_message_id": result.get("message_id"),
+                })
+            variants.append(variant)
         delivery = {
             "telegram_video_file_id": variants[0]["telegram_video_file_id"],
             "telegram_videos": variants,

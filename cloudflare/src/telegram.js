@@ -1083,37 +1083,41 @@ async function handleCallback(env, callback) {
   if (action === "variant_approve" || action === "variant_reject") {
     const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
     if (!aspect) { await answerCallback(env, callbackId, "Unknown video format."); return; }
+    if (aspect !== "9:16") {
+      await answerCallback(env, callbackId, "Only the 9:16 Reel preview is sent for approval. Other formats stay private in Drive.");
+      return;
+    }
     if (project.status !== "awaiting_video_approval") {
-      await answerCallback(env, callbackId, "These previews are no longer awaiting review.");
+      await answerCallback(env, callbackId, "This Reel preview is no longer awaiting review.");
       return;
     }
     project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
-    const current = project.render.variants[aspect] || {};
+    const current = project.render.variants["9:16"] || {};
     if (current.status === "approved" || current.status === "rejected") {
-      await answerCallback(env, callbackId, aspect + " was already reviewed.");
+      await answerCallback(env, callbackId, "The Reel preview was already reviewed.");
       return;
     }
     if (action === "variant_approve") {
-      project.render.variants[aspect] = { ...current, status: "approved", approved_at: new Date().toISOString(), telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
-      const allApproved = ["9:16", "16:9", "4:5"].every((key) => project.render.variants[key]?.status === "approved");
-      if (allApproved) {
-        project.status = "video_approved";
-        project.render.status = "approved";
-        project.render.approved_at = new Date().toISOString();
+      const approvedAt = new Date().toISOString();
+      project.render.variants["9:16"] = { ...current, status: "approved", approved_at: approvedAt, telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
+      for (const key of ["16:9", "4:5"]) {
+        const variant = project.render.variants[key] || {};
+        project.render.variants[key] = { ...variant, status: "approved_with_reel_preview", approval_source: "9:16_reel_preview", approved_at: approvedAt };
       }
+      project.status = "video_approved";
+      project.render.status = "approved";
+      project.render.approval_scope = "entire_package";
+      project.render.approved_at = approvedAt;
       await saveProject(env, project);
-      await answerCallback(env, callbackId, aspect + " preview approved.");
-      await sendText(env, chatId, allApproved
-        ? "All three video formats approved. Generating platform-specific metadata now."
-        : aspect + " approved. Please review the remaining format previews.");
-      if (allApproved) await startPublishingMetadataReview(env, chatId, project);
+      await answerCallback(env, callbackId, "Reel preview approved. Entire package approved.");
+      await sendText(env, chatId, "✅ Reel preview approved. The entire package is approved: YouTube Shorts + Long, Instagram Reels, Facebook Reels + Long. Other formats remain private in Drive; no extra previews or metadata approvals are needed.");
     } else {
-      project.render.variants[aspect] = { ...current, status: "rejected", rejected_at: new Date().toISOString() };
+      project.render.variants["9:16"] = { ...current, status: "rejected", rejected_at: new Date().toISOString() };
       project.status = "video_rejected";
       project.render.status = "needs_revision";
       await saveProject(env, project);
-      await answerCallback(env, callbackId, aspect + " preview rejected.");
-      await sendText(env, chatId, aspect + " preview rejected. This render is paused; re-render controls are not connected yet.");
+      await answerCallback(env, callbackId, "Reel preview rejected. Nothing will be published.");
+      await sendText(env, chatId, "❌ Reel preview rejected. The entire package is paused and nothing will be published.");
     }
     return;
   }
