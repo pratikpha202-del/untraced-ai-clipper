@@ -32,6 +32,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     skin = (*palette["skin"], 255)
     skin_shadow = (*palette["skin_shadow"], 255)
     hair = (*palette["hair"], 255)
+    hair_shadow = tuple(round(channel * 0.62) for channel in palette["hair"])
     folder = Path("image_less") / ("rig_" + hashlib.sha256((character_id + emotion).encode()).hexdigest()[:10])
     out = root / folder
 
@@ -39,35 +40,99 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         _save_part(out / f"{name}.png", size, fn)
         return (folder / f"{name}.png").as_posix()
 
+    # Tapered torso silhouette with shoulder, waist and garment construction.
     torso = asset("torso", (190, 270), lambda d: (
-        d.rounded_rectangle((12, 5, 178, 260), radius=42, fill=coat),
-        d.polygon([(72, 12), (95, 65), (118, 12), (109, 190), (82, 190)], fill=coat_trim),
-        d.line((95, 65, 95, 250), fill=(*palette["outfit_shadow"], 255), width=5)))
+        d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
+                   (184, 55), (166, 128), (151, 258), (39, 258),
+                   (24, 128), (6, 55)], fill=coat),
+        d.polygon([(68, 5), (95, 35), (122, 5), (111, 72), (95, 88),
+                   (79, 72)], fill=coat_trim),
+        d.line((95, 88, 95, 250), fill=(*palette["outfit_shadow"], 210), width=4),
+        d.line((34, 132, 54, 250), fill=(*palette["outfit_shadow"], 150), width=3),
+        d.line((156, 132, 136, 250), fill=(*palette["outfit_shadow"], 150), width=3)))
+    neck = asset("neck", (76, 76), lambda d: (
+        d.rounded_rectangle((19, 2, 57, 73), radius=15, fill=skin),
+        d.polygon([(19, 42), (57, 42), (63, 70), (13, 70)], fill=skin_shadow)))
+    # A jaw-led face silhouette, rather than a featureless oval.
     head = asset("head", (160, 190), lambda d: (
-        d.ellipse((15, 8, 145, 175), fill=skin),
-        d.pieslice((9, -5, 151, 125), 180, 360, fill=hair),
-        d.polygon([(18, 70), (20, 24), (60, 0), (95, 18), (130, 0), (153, 56), (140, 98), (112, 65), (88, 90), (62, 61), (39, 94)], fill=hair)))
-    upper_arm = lambda color: lambda d: d.rounded_rectangle((18, 8, 62, 128), radius=21, fill=color)
-    forearm = lambda d: (d.rounded_rectangle((20, 5, 58, 112), radius=18, fill=skin), d.line((24, 18, 24, 96), fill=skin_shadow, width=3))
-    thigh = lambda color: lambda d: d.rounded_rectangle((8, 8, 62, 168), radius=23, fill=color)
-    shin = lambda color: lambda d: d.rounded_rectangle((12, 5, 58, 150), radius=19, fill=color)
-    foot = lambda d: d.rounded_rectangle((5, 8, 92, 42), radius=16, fill=(218, 225, 230, 255))
+        d.ellipse((12, 12, 148, 166), fill=skin),
+        d.polygon([(17, 85), (28, 142), (53, 174), (80, 185),
+                   (107, 174), (132, 142), (143, 85), (132, 52),
+                   (108, 28), (80, 20), (52, 28), (28, 52)], fill=skin),
+        d.ellipse((17, 83, 37, 119), fill=skin),
+        d.ellipse((123, 83, 143, 119), fill=skin),
+        d.arc((24, 40, 136, 176), 18, 162, fill=(*skin_shadow[:3], 100), width=2)))
+    hair_layer = asset("hair", (160, 120), lambda d: (
+        d.pieslice((7, -8, 153, 132), 180, 360, fill=hair),
+        d.polygon([(12, 76), (15, 28), (43, 4), (72, 12), (92, 0),
+                   (126, 8), (151, 48), (145, 91), (128, 113),
+                   (119, 68), (101, 87), (82, 56), (66, 88),
+                   (48, 62), (32, 100), (20, 91)], fill=hair),
+        d.line((38, 20, 54, 57, 67, 72), fill=(*hair_shadow, 180), width=3)))
+    upper_arm = lambda color: lambda d: (
+        d.polygon([(24, 4), (54, 4), (67, 28), (58, 104),
+                   (49, 137), (26, 130), (13, 99), (13, 32)], fill=color),
+        d.ellipse((18, 0, 62, 34), fill=color))
+    forearm = lambda d: (
+        d.polygon([(22, 4), (56, 4), (62, 28), (53, 105),
+                   (43, 119), (26, 114), (16, 92), (17, 28)], fill=skin),
+        d.line((24, 28, 22, 82), fill=skin_shadow, width=3))
+    thigh = lambda color: lambda d: (
+        d.polygon([(13, 5), (58, 5), (68, 32), (58, 145),
+                   (48, 174), (22, 174), (12, 143), (4, 32)], fill=color),
+        d.ellipse((10, 0, 62, 42), fill=color))
+    shin = lambda color: lambda d: (
+        d.polygon([(17, 4), (53, 4), (61, 32), (53, 132),
+                   (45, 153), (25, 153), (16, 132), (9, 32)], fill=color))
+    foot = lambda d: (
+        d.rounded_rectangle((5, 13, 92, 44), radius=15, fill=(218, 225, 230, 255)),
+        d.ellipse((8, 8, 38, 45), fill=(218, 225, 230, 255)))
     eye = asset("eyes_open", (110, 42), lambda d: (
-        d.ellipse((12, 8, 42, 34), fill=(250, 247, 237, 255)),
-        d.ellipse((68, 8, 98, 34), fill=(250, 247, 237, 255)),
-        d.ellipse((23, 11, 35, 32), fill=(25, 32, 45, 255)),
-        d.ellipse((79, 11, 91, 32), fill=(25, 32, 45, 255))))
-    eyelid = asset("eyes_closed", (110, 18), lambda d: (
-        d.line((10, 10, 44, 10), fill=(45, 35, 35, 255), width=5),
-        d.line((66, 10, 100, 10), fill=(45, 35, 35, 255), width=5)))
+        d.ellipse((7, 7, 47, 36), fill=(250, 247, 237, 255)),
+        d.ellipse((63, 7, 103, 36), fill=(250, 247, 237, 255)),
+        d.ellipse((19, 8, 38, 35), fill=(62, 93, 115, 255)),
+        d.ellipse((75, 8, 94, 35), fill=(62, 93, 115, 255)),
+        d.ellipse((24, 10, 34, 34), fill=(18, 24, 34, 255)),
+        d.ellipse((80, 10, 90, 34), fill=(18, 24, 34, 255)),
+        d.ellipse((25, 12, 29, 17), fill=(255, 255, 255, 255)),
+        d.ellipse((81, 12, 85, 17), fill=(255, 255, 255, 255))))
+    brows = asset("eyebrows", (110, 24), lambda d: (
+        d.arc((7, 4, 47, 20), 195, 345, fill=(*hair[:3], 255), width=4),
+        d.arc((63, 4, 103, 20), 195, 345, fill=(*hair[:3], 255), width=4)))
+    nose = asset("nose", (30, 38), lambda d: (
+        d.line((14, 3, 12, 26), fill=(*skin_shadow[:3], 175), width=2),
+        d.arc((6, 19, 25, 33), 15, 160, fill=(*skin_shadow[:3], 210), width=2)))
+
+    eyelids_open = asset("eyelids_open", (110, 42), lambda d: None)
+    eyelids_half = asset("eyelids_half", (110, 42), lambda d: (
+        d.polygon([(12, 8), (20, 8), (34, 8), (42, 15), (42, 22),
+                   (12, 22)], fill=skin),
+        d.polygon([(68, 15), (76, 8), (90, 8), (98, 8), (98, 22),
+                   (68, 22)], fill=skin),
+        d.arc((12, 8, 42, 34), 5, 175, fill=(45, 35, 35, 255), width=3),
+        d.arc((68, 8, 98, 34), 5, 175, fill=(45, 35, 35, 255), width=3)))
+    eyelids_closed = asset("eyelids_closed", (110, 42), lambda d: (
+        d.ellipse((12, 8, 42, 34), fill=skin),
+        d.ellipse((68, 8, 98, 34), fill=skin),
+        d.line((10, 22, 44, 22), fill=(45, 35, 35, 255), width=4),
+        d.line((66, 22, 100, 22), fill=(45, 35, 35, 255), width=4)))
     mouth = asset("mouth", (34, 24), lambda d: d.arc((3, 0, 31, 22), 5, 175, fill=(100, 42, 48, 255), width=3))
 
     rig: list[dict[str, Any]] = [
-        {"id": "torso", "asset": torso, "x": 0, "y": -260, "pivot": [95, 250]},
-        {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165]},
+        {"id": "torso", "asset": torso, "x": 0, "y": -260, "pivot": [95, 250],
+         "idle_motion": {"frequency_hz": 0.28, "scale_amplitude": 0.008}},
+        {"id": "neck", "parent": "torso", "asset": neck, "x": 0, "y": -226, "pivot": [38, 8]},
+        {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165],
+         "constraints": {"rigid_head": True, "max_translation_px": 2.5, "max_rotation_degrees": 2}},
+        {"id": "hair", "parent": "head", "asset": hair_layer, "x": 0, "y": -116,
+         "pivot": [80, 60], "idle_motion": {"frequency_hz": 0.5, "rotation_amplitude": 0.3}},
+        {"id": "brows", "parent": "head", "asset": brows, "x": 0, "y": -105, "pivot": [55, 12]},
         {"id": "eyes", "parent": "head", "asset": eye, "x": 0, "y": -83, "pivot": [55, 21]},
-        {"id": "eyelids", "parent": "head", "asset": eyelid, "x": 0, "y": -83, "pivot": [55, 9]},
-        {"id": "mouth", "parent": "head", "asset": mouth, "x": 0, "y": -48, "pivot": [17, 12]},
+        {"id": "eyelids", "parent": "head", "asset": eyelids_open, "x": 0, "y": -83,
+         "pivot": [55, 21], "states": {
+             "open": eyelids_open, "half": eyelids_half, "closed": eyelids_closed}},
+        {"id": "nose", "parent": "head", "asset": nose, "x": 0, "y": -61, "pivot": [15, 19]},
+        {"id": "mouth", "parent": "head", "asset": mouth, "x": 0, "y": -43, "pivot": [17, 12]},
     ]
     for side, sign in (("left", -1), ("right", 1)):
         rig.extend([
@@ -145,13 +210,18 @@ def physiology_part_motion(duration: float, action: str, emotion: str,
             keys.append({"time": round(t, 5), "rotation": round(rotation, 4),
                          "scale": round(scale, 5)})
         motions[part_id] = {"keyframes": keys, "easing": "linear"}
-    # Natural blink every few seconds; fear shortens the interval.
+    # Natural frame-aware blink every few seconds; fear shortens the interval.
     blink_interval = 2.4 if fearful else 4.2
-    blink_keys = [{"time": 0.0, "opacity": 0.0}]
+    frame_cushion = 2.0 / fps
+    blink_states = [{"time": 0.0, "state": "open"}]
     blink = blink_interval
-    while blink < duration:
-        blink_keys.extend([{"time": round(blink, 4), "opacity": 0.0},
-                           {"time": round(blink + 0.12, 4), "opacity": 1.0}])
+    while blink + frame_cushion * 3 < duration:
+        blink_states.extend([
+            {"time": round(blink, 5), "state": "half"},
+            {"time": round(blink + frame_cushion, 5), "state": "closed"},
+            {"time": round(blink + frame_cushion * 2, 5), "state": "half"},
+            {"time": round(blink + frame_cushion * 3, 5), "state": "open"},
+        ])
         blink += blink_interval
-    motions["eyelids"] = {"keyframes": blink_keys, "easing": "linear"}
+    motions["eyelids"] = {"states": blink_states}
     return motions

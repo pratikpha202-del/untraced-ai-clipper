@@ -12,8 +12,22 @@ class AnatomyPhysiologyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             rig = build_anatomical_rig(Path(temp), "hero", "traveler in jacket")
             ids = {part["id"] for part in rig}
-            self.assertTrue({"torso", "head", "left_upper_arm", "left_forearm",
-                             "left_thigh", "left_shin", "left_foot", "eyes", "eyelids"} <= ids)
+            self.assertTrue({"torso", "neck", "head", "hair", "brows", "eyes", "nose",
+                             "eyelids", "mouth", "left_upper_arm", "left_forearm",
+                             "left_thigh", "left_shin", "left_foot"} <= ids)
+            parts = {part["id"]: part for part in rig}
+            self.assertTrue(parts["head"]["constraints"]["rigid_head"])
+            self.assertGreater(parts["torso"]["idle_motion"]["scale_amplitude"], 0)
+            self.assertGreater(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
+            self.assertEqual(parts["hair"]["y"], -116)
+            self.assertEqual(set(parts["eyelids"]["states"]), {"open", "half", "closed"})
+            self.assertEqual(parts["brows"]["parent"], "head")
+            self.assertEqual(parts["nose"]["parent"], "head")
+            self.assertEqual(parts["neck"]["parent"], "torso")
+            self.assertEqual(parts["head"]["constraints"]["max_rotation_degrees"], 2)
+            # Face details must be distinct authored layers, not painted onto a single oval.
+            self.assertNotEqual(parts["eyes"]["asset"], parts["nose"]["asset"])
+            self.assertNotEqual(parts["brows"]["asset"], parts["mouth"]["asset"])
             for part in rig:
                 image = Image.open(Path(temp) / part["asset"])
                 self.assertEqual(image.mode, "RGBA")
@@ -32,10 +46,12 @@ class AnatomyPhysiologyTests(unittest.TestCase):
     def test_breathing_and_blink_channels_are_generated(self):
         motion = physiology_part_motion(6.0, "stand still", "afraid", fps=12)
         torso = motion["torso"]["keyframes"]
-        eyelids = motion["eyelids"]["keyframes"]
+        eyelids = motion["eyelids"]["states"]
         self.assertGreater(max(k["scale"] for k in torso), min(k["scale"] for k in torso))
-        self.assertTrue(any(k["opacity"] == 1.0 for k in eyelids[1:]))
-        self.assertEqual(eyelids[0]["opacity"], 0.0)
+        self.assertEqual([item["state"] for item in eyelids[1:5]],
+                         ["half", "closed", "half", "open"])
+        self.assertAlmostEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12, places=4)
+        self.assertAlmostEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12, places=4)
 
 
 if __name__ == "__main__":

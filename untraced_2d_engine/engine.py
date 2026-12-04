@@ -55,8 +55,24 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
             return result
     return {**base, **values(ordered[-1])}
 
+def _normalize_camera(camera: dict[str, Any]) -> dict[str, Any]:
+    """Normalize legacy camera scale keyframes to the canonical zoom field."""
+    if not isinstance(camera, dict):
+        raise EngineError("camera must be an object")
+    normalized = dict(camera)
+    normalized_keys = []
+    for keyframe in camera.get("keyframes") or []:
+        item = dict(keyframe)
+        if "zoom" not in item and "scale" in item:
+            item["zoom"] = item["scale"]
+        normalized_keys.append(item)
+    normalized["keyframes"] = normalized_keys
+    return normalized
+
+
 def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
     """Sample a cinematic camera timeline with smoothstep easing."""
+    camera = _normalize_camera(camera)
     if not isinstance(camera, dict):
         raise EngineError("camera must be an object")
     base = {
@@ -87,6 +103,29 @@ def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
                 raise EngineError("camera zoom must remain between 1 and 4")
             return state
     return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[-1].items() if k in base}}
+
+
+def _parallax_layer_offset(camera_state: dict[str, float], depth: float) -> tuple[float, float]:
+    """Return the pre-composite offset for a depth plane.
+
+    Depth is normalized: 0 is a distant plane (no camera-pan displacement),
+    1 is a near plane (full camera-pan displacement). The final camera pass
+    translates the whole composite, so this compensating offset makes each
+    plane move by camera_pan * depth without changing the authored scene layout.
+    """
+    plane_depth = _num(depth, "background layer depth")
+    if not 0.0 <= plane_depth <= 1.0:
+        raise EngineError("background layer depth must be between 0 and 1")
+    zoom = _num(camera_state.get("zoom", 1), "camera zoom", 0.5)
+    if zoom > 4:
+        raise EngineError("camera zoom cannot exceed 4")
+    # The production camera stage scales the composite, then translates it
+    # in screen pixels. Counteract the non-depth share before that final pass.
+    compensation = (1.0 - plane_depth) / zoom
+    return (
+        -_num(camera_state.get("x", 0), "camera x") * compensation,
+        -_num(camera_state.get("y", 0), "camera y") * compensation,
+    )
 
 
 def _apply_scene_color_grade(frame: Image.Image, scene: dict[str, Any]) -> Image.Image:
@@ -181,17 +220,158 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _apply_rig_idle_motion(
+    state: dict[str, float], part: dict[str, Any], seconds: float,
+) -> dict[str, float]:
+    """Apply bounded, deterministic secondary motion to authored rig parts."""
+    idle = part.get("idle_motion")
+    if idle is None:
+        return state
+    if not isinstance(idle, dict):
+        raise EngineError("rig idle_motion must be an object")
+    frequency = _num(idle.get("frequency_hz", 0.25), "idle frequency", 0.01)
+    phase = _num(idle.get("phase_radians", 0), "idle phase")
+    wave = math.sin(2 * math.pi * frequency * seconds + phase)
+    result = dict(state)
+    limits = {
+        "x_amplitude": ("x", 8.0),
+        "y_amplitude": ("y", 8.0),
+        "rotation_amplitude": ("rotation", 3.0),
+        "scale_amplitude": ("scale", 0.03),
+    }
+    for config_key, (state_key, maximum) in limits.items():
+        amplitude = _num(idle.get(config_key, 0), f"idle {config_key}")
+        if abs(amplitude) > maximum:
+            raise EngineError(f"idle {config_key} cannot exceed {maximum}")
+        if state_key == "scale":
+            result[state_key] *= 1.0 + amplitude * wave
+            if result[state_key] <= 0:
+                raise EngineError("idle scale must remain positive")
+        else:
+            result[state_key] += amplitude * wave
+    return result
+
+
+def _apply_character_rim_lighting(
+    layer: Image.Image, settings: dict[str, Any] | list[dict[str, Any]] | None,
+) -> Image.Image:
+    """Add restrained directional edge light to a transparent character-only layer."""
+    if settings is None:
+        return layer
+    sources = settings if isinstance(settings, list) else [settings]
+    if not all(isinstance(source, dict) for source in sources):
+        raise EngineError("rim_lights must be an object or a list of objects")
+    from PIL import ImageChops, ImageFilter
+    result = layer.copy()
+    for source in sources:
+        color = source.get("color", [160, 195, 235])
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("rim light color must be an RGB triplet")
+        rgb = tuple(int(_num(channel, "rim light color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("rim light color channels cannot exceed 255")
+        intensity = _num(source.get("intensity", 0.2), "rim light intensity", 0)
+        if intensity > 1:
+            raise EngineError("rim light intensity cannot exceed 1")
+        edge_width = int(_num(source.get("edge_width", 3), "rim light edge width", 1))
+        if edge_width > 9:
+            raise EngineError("rim light edge width cannot exceed 9")
+        direction = str(source.get("direction", "left")).lower()
+        offsets = {"left": (edge_width, 0), "right": (-edge_width, 0),
+                   "top": (0, edge_width), "bottom": (0, -edge_width)}
+        if direction not in offsets:
+            raise EngineError("rim light direction must be left, right, top or bottom")
+        dx, dy = offsets[direction]
+        alpha = result.getchannel("A")
+        edge = ImageChops.subtract(alpha, ImageChops.offset(alpha, dx, dy))
+        edge = ImageChops.multiply(edge, alpha)
+        if edge_width > 1:
+            kernel = edge_width if edge_width % 2 else edge_width + 1
+            edge = edge.filter(ImageFilter.MaxFilter(kernel))
+            edge = ImageChops.multiply(edge, alpha)
+        softness = _num(source.get("softness", 1.0), "rim light softness", 0)
+        if softness > 8:
+            raise EngineError("rim light softness cannot exceed 8")
+        if softness:
+            edge = edge.filter(ImageFilter.GaussianBlur(softness))
+            edge = ImageChops.multiply(edge, alpha)
+        edge = edge.point(lambda value, strength=intensity: round(value * strength))
+        tint = Image.new("RGBA", result.size, (*rgb, 255))
+        tint.putalpha(edge)
+        result.alpha_composite(tint)
+    return result
+
+
+def _apply_scene_light_sources(
+    canvas: Image.Image, lighting: dict[str, Any] | None,
+) -> Image.Image:
+    """Add soft practical/moon light pools to the background plate."""
+    if not lighting:
+        return canvas
+    if not isinstance(lighting, dict):
+        raise EngineError("lighting must be an object")
+    sources = lighting.get("sources") or []
+    if not isinstance(sources, list):
+        raise EngineError("lighting sources must be a list")
+    from PIL import ImageDraw, ImageFilter
+    result = canvas.copy()
+    width, height = result.size
+    # Build each soft light pool at quarter resolution, then upscale once. This
+    # keeps dynamic-camera renders from blurring a full 1080x1920 overlay per frame.
+    light_size = (max(1, width // 4), max(1, height // 4))
+    for source in sources:
+        if not isinstance(source, dict):
+            raise EngineError("each lighting source must be an object")
+        color = source.get("color", [255, 210, 160])
+        position = source.get("position", [0.5, 0.5])
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("light source color must be an RGB triplet")
+        if not isinstance(position, (list, tuple)) or len(position) != 2:
+            raise EngineError("light source position must be [x, y] in normalized 0..1 coordinates")
+        rgb = tuple(int(_num(channel, "light source color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("light source color channels cannot exceed 255")
+        px = _num(position[0], "light source x", 0)
+        py = _num(position[1], "light source y", 0)
+        if px > 1 or py > 1:
+            raise EngineError("light source position must be normalized between 0 and 1")
+        radius = _num(source.get("radius", 0.25), "light source radius", 0.01)
+        if radius > 1:
+            raise EngineError("light source radius cannot exceed 1")
+        intensity = _num(source.get("intensity", 0.2), "light source intensity", 0)
+        if intensity > 1:
+            raise EngineError("light source intensity cannot exceed 1")
+        cx, cy = round(px * light_size[0]), round(py * light_size[1])
+        rx, ry = max(1, round(radius * light_size[0])), max(1, round(radius * light_size[1]))
+        glow = Image.new("RGBA", light_size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(glow)
+        draw.ellipse((cx-rx, cy-ry, cx+rx, cy+ry), fill=(*rgb, round(110 * intensity)))
+        glow = glow.filter(ImageFilter.GaussianBlur(max(1, round(min(rx, ry) * 0.42))))
+        glow = glow.resize(result.size, Image.Resampling.BICUBIC)
+        result.alpha_composite(glow)
+    return result
+
+
 def _resolve_rig_transforms(
     rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
     root_state: dict[str, float],
 ) -> dict[str, dict[str, float]]:
-    """Resolve optional parent-child transforms; legacy unparented rigs keep root offsets."""
+    """Resolve parent-child transforms with optional rigid-head locks and bounded idle motion."""
     parts = {str(part["id"]): part for part in rig}
     local = {}
     for part_id, part in parts.items():
         animated = dict(part)
         animated.update(motions.get(part_id, {}))
-        local[part_id] = _motion(animated, seconds)
+        state = _motion(animated, seconds)
+        state = _apply_rig_idle_motion(state, part, seconds)
+        constraints = part.get("constraints") or {}
+        if not isinstance(constraints, dict):
+            raise EngineError(f"rig constraints for {part_id} must be an object")
+        if constraints.get("rigid_head"):
+            # Keep the raster head silhouette rigid; it may inherit character scale,
+            # but not breathing scale from the torso parent.
+            state["scale"] = _num(part.get("scale", 1), "head scale", 0.01)
+        local[part_id] = state
     resolved: dict[str, dict[str, float]] = {}
     visiting: set[str] = set()
     def resolve(part_id: str) -> dict[str, float]:
@@ -205,13 +385,39 @@ def _resolve_rig_transforms(
             parent_id = str(parent_id)
             if parent_id not in parts: raise EngineError(f"rig part {part_id} has unknown parent: {parent_id}")
             parent = resolve(parent_id)
+        constraints = part.get("constraints") or {}
+        if constraints.get("rigid_head"):
+            max_translation = _num(constraints.get("max_translation_px", 4), "head max translation", 0)
+            max_rotation = _num(constraints.get("max_rotation_degrees", 6), "head max rotation", 0)
+            parent_scale = max(parent["scale"], 1e-9)
+            base_x = _num(part.get("x", 0), "head base x")
+            base_y = _num(part.get("y", 0), "head base y")
+            state_x = base_x + max(
+                -max_translation / parent_scale,
+                min(max_translation / parent_scale, state["x"] - base_x),
+            )
+            state_y = base_y + max(
+                -max_translation / parent_scale,
+                min(max_translation / parent_scale, state["y"] - base_y),
+            )
+            world_rotation = root_state["rotation"] + max(
+                -max_rotation,
+                min(max_rotation, parent["rotation"] + state["rotation"] - root_state["rotation"]),
+            )
+        else:
+            state_x, state_y = state["x"], state["y"]
+            world_rotation = parent["rotation"] + state["rotation"]
         radians = math.radians(parent["rotation"])
-        local_x, local_y = state["x"] * parent["scale"], state["y"] * parent["scale"]
+        local_x, local_y = state_x * parent["scale"], state_y * parent["scale"]
         world = {
             "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
             "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
-            "scale": parent["scale"] * state["scale"],
-            "rotation": parent["rotation"] + state["rotation"],
+            "scale": (
+                root_state["scale"] * state["scale"]
+                if constraints.get("rigid_head")
+                else parent["scale"] * state["scale"]
+            ),
+            "rotation": world_rotation,
             "opacity": parent["opacity"] * state["opacity"],
         }
         visiting.remove(part_id); resolved[part_id] = world
@@ -248,12 +454,17 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
         transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
+        character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]
             part_asset = _active_part_asset(part, sprite, part_id, seconds)
-            _draw_layer(canvas, root, part_asset, state["x"], state["y"],
+            _draw_layer(character_layer, root, part_asset, state["x"], state["y"],
                         state["scale"], state["rotation"], state["opacity"],
                         part.get("pivot"), asset_cache)
+        character_layer = _apply_character_rim_lighting(
+            character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
+        )
+        canvas.alpha_composite(character_layer)
         return
 
     character_assets = character.get("expressions", {}) if character_id else {}
@@ -267,8 +478,13 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
-    _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
+    character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    _draw_layer(character_layer, root, asset_name, root_state["x"], root_state["y"],
                 root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+    character_layer = _apply_character_rim_lighting(
+        character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
+    )
+    canvas.alpha_composite(character_layer)
 
 
 def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
@@ -284,6 +500,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     if not isinstance(layers, list):
         raise EngineError("background_layers must be a list")
     camera = scene.get("camera") or {}
+    camera_state = _camera_state(_normalize_camera(camera), seconds)
     drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
     for layer_spec in layers:
         if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
@@ -301,8 +518,9 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
                                               Image.Resampling.LANCZOS)
         layer = cache[cache_key].copy()
         depth = _num(layer_spec.get("depth", 0.5), "background layer depth")
-        offset_x = state["x"] + math.sin(seconds * 0.7) * drift * depth
-        offset_y = state["y"] + math.sin(seconds * 0.43) * drift * depth * 0.35
+        parallax_x, parallax_y = _parallax_layer_offset(camera_state, depth)
+        offset_x = state["x"] + parallax_x + math.sin(seconds * 0.7) * drift * depth
+        offset_y = state["y"] + parallax_y + math.sin(seconds * 0.43) * drift * depth * 0.35
         if state["opacity"] < 1:
             layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
         x, y = round((width-layer.width)/2 + offset_x), round((height-layer.height)/2 + offset_y)
@@ -412,7 +630,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
             alpha = int(min(255, strength * pulse))
             draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*map(int, color), alpha))
         canvas.alpha_composite(overlay.filter(ImageFilter.GaussianBlur(24)))
-    return canvas
+    return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
 def _apply_reference_grade(frame: Image.Image, grade: dict[str, Any] | None) -> Image.Image:
@@ -595,7 +813,11 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
     """Resolve timed mouth/eye/face states without changing the locked character identity."""
     asset = str(part["asset"])
     states = part.get("states") or {}
-    timeline = (sprite.get("part_states") or {}).get(part_id) or []
+    timeline = (
+        (sprite.get("part_states") or {}).get(part_id)
+        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
+        or []
+    )
     if not states or not timeline: return asset
     active = None
     for item in sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0)):
@@ -639,16 +861,7 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
     """Apply authored pan/zoom to the complete composited frame, not just the background."""
     if not camera:
         return frame
-    # Accept both historical scale keyframes and authored zoom keyframes.
-    normalized = dict(camera)
-    normalized_keys = []
-    for keyframe in camera.get("keyframes") or []:
-        item = dict(keyframe)
-        if "zoom" not in item and "scale" in item:
-            item["zoom"] = item["scale"]
-        normalized_keys.append(item)
-    normalized["keyframes"] = normalized_keys
-    state = _camera_state(normalized, seconds)
+    state = _camera_state(_normalize_camera(camera), seconds)
     zoom = state["zoom"]
     if not 0.5 <= zoom <= 3:
         raise EngineError("camera zoom must be between 0.5 and 3")
@@ -740,7 +953,11 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
             paths: list[Path] = []
             camera = scene.get("camera") or {}
-            dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
+            dynamic_background = bool(
+                scene.get("effects")
+                or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
+                or camera.get("keyframes")
+            )
             background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
             sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
