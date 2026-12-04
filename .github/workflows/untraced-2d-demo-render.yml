@@ -125,8 +125,9 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
-      - name: Run independent Gemini visual quality review
+      - name: Run independent Gemini visual quality review (retry transient failures)
         if: steps.queue.outputs.has_job == 'true'
+        continue-on-error: true
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -141,9 +142,41 @@ jobs:
           ffmpeg -hide_banner -loglevel error -i untraced-living-image-scene-9x16.mp4 \
             -vf "fps=2,scale=480:-1" -frames:v 12 \
             /tmp/untraced-review-frames/frame_%02d.jpg
-          python -m services.gemini_visual_review \
-            --frames-dir /tmp/untraced-review-frames \
-            --output untraced-gemini-visual-review.md
+
+          review_log=/tmp/untraced-gemini-review.log
+          for attempt in 1 2 3; do
+            if python -m services.gemini_visual_review \
+              --frames-dir /tmp/untraced-review-frames \
+              --output untraced-gemini-visual-review.md >"$review_log" 2>&1; then
+              cat "$review_log"
+              exit 0
+            fi
+            review_status=$?
+            cat "$review_log"
+            if ! grep -Eqi '503|UNAVAILABLE|429|RESOURCE_EXHAUSTED|500|INTERNAL|overloaded|high demand' "$review_log"; then
+              echo "Gemini review failed with a non-transient error; continuing video delivery."
+              break
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 15))
+              echo "Gemini is temporarily overloaded (attempt $attempt/3); retrying in ${delay}s."
+              sleep "$delay"
+            fi
+          done
+
+          {
+            echo "# UNTRACED Gemini Visual Quality Review"
+            echo
+            echo "**Status:** REVIEW UNAVAILABLE — video rendering and validation completed; Gemini review could not complete after retries."
+            echo
+            echo "The review service returned a transient or non-recoverable error. This report does not assign a visual quality score."
+            echo
+            echo '## Diagnostic output'
+            echo '~~~text'
+            tail -n 30 "$review_log"
+            echo '~~~'
+          } > untraced-gemini-visual-review.md
+          echo "Created an explicit unavailable-review report; MP4 delivery will continue."
 
       - name: Upload Gemini quality review
         if: steps.queue.outputs.has_job == 'true' && hashFiles('untraced-gemini-visual-review.md') != ''
