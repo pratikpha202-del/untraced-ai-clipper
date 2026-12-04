@@ -19,7 +19,8 @@ def validate_ik_chains(rig: list[dict[str, Any]], chains: Any) -> list[dict[str,
     """Validate explicit chain references without changing legacy rig data."""
     if not isinstance(chains, list):
         raise RigIKError("ik_chains must be a list")
-    part_ids = {str(part.get("id", "")) for part in rig}
+    parts = {str(part.get("id", "")): part for part in rig}
+    part_ids = set(parts)
     seen: set[str] = set()
     validated = []
     for index, chain in enumerate(chains):
@@ -34,8 +35,13 @@ def validate_ik_chains(rig: list[dict[str, Any]], chains: Any) -> list[dict[str,
             part_id = str(chain.get(field, "")).strip()
             if not part_id or part_id not in part_ids:
                 raise RigIKError(f"{label}.{field} must reference an existing rig part")
-        if chain["root_part"] == chain["upper_part"] or chain["upper_part"] == chain["lower_part"]:
+        root_id, upper_id, lower_id = (str(chain[field]).strip() for field in ("root_part", "upper_part", "lower_part"))
+        if len({root_id, upper_id, lower_id}) != 3:
             raise RigIKError(f"{label} must use distinct root, upper and lower parts")
+        if str(parts[upper_id].get("parent", "")) != root_id:
+            raise RigIKError(f"{label}.upper_part must be a direct child of root_part")
+        if str(parts[lower_id].get("parent", "")) != upper_id:
+            raise RigIKError(f"{label}.lower_part must be a direct child of upper_part")
         for field in ("upper_length", "lower_length"):
             try:
                 value = float(chain[field])
@@ -49,8 +55,13 @@ def validate_ik_chains(rig: list[dict[str, Any]], chains: Any) -> list[dict[str,
         target = chain.get("target")
         if not isinstance(target, dict) or target.get("space", "world") not in ("world", "root_local"):
             raise RigIKError(f"{label}.target must declare world or root_local space")
-        if "x" not in target or "y" not in target:
-            raise RigIKError(f"{label}.target requires x and y")
+        for coordinate in ("x", "y"):
+            try:
+                coordinate_value = float(target[coordinate])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise RigIKError(f"{label}.target.{coordinate} must be numeric") from exc
+            if not math.isfinite(coordinate_value):
+                raise RigIKError(f"{label}.target.{coordinate} must be finite")
         for field in ("upper_bind_angle", "lower_bind_angle"):
             try:
                 value = float(chain.get(field, 0.0))
