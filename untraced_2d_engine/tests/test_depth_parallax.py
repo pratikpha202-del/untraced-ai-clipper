@@ -29,6 +29,24 @@ class DepthParallaxTests(unittest.TestCase):
                 with self.assertRaises(EngineError):
                     _parallax_layer_offset({"x": 0, "y": 0}, depth)
 
+    def test_zoom_compensation_preserves_depth_weighted_pan(self):
+        camera = {"x": 80, "y": -40, "zoom": 2.0}
+        offset_x, offset_y = _parallax_layer_offset(camera, 0.25)
+        self.assertAlmostEqual(camera["x"] + camera["zoom"] * offset_x, 20.0)
+        self.assertAlmostEqual(camera["y"] + camera["zoom"] * offset_y, -10.0)
+
+    def test_zoom_out_compensation_preserves_depth_weighted_pan(self):
+        camera = {"x": -30, "y": 20, "zoom": 0.5}
+        offset_x, offset_y = _parallax_layer_offset(camera, 0.5)
+        self.assertAlmostEqual(camera["x"] + camera["zoom"] * offset_x, -15.0)
+        self.assertAlmostEqual(camera["y"] + camera["zoom"] * offset_y, 10.0)
+
+    def test_invalid_camera_zoom_is_rejected(self):
+        for zoom in (0.49, 4.01, float("nan")):
+            with self.subTest(zoom=zoom):
+                with self.assertRaises(EngineError):
+                    _parallax_layer_offset({"x": 0, "y": 0, "zoom": zoom}, 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()
