@@ -335,6 +335,76 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return canvas
 
 
+def _apply_reference_grade(frame: Image.Image, grade: dict[str, Any] | None) -> Image.Image:
+    """Apply a restrained, deterministic cinematic grade from a saved reference profile."""
+    if not grade:
+        return frame
+    from PIL import ImageEnhance
+    image = frame.convert("RGB")
+    for key, enhancer in (("brightness", ImageEnhance.Brightness),
+                          ("contrast", ImageEnhance.Contrast),
+                          ("saturation", ImageEnhance.Color)):
+        value = _num(grade.get(key, 1.0), f"reference grade {key}", 0.0)
+        if value > 2.0:
+            raise EngineError(f"reference grade {key} cannot exceed 2")
+        image = enhancer(image).enhance(value)
+    tint = grade.get("tint")
+    if tint is not None:
+        if not isinstance(tint, list) or len(tint) != 3 or any(
+            not isinstance(v, int) or v < 0 or v > 255 for v in tint
+        ):
+            raise EngineError("reference grade tint must be an RGB triplet")
+        opacity = _num(grade.get("tint_opacity", 0), "reference grade tint_opacity", 0)
+        if opacity > 0.35:
+            raise EngineError("reference grade tint_opacity cannot exceed 0.35")
+        overlay = Image.new("RGB", image.size, tuple(tint))
+        image = Image.blend(image, overlay, opacity)
+    return image.convert("RGBA")
+
+
+def _apply_reference_profile(project: dict[str, Any], profile_name: str | None) -> dict[str, Any]:
+    """Apply saved style defaults without changing script, dialogue, assets or character IDs."""
+    if profile_name is None:
+        return project
+    if not isinstance(profile_name, str) or not profile_name.strip():
+        raise EngineError("reference_profile must be a non-empty profile name")
+    profile_path = Path(__file__).with_name("reference_profiles.json")
+    try:
+        catalog = json.loads(profile_path.read_text(encoding="utf-8"))
+        profile = catalog["profiles"][profile_name]
+    except (OSError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise EngineError(f"unknown or unreadable reference profile: {profile_name}") from exc
+    import copy
+    configured = copy.deepcopy(project)
+    configured["reference_profile"] = profile_name
+    configured["_reference_grade"] = profile.get("render_grade", {})
+    defaults = profile.get("render_defaults", {})
+    for scene in configured.get("scenes", []):
+        if defaults.get("camera") and not scene.get("camera"):
+            scene["camera"] = copy.deepcopy(defaults["camera"])
+        if defaults.get("effects"):
+            effects = scene.setdefault("effects", {})
+            for key, value in defaults["effects"].items():
+                effects.setdefault(key, copy.deepcopy(value))
+        # Scene authors may opt into explicit per-profile framing without
+        # changing the authored layout used by any other profile or render.
+        layouts = scene.get("reference_profile_layouts") or {}
+        profile_layout = layouts.get(profile_name, {})
+        if not isinstance(profile_layout, dict):
+            raise EngineError("reference_profile_layouts entries must be objects")
+        sprite_layouts = profile_layout.get("sprites", profile_layout)
+        if not isinstance(sprite_layouts, dict):
+            raise EngineError("reference profile sprite layouts must be objects")
+        for sprite in scene.get("sprites", []):
+            sprite_id = str(sprite.get("id", ""))
+            overrides = sprite_layouts.get(sprite_id)
+            if overrides is not None:
+                if not isinstance(overrides, dict):
+                    raise EngineError(f"reference layout for sprite {sprite_id} must be an object")
+                sprite.update(copy.deepcopy(overrides))
+    return configured
+
+
 def _scene_timeline_offsets(scene_frame_counts: list[int], overlaps: list[int], fps: int) -> list[float]:
     """Return each scene's start time on the final, crossfaded output timeline."""
     if fps <= 0:
@@ -523,11 +593,14 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
     return output
 
 
-def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None) -> dict[str, Any]:
+def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None, reference_profile: str | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
     if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
     try: project = json.loads(source.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc: raise EngineError(f"invalid project JSON: {exc}") from exc
+    selected_profile = reference_profile or project.get("reference_profile")
+    project = _apply_reference_profile(project, selected_profile)
+    reference_grade = project.get("_reference_grade")
     aspect = _resolve_aspect(project, aspect)
     width, height = ASPECTS[aspect]; rate = int(fps or project.get("fps", 24))
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
@@ -597,6 +670,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_camera_transform(frame, camera, timestamp)
+                frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration

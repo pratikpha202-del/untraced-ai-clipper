@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "profiles": {
+    "cinematic_horror_anime": {
+      "source_upload": "1795956878925887.mp4",
+      "source_duration_seconds": 140.8667,
+      "source_resolution": [
+        910,
+        512
+      ],
+      "source_fps": 30,
+      "aspect": "16:9",
+      "palette": [
+        "blue-green shadows",
+        "desaturated charcoal",
+        "warm amber practical lights"
+      ],
+      "lighting": [
+        "low-key",
+        "motivated practical pools",
+        "deep shadow",
+        "subtle haze"
+      ],
+      "shot_language": [
+        "establishing-wide",
+        "environment-insert",
+        "medium",
+        "close-up",
+        "reaction",
+        "over-shoulder",
+        "two-shot",
+        "reveal"
+      ],
+      "acting_beats": [
+        "fear",
+        "shock",
+        "hesitation",
+        "dread",
+        "distress"
+      ],
+      "atmosphere": [
+        "rain",
+        "room-tone",
+        "door-and-footstep-foley",
+        "phone-foley",
+        "restrained-suspense-score"
+      ],
+      "render_grade": {
+        "brightness": 0.94,
+        "contrast": 1.22,
+        "saturation": 0.78,
+        "tint": [
+          18,
+          48,
+          58
+        ],
+        "tint_opacity": 0.12
+      },
+      "render_defaults": {
+        "camera": {
+          "zoom": 1.035,
+          "easing": "smoothstep",
+          "parallax_pixels": 10
+        },
+        "effects": {
+          "rain": {
+            "count": 85,
+            "speed": 330,
+            "opacity": 58,
+            "length": 24,
+            "seed": 31
+          }
+        }
+      }
+    },
+    "romantic_anime_story": {
+      "source_upload": "1795964796687239.mov",
+      "source_duration_seconds": 48.0833,
+      "source_resolution": [
+        480,
+        854
+      ],
+      "source_fps": 24,
+      "aspect": "9:16",
+      "palette": [
+        "moonlit blue",
+        "warm amber",
+        "soft neutral skin tones"
+      ],
+      "lighting": [
+        "cool night key",
+        "warm practical fill",
+        "soft bokeh",
+        "restrained highlights"
+      ],
+      "shot_language": [
+        "wide",
+        "medium",
+        "close-up",
+        "extreme-close-up",
+        "phone-insert",
+        "hand-insert",
+        "alternating-reaction"
+      ],
+      "acting_beats": [
+        "shy-glance",
+        "gentle-smile",
+        "concern",
+        "sadness",
+        "romantic-warmth"
+      ],
+      "continuity": [
+        "locked-face",
+        "locked-hair",
+        "locked-outfit",
+        "locked-proportions",
+        "locked-voice-id"
+      ],
+      "render_grade": {
+        "brightness": 1.035,
+        "contrast": 1.06,
+        "saturation": 1.08,
+        "tint": [
+          244,
+          190,
+          132
+        ],
+        "tint_opacity": 0.035
+      },
+      "render_defaults": {
+        "camera": {
+          "zoom": 1.018,
+          "easing": "smoothstep",
+          "parallax_pixels": 5
+        },
+        "effects": {
+          "glow": [
+            {
+              "x_ratio": 0.18,
+              "y_ratio": 0.2,
+              "radius": 95,
+              "period": 4.8,
+              "opacity": 22,
+              "color": [
+                255,
+                190,
+                132
+              ]
+            },
+            {
+              "x_ratio": 0.82,
+              "y_ratio": 0.28,
+              "radius": 78,
+              "period": 5.6,
+              "opacity": 18,
+              "color": [
+                153,
+                190,
+                255
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "shared_invariants": {
+    "preserve_full_script_verbatim": true,
+    "persistent_character_ids": true,
+    "separate_reference_sets_per_character": true,
+    "motion_over_still_slideshow": true,
+    "review_actual_mp4_before_approval": true
+  },
+  "integration": {
+    "renderer_support": "Pillow frame-level grade and safe per-scene defaults",
+    "note": "Style profile presets affect rendering only; they do not generate new artwork or replace character motion, shot planning, or human review."
+  }
+}

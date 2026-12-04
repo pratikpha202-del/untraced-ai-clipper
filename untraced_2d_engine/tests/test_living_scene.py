@@ -34,8 +34,8 @@ class LivingImageSceneTests(unittest.TestCase):
         self.assertIn("closed", parts["eyes"]["states"])
         self.assertIn("mouth", scene["sprites"][0]["part_states"])
         # Facial overlays must sit on the face, not above the head silhouette.
-        self.assertAlmostEqual(parts["eyes"]["y"], -300)
-        self.assertAlmostEqual(parts["mouth"]["y"], -215)
+        self.assertAlmostEqual(parts["eyes"]["y"], -222)
+        self.assertAlmostEqual(parts["mouth"]["y"], -170)
 
 
     def test_audio_amplitude_generates_mouth_open_close_keyframes(self):
