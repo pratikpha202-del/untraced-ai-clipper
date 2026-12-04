@@ -34,6 +34,17 @@ class CinematicCameraTests(unittest.TestCase):
         self.assertEqual(_camera_state(camera, 0), {"x": 10.0, "y": 0.0, "zoom": 1.2})
         self.assertEqual(_camera_state(camera, 5), {"x": 30.0, "y": 0.0, "zoom": 1.8})
 
+    def test_legacy_scale_keyframes_are_normalized_for_camera_and_parallax(self):
+        camera = {
+            "keyframes": [
+                {"time": 0, "x": 0, "scale": 1.0},
+                {"time": 2, "x": 20, "scale": 2.0},
+            ]
+        }
+        state = _camera_state(camera, 1)
+        self.assertAlmostEqual(state["zoom"], 1.5)
+        self.assertAlmostEqual(state["x"], 10.0)
+
     def test_camera_transform_preserves_output_dimensions_and_changes_pixels(self):
         frame = Image.new("RGBA", (64, 64), (0, 0, 0, 255))
         for x in range(64):
