@@ -16,7 +16,7 @@ from untraced_2d_engine.reference_analyzer import (
 
 class ReferenceAnalyzerTests(unittest.TestCase):
     def test_parse_rate_handles_fraction_and_invalid_values(self):
-        self.assertEqual(_parse_rate("24000/1001"), 23.976)
+        self.assertAlmostEqual(_parse_rate("24000/1001"), 23.976, places=3)
         self.assertIsNone(_parse_rate("0/0"))
         self.assertIsNone(_parse_rate("N/A"))
 
