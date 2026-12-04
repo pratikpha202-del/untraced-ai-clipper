@@ -319,13 +319,78 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
         speed = _num(rain.get("speed", 360), "rain speed", 0)
         opacity = int(min(255, _num(rain.get("opacity", 75), "rain opacity", 0)))
         length = _num(rain.get("length", 22), "rain length", 1)
+        wind_angle = max(-60.0, min(60.0, _num(rain.get("wind_angle_degrees", 0), "rain wind angle")))
         seed = int(rain.get("seed", 17))
         rng = random.Random(seed)
         overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
         for _ in range(count):
-            x = rng.randrange(width); y0 = rng.randrange(height)
+            x0 = rng.randrange(width); y0 = rng.randrange(height)
             y = int((y0 + seconds * speed) % (height + length))
+            x = int((x0 + math.tan(math.radians(wind_angle)) * (y-y0)) % width)
             draw.line((x, y, x-5, y+length), fill=(174, 207, 232, opacity), width=1)
+        canvas.alpha_composite(overlay)
+    snow = effects.get("snow")
+    if snow:
+        from PIL import ImageDraw
+        import random
+        if not isinstance(snow, dict): raise EngineError("snow effect must be an object")
+        count = int(_num(snow.get("count", 80), "snow count", 0))
+        if count > 1500: raise EngineError("snow count cannot exceed 1500")
+        speed = _num(snow.get("speed", 55), "snow speed", 0)
+        drift = _num(snow.get("drift", 0.2), "snow drift", 0)
+        if drift > 1: raise EngineError("snow drift cannot exceed 1")
+        rng = random.Random(int(snow.get("seed", 37)))
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for _ in range(count):
+            x0 = rng.randrange(width); y0 = rng.randrange(height)
+            y = int((y0 + seconds * speed) % height)
+            x = int((x0 + math.sin(seconds * 0.7 + y0) * drift * 85) % width)
+            radius = rng.choice((1, 1, 2, 3))
+            draw.ellipse((x-radius, y-radius, x+radius, y+radius),
+                         fill=(232, 241, 248, 175))
+        canvas.alpha_composite(overlay)
+    lightning = effects.get("lightning")
+    if lightning:
+        if not isinstance(lightning, dict): raise EngineError("lightning effect must be an object")
+        if lightning.get("enabled", True):
+            import math as _math
+            cycle = seconds % _num(lightning.get("period", 5.2), "lightning period", 0.5)
+            pulse = max(0.0, 1.0 - abs(cycle - 0.10) / 0.07)
+            pulse += max(0.0, 1.0 - abs(cycle - 0.28) / 0.055) * 0.55
+            alpha = int(min(95, 72 * pulse))
+            if alpha:
+                flash = Image.new("RGBA", size, (205, 222, 239, alpha))
+                canvas.alpha_composite(flash)
+    spray = effects.get("tire_spray")
+    if spray:
+        from PIL import ImageDraw
+        import random
+        if not isinstance(spray, dict): raise EngineError("tire_spray effect must be an object")
+        intensity = _num(spray.get("intensity", 0), "tire spray intensity", 0)
+        if intensity > 1: raise EngineError("tire spray intensity cannot exceed 1")
+        count = int(_num(spray.get("count", 36), "tire spray count", 0))
+        if count > 300: raise EngineError("tire spray count cannot exceed 300")
+        wheels = spray.get("wheels", [{"x_ratio":0.35,"y_ratio":0.80},{"x_ratio":0.64,"y_ratio":0.80}])
+        if not isinstance(wheels, list) or len(wheels) > 4: raise EngineError("tire spray wheels must be a list of at most four positions")
+        rng = random.Random(int(spray.get("seed", 29)))
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for wheel in wheels:
+            if not isinstance(wheel, dict): raise EngineError("each tire spray wheel must be an object")
+            wx = _num(wheel.get("x_ratio"), "tire spray wheel x_ratio") * width
+            wy = _num(wheel.get("y_ratio"), "tire spray wheel y_ratio") * height
+            for particle in range(count):
+                phase = (seconds * (1.7 + intensity * 2.8) + rng.random() * 2.4) % 2.4
+                spread = rng.uniform(-1.0, 1.0)
+                travel = phase * (24 + 76 * intensity)
+                x = wx - travel - phase * 18
+                y = wy + spread * (8 + phase * 32) - phase * 8
+                alpha = int(18 + 70 * intensity * max(0.0, 1.0 - phase / 2.4))
+                radius = max(1, int(1 + intensity * 2))
+                draw.ellipse((x-radius, y-radius, x+radius, y+radius),
+                             fill=(175, 207, 222, alpha))
+                if particle % 3 == 0:
+                    draw.line((x, y, x-5-int(7*intensity), y-2),
+                              fill=(190, 218, 230, max(8, alpha-8)), width=1)
         canvas.alpha_composite(overlay)
     glow = effects.get("glow")
     if glow:

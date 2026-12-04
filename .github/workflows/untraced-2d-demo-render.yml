@@ -280,6 +280,52 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  validate-rainy-motorcycle-scene:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install image-less renderer dependencies
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Build dedicated rainy motorcycle scene without image providers
+        run: python untraced_2d_engine/examples/build_weather_motorcycle_sample.py /tmp/untraced-rainy-motorcycle 24
+      - name: Validate rainy motorcycle MP4 and scene outputs
+        run: |
+          test -s /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4)" = "1920"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=json.loads(Path("/tmp/untraced-rainy-motorcycle/project.json").read_text())
+          s=p["scenes"][0]
+          assert s["vehicle_dynamics"]["vehicle_type"] == "motorcycle"
+          assert s["effects"]["tire_spray"]["intensity"] > 0
+          rig=p["characters"][next(x["character_id"] for x in s["sprites"] if x.get("motion_model")=="automotive_wheel_kinematics")]["rig"]
+          ids={x["id"] for x in rig}
+          assert {"rider_torso","rider_helmet","rider_arm","rider_leg","wheel_0","wheel_1"} <= ids
+          print("Verified articulated rider, motorcycle wheel rig and wet tire spray")
+          PY
+      - name: Upload dedicated rainy motorcycle MP4 and review frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-rainy-motorcycle-scene
+          path: |
+            /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4
+            /tmp/untraced-rainy-motorcycle/frames/frame_000000.png
+            /tmp/untraced-rainy-motorcycle/frames/frame_000072.png
+            /tmp/untraced-rainy-motorcycle/frames/frame_000143.png
+          if-no-files-found: error
+          retention-days: 7
+
   validate-reference-profile-previews:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest

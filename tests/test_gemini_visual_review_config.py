@@ -11,7 +11,7 @@ class GeminiReviewModelConfigTests(unittest.TestCase):
     def test_empty_environment_uses_default_model(self):
         with patch.dict(os.environ, {"GEMINI_REVIEW_MODEL": ""}):
             importlib.reload(reviewer)
-            self.assertEqual(reviewer.DEFAULT_MODEL, "gemini-2.5-flash")
+            self.assertEqual(reviewer.DEFAULT_MODEL, "gemini-3.5-flash-lite")
 
     def test_configured_model_is_preserved(self):
         with patch.dict(os.environ, {"GEMINI_REVIEW_MODEL": "custom-review-model"}):
