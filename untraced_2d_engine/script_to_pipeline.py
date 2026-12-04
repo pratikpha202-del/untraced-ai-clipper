@@ -79,10 +79,17 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
             continue
         match = HEADING.match(line)
         if match:
-            if current is not None:
-                scenes.append(current)
             number = int(match.group(1))
             start = float(match.group(3)) if match.group(3) is not None else next_start
+            if current is not None:
+                # A later explicit start closes an untimed preceding scene.
+                # Explicitly timed scenes still undergo strict overlap checks.
+                if not current.get("has_explicit_timing") and match.group(3) is not None:
+                    if start <= float(current["start_sec"]):
+                        raise ScriptPipelineError("scene time ranges must not overlap")
+                    current["end_sec"] = start
+                    current["duration_sec"] = start - float(current["start_sec"])
+                scenes.append(current)
             end = float(match.group(4)) if match.group(4) is not None else start + DEFAULT_SCENE_DURATION
             if end <= start:
                 raise ScriptPipelineError(f"scene {number} end time must be after start time")
