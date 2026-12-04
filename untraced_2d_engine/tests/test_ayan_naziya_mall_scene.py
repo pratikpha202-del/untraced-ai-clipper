@@ -12,7 +12,7 @@ class AyanNaziyaMallSceneTests(unittest.TestCase):
     def test_builds_locked_two_character_scene_and_local_assets(self):
         project_path = build_project()
         data = json.loads(project_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["fps"], 24)
+        self.assertEqual(data["fps"], 60)
         self.assertEqual(data["aspect_ratio"], "9:16")
         self.assertEqual(data["characters"]["ayan"]["identity_lock"], True)
         self.assertEqual(data["characters"]["naziya"]["identity_lock"], True)
