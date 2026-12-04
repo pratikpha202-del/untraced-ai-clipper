@@ -33,7 +33,7 @@ class EnvironmentVehicleIntegrationTests(unittest.TestCase):
    self.assertEqual(result["frames"],4)
    self.assertTrue((root/"frames"/"frame_000003.png").is_file())
 
-    def test_snow_and_lightning_effects_reach_renderer(self):
+ def test_snow_and_lightning_effects_reach_renderer(self):
         source={"title":"Winter storm","fps":2,"characters":{},
                 "scenes":[{"id":"snow-lightning","duration_seconds":1,
                 "visual_description":"heavy snow during a thunder and lightning storm at night",
