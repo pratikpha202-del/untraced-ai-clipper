@@ -34,9 +34,13 @@ SCENE_HINTS = {
     6: "coffee cups by the window, warm sunlight and a gentle camera pullback",
 }
 HEADING = re.compile(
-    r"^Scene\s+(\d+)\s*[–-]\s*(.*?)\s*\((\d+(?:\.\d+)?)\s*[–-]\s*(\d+(?:\.\d+)?)\s*sec\)\s*$",
+    r"^Scene\\s+(\\d+)(?:\\s*[–:-]\\s*([^(]+?))?"
+    r"(?:\\s*(?:\\(\\s*|/\\s*)(\\d+(?:\\.\\d+)?)\\s*(?:–|-|to)\\s*"
+    r"(\\d+(?:\\.\\d+)?)\\s*s(?:ec)?\\s*\\)?)?$",
     re.IGNORECASE,
 )
+DEFAULT_SCENE_DURATION = 8.0
+NON_DIALOGUE_LABELS = {"duration", "format", "visual", "scene", "action", "bg", "ending text"}
 
 
 class ScriptPipelineError(ValueError):
@@ -58,6 +62,7 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
     current: dict[str, Any] | None = None
     ending_started = False
     ending_lines: list[str] = []
+    next_start = 0.0
 
     for raw_line in lines:
         line = raw_line.strip()
@@ -77,12 +82,14 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
             if current is not None:
                 scenes.append(current)
             number = int(match.group(1))
-            start, end = float(match.group(3)), float(match.group(4))
+            start = float(match.group(3)) if match.group(3) is not None else next_start
+            end = float(match.group(4)) if match.group(4) is not None else start + DEFAULT_SCENE_DURATION
             if end <= start:
                 raise ScriptPipelineError(f"scene {number} end time must be after start time")
+            next_start = end
             current = {
                 "scene_number": number,
-                "title": match.group(2).strip(),
+                "title": (match.group(2) or f"Scene {number}").strip(),
                 "start_sec": start,
                 "end_sec": end,
                 "duration_sec": end - start,
@@ -92,12 +99,15 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
             continue
         if current is None:
             continue
-        visual_match = re.match(r"Visual\s*:\s*(.*)", line, re.IGNORECASE)
+        visual_match = re.match(r"(?:Visual|Scene|Action|BG)\s*:\s*(.*)", line, re.IGNORECASE)
         if visual_match:
             current["visual"] = visual_match.group(1).strip()
             continue
-        dialogue_match = re.match(r"([^:]{1,40})\s*:\s*[“\"']?(.*?)[”\"']?$", line)
-        if dialogue_match and dialogue_match.group(1).strip().lower() not in {"duration", "format"}:
+        dialogue_match = re.match(
+            r"([A-Za-z\u0900-\u097F_][A-Za-z\u0900-\u097F0-9_ \-]{0,38})"
+            r"\s*:\s*[“\"']?(.*?)[”\"']?$", line
+        )
+        if dialogue_match and dialogue_match.group(1).strip().lower() not in NON_DIALOGUE_LABELS:
             speaker = dialogue_match.group(1).strip()
             text = dialogue_match.group(2).strip()
             if text:
