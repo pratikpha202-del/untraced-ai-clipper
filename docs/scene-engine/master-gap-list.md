@@ -22,7 +22,7 @@ The current study track draws on:
 | Depth-weighted background parallax | Implemented on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
 | Zoom-compensated parallax | Implemented on PR #132 branch | Compensation divides by camera zoom so final pan remains depth-weighted |
 | Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added; normalization shared by camera and background passes |
-| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |\n| Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |\n| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
+| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |\n| Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |\n| Rigid head constraints | Implemented on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited |\n| Deterministic idle secondary motion | Implemented on PR #132 branch | Bounded sine-wave channels for torso scale and independently layered hair rotation |\n| Frame-aware blink poses | Implemented on PR #132 branch | Authored half/closed/half/open poses receive at least two frames each at the selected FPS |\n| Character rim-light wrap and scene light pools | Implemented on PR #132 branch | Directional edge light is applied to isolated character layers; soft point-light pools are applied to background plates |\n| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
 
 ## Open gaps — prioritized
 
@@ -32,6 +32,19 @@ The current study track draws on:
 - Define deterministic sorting and tie-breaking for equal depth.
 - Add alpha-mask support for partial occlusion (character behind railing, doorway, table, etc.).
 - Preserve legacy scenes that only use the existing `sprites` array and `background_layers`.
+
+### P0 — Character anatomy and temporal stability (Gemini visual review)
+- Add rigid head constraints and bounded head motion so temple/cheek geometry cannot warp through procedural deformation.
+- Use separate head and hair layers; keep head scale independent of torso breathing.
+- Enforce authored half-lid in-betweens with a minimum two-frame cushion at the output FPS.
+- Add subtle, deterministic and bounded breathing/hair secondary motion; no unbounded random per-frame noise.
+- Remove central facial seams from the source character artwork/atlas. The procedural anatomical head has no intentional center seam; imported/generated atlas art still requires asset-level review and cleanup.
+- Add visual regression frames that compare face silhouette and head landmarks over a complete idle/blink cycle.
+
+### P1 — Motivated lighting
+- Add directional rim-light wrap to isolated character composites and soft point-light pools to background plates.
+- Add scene-specific moon/window and practical lamp lighting presets; verify that light direction matches the scene composition.
+- Add lighting tests for direction, falloff and intensity bounds. Current light pools are a stylized 2D approximation, not physically based global illumination.
 
 ### P1 — Camera and depth correctness
 - Extend the production-path integration test to render far, mid and near planes together and verify their relative screen displacement.
