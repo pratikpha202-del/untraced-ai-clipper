@@ -263,14 +263,17 @@ Implemented in the current review branch:
 - Added subtle torso breathing scale, opposing shoulder/arm rotations and a small
   synchronized bed-foreground movement.
 - Increased the bedroom's cool/warm directional rim-light strength, edge width and softness.
+- Added an alpha-masked, position-based radial light-falloff pass for character pixels so
+  moon and bedside-lamp sources can tint the character independently of the background.
 
 Not yet verified / still open:
 - Full temporal stability across the rendered face, eyes, brows and all frame transitions.
 - Organic anime hair strands and variable-width line work.
 - True deforming jacket lapels and blanket folds (the current bed foreground only shifts
   as one plate; it is not cloth simulation).
-- Character-surface illumination with physically motivated moon/lamp falloff; the current
-  rim pass is a directional silhouette tint, not a lighting shader.
+- Visual calibration and acceptance of the new character-surface moon/lamp falloff. The
+  current pass is a soft alpha-masked color overlay, not a physically based material shader
+  or cast-shadow system.
 - A visually inspected bedroom MP4/contact sheet proving parallax and lighting are visible.
 - Independent Gemini review at or above 7/10, plus separate audio/video synchronization checks.
 
