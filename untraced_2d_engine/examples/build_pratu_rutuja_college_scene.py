@@ -175,6 +175,9 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
                 part["x"] = x_offset
                 part["y"] = y_offset
                 part["scale"] = scale
+            elif old_id == "head":
+                # Rigid-head constraints bypass parent scale, so apply rider scale explicitly.
+                part["scale"] = scale
             vehicle["rig"].append(part)
         # Animate each character's face and subtle riding posture while attached to the bike.
         motion = physiology_part_motion(duration, "ride", "calm", FPS)
