@@ -19,3 +19,25 @@ character artwork, infer shot composition from free-form prose, or synthesize
 voice/audio. Those remain separate AI storyboard, asset-generation and audio
 pipeline capabilities. Supply approved visual assets and shot instructions in
 the plan rather than expecting the compiler to invent them.
+
+## Script-driven scene changes, dialogue and subtitles (v2)
+
+A story plan can now carry a speaker, dialogue line, subtitle toggle, acting notes
+and approved wardrobe-variant labels per scene. The local renderer draws the
+speaker/dialogue bar into each frame, after the camera pass so captions remain
+screen-readable. Example:
+
+```bash
+python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_driven_story.example.json --output /tmp/untraced-story-project.json
+python -m untraced_2d_engine.cli /tmp/untraced-story-project.json --output /tmp/untraced-story-frames --aspect 9:16 --fps 24
+ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-story-frames/frame_%06d.png -c:v libx264 -pix_fmt yuv420p /tmp/untraced-story.mp4
+```
+
+Each scene's `visual.background` and sprite assets must point to real, approved
+files inside the project folder. Acting and wardrobe fields are preserved as
+production metadata; they do not magically redraw a character, recolor clothing,
+or invent a cafe/street/room background. To make those changes visible, supply
+the corresponding approved background and character/outfit assets (or rig variants)
+for that scene. This is deliberate: character identity locks must not be broken
+by automatic recoloring. The subtitle renderer is real; generated speech/audio
+and phoneme-accurate dialogue lip-sync remain separate pipeline steps.
