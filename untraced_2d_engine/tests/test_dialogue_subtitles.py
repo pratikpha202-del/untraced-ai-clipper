@@ -12,7 +12,7 @@ class DialogueSubtitleTests(unittest.TestCase):
             "speaker": "Meera",
             "dialogue": "Can we talk for a minute?",
         })
-        self.assertNotEqual(ImageChops.difference(frame, result).getbbox(), None)
+        self.assertNotEqual(ImageChops.difference(frame.convert("RGB"), result.convert("RGB")).getbbox(), None)
 
     def test_disabled_or_empty_subtitle_leaves_frame_unchanged(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
@@ -22,8 +22,8 @@ class DialogueSubtitleTests(unittest.TestCase):
         empty = _draw_dialogue_subtitle(frame, {
             "subtitle": True, "speaker": "Meera", "dialogue": "",
         })
-        self.assertEqual(ImageChops.difference(frame, disabled).getbbox(), None)
-        self.assertEqual(ImageChops.difference(frame, empty).getbbox(), None)
+        self.assertEqual(ImageChops.difference(frame.convert("RGB"), disabled.convert("RGB")).getbbox(), None)
+        self.assertEqual(ImageChops.difference(frame.convert("RGB"), empty.convert("RGB")).getbbox(), None)
 
 
 if __name__ == "__main__":
