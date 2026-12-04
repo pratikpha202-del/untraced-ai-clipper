@@ -12,14 +12,22 @@ class AnatomyPhysiologyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             rig = build_anatomical_rig(Path(temp), "hero", "traveler in jacket")
             ids = {part["id"] for part in rig}
-            self.assertTrue({"torso", "head", "hair", "left_upper_arm", "left_forearm",
-                             "left_thigh", "left_shin", "left_foot", "eyes", "eyelids"} <= ids)
+            self.assertTrue({"torso", "neck", "head", "hair", "brows", "eyes", "nose",
+                             "eyelids", "mouth", "left_upper_arm", "left_forearm",
+                             "left_thigh", "left_shin", "left_foot"} <= ids)
             parts = {part["id"]: part for part in rig}
             self.assertTrue(parts["head"]["constraints"]["rigid_head"])
             self.assertGreater(parts["torso"]["idle_motion"]["scale_amplitude"], 0)
             self.assertGreater(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
             self.assertEqual(parts["hair"]["y"], -116)
             self.assertEqual(set(parts["eyelids"]["states"]), {"open", "half", "closed"})
+            self.assertEqual(parts["brows"]["parent"], "head")
+            self.assertEqual(parts["nose"]["parent"], "head")
+            self.assertEqual(parts["neck"]["parent"], "torso")
+            self.assertEqual(parts["head"]["constraints"]["max_rotation_degrees"], 2)
+            # Face details must be distinct authored layers, not painted onto a single oval.
+            self.assertNotEqual(parts["eyes"]["asset"], parts["nose"]["asset"])
+            self.assertNotEqual(parts["brows"]["asset"], parts["mouth"]["asset"])
             for part in rig:
                 image = Image.open(Path(temp) / part["asset"])
                 self.assertEqual(image.mode, "RGBA")
