@@ -251,10 +251,12 @@ The independent 5.5-second bedroom preview scored 4.5/10 and returned NEEDS WORK
 The remediation branch tracks the review defects separately from verified acceptance:
 
 Implemented in the current review branch:
-- Removed the paired temple ellipses that read as detached ear-like lobes; the face now
-  uses one continuous cheek/temple/jaw silhouette.
-- Disabled independent hair-layer rotation until a deformation rig can keep the hairline
-  stable; hair remains parented to the head.
+- Removed paired temple ellipses from both the procedural anatomy rig and the actual
+  bedroom demo artwork; small ear folds now sit inside the face silhouette.
+- Replaced the bedroom demo's angular polygon hair spikes with rounded overlapping hair
+  masses and softer strand highlights.
+- Disabled independent hair-layer rotation in the anatomy rig until a deformation rig can
+  keep the hairline stable; hair remains parented to the head.
 - Added regression assertions for transparent outer temple pixels and fixed hair anchoring.
 - Increased authored horizontal camera travel and the depth spread of the moon-city and
   curtain planes in the bedroom scene so differential parallax is measurable.
