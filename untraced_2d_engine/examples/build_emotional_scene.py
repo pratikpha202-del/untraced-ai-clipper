@@ -2,6 +2,7 @@
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter
 import math
+import random
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "assets" / "emotional_reaction"
@@ -28,16 +29,32 @@ def main():
                         min(255, c[1] + int(7*vignette)),
                         min(255, c[2] + int(10*vignette)), 255)
     d = ImageDraw.Draw(room)
+    # Subtle plaster grain: low-frequency deterministic texture, not random frame noise.
+    grain = Image.new("L", (W // 4, H // 4))
+    rng = random.Random(17)
+    grain.putdata([rng.randrange(92, 164) for _ in range((W // 4) * (H // 4))])
+    grain = grain.resize((W, H), Image.Resampling.BICUBIC).filter(ImageFilter.GaussianBlur(1.2))
+    texture = Image.new("RGBA", (W, H), (150, 165, 190, 0))
+    texture.putalpha(grain.point(lambda value: round((value - 92) * 0.10)))
+    room.alpha_composite(texture)
+    save("room_base", room)
+
+    # Mid-depth furniture/practical-light plane, separated from the wall so it
+    # participates in camera parallax instead of being painted into a flat plate.
+    furniture = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(furniture)
     d.rectangle((0, 1390, W, H), fill=(10, 14, 27, 255))
     d.rounded_rectangle((90, 1190, 990, 1530), radius=36, fill=(25, 34, 54, 255), outline=(65, 77, 103, 255), width=8)
     d.line((120, 1240, 960, 1240), fill=(93, 104, 128, 170), width=5)
-    # Warm bedside lamp on the right, kept subtle against the moonlight.
+    # Warm bedside lamp with a local spill and a contact shadow under the shade.
+    d.ellipse((790, 600, 1050, 930), fill=(255, 183, 105, 20))
     d.rectangle((905, 690, 932, 1015), fill=(37, 37, 48, 255))
-    d.ellipse((825, 650, 1015, 830), fill=(255, 196, 127, 28))
+    d.ellipse((897, 1002, 940, 1024), fill=(4, 7, 15, 170))
     d.polygon([(845, 735), (995, 735), (965, 610), (875, 610)], fill=(199, 157, 113, 255))
+    d.line((865, 736, 978, 736), fill=(78, 60, 52, 180), width=5)
     d.ellipse((870, 590, 970, 630), fill=(255, 222, 170, 255))
     d.ellipse((885, 620, 955, 710), fill=(255, 207, 142, 28))
-    save("room_base", room)
+    save("wall_furniture", furniture)
 
     # Moon and distant city are confined to the window opening.
     city = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -81,7 +98,7 @@ def main():
     d.arc((90, 1510, 610, 1850), 195, 330, fill=(66, 85, 119, 150), width=7)
     d.arc((520, 1490, 1030, 1840), 205, 345, fill=(66, 85, 119, 150), width=7)
     save("bed_foreground", bed)
-    print({"assets": ["room_base.png", "moon_city.png", "window_curtains.png", "bed_foreground.png"]})
+    print({"assets": ["room_base.png", "wall_furniture.png", "moon_city.png", "window_curtains.png", "bed_foreground.png"]})
 
 
 if __name__ == "__main__":
