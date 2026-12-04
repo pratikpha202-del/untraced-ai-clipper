@@ -59,6 +59,9 @@ jobs:
           python -m unittest discover -s untraced_2d_engine/tests -p "test_anatomy.py" -v
           python -m unittest discover -s untraced_2d_engine/tests -p "test_procedural_art.py" -v
           python -m unittest discover -s untraced_2d_engine/tests -p "test_color_design.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_environment.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_automotive.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_environment_vehicle_integration.py" -v
 
   sample-render:
     runs-on: ubuntu-latest

@@ -84,7 +84,9 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             generated = build_image_less_project(source, Path(temp))
             sprite = generated["scenes"][0]["sprites"][0]
             self.assertEqual(sprite["motion_model"], "anatomical_physiology_gait")
-            self.assertGreater(len(sprite["keyframes"]), 10)\n            self.assertIn("left_thigh", sprite["part_motion"])\n            self.assertIn("eyelids", sprite["part_motion"])
+            self.assertGreater(len(sprite["keyframes"]), 10)
+            self.assertIn("left_thigh", sprite["part_motion"])
+            self.assertIn("eyelids", sprite["part_motion"])
             self.assertGreater(sprite["keyframes"][-1]["x"], sprite["keyframes"][0]["x"])
             self.assertGreater(
                 max(frame["rotation"] for frame in sprite["keyframes"]),
