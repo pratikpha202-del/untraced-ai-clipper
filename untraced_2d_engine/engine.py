@@ -314,7 +314,11 @@ def _resolve_rig_transforms(
         world = {
             "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
             "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
-            "scale": parent["scale"] * state["scale"],
+            "scale": (
+                root_state["scale"] * state["scale"]
+                if (part.get("constraints") or {}).get("rigid_head")
+                else parent["scale"] * state["scale"]
+            ),
             "rotation": parent["rotation"] + state["rotation"],
             "opacity": parent["opacity"] * state["opacity"],
         }
