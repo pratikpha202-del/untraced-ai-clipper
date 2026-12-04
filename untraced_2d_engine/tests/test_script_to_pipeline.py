@@ -56,7 +56,7 @@ class ScriptToPipelineTests(unittest.TestCase):
         self.assertEqual(scenes[0]["scene_number"], 1)
         self.assertEqual(scenes[0]["duration_sec"], 8.0)
         self.assertEqual(scenes[0]["dialogues"][0]["speaker"], "Rutuja")
-        self.assertIn("सकाळची वेळ", scenes[0]["dialogues"][0]["text"] if False else scenes[0]["visual"])
+        self.assertIn("सकाळची वेळ", scenes[0]["visual"])
         self.assertIn("2D anime cinematic artwork", scenes[0]["visual_prompt"])
         self.assertEqual(scenes[-1]["ending"]["quote"], "Some college days become beautiful memories.")
         self.assertEqual(scenes[-1]["ending"]["brand"], "UNTRACED")
