@@ -5,7 +5,9 @@ import argparse
 import json
 from pathlib import Path
 
-from untraced_2d_engine.script_to_pipeline import (\n    build_pipeline, build_universal_script_plan, ScriptPipelineError,\n)
+from untraced_2d_engine.script_to_pipeline import (
+    build_pipeline, build_universal_script_plan, ScriptPipelineError,
+)
 
 
 def main() -> None:
