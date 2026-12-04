@@ -53,7 +53,7 @@ class VideoAnalysisTests(unittest.TestCase):
         def fake_run(command):
             if command[0] == "ffprobe":
                 return CompletedProcess(command, 0, stdout=probe_json, stderr="")
-            frame = Path(command[-1].replace("frame_%06d.jpg", "frame_000001.jpg"))
+            frame = Path(command[-1])
             frame.parent.mkdir(parents=True, exist_ok=True)
             frame.write_bytes(b"sample")
             return CompletedProcess(command, 0, stdout="", stderr="")
@@ -66,7 +66,8 @@ class VideoAnalysisTests(unittest.TestCase):
             with patch("untraced_2d_engine.video_analysis.extract.shutil.which", return_value="/usr/bin/tool"), patch("untraced_2d_engine.video_analysis.extract._run", side_effect=fake_run), patch("untraced_2d_engine.video_analysis.extract._motion_scores", return_value=[]):
                 result = analyze_video(source, output, sample_interval_seconds=1.0)
             self.assertEqual(result["metadata"]["duration_seconds"], 2.0)
-            self.assertEqual(result["sampling"]["frame_count"], 1)
+            self.assertEqual(result["sampling"]["timestamps_seconds"], [0.0, 1.0, 1.999])
+            self.assertEqual(result["sampling"]["frame_count"], 3)
             self.assertTrue(Path(result["manifest_path"]).is_file())
             self.assertEqual(result["capabilities"]["frame_extraction"], "complete")
             self.assertIn("occluded_content_recovery", result["capabilities"])
