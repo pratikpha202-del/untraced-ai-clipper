@@ -31,10 +31,17 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             self.assertEqual(generated["image_generation_provider"], "none")
             self.assertTrue((root / scene["background"]).is_file())
             self.assertEqual(len(scene["sprites"]), 1)
-            character_file = root / scene["sprites"][0]["asset"]
-            self.assertTrue(character_file.is_file())
-            self.assertEqual(Image.open(character_file).mode, "RGBA")
-            self.assertGreater(len(list(root.rglob("*.png"))), 1)
+            sprite = scene["sprites"][0]
+            self.assertEqual(sprite["character_id"], "lead")
+            self.assertEqual(sprite["motion_model"], "anatomical_physiology_gait")
+            self.assertIn("part_motion", sprite)
+            rig = generated["characters"]["lead"]["rig"]
+            self.assertGreaterEqual(len(rig), 10)
+            for part in rig:
+                part_file = root / part["asset"]
+                self.assertTrue(part_file.is_file(), part["id"])
+                self.assertEqual(Image.open(part_file).mode, "RGBA")
+            self.assertGreater(len(list(root.rglob("*.png"))), 5)
 
     def test_generated_scene_is_consumable_by_owned_renderer(self):
         source = {
@@ -59,6 +66,32 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             result = render_project(project_path, root / "frames", aspect="9:16", fps=2)
             self.assertEqual(result["frames"], 4)
             self.assertTrue((root / "frames" / "frame_000003.png").is_file())
+
+
+    def test_walk_scene_compiles_biomechanical_keyframes_for_owned_renderer(self):
+        source = {
+            "title": "Walk cycle",
+            "fps": 12,
+            "characters": {"lead": {"description": "traveler"}},
+            "scenes": [{
+                "id": "walk", "duration_seconds": 2,
+                "visual_description": "Railway platform at night",
+                "action": "The traveler walks forward",
+                "emotion": "afraid", "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            generated = build_image_less_project(source, Path(temp))
+            sprite = generated["scenes"][0]["sprites"][0]
+            self.assertEqual(sprite["motion_model"], "anatomical_physiology_gait")
+            self.assertGreater(len(sprite["keyframes"]), 10)
+            self.assertIn("left_thigh", sprite["part_motion"])
+            self.assertIn("eyelids", sprite["part_motion"])
+            self.assertGreater(sprite["keyframes"][-1]["x"], sprite["keyframes"][0]["x"])
+            self.assertGreater(
+                max(frame["rotation"] for frame in sprite["keyframes"]),
+                min(frame["rotation"] for frame in sprite["keyframes"]),
+            )
 
 
 if __name__ == "__main__":
