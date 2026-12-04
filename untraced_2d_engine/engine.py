@@ -792,7 +792,11 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
     """Resolve timed mouth/eye/face states without changing the locked character identity."""
     asset = str(part["asset"])
     states = part.get("states") or {}
-    timeline = (sprite.get("part_states") or {}).get(part_id) or []
+    timeline = (
+        (sprite.get("part_states") or {}).get(part_id)
+        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
+        or []
+    )
     if not states or not timeline: return asset
     active = None
     for item in sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0)):
