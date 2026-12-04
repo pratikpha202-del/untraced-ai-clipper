@@ -133,6 +133,13 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             draw.ellipse((x-155, 1350, x+155, 1440), fill=(115, 76, 49, 255))
             draw.rectangle((x-12, 1430, x+12, 1690), fill=(49, 44, 41, 255))
             draw.ellipse((x-185, 1660, x+185, 1740), fill=(32, 37, 41, 90))
+        if kind == "cafe_talk":
+            # Two hot coffees on the central table, with visible handles and dark coffee.
+            for x in (465, 600):
+                draw.rounded_rectangle((x, 1305, x+48, 1372), radius=8,
+                                       fill=(239, 230, 213, 255), outline=(91, 67, 51, 255), width=3)
+                draw.arc((x+36, 1320, x+72, 1360), 270, 90, fill=(239, 230, 213, 255), width=6)
+                draw.ellipse((x+6, 1308, x+42, 1320), fill=(93, 57, 38, 255))
         # Coffee cups on the serving counter.
         for x in (390, 650):
             draw.rounded_rectangle((x, 760, x+58, 835), radius=9, fill=(239, 229, 210, 255), outline=(90, 66, 50, 255), width=3)
@@ -228,13 +235,18 @@ def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> N
         if sprite is None:
             raise RuntimeError(f"Missing compiled character sprite: {character_id}")
         sprite["x"] = start_x
-        sprite["y"] = 1410
-        sprite["scale"] = 1.12
+        sprite["y"] = 1600 if mode == "sit" else 1410
+        sprite["scale"] = 1.0 if mode == "sit" else 1.12
         if mode == "walk":
             sprite["keyframes"] = [
                 {"time": 0, "x": start_x, "y": 1410, "scale": 1.12},
                 {"time": duration * .72, "x": end_x, "y": 1400, "scale": 1.12},
                 {"time": duration, "x": end_x, "y": 1410, "scale": 1.12},
+            ]
+        elif mode == "sit":
+            sprite["keyframes"] = [
+                {"time": 0, "x": start_x, "y": 1600, "scale": 1.0},
+                {"time": duration, "x": start_x, "y": 1600, "scale": 1.0},
             ]
         else:
             sprite["keyframes"] = [
@@ -250,6 +262,21 @@ def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> N
             ],
             "easing": "smoothstep",
         }
+        if mode == "sit":
+            # Bent knees and forward-leaning forearms create a readable seated pose.
+            for part_id, rotation in {
+                "left_thigh": -68, "right_thigh": -68,
+                "left_shin": 68, "right_shin": 68,
+                "left_upper_arm": 18, "right_upper_arm": -18,
+                "left_forearm": -22, "right_forearm": 22,
+            }.items():
+                sprite["part_motion"][part_id] = {
+                    "keyframes": [
+                        {"time": 0, "rotation": rotation},
+                        {"time": duration, "rotation": rotation},
+                    ],
+                    "easing": "smoothstep",
+                }
         sprite["part_states"] = {
             "eyelids": [
                 {"time": 0, "state": "open"},
@@ -309,7 +336,8 @@ def build_project(output_dir: str | Path) -> Path:
         if index == 0:
             _attach_two_up_riders(project, scene, duration)
         else:
-            _position_characters(scene, duration, "walk" if scene_id == "walk_to_cafe" else "idle")
+            mode = "walk" if scene_id == "walk_to_cafe" else ("sit" if scene_id == "cafe_talk" else "idle")
+            _position_characters(scene, duration, mode)
             if scene_id == "walk_to_cafe":
                 # The motorcycle remains parked off-camera after the characters dismount.
                 scene["sprites"] = [s for s in scene["sprites"] if s.get("motion_model") != "automotive_wheel_kinematics"]
