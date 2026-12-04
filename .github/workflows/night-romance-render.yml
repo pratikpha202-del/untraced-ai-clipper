@@ -1,0 +1,63 @@
+name: UNTRACED 48s Night Romance Render
+
+on:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/examples/build_night_texting_scene.py"
+      - "untraced_2d_engine/examples/night_romance_48s.json"
+      - "untraced_2d_engine/engine.py"
+      - "untraced_2d_engine/procedural_art.py"
+      - "untraced_2d_engine/anatomy.py"
+      - ".github/workflows/night-romance-render.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-48s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer dependency
+        run: python -m pip install --upgrade Pillow
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+      - name: Render the complete 48-second vertical video
+        run: python -m untraced_2d_engine.examples.build_night_texting_scene --fps 24
+      - name: Verify MP4 duration, resolution and frame rate
+        run: |
+          ffprobe -v error -select_streams v:0 \
+            -show_entries stream=width,height,r_frame_rate \
+            -show_entries format=duration \
+            -of json out/night_romance_48s.mp4 > out/night_romance_48s_ffprobe.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("out/night_romance_48s_ffprobe.json").read_text())
+          stream = data["streams"][0]
+          duration = float(data["format"]["duration"])
+          assert stream["width"] == 1080, stream
+          assert stream["height"] == 1920, stream
+          assert stream["r_frame_rate"] == "24/1", stream
+          assert 47.9 <= duration <= 48.1, duration
+          print({"width": stream["width"], "height": stream["height"],
+                 "fps": stream["r_frame_rate"], "duration": duration})
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: untraced-night-romance-48s
+          path: |
+            out/night_romance_48s.mp4
+            out/night_romance_48s_ffprobe.json
+          if-no-files-found: error
+          retention-days: 14
