@@ -93,6 +93,28 @@ class ImageLessProceduralArtTests(unittest.TestCase):
                 min(frame["rotation"] for frame in sprite["keyframes"]),
             )
 
+    def test_night_texting_scene_gets_phone_screen_light(self):
+        source = {
+            "title": "Adhoori Kahani",
+            "fps": 2,
+            "characters": {"lead": {"description": "young anime character in a night room"}},
+            "scenes": [{
+                "id": "night_texting", "duration_seconds": 2,
+                "visual_description": "A young person texting on a phone in a rainy bedroom at night",
+                "background_description": "Night room with rainy window and bedside lamp",
+                "action": "The character reads a text message on the phone",
+                "emotion": "thoughtful", "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            generated = build_image_less_project(source, Path(temp))
+            scene = generated["scenes"][0]
+            sprite = scene["sprites"][0]
+            self.assertTrue(sprite.get("character_lights"))
+            self.assertEqual(sprite["character_lights"][0]["color"], [115, 174, 238])
+            background = Image.open(Path(temp) / scene["background"])
+            self.assertEqual(background.size, (540, 960))
+
 
 if __name__ == "__main__":
     unittest.main()

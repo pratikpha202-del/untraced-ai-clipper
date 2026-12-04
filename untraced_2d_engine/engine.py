@@ -1180,10 +1180,91 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             "transition": {"type": transition_type, "duration_seconds": transition_seconds},
             "width": width, "height": height, "aspect": aspect, "output_dir": str(output)}
 
-def encode_video(frame_dir: str | Path, output_file: str | Path, fps: int = 24, ffmpeg: str = "ffmpeg") -> str:
-    directory = Path(frame_dir).resolve(); target = Path(output_file).resolve(); target.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ffmpeg, "-hide_banner", "-y", "-framerate", str(fps), "-i", str(directory / "frame_%06d.png"),
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)],
-                   check=True, capture_output=True, text=True)
-    if not target.is_file() or target.stat().st_size == 0: raise RuntimeError("FFmpeg did not create a valid MP4")
+def encode_video(
+    frame_dir: str | Path,
+    output_file: str | Path,
+    fps: int = 24,
+    ffmpeg: str = "ffmpeg",
+    narration: str | Path | None = None,
+    background_music: str | Path | None = None,
+    ambience: str | Path | None = None,
+    music_volume: float = 0.14,
+    ambience_volume: float = 0.08,
+) -> str:
+    """Encode rendered frames and optionally mix narration, score and ambience.
+
+    Background tracks loop to the video duration. When narration and music are
+    both supplied, sidechain compression ducks the score under the voice.
+    Existing four-argument calls remain fully backwards compatible.
+    """
+    directory = Path(frame_dir).resolve()
+    target = Path(output_file).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tracks = []
+    for label, value in (("narration", narration), ("background music", background_music),
+                         ("ambience", ambience)):
+        if value is None:
+            tracks.append(None)
+            continue
+        audio_path = Path(value).resolve()
+        if not audio_path.is_file():
+            raise EngineError(f"{label} audio not found: {audio_path}")
+        tracks.append(audio_path)
+    music_level = _num(music_volume, "music_volume", 0)
+    ambience_level = _num(ambience_volume, "ambience_volume", 0)
+    if music_level > 1 or ambience_level > 1:
+        raise EngineError("background audio volumes cannot exceed 1")
+
+    command = [
+        ffmpeg, "-hide_banner", "-y", "-framerate", str(fps),
+        "-i", str(directory / "frame_%06d.png"),
+    ]
+    input_indexes = {}
+    for label, path in zip(("narration", "music", "ambience"), tracks):
+        if path is None:
+            continue
+        if label != "narration":
+            command.extend(["-stream_loop", "-1"])
+        input_indexes[label] = len(input_indexes) + 1
+        command.extend(["-i", str(path)])
+
+    audio_labels = []
+    filters = []
+    if "narration" in input_indexes:
+        voice_index = input_indexes["narration"]
+        filters.append(f"[{voice_index}:a]aresample=48000,volume=1.0[voice]")
+        audio_labels.append("[voice]")
+    if "music" in input_indexes:
+        music_index = input_indexes["music"]
+        filters.append(f"[{music_index}:a]aresample=48000,volume={music_level}[music]")
+        if "narration" in input_indexes:
+            filters.append(
+                "[music][voice]sidechaincompress=threshold=0.025:ratio=8:"
+                "attack=20:release=320[ducked_music]"
+            )
+            filters.append("[voice][ducked_music]amix=inputs=2:duration=longest:dropout_transition=2[mix0]")
+            audio_labels = ["[mix0]"]
+        else:
+            audio_labels.append("[music]")
+    if "ambience" in input_indexes:
+        ambience_index = input_indexes["ambience"]
+        filters.append(f"[{ambience_index}:a]aresample=48000,volume={ambience_level}[ambience]")
+        audio_labels.append("[ambience]")
+    if audio_labels:
+        if len(audio_labels) == 1:
+            filters.append(f"{audio_labels[0]}anull[aout]")
+        else:
+            inputs = "".join(audio_labels)
+            filters.append(f"{inputs}amix=inputs={len(audio_labels)}:duration=longest:dropout_transition=2[aout]")
+        command.extend(["-filter_complex", ";".join(filters), "-map", "0:v:0", "-map", "[aout]"])
+    else:
+        command.extend(["-map", "0:v:0"])
+    command.extend([
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "192k",
+        "-shortest", "-movflags", "+faststart", str(target),
+    ])
+    subprocess.run(command, check=True, capture_output=True, text=True)
+    if not target.is_file() or target.stat().st_size == 0:
+        raise RuntimeError("FFmpeg did not create a valid MP4")
     return str(target)
