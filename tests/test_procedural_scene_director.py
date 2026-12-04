@@ -89,8 +89,9 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
     def test_blink_uses_half_lid_art_when_available(self):
         events = _blink_timeline(8, "open", "half")
         self.assertIn({"time": 1.35, "state": "half"}, events)
-        self.assertIn({"time": 1.395, "state": "closed"}, events)
-        self.assertIn({"time": 1.49, "state": "open"}, events)
+        self.assertIn({"time": 1.43333, "state": "closed"}, events)
+        self.assertIn({"time": 1.51667, "state": "half"}, events)
+        self.assertIn({"time": 1.6, "state": "open"}, events)
 
     def test_refuses_flattened_character_image_as_a_rig(self):
         with self.assertRaisesRegex(SceneDirectorError, "separated transparent rig"):
