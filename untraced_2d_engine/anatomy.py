@@ -13,6 +13,7 @@ from typing import Any
 from PIL import Image, ImageDraw
 
 from .biomechanics import solve_two_bone_ik
+from .color_design import resolve_character_palette
 
 
 def _save_part(path: Path, size: tuple[int, int], draw_fn) -> None:
@@ -23,12 +24,14 @@ def _save_part(path: Path, size: tuple[int, int], draw_fn) -> None:
 
 
 def build_anatomical_rig(root: Path, character_id: str, description: str,
-                         emotion: str = "neutral") -> list[dict[str, Any]]:
+                         emotion: str = "neutral", palette: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Generate reusable separated body-part artwork with anatomical joint pivots."""
-    digest = hashlib.sha256((character_id + description).encode()).digest()
-    coat = (35 + digest[0] % 45, 48 + digest[1] % 55, 70 + digest[2] % 60, 255)
-    skin = (194 + digest[3] % 30, 139 + digest[4] % 30, 111 + digest[5] % 25, 255)
-    hair = (24 + digest[6] % 40, 20 + digest[7] % 35, 28 + digest[8] % 35, 255)
+    palette = palette or resolve_character_palette(description)
+    coat = (*palette["outfit"], 255)
+    coat_trim = (*palette["outfit_trim"], 255)
+    skin = (*palette["skin"], 255)
+    skin_shadow = (*palette["skin_shadow"], 255)
+    hair = (*palette["hair"], 255)
     folder = Path("image_less") / ("rig_" + hashlib.sha256((character_id + emotion).encode()).hexdigest()[:10])
     out = root / folder
 
@@ -38,14 +41,14 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
 
     torso = asset("torso", (190, 270), lambda d: (
         d.rounded_rectangle((12, 5, 178, 260), radius=42, fill=coat),
-        d.polygon([(72, 12), (95, 65), (118, 12), (109, 190), (82, 190)], fill=(225, 224, 215, 255)),
-        d.line((95, 65, 95, 250), fill=(105, 125, 145, 255), width=5)))
+        d.polygon([(72, 12), (95, 65), (118, 12), (109, 190), (82, 190)], fill=coat_trim),
+        d.line((95, 65, 95, 250), fill=(*palette["outfit_shadow"], 255), width=5)))
     head = asset("head", (160, 190), lambda d: (
         d.ellipse((15, 8, 145, 175), fill=skin),
         d.pieslice((9, -5, 151, 125), 180, 360, fill=hair),
         d.polygon([(18, 70), (20, 24), (60, 0), (95, 18), (130, 0), (153, 56), (140, 98), (112, 65), (88, 90), (62, 61), (39, 94)], fill=hair)))
     upper_arm = lambda color: lambda d: d.rounded_rectangle((18, 8, 62, 128), radius=21, fill=color)
-    forearm = lambda d: d.rounded_rectangle((20, 5, 58, 112), radius=18, fill=skin)
+    forearm = lambda d: (d.rounded_rectangle((20, 5, 58, 112), radius=18, fill=skin), d.line((24, 18, 24, 96), fill=skin_shadow, width=3))
     thigh = lambda color: lambda d: d.rounded_rectangle((8, 8, 62, 168), radius=23, fill=color)
     shin = lambda color: lambda d: d.rounded_rectangle((12, 5, 58, 150), radius=19, fill=color)
     foot = lambda d: d.rounded_rectangle((5, 8, 92, 42), radius=16, fill=(218, 225, 230, 255))
