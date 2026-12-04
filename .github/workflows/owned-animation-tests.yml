@@ -62,6 +62,7 @@ jobs:
           python -m unittest discover -s untraced_2d_engine/tests -p "test_environment.py" -v
           python -m unittest discover -s untraced_2d_engine/tests -p "test_automotive.py" -v
           python -m unittest discover -s untraced_2d_engine/tests -p "test_environment_vehicle_integration.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_rainy_motorcycle_scene.py" -v
 
   sample-render:
     runs-on: ubuntu-latest
@@ -77,6 +78,18 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Build six-second anatomical image-less sample
         run: python untraced_2d_engine/examples/build_anatomical_sample.py /tmp/untraced-anatomy-sample 24
+      - name: Build rainy-night motorcycle image-less sample
+        run: python untraced_2d_engine/examples/build_weather_motorcycle_sample.py /tmp/untraced-rainy-motorcycle 24
+      - name: Upload rainy motorcycle MP4 and frame preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-rainy-motorcycle-sample
+          path: |
+            /tmp/untraced-rainy-motorcycle/untraced-rainy-motorcycle-sample.mp4
+            /tmp/untraced-rainy-motorcycle/frames/frame_000000.png
+            /tmp/untraced-rainy-motorcycle/frames/frame_000036.png
+            /tmp/untraced-rainy-motorcycle/frames/frame_000071.png
+          if-no-files-found: error
       - name: Upload anatomical MP4 and frame preview
         uses: actions/upload-artifact@v4
         with:
