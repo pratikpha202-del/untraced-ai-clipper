@@ -160,8 +160,10 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
     }
 
     for character_id, x_offset, y_offset, scale in (
-        ("pratu", 8, -188, 0.60),
-        ("rutuja", -105, -198, 0.57),
+        # Place both torso anchors on the two-up seat plane; the smaller scale
+        # keeps their heads, arms and feet proportionate to the motorcycle rig.
+        ("pratu", 12, -45, 0.48),
+        ("rutuja", -108, -52, 0.45),
     ):
         character = project["characters"][character_id]
         prefix = character_id + "_"
