@@ -62,14 +62,69 @@ def _background(description: str, path: Path, scene_id: str) -> None:
             half = (y - 660) * 0.72
             d.line((270-half, y, 270+half, y), fill=(91, 91, 93, 210), width=4)
     else:
-        for i, (x, bw, bh) in enumerate(((8, 76, 300), (92, 58, 390), (160, 90, 330), (270, 68, 430), (348, 76, 350), (440, 90, 410))):
-            y = h - bh
-            d.rectangle((x, y, x + bw, h), fill=(8, 13, 28, 225))
-            for wy in range(y + 24, h - 40, 42):
-                for wx in range(x + 12, x + bw - 8, 22):
-                    if (wx + wy + i * 9) % 3:
-                        d.rectangle((wx, wy, wx + 5, wy + 12), fill=(95, 150, 190, 105))
-        d.rectangle((0, 720, w, h), fill=(7, 12, 24, 230))
+        night_room = night and any(word in text for word in (
+            "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा"
+        ))
+        if night_room:
+            # Layered bedroom interior: window, distant bokeh skyline, curtains,
+            # bedside furniture and a warm practical lamp. Rain is also animated
+            # by the engine's scene effects, while these glass trails add depth.
+            d.rectangle((0, 0, w, h), fill=(17, 22, 39, 255))
+            d.rectangle((0, 0, w, 610), fill=(21, 28, 48, 255))
+            d.rounded_rectangle((34, 112, 506, 600), radius=12,
+                                fill=(7, 14, 30, 255), outline=(94, 108, 133, 255), width=8)
+            d.rectangle((48, 126, 492, 586), fill=(9, 20, 40, 255))
+            # Distant apartment silhouettes and warm/cool window bokeh.
+            for i, (bx, by, bw, bh) in enumerate(((55, 330, 72, 250), (145, 270, 90, 310),
+                                                   (260, 350, 78, 230), (352, 292, 125, 290))):
+                d.rectangle((bx, by, bx+bw, by+bh), fill=(13, 23, 42, 255))
+                for wy in range(by+18, by+bh-10, 34):
+                    for wx in range(bx+12, bx+bw-8, 22):
+                        if (wx + wy + i) % 3:
+                            col = (226, 177, 123, 145) if (wx+wy) % 2 else (100, 157, 205, 130)
+                            d.rounded_rectangle((wx, wy, wx+6, wy+12), radius=2, fill=col)
+            # Moon haze and reflected city lights.
+            moon = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+            md = ImageDraw.Draw(moon)
+            md.ellipse((365, 150, 440, 225), fill=(178, 205, 238, 105))
+            im = Image.alpha_composite(im.convert("RGBA"), moon.filter(ImageFilter.GaussianBlur(28)))
+            d = ImageDraw.Draw(im, "RGBA")
+            d.line((270, 126, 270, 586), fill=(125, 143, 170, 180), width=5)
+            d.line((48, 360, 492, 360), fill=(125, 143, 170, 145), width=4)
+            # Curtains frame the rain-covered glass.
+            d.polygon([(20, 92), (104, 110), (118, 620), (38, 650)], fill=(48, 38, 62, 245))
+            d.polygon([(520, 92), (438, 110), (422, 620), (502, 650)], fill=(48, 38, 62, 245))
+            for i in range(36):
+                x = 58 + (i * 83) % 420
+                y = 145 + (i * 137) % 420
+                d.line((x, y, x-5, y+28), fill=(170, 205, 232, 115), width=2)
+                d.ellipse((x-2, y+26, x+2, y+34), fill=(195, 218, 238, 105))
+            # Interior floor, bed and bedside table.
+            d.rectangle((0, 690, w, h), fill=(18, 21, 34, 255))
+            d.polygon([(0, 742), (540, 712), (540, 960), (0, 960)], fill=(26, 27, 42, 255))
+            d.rectangle((330, 650, 505, 770), fill=(42, 32, 39, 255))
+            d.rectangle((342, 632, 490, 670), fill=(91, 69, 71, 255))
+            d.polygon([(0, 750), (245, 710), (390, 820), (390, 960), (0, 960)],
+                      fill=(37, 40, 58, 255))
+            # Warm bedside lamp with a soft halo.
+            lamp_glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+            lg = ImageDraw.Draw(lamp_glow)
+            lg.ellipse((350, 500, 540, 730), fill=(255, 173, 104, 75))
+            im = Image.alpha_composite(im, lamp_glow.filter(ImageFilter.GaussianBlur(42)))
+            d = ImageDraw.Draw(im, "RGBA")
+            d.line((446, 620, 446, 674), fill=(202, 171, 137, 255), width=6)
+            d.polygon([(414, 622), (430, 574), (464, 574), (480, 622)],
+                      fill=(255, 207, 145, 235))
+            d.ellipse((436, 610, 456, 630), fill=(255, 224, 174, 245))
+        else:
+            for i, (x, bw, bh) in enumerate(((8, 76, 300), (92, 58, 390), (160, 90, 330), (270, 68, 430), (348, 76, 350), (440, 90, 410))):
+                y = h - bh
+                d.rectangle((x, y, x + bw, h), fill=(8, 13, 28, 225))
+                for wy in range(y + 24, h - 40, 42):
+                    for wx in range(x + 12, x + bw - 8, 22):
+                        if (wx + wy + i * 9) % 3:
+                            d.rectangle((wx, wy, wx + 5, wy + 12), fill=(95, 150, 190, 105))
+            d.rectangle((0, 720, w, h), fill=(7, 12, 24, 230))
     # Perspective road plane for vehicle scenes: clear vanishing point, road edges,
     # receding lane markers and elongated wet reflections establish depth.
     vehicle_scene = any(word in text for word in (
