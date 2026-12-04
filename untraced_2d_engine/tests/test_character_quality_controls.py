@@ -1,7 +1,11 @@
 """Regression coverage for stable head transforms, secondary motion and blink timing."""
 import unittest
 
-from untraced_2d_engine.engine import _resolve_rig_transforms
+from PIL import Image, ImageDraw
+
+from untraced_2d_engine.engine import (
+    _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+)
 from services.procedural_scene_director import _blink_timeline
 
 
@@ -65,6 +69,30 @@ class CharacterQualityControlTests(unittest.TestCase):
         minimum = 2 / 24
         for left, right in zip(first_blink, first_blink[1:]):
             self.assertGreaterEqual(right["time"] - left["time"], minimum - 1e-5)
+
+    def test_directional_rim_light_wraps_only_the_lit_silhouette_edge(self):
+        layer = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rectangle((10, 10, 29, 29), fill=(100, 100, 100, 255))
+        lit = _apply_character_rim_lighting(layer, {
+            "direction": "left", "color": [255, 0, 0],
+            "intensity": 0.5, "edge_width": 1, "softness": 0,
+        })
+        left = lit.getpixel((10, 20))
+        right = lit.getpixel((29, 20))
+        self.assertGreater(left[0], right[0])
+        self.assertEqual(left[3], 255)
+        self.assertEqual(right[:3], (100, 100, 100))
+
+    def test_scene_light_source_adds_a_soft_localized_pool(self):
+        plate = Image.new("RGBA", (64, 64), (10, 10, 10, 255))
+        lit = _apply_scene_light_sources(plate, {"sources": [{
+            "position": [0.5, 0.5], "radius": 0.35,
+            "color": [255, 180, 100], "intensity": 0.8,
+        }]})
+        center = lit.getpixel((32, 32))
+        corner = lit.getpixel((0, 0))
+        self.assertGreater(center[0], corner[0])
+        self.assertGreater(center[1], corner[1])
 
     def test_blink_timeline_rejects_invalid_fps(self):
         with self.assertRaisesRegex(ValueError, "fps"):
