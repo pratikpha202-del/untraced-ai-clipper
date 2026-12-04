@@ -84,6 +84,16 @@ Visual: road"""
             self.assertIn("Rutuja:", content)
             self.assertIn("Pratu:", content)
 
+    def test_final_four_seconds_reserve_space_for_ending_quote_and_wordmark(self):
+        final_scene = parse_script(SAMPLE)[-1]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "subtitles.srt"
+            _write_srt([final_scene], [8.0], path)
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("00:00:04,000 --> 00:00:08,000", content)
+            self.assertIn("Some college days become beautiful memories.", content)
+            self.assertIn("UNTRACED", content)
+
     def test_keyframe_scaling_preserves_scene_structure(self):
         project = {"duration": 8, "camera": {"keyframes": [
             {"time": 0, "zoom": 1}, {"time": 8, "zoom": 1.1}],
