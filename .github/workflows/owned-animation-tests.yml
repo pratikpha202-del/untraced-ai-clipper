@@ -54,6 +54,38 @@ jobs:
         run: python -m unittest discover -s tests -p "test_video_provider_router.py" -v
       - name: Test zero-cost OpenBone adapter safeguards
         run: python -m unittest discover -s tests -p "test_openbone_video_provider.py" -v
+      - name: Install FFmpeg for reference analysis integration test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Test reference video shot analysis
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_reference_analyzer.py" -v
+      - name: Smoke-test real scene detection and sample extraction
+        run: |
+          mkdir -p /tmp/reference-smoke/frames
+          ffmpeg -hide_banner -loglevel error \
+            -f lavfi -i "color=c=red:s=320x180:d=1.5:r=24" \
+            -f lavfi -i "color=c=blue:s=320x180:d=1.5:r=24" \
+            -filter_complex "[0:v][1:v]concat=n=2:v=1:a=0,format=yuv420p[v]" \
+            -map "[v]" -movflags +faststart /tmp/reference-smoke/two-shots.mp4
+          python -m untraced_2d_engine.reference_analysis_cli \
+            /tmp/reference-smoke/two-shots.mp4 \
+            --output /tmp/reference-smoke/report.json \
+            --frames-dir /tmp/reference-smoke/frames \
+            --threshold 0.10 --min-shot-duration 0.30
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("/tmp/reference-smoke/report.json").read_text())
+          assert report["metadata"]["width"] == 320
+          assert report["metadata"]["height"] == 180
+          assert report["analysis"]["shot_count"] >= 2, report
+          frames = list(Path("/tmp/reference-smoke/frames").glob("shot_*.jpg"))
+          assert len(frames) == report["analysis"]["shot_count"]
+          assert all(frame.stat().st_size > 0 for frame in frames)
+          print("Verified shots:", report["analysis"]["shot_count"])
+          print("Verified sample frames:", len(frames))
+          PY
 
   sample-render:
     runs-on: ubuntu-latest
