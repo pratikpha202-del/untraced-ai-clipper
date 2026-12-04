@@ -1,0 +1,28 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from untraced_2d_engine.engine import render_project
+from untraced_2d_engine.procedural_art import build_image_less_project
+
+class EnvironmentVehicleIntegrationTests(unittest.TestCase):
+ def test_rainy_road_bike_scene_compiles_weather_and_articulated_vehicle(self):
+  source={"title":"Monsoon ride","fps":2,"characters":{"rider":{"description":"medium skin rider wearing a blue rain jacket"}},
+   "scenes":[{"id":"monsoon-bike","duration_seconds":2,
+    "visual_description":"A motorcycle riding along a wet road in heavy rain, fog and strong wind at night",
+    "action":"The rider watches the motorcycle pass","character_ids":["rider"]}]}
+  with tempfile.TemporaryDirectory() as temp:
+   root=Path(temp); project=build_image_less_project(source,root); scene=project["scenes"][0]
+   self.assertGreater(scene["environment"]["rain_intensity"],0.8)
+   self.assertGreater(scene["environment"]["ground_wetness"],0.5)
+   self.assertEqual(scene["vehicle_dynamics"]["vehicle_type"],"motorcycle")
+   vehicle=next(s for s in scene["sprites"] if s["motion_model"]=="automotive_wheel_kinematics")
+   rig=project["characters"][vehicle["character_id"]]["rig"]
+   self.assertIn("wheel_0",{p["id"] for p in rig})
+   self.assertGreater(vehicle["part_motion"]["wheel_0"]["keyframes"][-1]["rotation"],0)
+   path=root/"project.json"; path.write_text(json.dumps(project),encoding="utf-8")
+   result=render_project(path,root/"frames",aspect="9:16",fps=2)
+   self.assertEqual(result["frames"],4)
+   self.assertTrue((root/"frames"/"frame_000003.png").is_file())
+
+if __name__=="__main__": unittest.main()
