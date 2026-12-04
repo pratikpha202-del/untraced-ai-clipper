@@ -270,6 +270,8 @@ def build_pipeline(
     *,
     audio_dir: str | Path | None = None,
     subtitle_font: str | Path | None = None,
+    background_music: str | Path | None = None,
+    ambience: str | Path | None = None,
     fps: int = FPS,
 ) -> dict[str, Any]:
     """Parse a script, reuse the authored six-beat scene builder, render and mux MP4."""
@@ -347,7 +349,14 @@ def build_pipeline(
         scenes, durations, audio_root, out / "dialogue_mix.wav"
     )
     silent_video = out / "video_without_subtitles.mp4"
-    encode_video(frames_dir, silent_video, fps=FPS, narration=narration)
+    encode_video(
+        frames_dir,
+        silent_video,
+        fps=FPS,
+        narration=narration,
+        background_music=background_music,
+        ambience=ambience,
+    )
     final_video = out / "final_pratu_rutuja.mp4"
     if srt_path.stat().st_size:
         force_style = (
@@ -381,7 +390,7 @@ def build_pipeline(
         "height": int(stream["height"]),
         "fps": stream["r_frame_rate"],
         "frames": int(stream["nb_frames"]) if stream.get("nb_frames", "").isdigit() else expected_frames,
-        "audio_included": narration is not None,
+        "audio_included": any((narration, background_music, ambience)),
         "subtitle_burned_in": srt_path.stat().st_size > 0,
         "render": render_info,
     }
