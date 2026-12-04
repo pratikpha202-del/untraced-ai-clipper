@@ -22,8 +22,8 @@ if str(ROOT) not in sys.path:
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 
-FPS = 24
-RENDER_FPS = 12  # Anime-on-twos; the final MP4 is encoded at 24 fps.
+FPS = 60
+RENDER_FPS = 60  # Native 60 fps; every output frame is rendered by the owned engine.
 SIZE = (1080, 1920)
 DURATIONS = (10.0, 5.0, 7.0, 10.0, 12.0, 4.0)
 TOTAL_DURATION = sum(DURATIONS)
@@ -472,7 +472,7 @@ def build_project(output_dir: str | Path) -> Path:
 
 def build_demo(output_dir: str | Path, fps: int = FPS) -> dict[str, Any]:
     if int(fps) != FPS:
-        raise ValueError("The approved demo timeline is fixed at 24 FPS.")
+        raise ValueError("The approved demo timeline is fixed at native 60 FPS.")
     out = Path(output_dir).resolve()
     project_path = build_project(out)
     frames_dir = out / "frames"
@@ -480,16 +480,8 @@ def build_demo(output_dir: str | Path, fps: int = FPS) -> dict[str, Any]:
     expected_frames = round(TOTAL_DURATION * RENDER_FPS)
     if render.get("frames") != expected_frames:
         raise RuntimeError(f"Expected {expected_frames} rendered frames, got {render.get('frames')}")
-    intermediate = out / "pratu_rutuja_college_12fps_intermediate.mp4"
-    encode_video(frames_dir, intermediate, fps=RENDER_FPS)
     video_path = out / "pratu_rutuja_college_demo.mp4"
-    # 12 unique anime frames per second are placed on a 24 fps output timeline (on twos).
-    subprocess.run([
-        "ffmpeg", "-hide_banner", "-y", "-i", str(intermediate),
-        "-vf", f"fps={FPS}", "-c:v", "libx264", "-preset", "medium",
-        "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-        str(video_path),
-    ], check=True, capture_output=True, text=True)
+    encode_video(frames_dir, video_path, fps=FPS)
     if not video_path.is_file() or video_path.stat().st_size == 0:
         raise RuntimeError("FFmpeg did not create the final 24 fps MP4.")
     return {
