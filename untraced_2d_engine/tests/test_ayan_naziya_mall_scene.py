@@ -56,7 +56,7 @@ class AyanNaziyaMallSceneTests(unittest.TestCase):
     def test_walk_cycle_keyframes_are_not_discarded(self):
         data = json.loads(build_project().read_text(encoding="utf-8"))
         for sprite in data["scenes"][0]["sprites"]:
-            for part_id in ("left_thigh", "right_thigh", "left_upper_arm"):
+            for part_id in ("left_thigh", "right_thigh", "right_upper_arm"):
                 keys = sprite["part_motion"][part_id]["keyframes"]
                 walk_keys = [key for key in keys if key["time"] <= 2.0]
                 self.assertGreater(len(walk_keys), 20, part_id)
