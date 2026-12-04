@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from untraced_2d_engine.script_to_pipeline import (
@@ -8,6 +9,8 @@ from untraced_2d_engine.script_to_pipeline import (
     _scale_keyframe_times,
     _write_srt,
     build_universal_script_plan,
+    build_clip_pipeline,
+    _resolve_dynamic_scene_timeline,
     parse_script,
 )
 
@@ -145,6 +148,49 @@ Visual: road"""
             self.assertIn("00:00:04,000 --> 00:00:08,000", content)
             self.assertIn("Some college days become beautiful memories.", content)
             self.assertIn("UNTRACED", content)
+
+    def test_dynamic_timeline_uses_audio_duration_and_dialogue_estimates(self):
+        raw = """Scene 2: Audio driven
+Visual: a train station
+Speaker: hello there
+Scene 7: Dialogue driven
+Visual: a street
+Speaker: one two three four five
+"""
+        scenes = parse_script(raw)
+        with tempfile.TemporaryDirectory() as temp:
+            audio = Path(temp) / "scene_2.wav"
+            audio.touch()
+            with patch("untraced_2d_engine.script_to_pipeline.probe_duration", return_value=3.25):
+                durations = _resolve_dynamic_scene_timeline(scenes, Path(temp))
+        self.assertEqual(durations, [3.25, 2.0])
+        self.assertEqual([s["scene_number"] for s in scenes], [2, 7])
+        self.assertEqual(scenes[0]["timing_source"], "scene_audio")
+        self.assertEqual(scenes[1]["timing_source"], "dialogue_word_estimate")
+        self.assertEqual(scenes[1]["start_sec"], 3.25)
+
+    def test_explicit_ranges_are_preserved_for_nonconsecutive_scene_numbers(self):
+        scenes = parse_script("""Scene 3: First (0-4 sec)
+Visual: a road
+Scene 10: Second (4-9 sec)
+Visual: a station
+""")
+        with tempfile.TemporaryDirectory() as temp:
+            durations = _resolve_dynamic_scene_timeline(scenes, Path(temp))
+        self.assertEqual(durations, [4.0, 5.0])
+        self.assertEqual([s["scene_number"] for s in scenes], [3, 10])
+        self.assertEqual(scenes[1]["start_sec"], 4.0)
+
+    def test_dynamic_clip_pipeline_refuses_missing_scene_media(self):
+        raw = """Scene 1: Opening (0-2 sec)
+Visual: a sunrise
+Scene 4: Closing (2-4 sec)
+Visual: a sunset
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            with patch("untraced_2d_engine.script_to_pipeline.shutil.which", return_value="/usr/bin/ffmpeg"):
+                with self.assertRaisesRegex(ScriptPipelineError, "required scene clip missing"):
+                    build_clip_pipeline(raw, temp)
 
     def test_keyframe_scaling_preserves_scene_structure(self):
         project = {"duration": 8, "camera": {"keyframes": [
