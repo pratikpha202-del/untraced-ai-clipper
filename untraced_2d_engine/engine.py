@@ -6,6 +6,7 @@ from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
+from .gait import GaitError, sample_gait
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -276,6 +277,78 @@ def _apply_rig_ik(
 
 
 
+
+def _apply_gait_to_rig(
+    sprite: dict[str, Any],
+    seconds: float,
+    root_state: dict[str, float],
+    motions: dict[str, Any],
+    chains: Any,
+) -> tuple[dict[str, float], dict[str, Any], Any]:
+    """Apply opt-in gait targets to an authored rig without changing legacy scenes.
+
+    Gait is deliberately explicit: callers provide world ground height, root
+    speed, and the two foot IK chain IDs. The authored rig must contain those
+    chains. No anatomy or foot locations are inferred from artwork.
+    """
+    spec = sprite.get("gait")
+    if spec is None:
+        return root_state, motions, chains
+    if not isinstance(spec, dict):
+        raise EngineError("gait must be an object")
+    required = ("speed", "ground_y", "left_foot_chain", "right_foot_chain")
+    missing = [key for key in required if key not in spec]
+    if missing:
+        raise EngineError(f"gait is missing required fields: {', '.join(missing)}")
+    if not isinstance(chains, list):
+        raise EngineError("gait requires character ik_chains")
+    chain_ids = {str(item.get("id")) for item in chains if isinstance(item, dict)}
+    left_id, right_id = str(spec["left_foot_chain"]), str(spec["right_foot_chain"])
+    if left_id == right_id or left_id not in chain_ids or right_id not in chain_ids:
+        raise EngineError("gait foot chain IDs must reference two distinct character ik_chains")
+    try:
+        pose = sample_gait(
+            seconds,
+            root_x=root_state["x"],
+            ground_y=spec["ground_y"],
+            speed=spec["speed"],
+            period=spec.get("period", 1.0),
+            stride_length=spec.get("stride_length", 48.0),
+            foot_lift=spec.get("foot_lift", 18.0),
+            stance_fraction=spec.get("stance_fraction", 0.6),
+            pelvis_bob=spec.get("pelvis_bob", 4.0),
+            arm_swing=spec.get("arm_swing", 18.0),
+        )
+    except GaitError as exc:
+        raise EngineError(f"invalid gait configuration: {exc}") from exc
+
+    updated_root = dict(root_state)
+    updated_root["y"] += float(pose["pelvis_y_offset"])
+    updated_motions = {key: dict(value) for key, value in motions.items()}
+    for field, pose_key in (("left_arm_part", "left_arm_rotation"),
+                            ("right_arm_part", "right_arm_rotation")):
+        part_id = spec.get(field)
+        if part_id is None:
+            continue
+        part_id = str(part_id)
+        part_motion = updated_motions.setdefault(part_id, {})
+        if part_motion.get("keyframes") and any("rotation" in frame for frame in part_motion["keyframes"]):
+            raise EngineError(f"gait arm part {part_id} cannot also animate rotation keyframes")
+        part_motion["rotation"] = _num(part_motion.get("rotation", 0), f"{part_id} rotation") + float(pose[pose_key])
+
+    updated_chains = [dict(chain) for chain in chains]
+    for chain in updated_chains:
+        chain_id = str(chain.get("id", ""))
+        if chain_id == left_id:
+            foot = pose["left_leg"]
+        elif chain_id == right_id:
+            foot = pose["right_leg"]
+        else:
+            continue
+        chain["target"] = {"space": "world", "x": foot["foot_x"], "y": foot["foot_y"]}
+    return updated_root, updated_motions, updated_chains
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -292,6 +365,9 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         motions = sprite.get("part_motion") or {}
         if not isinstance(motions, dict):
             raise EngineError("part_motion must be an object keyed by rig part id")
+        root_state, motions, ik_chains = _apply_gait_to_rig(
+            sprite, seconds, root_state, motions, character.get("ik_chains")
+        )
         seen: set[str] = set()
         for part in rig:
             part_id = str(part.get("id", ""))
@@ -303,7 +379,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
-        motions = _apply_rig_ik(rig, motions, seconds, root_state, character.get("ik_chains"))
+        motions = _apply_rig_ik(rig, motions, seconds, root_state, ik_chains)
         transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]
