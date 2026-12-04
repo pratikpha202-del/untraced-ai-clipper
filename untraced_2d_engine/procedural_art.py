@@ -195,6 +195,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         if any(word in description.lower() for word in ("rain", "पाऊस", "पावस")):
             scene.setdefault("effects", {}).setdefault("rain", {"count": 120, "speed": 330, "seed": index * 31})
         compiled_scenes.append(scene)
+    result["characters"] = characters
     result["scenes"] = compiled_scenes
     result["image_less_generated"] = True
     result["image_generation_provider"] = "none"
