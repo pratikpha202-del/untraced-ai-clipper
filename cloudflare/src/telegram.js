@@ -720,6 +720,8 @@ async function handleMessage(env, update) {
       "Script: " + (project.script?.status || "not created"),
       "Narration: " + (project.voice?.status || "not started"),
       "Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
+      "Production pack: " + String(project.production?.status || "not started"),
+      "Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
       "Scene images: " + images,
       "Scene source files: " + scenesWithFiles + "/" + scenes.length,
       "YouTube: " + (youtubeConnection ? "connected" : "not connected"),
@@ -893,7 +895,7 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project) { await sendText(env, chatId, "No saved project found. Send /story first."); return; }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
       await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
       return;
     }
@@ -929,6 +931,7 @@ async function handleMessage(env, update) {
         failed_at: new Date().toISOString(),
         project_status_at_failure: project.status
       };
+      project.status = "production_pack_failed";
       project.production = { ...(project.production || {}), status: "failed", last_error: failure };
       project.last_production_error = failure;
       await saveProject(env, project);
