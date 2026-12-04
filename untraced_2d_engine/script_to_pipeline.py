@@ -93,6 +93,7 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
                 "start_sec": start,
                 "end_sec": end,
                 "duration_sec": end - start,
+                "has_explicit_timing": match.group(3) is not None,
                 "visual": "",
                 "dialogues": [],
             }
@@ -348,6 +349,136 @@ def _build_narration_mix(
     return output
 
 
+
+def _resolve_dynamic_scene_timeline(
+    scenes: list[dict[str, Any]], audio_dir: Path,
+) -> list[float]:
+    """Resolve timing from explicit ranges, actual audio, or content word count."""
+    cursor = 0.0
+    durations: list[float] = []
+    for scene in scenes:
+        audio = audio_dir / f"scene_{scene['scene_number']}.wav"
+        if scene.get("has_explicit_timing"):
+            duration = float(scene["duration_sec"])
+            start = float(scene["start_sec"])
+            if start < cursor - 1e-6:
+                raise ScriptPipelineError(f"scene {scene['scene_number']} overlaps the preceding scene")
+            source = "script_range"
+        elif audio.is_file():
+            duration = probe_duration(audio)
+            start = cursor
+            source = "scene_audio"
+        else:
+            words = sum(len(item["text"].split()) for item in scene.get("dialogues", []))
+            if words:
+                duration = words / 2.5
+                source = "dialogue_word_estimate"
+            else:
+                words = len((scene.get("visual") or scene.get("title") or "").split())
+                if not words:
+                    raise ScriptPipelineError(
+                        f"scene {scene['scene_number']} needs a time range, dialogue, or audio"
+                    )
+                duration = words / 2.0
+                source = "visual_word_estimate"
+            start = cursor
+        if duration <= 0:
+            raise ScriptPipelineError(f"scene {scene['scene_number']} duration must be positive")
+        scene["start_sec"] = round(start, 6)
+        scene["end_sec"] = round(start + duration, 6)
+        scene["duration_sec"] = round(duration, 6)
+        scene["timing_source"] = source
+        durations.append(duration)
+        cursor = start + duration
+    return durations
+
+
+def build_clip_pipeline(
+    raw_script: str,
+    output_dir: str | Path,
+    *,
+    clips_dir: str | Path | None = None,
+    audio_dir: str | Path | None = None,
+    fps: int = FPS,
+) -> dict[str, Any]:
+    """Assemble N authored scene clips; never fabricate missing media."""
+    if fps != 60:
+        raise ScriptPipelineError("final clip assembly requires native 60 FPS")
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise ScriptPipelineError("FFmpeg and ffprobe are required")
+    scenes = parse_script(raw_script)
+    out = Path(output_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    clip_root = Path(clips_dir).resolve() if clips_dir else out / "clips"
+    audio_root = Path(audio_dir).resolve() if audio_dir else out / "audio"
+    durations = _resolve_dynamic_scene_timeline(scenes, audio_root)
+    clips = []
+    for scene in scenes:
+        path = clip_root / f"scene_{scene['scene_number']}.mp4"
+        if not path.is_file() or path.stat().st_size == 0:
+            raise ScriptPipelineError(f"required scene clip missing or empty: {path}")
+        clips.append(path)
+
+    inputs, filters, labels = [], [], []
+    for i, (path, duration) in enumerate(zip(clips, durations)):
+        inputs.extend(["-i", str(path)])
+        label = f"v{i}"
+        filters.append(
+            f"[{i}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+            f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,"
+            f"trim=duration={duration:.6f},setpts=PTS-STARTPTS[{label}]"
+        )
+        labels.append(f"[{label}]")
+    filters.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=0[vout]")
+    silent = out / "assembled_silent.mp4"
+    _run([
+        "ffmpeg", "-hide_banner", "-y", *inputs, "-filter_complex", ";".join(filters),
+        "-map", "[vout]", "-an", "-c:v", "libx264", "-preset", "medium",
+        "-crf", "18", "-r", "60", "-pix_fmt", "yuv420p", "-movflags",
+        "+faststart", str(silent),
+    ])
+    narration = _build_narration_mix(scenes, durations, audio_root, out / "dialogue_mix.wav")
+    final = out / "final_untraced.mp4"
+    mux = ["ffmpeg", "-hide_banner", "-y", "-i", str(silent)]
+    if narration:
+        mux += ["-i", str(narration), "-map", "0:v:0", "-map", "1:a:0"]
+    else:
+        mux += ["-map", "0:v:0"]
+    mux += ["-c:v", "copy"]
+    if narration:
+        mux += ["-c:a", "aac", "-b:a", "192k"]
+    mux += ["-movflags", "+faststart", str(final)]
+    _run(mux)
+    details = json.loads(_run([
+        "ffprobe", "-v", "error", "-show_entries",
+        "stream=codec_type,width,height,r_frame_rate,nb_frames",
+        "-show_entries", "format=duration", "-of", "json", str(final),
+    ]).stdout)
+    video = next((s for s in details.get("streams", []) if s.get("codec_type") == "video"), None)
+    audio = next((s for s in details.get("streams", []) if s.get("codec_type") == "audio"), None)
+    if not video or (int(video.get("width", 0)), int(video.get("height", 0)),
+                     video.get("r_frame_rate")) != (WIDTH, HEIGHT, "60/1"):
+        raise ScriptPipelineError(f"final MP4 failed 1080x1920/60fps validation: {video}")
+    expected = sum(durations)
+    actual = float(details["format"]["duration"])
+    if abs(actual - expected) > max(0.15, expected * 0.01):
+        raise ScriptPipelineError(f"duration mismatch: planned {expected:.3f}s, got {actual:.3f}s")
+    if not final.is_file() or final.stat().st_size == 0:
+        raise ScriptPipelineError("final MP4 is missing or empty")
+    plan = {"resolution": f"{WIDTH}x{HEIGHT}", "fps": 60,
+            "scene_count": len(scenes), "duration_seconds": round(expected, 3),
+            "scenes": scenes}
+    plan_path = out / "scenes_plan.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    return {
+        "video": str(final), "scene_plan": str(plan_path), "scene_count": len(scenes),
+        "duration_seconds": actual, "width": WIDTH, "height": HEIGHT, "fps": "60/1",
+        "audio_included": audio is not None,
+        "scenes": [{"number": s["scene_number"], "duration": d,
+                    "timing_source": s["timing_source"]} for s, d in zip(scenes, durations)],
+    }
+
+
 def build_pipeline(
     raw_script: str,
     output_dir: str | Path,
@@ -364,6 +495,12 @@ def build_pipeline(
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise ScriptPipelineError("FFmpeg and ffprobe are required for final MP4 assembly")
     scenes = parse_script(raw_script)
+    clip_root = Path(output_dir).resolve() / "clips"
+    if clip_root.is_dir():
+        return build_clip_pipeline(
+            raw_script, output_dir, clips_dir=clip_root,
+            audio_dir=audio_dir, fps=fps,
+        )
     if len(scenes) != 6:
         raise ScriptPipelineError("the Pratu/Rutuja scene template requires exactly six scenes")
     if [scene["scene_number"] for scene in scenes] != [1, 2, 3, 4, 5, 6]:
