@@ -4,7 +4,7 @@ import unittest
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.engine import (
-    _active_part_asset, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+    _active_part_asset, _active_part_transition, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms, _apply_spring_lag,
 )
 from services.procedural_scene_director import _blink_timeline
 
@@ -55,6 +55,29 @@ class CharacterQualityControlTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertAlmostEqual(first["hair"]["rotation"], 1.5)
 
+    def test_spring_lag_is_deterministic_bounded_and_follows_keyframe_motion(self):
+        part = {
+            "x": 0, "y": 0, "rotation": 0,
+            "keyframes": [
+                {"time": 0, "x": 0, "rotation": 0},
+                {"time": 1, "x": 10, "rotation": 8},
+            ],
+            "spring_lag": {
+                "delay_seconds": 0.1,
+                "max_translation_px": 3,
+                "max_rotation_degrees": 2,
+            },
+        }
+        current = {"x": 10.0, "y": 0.0, "scale": 1.0, "rotation": 8.0, "opacity": 1.0}
+        first = _apply_spring_lag(current, part, 1.0)
+        second = _apply_spring_lag(current, part, 1.0)
+        self.assertEqual(first, second)
+        self.assertLess(first["x"], current["x"])
+        self.assertLess(first["rotation"], current["rotation"])
+        self.assertGreaterEqual(current["x"] - first["x"], 0)
+        self.assertLessEqual(current["x"] - first["x"], 3)
+        self.assertLessEqual(current["rotation"] - first["rotation"], 2)
+
     def test_idle_motion_rejects_excessive_amplitude(self):
         rig = [{"id": "torso", "x": 0, "y": 0,
                 "idle_motion": {"scale_amplitude": 0.2}}]
@@ -82,6 +105,26 @@ class CharacterQualityControlTests(unittest.TestCase):
         ]}}}
         self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.05), "half.png")
         self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.15), "closed.png")
+
+    def test_eye_and_mouth_states_crossfade_across_authored_boundaries(self):
+        part = {"asset": "open.png", "states": {
+            "open": "open.png", "half": "half.png", "closed": "closed.png"
+        }, "transition_seconds": 0.12}
+        sprite = {"part_states": {"eyes": [
+            {"time": 0.0, "state": "open"},
+            {"time": 1.0, "state": "half"},
+            {"time": 1.2, "state": "closed"},
+        ]}}
+        before = _active_part_transition(part, sprite, "eyes", 0.94)
+        midpoint = _active_part_transition(part, sprite, "eyes", 1.0)
+        after = _active_part_transition(part, sprite, "eyes", 1.06)
+        self.assertEqual(before[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(before[2], 0.0)
+        self.assertEqual(midpoint[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(midpoint[2], 0.5)
+        self.assertEqual(after[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(after[2], 1.0)
+        self.assertIsNone(_active_part_transition(part, sprite, "eyes", 1.12))
 
     def test_directional_rim_light_wraps_only_the_lit_silhouette_edge(self):
         layer = Image.new("RGBA", (40, 40), (0, 0, 0, 0))

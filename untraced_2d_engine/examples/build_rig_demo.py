@@ -71,15 +71,15 @@ def save_layer(name, painter):
 def paint_head(d):
     # Neck is tucked behind one continuous face silhouette; no detached temple lobes.
     d.rounded_rectangle((158, 213, 203, 278), radius=16, fill=SKIN_SHADE)
-    d.ellipse((123, 55, 237, 258), fill=SKIN)
+    d.ellipse((126, 70, 234, 258), fill=SKIN)
     # Soft cheek/jaw shadows and warm highlights.
     d.ellipse((132, 167, 160, 218), fill=(216, 151, 132, 255))
     d.ellipse((200, 167, 228, 218), fill=(216, 151, 132, 255))
     d.ellipse((145, 67, 214, 119), fill=(239, 195, 166, 255))
     d.arc((128, 92, 235, 258), 8, 172, fill=(139, 84, 78, 190), width=2)
     # Rounded overlapping hair masses replace the hard, triangular polygon spikes.
-    d.pieslice((106, 25, 254, 190), 180, 360, fill=HAIR)
-    d.ellipse((109, 44, 251, 143), fill=HAIR)
+    d.pieslice((106, 34, 254, 190), 180, 360, fill=HAIR)
+    d.ellipse((109, 49, 251, 143), fill=HAIR)
     d.ellipse((116, 54, 158, 135), fill=HAIR)
     d.ellipse((139, 31, 190, 124), fill=HAIR)
     d.ellipse((171, 28, 220, 124), fill=HAIR)

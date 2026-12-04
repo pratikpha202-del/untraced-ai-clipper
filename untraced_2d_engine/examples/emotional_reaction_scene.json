@@ -95,21 +95,28 @@
       "background_layers": [
         {
           "asset": "assets/emotional_reaction/moon_city.png",
-          "depth": 0.10,
+          "depth": 0.08,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        },
+        {
+          "asset": "assets/emotional_reaction/wall_furniture.png",
+          "depth": 0.52,
           "x": 0,
           "y": 0,
           "scale": 1
         },
         {
           "asset": "assets/emotional_reaction/window_curtains.png",
-          "depth": 0.78,
+          "depth": 0.82,
           "x": 0,
           "y": 0,
           "scale": 1
         }
       ],
       "camera": {
-        "parallax_pixels": 18,
+        "parallax_pixels": 28,
         "keyframes": [
           {
             "time": 0,
@@ -155,21 +162,71 @@
           "part_motion": {
             "left_arm": {
               "keyframes": [
-                {"time": 0, "rotation": 0},
-                {"time": 1.35, "rotation": 0.7},
-                {"time": 2.75, "rotation": 0.2},
-                {"time": 4.15, "rotation": 0.7},
-                {"time": 5.5, "rotation": 0}
-              ]
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.35,
+                  "rotation": 0.7
+                },
+                {
+                  "time": 2.75,
+                  "rotation": 0.2
+                },
+                {
+                  "time": 4.15,
+                  "rotation": 0.7
+                },
+                {
+                  "time": 5.5,
+                  "rotation": 0
+                }
+              ],
+              "idle_motion": {
+                "frequency_hz": 0.22,
+                "phase_radians": 1.1,
+                "rotation_amplitude": 0.45
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
+              }
             },
             "right_arm": {
               "keyframes": [
-                {"time": 0, "rotation": 0},
-                {"time": 1.35, "rotation": -0.7},
-                {"time": 2.75, "rotation": -0.2},
-                {"time": 4.15, "rotation": -0.7},
-                {"time": 5.5, "rotation": 0}
-              ]
+                {
+                  "time": 0,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.35,
+                  "rotation": -0.7
+                },
+                {
+                  "time": 2.75,
+                  "rotation": -0.2
+                },
+                {
+                  "time": 4.15,
+                  "rotation": -0.7
+                },
+                {
+                  "time": 5.5,
+                  "rotation": 0
+                }
+              ],
+              "idle_motion": {
+                "frequency_hz": 0.22,
+                "phase_radians": 2.2,
+                "rotation_amplitude": 0.45
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
+              }
             },
             "torso": {
               "keyframes": [
@@ -187,7 +244,7 @@
                 {
                   "time": 2.75,
                   "y": 30,
-                  "scale": 1.0,
+                  "scale": 1,
                   "rotation": -0.25
                 },
                 {
@@ -199,27 +256,63 @@
                 {
                   "time": 5.5,
                   "y": 30,
-                  "scale": 1.0,
+                  "scale": 1,
                   "rotation": -0.25
                 }
-              ]
+              ],
+              "idle_motion": {
+                "frequency_hz": 0.22,
+                "phase_radians": 0.4,
+                "y_amplitude": 1.8,
+                "rotation_amplitude": 0.18
+              }
             },
             "eyes": {
               "keyframes": [
-                {"time": 0, "y": -300},
-                {"time": 1.2, "y": -303},
-                {"time": 2.75, "y": -305},
-                {"time": 4.2, "y": -302},
-                {"time": 5.5, "y": -300}
+                {
+                  "time": 0,
+                  "y": -300
+                },
+                {
+                  "time": 1.2,
+                  "y": -303
+                },
+                {
+                  "time": 2.75,
+                  "y": -305
+                },
+                {
+                  "time": 4.2,
+                  "y": -302
+                },
+                {
+                  "time": 5.5,
+                  "y": -300
+                }
               ]
             },
             "mouth": {
               "keyframes": [
-                {"time": 0, "y": -215},
-                {"time": 1.2, "y": -218},
-                {"time": 2.75, "y": -220},
-                {"time": 4.2, "y": -217},
-                {"time": 5.5, "y": -215}
+                {
+                  "time": 0,
+                  "y": -215
+                },
+                {
+                  "time": 1.2,
+                  "y": -218
+                },
+                {
+                  "time": 2.75,
+                  "y": -220
+                },
+                {
+                  "time": 4.2,
+                  "y": -217
+                },
+                {
+                  "time": 5.5,
+                  "y": -215
+                }
               ]
             },
             "head": {
@@ -249,7 +342,18 @@
                   "y": -210,
                   "rotation": 0
                 }
-              ]
+              ],
+              "idle_motion": {
+                "frequency_hz": 0.18,
+                "phase_radians": 0.8,
+                "y_amplitude": 0.8,
+                "rotation_amplitude": 0.22
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
+              }
             }
           },
           "part_states": {
@@ -289,15 +393,29 @@
           "character_lights": {
             "sources": [
               {
-                "position": [0.30, 0.52],
+                "position": [
+                  0.3,
+                  0.52
+                ],
                 "radius": 0.36,
-                "color": [150, 190, 245],
-                "intensity": 0.20
+                "color": [
+                  150,
+                  190,
+                  245
+                ],
+                "intensity": 0.2
               },
               {
-                "position": [0.86, 0.52],
+                "position": [
+                  0.86,
+                  0.52
+                ],
                 "radius": 0.36,
-                "color": [255, 184, 112],
+                "color": [
+                  255,
+                  184,
+                  112
+                ],
                 "intensity": 0.16
               }
             ]
@@ -325,7 +443,8 @@
               "edge_width": 4,
               "softness": 2
             }
-          ]
+          ],
+          "state_transition_seconds": 0.12
         },
         {
           "id": "bed_foreground",
@@ -334,9 +453,26 @@
           "y": 960,
           "scale": 1,
           "keyframes": [
-            {"time": 0, "y": 960},
-            {"time": 2.75, "y": 958},
-            {"time": 5.5, "y": 960}
+            {
+              "time": 0,
+              "y": 960
+            },
+            {
+              "time": 1.4,
+              "y": 957
+            },
+            {
+              "time": 2.75,
+              "y": 954
+            },
+            {
+              "time": 4.2,
+              "y": 957
+            },
+            {
+              "time": 5.5,
+              "y": 960
+            }
           ]
         }
       ],

@@ -2,6 +2,13 @@
 
 Last updated: 2026-12-04
 
+## Latest realism pass (PR branch `feat/realism-scene-rendering-v1`)
+- Implemented in branch: deterministic delayed-follow spring-lag is now enabled on the bedroom hero's head and both arms (0.07 s delay; bounded 2 px / 1.2°), with regression coverage. This is a bounded delayed-keyframe approximation, not a physical spring solver; jacket/hair mesh deformation remains open.
+- Implemented in branch: timed expression cross-fades for rigged eye/mouth states; the authored state boundaries now have eased in-between frames instead of hard asset swaps.
+- Implemented in branch: bedroom wall texture and a separately depth-layered furniture/practical-lamp plate; the bedroom now has distant city, wall/furniture, window/curtain and foreground-bed depth planes.
+- Implemented in branch: restrained deterministic head/torso/arm overlap and increased scene camera parallax for the bedroom proof shot.
+- Pending verification: full unit suite, production MP4 render, frame-by-frame visual inspection and a fresh Gemini score. None of the above is yet accepted as photorealistic or production-quality.
+
 This is the cumulative implementation backlog. Research notes are not counted as completed engineering. A capability is marked **implemented** only after code exists; it is marked **verified** only after the relevant automated tests and rendered output have been inspected. All PR #132 statuses below apply to its feature branch only; nothing here implies merge or production deployment.
 
 ## Reference framework
@@ -27,7 +34,7 @@ The current study track draws on:
 | Rigid head constraints | Verified on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited; this is not vertex-weighted mesh deformation |
 | Separate head and hair layers | Implemented and tested on PR #132 branch | Hair can receive independent bounded secondary motion; visual preview inspected |
 | Deterministic idle secondary motion | Implemented and tested on PR #132 branch | Bounded deterministic torso/hair channels; current emotional preview motion remains subtle |
-| Frame-aware blink poses | Visually inspected on PR #132 branch | Authored half/closed/half/open poses; CI confirms minimum two-frame timing at selected FPS |
+| Frame-aware blink poses | Implemented; cross-fade upgrade in realism branch pending CI | Added eased cross-fades between eye/mouth state drawings to reduce hard pose snaps; still requires rendered-frame inspection |
 | Character rim-light wrap and scene light pools | Visually inspected on PR #132 branch | Directional edge light on isolated character layers and soft background light pools; stylized 2D approximation |
 | Emotional bedroom MP4 | Visually inspected on PR #132 branch | 1080×1920, 24 FPS, 5.5 seconds, 132 frames; blink sequence and stable head placement visible; no audio stream in this preview |
 | Latest PR #132 CI | Passed on latest head `e4d656e8731169ce4297bce94c86630437a8cc22` | Studio tests, owned animation director tests, render runner tests and all 2D demo render jobs succeeded |
@@ -45,17 +52,17 @@ The current study track draws on:
 - Remove central facial seams from imported/generated character atlases where the seam is baked into source artwork. The procedural anatomical head has no intentional center seam; arbitrary external artwork still needs asset-level cleanup.
 - Add golden-frame / landmark regression comparisons for face silhouette across a complete idle/blink cycle.
 - Add true mesh or deformable-vector skinning only if required by the target art style; current rigid raster-head constraints do not provide vertex-weighted deformation.
-- Improve expressive body acting: the current emotional preview proves blink timing and subtle idle motion, but the character still reads mostly static outside the eye sequence.
+- Improve expressive body acting: new subtle torso/head/arm overlap is authored in the realism branch; cloth/hair mesh deformation and a convincing posture shift remain open.
 
 ### P1 — Motivated lighting
 - Add tests for light-pool falloff and intensity bounds across multiple scene layouts.
-- Current rim wrap and light pools are stylized 2D approximations, not physically based global illumination.
+- Current rim wrap and light pools are stylized 2D approximations, not physically based global illumination. Real cast shadows, surface normals, perspective-correct light response and volumetric scattering remain open.
 
 ### P1 — Camera and depth correctness
 - Add camera boundary / edge-fill behavior so pans and zoom-outs do not expose unintended empty borders.
 - Define whether depth affects only pan or also scale, blur and atmospheric perspective; implement each as an explicit opt-in rather than silently changing existing scenes.
 - Add rendered-scene regression coverage for legacy camera `scale` keyframes across every render pass.
-- Extend visual parallax review to more complex character scenes; the current multi-plane proof scene demonstrates the depth effect, but the bedroom scene has not yet been authored with multiple depth planes.
+- Bedroom multi-plane depth layers now authored in realism branch (city, furniture/practical lamp, window/curtains, foreground bed); production MP4 still needs inspection to prove the separation is visually convincing.
 
 ### P1 — Scene graph and transforms
 - Introduce parent/child transforms for scene groups while preserving current flat-scene compatibility.
