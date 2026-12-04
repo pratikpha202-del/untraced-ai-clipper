@@ -117,7 +117,8 @@ def _apply_rim_lighting(character_layer: Image.Image, lighting: dict[str, Any] |
         return character_layer
     width, height = character_layer.size
     alpha = character_layer.getchannel("A")
-    if alpha.getbbox() is None:
+    bounds = alpha.getbbox()
+    if bounds is None:
         return character_layer
     result = character_layer
     for light in rim_lights:
@@ -138,27 +139,43 @@ def _apply_rim_lighting(character_layer: Image.Image, lighting: dict[str, Any] |
         radius = int(_num(light.get("width", 5), "rim light width", 1))
         if radius > 15:
             raise EngineError("rim light width cannot exceed 15")
+        # Work only around the character bounds. Filtering the full 1080x1920
+        # transparent canvas for every light and every frame is needlessly costly.
+        margin = radius * 3
+        left = max(0, bounds[0] - margin)
+        top = max(0, bounds[1] - margin)
+        right = min(width, bounds[2] + margin)
+        bottom = min(height, bounds[3] + margin)
+        region_box = (left, top, right, bottom)
+        region_width, region_height = right - left, bottom - top
+        alpha_region = alpha.crop(region_box)
         kernel = radius * 2 + 1
-        inner_edge = ImageChops.subtract(alpha, alpha.filter(ImageFilter.MinFilter(kernel)))
-        outer_edge = ImageChops.subtract(alpha.filter(ImageFilter.MaxFilter(kernel)), alpha)
+        inner_edge = ImageChops.subtract(
+            alpha_region, alpha_region.filter(ImageFilter.MinFilter(kernel))
+        )
+        outer_edge = ImageChops.subtract(
+            alpha_region.filter(ImageFilter.MaxFilter(kernel)), alpha_region
+        )
         outer_edge = outer_edge.filter(ImageFilter.GaussianBlur(max(1, radius * 0.65)))
-        gradient = Image.new("L", (width, 1))
+        gradient = Image.new("L", (region_width, 1))
         gp = gradient.load()
-        for x in range(width):
-            amount = x / max(1, width - 1)
+        for x in range(region_width):
+            amount = x / max(1, region_width - 1)
             weight = 1.0 - 0.78 * amount if source == "left" else 0.22 + 0.78 * amount
             gp[x, 0] = round(255 * weight)
-        gradient = gradient.resize((width, height))
+        gradient = gradient.resize((region_width, region_height))
         inner_mask = ImageChops.multiply(inner_edge, gradient)
         outer_mask = ImageChops.multiply(outer_edge, gradient)
         inner_mask = inner_mask.point(lambda value, strength=intensity: round(value * strength))
         outer_mask = outer_mask.point(lambda value, strength=intensity * 0.55: round(value * strength))
-        outer_layer = Image.new("RGBA", (width, height), (*rgb, 0))
+        outer_layer = Image.new("RGBA", (region_width, region_height), (*rgb, 0))
         outer_layer.putalpha(outer_mask)
-        inner_layer = Image.new("RGBA", (width, height), (*rgb, 0))
+        inner_layer = Image.new("RGBA", (region_width, region_height), (*rgb, 0))
         inner_layer.putalpha(inner_mask)
-        result = Image.alpha_composite(outer_layer, result)
-        result = Image.alpha_composite(result, inner_layer)
+        region = result.crop(region_box)
+        region = Image.alpha_composite(outer_layer, region)
+        region = Image.alpha_composite(region, inner_layer)
+        result.paste(region, region_box)
     return result
 
 
