@@ -126,9 +126,9 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
             raise ScriptPipelineError("scene time ranges must not overlap")
     for scene in scenes:
         scene["visual_prompt"] = build_visual_prompt(scene["scene_number"], scene["visual"])
-    ending = extract_ending_text("\n".join(ending_lines))
+    ending = extract_ending_text("\n".join(ending_lines)) if ending_lines else None
     for scene in scenes:
-        scene["ending"] = ending if scene is scenes[-1] else None
+        scene["ending"] = ending if ending_lines and scene is scenes[-1] else None
     return scenes
 
 
