@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, math, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 from .lipsync import audio_file_to_mouth_timeline
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
