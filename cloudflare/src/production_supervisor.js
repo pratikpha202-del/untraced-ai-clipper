@@ -1,0 +1,28 @@
+// Conservative recovery policy for the production supervisor.
+// Only retry operations that are idempotent and preserve completed project assets.
+export function classifyProductionError(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+  const status = Number(error?.status || error?.httpStatus || error?.response?.status || 0);
+  if (status === 429 || /http\\s*429|429 too many requests|rate.?limit|quota exceeded|resource exhausted/.test(message)) {
+    return { category: "rate_limited", recoverable: false, action: "cooldown_and_retry_later" };
+  }
+  if ([500, 502, 503, 504].includes(status) || /http (500|502|503|504)|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded/.test(message)) {
+    return { category: "transient_provider", recoverable: true, action: "bounded_retry" };
+  }
+  if (/invalid .*json|malformed .*json|failed_generation|provider returned no text/.test(message)) {
+    return { category: "invalid_provider_output", recoverable: true, action: "regenerate_and_validate" };
+  }
+  if (/missing.*(key|token|credential)|unauthorized|forbidden|permission|not configured|invalid api key/.test(message) || status === 401 || status === 403) {
+    return { category: "credential_or_permission", recoverable: false, action: "user_action_required" };
+  }
+  return { category: "unknown", recoverable: false, action: "manual_review" };
+}
+
+// Scene-pack generation is checkpointed and idempotent: saved character bibles
+// and numbered prompts are reused. Do not retry image generation/render here;
+// those stages can consume quota or create external side effects.
+export function canAutoRepairStage(stage, diagnosis) {
+  return stage === "Character and scene preparation" &&
+    diagnosis?.recoverable === true &&
+    ["transient_provider", "invalid_provider_output"].includes(diagnosis.category);
+}

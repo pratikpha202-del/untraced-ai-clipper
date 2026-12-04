@@ -422,7 +422,7 @@ async function approvedProjectContext(env, update) {
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
   if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
-  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
+  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
@@ -446,8 +446,8 @@ export async function generateApprovedVoiceStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (["voice_ready", "flow_assets_pending"].includes(project.status) && project.voice?.status === "ready") return { skipped: true, status: project.status };
-  if (!["script_approved", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
+  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) return { skipped: true, status: project.status, reason: "saved narration reused" };
+  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));

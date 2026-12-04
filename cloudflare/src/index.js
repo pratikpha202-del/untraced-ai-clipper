@@ -13,6 +13,37 @@ async function webhookSecret(token) {
 export default {
   async scheduled(controller, env, ctx) {
     if (!env.DB || !env.TELEGRAM_WORKFLOW) return;
+
+    // AI Production Supervisor: recover interrupted approved production packs.
+    // Retries are bounded and reuse the saved character bible, scene prompts,
+    // approved script and narration. No publishing or approval state is changed.
+    const staleProduction = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', CASE WHEN p.status = 'production_pack_generating' THEN '-12 minutes' ELSE '-5 minutes' END) AND COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) < 2 ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of staleProduction.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_supervisor_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      try {
+        const bucket = Math.floor(Date.now() / 900000);
+        await env.DB.prepare(
+          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.retry_count', COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) + 1, '$.supervisor.last_retry_at', ?, '$.supervisor.last_detected_status', ?), updated_at = ? WHERE project_id = ?"
+        ).bind(new Date().toISOString(), row.status, new Date().toISOString(), row.project_id).run();
+        await env.TELEGRAM_WORKFLOW.create({ id: "supervisor-recover-" + row.project_id + "-" + bucket, params: { update } });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("AI Production Supervisor could not queue recovery", row.project_id, error);
+        }
+      }
+    }
     const result = await env.DB.prepare(
       "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
     ).all();

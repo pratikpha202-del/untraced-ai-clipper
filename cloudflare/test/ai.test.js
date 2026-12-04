@@ -1,10 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cooldownFor, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
+import { cooldownFor, groqModelFor, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
 
 test("includes Groq failed_generation details in actionable provider errors", () => {
   assert.equal(providerErrorMessage({ error: { message: "Failed to generate JSON.", failed_generation: "missing required field" } }, "fallback"), "Failed to generate JSON. | failed_generation: missing required field");
   assert.equal(providerErrorMessage({ error: { message: "Bad request" } }, "fallback"), "Bad request");
+});
+
+test("Groq JSON generation uses the supported GPT-OSS replacement, including stale overrides", () => {
+  assert.equal(groqModelFor({}, true), "openai/gpt-oss-120b");
+  assert.equal(groqModelFor({ GROQ_JSON_MODEL: "llama-3.3-70b-versatile" }, true), "openai/gpt-oss-120b");
+  assert.equal(groqModelFor({ GROQ_JSON_MODEL: "qwen/qwen3.8-27b" }, true), "qwen/qwen3.8-27b");
 });
 
 test("provider order defaults to Gemini then Groq and removes duplicates", () => {
@@ -118,7 +124,7 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
     const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "Return JSON", { jsonMode: true, maxOutputTokens: 200 });
     assert.equal(result.text, '{"scenes":[]}');
     assert.deepEqual(requestBody.response_format, { type: "json_object" });
-    assert.equal(requestBody.model, "llama-3.3-70b-versatile");
+    assert.equal(requestBody.model, "openai/gpt-oss-120b");
     assert.equal(requestBody.temperature, 0.35);
   } finally { globalThis.fetch = originalFetch; }
 });
