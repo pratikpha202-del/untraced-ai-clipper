@@ -469,7 +469,7 @@ def build_clip_pipeline(
             "scene_count": len(scenes), "duration_seconds": round(expected, 3),
             "scenes": scenes}
     plan_path = out / "scenes_plan.json"
-    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return {
         "video": str(final), "scene_plan": str(plan_path), "scene_count": len(scenes),
         "duration_seconds": actual, "width": WIDTH, "height": HEIGHT, "fps": "60/1",
