@@ -350,7 +350,7 @@ def build_pipeline(
         )
         _run([
             "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video),
-            "-vf", f"subtitles=filename='{srt_path.name}':force_style='{force_style}'",
+            "-vf", (f"subtitles=filename='{srt_path.name}':fontsdir='{font_path.parent.as_posix()}':force_style='{force_style}'" if font_path else f"subtitles=filename='{srt_path.name}':force_style='{force_style}'"),
             "-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-c:a", "copy", "-movflags", "+faststart", str(final_video),
         ], cwd=out)
