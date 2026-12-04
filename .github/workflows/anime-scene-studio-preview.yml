@@ -36,7 +36,7 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json ayan-naziya-mall-8s-9x16.mp4 > mall-video-probe.json
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1920"
-          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4 | awk '{ if ($1 < 7.9 || $1 > 8.1) exit 1 }')"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4 | awk '{ if ($1 < 7.9 || $1 > 8.1) exit 1 }'
       - name: Upload scene MP4 and render metadata
         uses: actions/upload-artifact@v4
         with:
