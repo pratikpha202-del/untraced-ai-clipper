@@ -19,8 +19,6 @@ ROOT = HERE.parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from untraced_2d_engine.anatomy import physiology_part_motion
-from untraced_2d_engine.automotive import vehicle_part_motion
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 
