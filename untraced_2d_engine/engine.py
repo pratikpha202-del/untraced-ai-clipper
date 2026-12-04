@@ -319,7 +319,6 @@ def _apply_scene_light_sources(
     # Build each soft light pool at quarter resolution, then upscale once. This
     # keeps dynamic-camera renders from blurring a full 1080x1920 overlay per frame.
     light_size = (max(1, width // 4), max(1, height // 4))
-    scale_x, scale_y = light_size[0] / width, light_size[1] / height
     for source in sources:
         if not isinstance(source, dict):
             raise EngineError("each lighting source must be an object")
