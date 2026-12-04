@@ -104,6 +104,64 @@ def _apply_scene_color_grade(frame: Image.Image, scene: dict[str, Any]) -> Image
     return Image.merge("RGBA", tuple(graded))
 
 
+def _apply_rim_lighting(character_layer: Image.Image, lighting: dict[str, Any] | None) -> Image.Image:
+    """Add subtle directional edge light to an isolated transparent character composite."""
+    if not lighting:
+        return character_layer
+    if not isinstance(lighting, dict):
+        raise EngineError("lighting must be an object")
+    rim_lights = lighting.get("rim_lights") or []
+    if not isinstance(rim_lights, list):
+        raise EngineError("lighting rim_lights must be a list")
+    if not rim_lights:
+        return character_layer
+    width, height = character_layer.size
+    alpha = character_layer.getchannel("A")
+    if alpha.getbbox() is None:
+        return character_layer
+    result = character_layer
+    for light in rim_lights:
+        if not isinstance(light, dict):
+            raise EngineError("each rim light must be an object")
+        color = light.get("color", [180, 210, 255])
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("rim light color must be an RGB triplet")
+        rgb = tuple(int(_num(channel, "rim light color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("rim light color channels cannot exceed 255")
+        source = light.get("source", "left")
+        if source not in ("left", "right"):
+            raise EngineError("rim light source must be left or right")
+        intensity = _num(light.get("intensity", 0.18), "rim light intensity", 0)
+        if intensity > 0.5:
+            raise EngineError("rim light intensity cannot exceed 0.5")
+        radius = int(_num(light.get("width", 5), "rim light width", 1))
+        if radius > 15:
+            raise EngineError("rim light width cannot exceed 15")
+        kernel = radius * 2 + 1
+        inner_edge = ImageChops.subtract(alpha, alpha.filter(ImageFilter.MinFilter(kernel)))
+        outer_edge = ImageChops.subtract(alpha.filter(ImageFilter.MaxFilter(kernel)), alpha)
+        outer_edge = outer_edge.filter(ImageFilter.GaussianBlur(max(1, radius * 0.65)))
+        gradient = Image.new("L", (width, 1))
+        gp = gradient.load()
+        for x in range(width):
+            amount = x / max(1, width - 1)
+            weight = 1.0 - 0.78 * amount if source == "left" else 0.22 + 0.78 * amount
+            gp[x, 0] = round(255 * weight)
+        gradient = gradient.resize((width, height))
+        inner_mask = ImageChops.multiply(inner_edge, gradient)
+        outer_mask = ImageChops.multiply(outer_edge, gradient)
+        inner_mask = inner_mask.point(lambda value, strength=intensity: round(value * strength))
+        outer_mask = outer_mask.point(lambda value, strength=intensity * 0.55: round(value * strength))
+        outer_layer = Image.new("RGBA", (width, height), (*rgb, 0))
+        outer_layer.putalpha(outer_mask)
+        inner_layer = Image.new("RGBA", (width, height), (*rgb, 0))
+        inner_layer.putalpha(inner_mask)
+        result = Image.alpha_composite(outer_layer, result)
+        result = Image.alpha_composite(result, inner_layer)
+    return result
+
+
 def _apply_camera(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
     """Apply the virtual camera after scene compositing so all depth layers move together."""
     state = _camera_state(camera, seconds)
@@ -181,6 +239,38 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _apply_rig_idle_motion(
+    state: dict[str, float], part: dict[str, Any], seconds: float,
+) -> dict[str, float]:
+    """Apply bounded deterministic secondary motion without deforming raster artwork."""
+    idle = part.get("idle_motion")
+    if idle is None:
+        return state
+    if not isinstance(idle, dict):
+        raise EngineError("rig idle_motion must be an object")
+    frequency = _num(idle.get("frequency_hz", 0.25), "idle frequency", 0.01)
+    phase = _num(idle.get("phase_radians", 0), "idle phase")
+    wave = math.sin(2 * math.pi * frequency * seconds + phase)
+    result = dict(state)
+    limits = {
+        "x_amplitude": ("x", 4.0),
+        "y_amplitude": ("y", 4.0),
+        "rotation_amplitude": ("rotation", 2.0),
+        "scale_amplitude": ("scale", 0.02),
+    }
+    for config_key, (state_key, maximum) in limits.items():
+        amplitude = _num(idle.get(config_key, 0), f"idle {config_key}")
+        if abs(amplitude) > maximum:
+            raise EngineError(f"idle {config_key} cannot exceed {maximum}")
+        if state_key == "scale":
+            result[state_key] *= 1.0 + amplitude * wave
+            if result[state_key] <= 0:
+                raise EngineError("idle scale must remain positive")
+        else:
+            result[state_key] += amplitude * wave
+    return result
+
+
 def _resolve_rig_transforms(
     rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
     root_state: dict[str, float],
@@ -191,7 +281,21 @@ def _resolve_rig_transforms(
     for part_id, part in parts.items():
         animated = dict(part)
         animated.update(motions.get(part_id, {}))
-        local[part_id] = _motion(animated, seconds)
+        state = _motion(animated, seconds)
+        state = _apply_rig_idle_motion(state, part, seconds)
+        constraints = part.get("constraints") or {}
+        if not isinstance(constraints, dict):
+            raise EngineError(f"rig constraints for {part_id} must be an object")
+        if constraints.get("rigid_head"):
+            max_translation = _num(constraints.get("max_translation_px", 4), "head max translation", 0)
+            max_rotation = _num(constraints.get("max_rotation_degrees", 6), "head max rotation", 0)
+            base_x = _num(part.get("x", 0), "head base x")
+            base_y = _num(part.get("y", 0), "head base y")
+            state["x"] = base_x + max(-max_translation, min(max_translation, state["x"] - base_x))
+            state["y"] = base_y + max(-max_translation, min(max_translation, state["y"] - base_y))
+            state["rotation"] = max(-max_rotation, min(max_rotation, state["rotation"]))
+            state["scale"] = _num(part.get("scale", 1), "head scale", 0.01)
+        local[part_id] = state
     resolved: dict[str, dict[str, float]] = {}
     visiting: set[str] = set()
     def resolve(part_id: str) -> dict[str, float]:
@@ -748,7 +852,14 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 timestamp = local_frame / rate
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
-                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+                for sprite in sprites:
+                    if sprite.get("character_id"):
+                        character_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                        _draw(character_layer, root, sprite, timestamp, characters, sprite_cache)
+                        character_layer = _apply_rim_lighting(character_layer, scene.get("lighting"))
+                        frame.alpha_composite(character_layer)
+                    else:
+                        _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
