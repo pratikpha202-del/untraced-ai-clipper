@@ -416,3 +416,43 @@ jobs:
             /tmp/untraced-parallax/frames/frame_000095.png
           if-no-files-found: error
           retention-days: 7
+
+
+  validate-character-quality-preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency and FFmpeg
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Render character stability, blink and lighting preview
+        run: python -m untraced_2d_engine.examples.build_character_quality_preview /tmp/untraced-character-quality
+      - name: Validate character preview MP4
+        run: |
+          video=/tmp/untraced-character-quality/untraced-character-quality-preview.mp4
+          test -s "$video"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$video"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$video")" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$video")" = "1920"
+          duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")"
+          awk -v d="$duration" 'BEGIN { exit !(d >= 4.9 && d <= 5.1) }'
+      - name: Upload character preview and contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-character-quality-preview
+          path: |
+            /tmp/untraced-character-quality/untraced-character-quality-preview.mp4
+            /tmp/untraced-character-quality/character-quality-contact-sheet.png
+            /tmp/untraced-character-quality/frames/frame_000000.png
+            /tmp/untraced-character-quality/frames/frame_000036.png
+            /tmp/untraced-character-quality/frames/frame_000048.png
+            /tmp/untraced-character-quality/frames/frame_000119.png
+          if-no-files-found: error
+          retention-days: 7
