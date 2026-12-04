@@ -53,6 +53,8 @@ class PratuRutujaCollegeSceneTests(unittest.TestCase):
             walk = project["scenes"][2]
             self.assertEqual({s["character_id"] for s in walk["sprites"]}, {"pratu", "rutuja"})
             self.assertFalse(any(s.get("motion_model") == "automotive_wheel_kinematics" for s in walk["sprites"]))
+            for sprite in walk["sprites"]:
+                self.assertGreater(sprite["keyframes"][-1]["x"], sprite["keyframes"][0]["x"])
             cafe = project["scenes"][4]
             self.assertEqual({s["character_id"] for s in cafe["sprites"]}, {"pratu", "rutuja"})
 
