@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,7 @@ from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 
 FPS = 24
+RENDER_FPS = 12  # Anime-on-twos; the final MP4 is encoded at 24 fps.
 SIZE = (1080, 1920)
 DURATIONS = (10.0, 5.0, 7.0, 10.0, 12.0, 4.0)
 TOTAL_DURATION = sum(DURATIONS)
@@ -357,20 +359,32 @@ def build_demo(output_dir: str | Path, fps: int = FPS) -> dict[str, Any]:
     out = Path(output_dir).resolve()
     project_path = build_project(out)
     frames_dir = out / "frames"
-    render = render_project(project_path, frames_dir, aspect="9:16", fps=FPS)
-    expected_frames = round(TOTAL_DURATION * FPS)
+    render = render_project(project_path, frames_dir, aspect="9:16", fps=RENDER_FPS)
+    expected_frames = round(TOTAL_DURATION * RENDER_FPS)
     if render.get("frames") != expected_frames:
-        raise RuntimeError(f"Expected {expected_frames} frames, got {render.get('frames')}")
+        raise RuntimeError(f"Expected {expected_frames} rendered frames, got {render.get('frames')}")
+    intermediate = out / "pratu_rutuja_college_12fps_intermediate.mp4"
+    encode_video(frames_dir, intermediate, fps=RENDER_FPS)
     video_path = out / "pratu_rutuja_college_demo.mp4"
-    video = encode_video(frames_dir, video_path, fps=FPS)
+    # 12 unique anime frames per second are placed on a 24 fps output timeline (on twos).
+    subprocess.run([
+        "ffmpeg", "-hide_banner", "-y", "-i", str(intermediate),
+        "-vf", f"fps={FPS}", "-c:v", "libx264", "-preset", "medium",
+        "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart",
+        str(video_path),
+    ], check=True, capture_output=True, text=True)
+    if not video_path.is_file() or video_path.stat().st_size == 0:
+        raise RuntimeError("FFmpeg did not create the final 24 fps MP4.")
     return {
         "project": str(project_path),
         "render": render,
-        "video": video,
-        "video_bytes": Path(video).stat().st_size,
+        "video": str(video_path),
+        "video_bytes": video_path.stat().st_size,
         "duration_seconds": TOTAL_DURATION,
         "fps": FPS,
-        "expected_frames": expected_frames,
+        "render_fps": RENDER_FPS,
+        "rendered_frames": expected_frames,
+        "output_frames": round(TOTAL_DURATION * FPS),
         "image_provider": "none",
         "characters": ["Pratu", "Rutuja"],
     }
