@@ -67,15 +67,15 @@
           "eyes":[
             {"time":0,"state":"open"},
             {"time":1.20,"state":"open"},
-            {"time":1.28,"state":"blink_25"},
-            {"time":1.36,"state":"half"},
-            {"time":1.44,"state":"blink_75"},
-            {"time":1.52,"state":"closed"},
-            {"time":3.04,"state":"closed"},
-            {"time":3.12,"state":"blink_75"},
-            {"time":3.20,"state":"half"},
-            {"time":3.28,"state":"blink_25"},
-            {"time":3.36,"state":"open"}
+            {"time":1.29,"state":"blink_25"},
+            {"time":1.38,"state":"half"},
+            {"time":1.47,"state":"blink_75"},
+            {"time":1.56,"state":"closed"},
+            {"time":3.09,"state":"closed"},
+            {"time":3.18,"state":"blink_75"},
+            {"time":3.27,"state":"half"},
+            {"time":3.36,"state":"blink_25"},
+            {"time":3.45,"state":"open"}
           ]
         }
       },
