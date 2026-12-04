@@ -60,6 +60,20 @@ class AnatomyPhysiologyTests(unittest.TestCase):
         self.assertAlmostEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12, places=4)
         self.assertAlmostEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12, places=4)
 
+    def test_native_60_fps_motion_is_supported_and_frame_aware(self):
+        motion = physiology_part_motion(2.0, "walk forward", "neutral", fps=60)
+        self.assertEqual(len(motion["left_upper_arm"]["keyframes"]), 121)
+        self.assertAlmostEqual(motion["left_upper_arm"]["keyframes"][-1]["time"], 2.0)
+        self.assertAlmostEqual(
+            motion["eyelids"]["states"][1]["time"] - motion["eyelids"]["states"][0]["time"],
+            2.0 / 60.0,
+            places=5,
+        )
+
+    def test_fps_above_native_60_is_rejected(self):
+        with self.assertRaises(ValueError):
+            physiology_part_motion(2.0, "walk forward", "neutral", fps=61)
+
 
 if __name__ == "__main__":
     unittest.main()
