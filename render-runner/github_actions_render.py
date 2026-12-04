@@ -10,26 +10,8 @@ from pathlib import Path
 from app import _send_video, _telegram_file, _render_owned_2d
 import requests
 from services.video_renderer import render_slideshow
+from render_mode import resolve_render_mode
 
-
-
-def _resolve_render_mode(production: dict) -> str:
-    """Select the owned renderer for authored rigs; never silently downgrade required animation."""
-    animation_project = production.get("animation_project")
-    animation_assets = production.get("animation_assets")
-    complete = (
-        isinstance(animation_project, dict)
-        and isinstance(animation_project.get("scenes"), list)
-        and bool(animation_project["scenes"])
-        and isinstance(animation_assets, dict)
-        and bool(animation_assets)
-    )
-    if production.get("animation_required") is True and not complete:
-        raise ValueError(
-            "This project requires owned 2D animation, but its animation_project/animation_assets "
-            "manifest is incomplete. Refusing slideshow fallback."
-        )
-    return "owned_2d_animation" if complete else "legacy_slideshow"
 
 
 def _upload_private_drive_asset(video: Path, project_id: str, user_id: str, aspect: str) -> dict:
@@ -79,7 +61,7 @@ def main() -> dict:
     animation_project = production.get("animation_project")
     animation_assets = production.get("animation_assets")
     try:
-        render_mode = _resolve_render_mode(production)
+        render_mode = resolve_render_mode(production)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
     use_owned_2d = render_mode == "owned_2d_animation"
