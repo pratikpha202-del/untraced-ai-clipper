@@ -41,8 +41,8 @@ class AnatomyPhysiologyTests(unittest.TestCase):
         self.assertGreater(max(k["scale"] for k in torso), min(k["scale"] for k in torso))
         self.assertEqual([item["state"] for item in eyelids[1:5]],
                          ["half", "closed", "half", "open"])
-        self.assertGreaterEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12)
-        self.assertGreaterEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12)
+        self.assertAlmostEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12, places=4)
+        self.assertAlmostEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12, places=4)
 
 
 if __name__ == "__main__":
