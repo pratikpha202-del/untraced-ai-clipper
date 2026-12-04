@@ -1,0 +1,154 @@
+name: UNTRACED Owned Animation Director Tests
+
+on:
+  pull_request:
+    paths:
+      - "services/procedural_scene_director.py"
+      - "services/local_2d_video_provider.py"
+      - "services/openbone_video_provider.py"
+      - "tests/test_openbone_video_provider.py"
+      - "services/animation_pipeline.py"
+      - "tests/test_procedural_scene_director.py"
+      - "tests/test_animation_pipeline.py"
+      - "tests/test_engine_rig_offsets.py"
+      - "tests/test_engine_camera.py"
+      - "tests/test_engine_lipsync.py"
+      - "tests/test_engine_render_contracts.py"
+      - "untraced_2d_engine/**"
+      - ".github/workflows/owned-animation-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "services/procedural_scene_director.py"
+      - "services/local_2d_video_provider.py"
+      - "services/animation_pipeline.py"
+      - "tests/test_procedural_scene_director.py"
+      - ".github/workflows/owned-animation-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Test script-to-rig animation compilation
+        run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
+      - name: Test script animation plan validation
+        run: python -m unittest discover -s tests -p "test_animation_pipeline.py" -v
+      - name: Test rig anchor placement regression
+        run: python -m unittest discover -s tests -p "test_engine_rig_offsets.py" -v
+      - name: Test full-frame camera pan and zoom
+        run: python -m unittest discover -s tests -p "test_engine_camera.py" -v
+      - name: Test scene-aligned audio lip-sync timeline
+        run: python -m unittest discover -s tests -p "test_engine_lipsync.py" -v
+      - name: Test render aspect and character-scoped lip-sync contracts
+        run: python -m unittest discover -s tests -p "test_engine_render_contracts.py" -v
+      - name: Test provider routing policy
+        run: python -m unittest discover -s tests -p "test_video_provider_router.py" -v
+      - name: Test zero-cost OpenBone adapter safeguards
+        run: python -m unittest discover -s tests -p "test_openbone_video_provider.py" -v
+
+  sample-render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer dependencies
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Build six-second articulated sample (no hosted generation)
+        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-sample 30
+      - name: Upload rendered MP4 and frame preview
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-owned-animation-sample
+          path: |
+            /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4
+            /tmp/untraced-owned-sample/frames/frame_000000.png
+            /tmp/untraced-owned-sample/frames/frame_000036.png
+            /tmp/untraced-owned-sample/frames/frame_000071.png
+          if-no-files-found: error
+
+  openbone-cpu-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Ensure FFmpeg is available
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+      - name: Clone and install MIT-licensed OpenBone source
+        run: |
+          git clone --depth 1 https://github.com/UXCentury/open-bone.git /tmp/open-bone
+          cd /tmp/open-bone
+          pnpm install --frozen-lockfile
+      - name: Create local CLI shim (no npx, no hosted service)
+        run: |
+          mkdir -p /tmp/openbone-bin
+          cat > /tmp/openbone-bin/openbone <<'SH'
+          #!/usr/bin/env bash
+          cd /tmp/open-bone
+          exec pnpm cli "$@"
+          SH
+          chmod +x /tmp/openbone-bin/openbone
+          echo "/tmp/openbone-bin" >> "$GITHUB_PATH"
+      - name: Validate and render sample through UNTRACED adapter on CPU
+        env:
+          PYTHONPATH: .
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from services.openbone_video_provider import OpenBoneVideoProvider
+          provider = OpenBoneVideoProvider(timeout_seconds=1200)
+          status = provider.availability()
+          print("Local prerequisites:", status)
+          if not status["available"]:
+              raise SystemExit("OpenBone/FFmpeg prerequisites missing")
+          result = provider.generate(
+              "/tmp/open-bone/examples/knight.obone",
+              "/tmp/untraced-openbone-smoke.mp4",
+              animation="attack",
+              fps=24,
+              scale=0.5,
+              duration=6,
+          )
+          print("Adapter result:", result)
+          video = Path(result["video_path"])
+          if not video.is_file() or video.stat().st_size <= 0:
+              raise SystemExit("No valid MP4 output")
+          PY
+      - name: Verify rendered MP4 stream and duration
+        run: |
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json /tmp/untraced-openbone-smoke.mp4
+          DURATION="$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/untraced-openbone-smoke.mp4)"
+          awk -v d="$DURATION" 'BEGIN { exit !(d > 0) }'
+      - name: Upload CPU-rendered OpenBone smoke-test MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-openbone-cpu-smoke-test
+          path: /tmp/untraced-openbone-smoke.mp4
+          if-no-files-found: error

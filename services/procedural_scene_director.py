@@ -1,0 +1,287 @@
+"""Compile approved story beats into deterministic, expressive 2D character animation.
+
+This is a local rig director, not an image-to-video model. It animates pre-authored
+transparent character parts; it never pretends camera movement is character motion.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from services.animation_pipeline import validate_animation_project
+
+
+class SceneDirectorError(ValueError):
+    """Raised when a script cannot be mapped safely to prepared 2D assets."""
+
+
+def _words(value: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9']+", value.lower()))
+
+
+def _track(duration: float, start: dict[str, float], end: dict[str, float],
+           *, start_at: float = 0.0, end_at: float | None = None) -> list[dict[str, float]]:
+    finish = duration if end_at is None else min(duration, end_at)
+    begin = max(0.0, min(finish, start_at))
+    return [{"time": round(begin, 3), **start}, {"time": round(finish, 3), **end}]
+
+
+def _part_role(part: dict[str, Any]) -> str:
+    return str(part.get("role") or part.get("id") or "").lower().replace("-", "_")
+
+
+def _has(role: str, *tokens: str) -> bool:
+    return any(token in role for token in tokens)
+
+
+def _blink_timeline(duration: float, open_state: str, half_state: str | None = None) -> list[dict[str, Any]]:
+    """Schedule a short eased-looking blink using authored half-lid art when available."""
+    events: list[dict[str, Any]] = [{"time": 0.0, "state": open_state}]
+    at = 1.35
+    gaps = (2.9, 3.6, 3.1, 4.0)
+    index = 0
+    while at + 0.18 < duration - 0.2:
+        if half_state:
+            events.extend([
+                {"time": round(at, 3), "state": half_state},
+                {"time": round(at + 0.045, 3), "state": "closed"},
+                {"time": round(at + 0.14, 3), "state": open_state},
+            ])
+        else:
+            events.extend([
+                {"time": round(at, 3), "state": "closed"},
+                {"time": round(at + 0.14, 3), "state": open_state},
+            ])
+        at += gaps[index % len(gaps)]
+        index += 1
+    return events
+
+
+def _camera_motion(description: str, duration: float) -> dict[str, Any]:
+    """Translate common authored camera directions into real engine keyframes."""
+    words = _words(description)
+    start = {"time": 0.0, "x": 0.0, "y": 0.0, "scale": 1.0}
+    end = {"time": duration, "x": 0.0, "y": 0.0, "scale": 1.0}
+    if "push" in words or ("zoom" in words and "in" in words):
+        end["scale"] = 1.08
+    elif "pull" in words or "back" in words or ("zoom" in words and "out" in words):
+        start["scale"] = 1.08
+    if "left" in words: end["x"] = -36.0
+    elif "right" in words: end["x"] = 36.0
+    if "up" in words: end["y"] = -24.0
+    elif "down" in words: end["y"] = 24.0
+    return {"parallax_pixels": 10, "easing": "smoothstep", "keyframes": [start, end]}
+
+
+def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return part transforms and expression-state timelines for one prepared character."""
+    duration = float(scene["duration_seconds"])
+    words = _words(" ".join((scene["action"], scene["emotion"], scene["visual_description"])))
+    part_motion: dict[str, Any] = {}
+    part_states: dict[str, Any] = {}
+
+    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned"})
+    concern = bool(words & {"concern", "worried", "worry", "anxious", "fear", "afraid", "nervous", "pensive"})
+    smile = bool(words & {"smile", "smiles", "smiling", "happy", "joy", "laugh", "laughs", "laughter"})
+    phone = bool(words & {"phone", "screen", "scroll", "scrolling", "message", "text", "notification"})
+    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze"})
+    tap = bool(words & {"tap", "taps", "tapping", "touch", "touches", "press", "presses"})
+    walk = bool(words & {"walk", "walks", "walking", "run", "runs", "running"})
+    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises"})
+    hold = bool(words & {"hold", "holds", "holding", "grip", "grips"})
+
+    for part in rig:
+        pid = str(part.get("id", ""))
+        role = _part_role(part)
+        if not pid:
+            continue
+        if _has(role, "head", "neck"):
+            angle = -4.0 if turn else (2.5 if concern else 0.0)
+            if surprise:
+                angle = -1.5
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "rotation": 0.0, "y": 0.0},
+                {"time": round(duration * 0.32, 3), "rotation": angle, "y": -1.5},
+                {"time": round(duration * 0.68, 3), "rotation": angle * 0.45, "y": 0.5},
+                {"time": duration, "rotation": angle, "y": 0.0},
+            ]}
+        elif _has(role, "torso", "body", "chest"):
+            # Gentle breathing with a slight action accent; not a whole-body bob loop.
+            lift = 2.2 if not walk else 3.2
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "y": 0.0},
+                {"time": round(duration * 0.22, 3), "y": -lift},
+                {"time": round(duration * 0.48, 3), "y": 0.0},
+                {"time": round(duration * 0.73, 3), "y": -lift * 0.72},
+                {"time": duration, "y": 0.0},
+            ]}
+        elif _has(role, "arm", "hand"):
+            if phone and (("right" in role) or ("phone" in role) or role == "hand" or hold):
+                angle = -10.0 if reach else (-4.0 if turn else -2.0)
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": 0.0},
+                    {"time": round(duration * 0.22, 3), "rotation": angle},
+                    {"time": round(duration * 0.52, 3), "rotation": angle + (3.0 if tap else 0.0)},
+                    {"time": round(duration * 0.76, 3), "rotation": angle},
+                    {"time": duration, "rotation": angle},
+                ]}
+            elif walk:
+                side = -1.0 if "left" in role else 1.0
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": -7.0 * side},
+                    {"time": round(duration * 0.25, 3), "rotation": 5.0 * side},
+                    {"time": round(duration * 0.5, 3), "rotation": 7.0 * side},
+                    {"time": round(duration * 0.75, 3), "rotation": -5.0 * side},
+                    {"time": duration, "rotation": -7.0 * side},
+                ]}
+            elif reach:
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": _track(
+                    duration, {"rotation": 0.0}, {"rotation": -13.0}, start_at=0.18,
+                    end_at=duration * 0.62)}
+        elif _has(role, "leg", "foot"):
+            if walk:
+                side = -1.0 if "left" in role else 1.0
+                part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                    {"time": 0.0, "rotation": -10.0 * side, "y": 0.0},
+                    {"time": round(duration * 0.25, 3), "rotation": 8.0 * side, "y": -3.0},
+                    {"time": round(duration * 0.5, 3), "rotation": 10.0 * side, "y": 0.0},
+                    {"time": round(duration * 0.75, 3), "rotation": -8.0 * side, "y": -3.0},
+                    {"time": duration, "rotation": -10.0 * side, "y": 0.0},
+                ]}
+        elif _has(role, "hair", "fringe", "bang", "hood_string", "hoodie_string"):
+            amplitude = 2.0 if turn or walk else 1.1
+            part_motion[pid] = {"easing": "smoothstep", "keyframes": [
+                {"time": 0.0, "rotation": -amplitude},
+                {"time": round(duration * 0.33, 3), "rotation": amplitude},
+                {"time": round(duration * 0.66, 3), "rotation": -amplitude * 0.55},
+                {"time": duration, "rotation": amplitude * 0.35},
+            ]}
+        elif _has(role, "eye", "eyes"):
+            states = part.get("states") or {}
+            if "closed" in states and ("open" in states or "default" in states):
+                open_state = "open" if "open" in states else "default"
+                half_state = next((name for name in ("half", "half_closed", "half-closed") if name in states), None)
+                part_states[pid] = _blink_timeline(duration, open_state, half_state)
+        elif _has(role, "mouth", "lips") and part.get("states"):
+            states = part["states"]
+            if "open" in states and "closed" in states:
+                # Emotional mouth poses only. Voiceover is not falsely treated as dialogue lip-sync.
+                open_at = duration * (0.56 if surprise else 0.34)
+                part_states[pid] = [
+                    {"time": 0.0, "state": "closed"},
+                    {"time": round(open_at, 3), "state": "open" if smile or surprise else "closed"},
+                    {"time": round(min(duration, open_at + 0.22), 3), "state": "closed"},
+                    {"time": round(duration * 0.84, 3), "state": "open" if smile else "closed"},
+                    {"time": duration, "state": "closed"},
+                ]
+
+    return part_motion, part_states
+
+
+def compile_owned_scene_project(
+    animation_plan: dict[str, Any],
+    *,
+    scene_backgrounds: dict[str, str],
+    character_rigs: dict[str, dict[str, Any]],
+    fps: int = 24,
+) -> dict[str, Any]:
+    """Build the JSON contract consumed by the owned local renderer.
+
+    Character art must be supplied as transparent separated parts; a flattened
+    PNG cannot reveal hidden anatomy and is intentionally rejected.
+    """
+    checked = validate_animation_project(animation_plan)
+    if not isinstance(scene_backgrounds, dict):
+        raise SceneDirectorError("scene_backgrounds must map scene IDs to local background assets")
+    if not isinstance(character_rigs, dict):
+        raise SceneDirectorError("character_rigs must map character IDs to prepared rig definitions")
+    if not 1 <= int(fps) <= 60:
+        raise SceneDirectorError("fps must be between 1 and 60")
+
+    for scene in checked["scenes"]:
+        if not scene_backgrounds.get(scene["id"]):
+            raise SceneDirectorError(f"{scene['id']} needs a prepared background image asset")
+        for character_id in scene["character_ids"]:
+            definition = character_rigs.get(character_id)
+            if not isinstance(definition, dict) or not isinstance(definition.get("rig"), list) or not definition["rig"]:
+                raise SceneDirectorError(
+                    f"{scene['id']} needs a separated transparent rig for character {character_id}; "
+                    "a flattened reference image cannot be safely puppet-animated"
+                )
+
+    characters: dict[str, Any] = {}
+    for character_id in checked["characters"]:
+        definition = character_rigs[character_id]
+        rig = definition["rig"]
+        if not all(isinstance(part, dict) and part.get("id") and part.get("asset") for part in rig):
+            raise SceneDirectorError(f"character {character_id} rig parts require unique ids and asset paths")
+        part_ids = [str(part["id"]) for part in rig]
+        if len(part_ids) != len(set(part_ids)):
+            raise SceneDirectorError(f"character {character_id} rig part ids must be unique")
+        roles = [_part_role(part) for part in rig]
+        def has_role(*tokens: str) -> bool:
+            return any(_has(role, *tokens) for role in roles)
+        required = {
+            "head": has_role("head"), "torso": has_role("torso", "body", "chest"),
+            "left arm": any("arm" in role and "left" in role for role in roles),
+            "right arm": any("arm" in role and "right" in role for role in roles),
+            "left leg": any("leg" in role and "left" in role for role in roles),
+            "right leg": any("leg" in role and "right" in role for role in roles),
+            "eyes": has_role("eye", "eyes"), "mouth": has_role("mouth", "lips"),
+            "hair": has_role("hair", "fringe", "bang"),
+        }
+        missing = [name for name, present in required.items() if not present]
+        if missing:
+            raise SceneDirectorError(f"character {character_id} rig is incomplete; missing: {', '.join(missing)}")
+        eyes = next(part for part in rig if _has(_part_role(part), "eye", "eyes"))
+        mouth = next(part for part in rig if _has(_part_role(part), "mouth", "lips"))
+        eye_states, mouth_states = eyes.get("states") or {}, mouth.get("states") or {}
+        if not (("open" in eye_states or "default" in eye_states) and "closed" in eye_states):
+            raise SceneDirectorError(f"character {character_id} eyes need open/default and closed image states")
+        if not {"open", "closed"}.issubset(set(mouth_states)):
+            raise SceneDirectorError(f"character {character_id} mouth needs open and closed image states")
+        characters[character_id] = {"identity_lock": True, "rig": [dict(part) for part in rig]}
+
+    scenes_out = []
+    for scene in checked["scenes"]:
+        sprites = []
+        for character_id in scene["character_ids"]:
+            definition = character_rigs[character_id]
+            part_motion, part_states = _character_motion(definition["rig"], scene)
+            placement = definition.get("placement") or {}
+            sprites.append({
+                "character_id": character_id,
+                "x": float(placement.get("x", 540)),
+                "y": float(placement.get("y", 1080)),
+                "scale": float(placement.get("scale", 1.0)),
+                "part_motion": part_motion,
+                "part_states": part_states,
+            })
+        words = _words(scene["visual_description"] + " " + scene["action"])
+        effects: dict[str, Any] = {}
+        if words & {"rain", "raining", "storm", "drizzle"}:
+            effects["rain"] = {"count": 180, "speed": 330, "opacity": 68, "length": 20, "seed": 19}
+        if words & {"phone", "screen", "moonlight", "glow", "notification"}:
+            effects["glow"] = [{
+                "x_ratio": 0.5, "y_ratio": 0.53, "radius": 145, "period": 2.6,
+                "opacity": 42, "color": [95, 174, 255],
+            }]
+        scene_out = {
+            "id": scene["id"], "duration": scene["duration_seconds"],
+            "background": scene_backgrounds[scene["id"]], "sprites": sprites,
+            "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
+            "effects": effects,
+            "transition_in": scene["transition_in"],
+        }
+        if scene.get("transition_duration_seconds") is not None:
+            scene_out["transition_in"] = {
+                "type": scene["transition_in"],
+                "duration": scene["transition_duration_seconds"],
+            }
+        scenes_out.append(scene_out)
+
+    return {
+        "title": checked["title"], "fps": int(fps),
+        "aspect_ratio": checked["aspect_ratio"], "characters": characters,
+        "scenes": scenes_out, "transition": {"type": "crossfade", "duration": 0.18},
+    }

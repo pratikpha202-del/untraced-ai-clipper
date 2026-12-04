@@ -1,0 +1,107 @@
+import unittest
+
+from services.animation_pipeline import (
+    AnimationPlanError, compile_animation_prompts, validate_animation_project,
+)
+
+
+def sample_project():
+    return {
+        "title": "Moonlit Message",
+        "aspect_ratio": "9:16",
+        "style_guide": "cinematic 2D anime, soft cel shading, fine linework",
+        "characters": {
+            "hero": {
+                "description": "young man, tousled dark hair, navy hoodie, warm brown eyes",
+                "reference_images": ["characters/hero-front.png", "characters/hero-side.png"],
+                "continuity_notes": "same face, hairstyle, hoodie and proportions in every shot",
+            }
+        },
+        "scenes": [{
+            "id": "scene_001", "duration_seconds": 8,
+            "narration": "He reads the message and freezes.",
+            "visual_description": "medium close-up in a moonlit bedroom, phone glow on his face",
+            "action": "his thumb stops scrolling, shoulders tense, eyes shift to the screen",
+            "emotion": "quiet concern turning into shock, restrained and believable",
+            "camera": "slow controlled push-in, eye-level framing",
+            "character_ids": ["hero"],
+        }],
+    }
+
+
+class AnimationPipelineTests(unittest.TestCase):
+    def test_valid_project_compiles_reference_locked_prompt(self):
+        result = compile_animation_prompts(sample_project())
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["reference_images"], [
+            "characters/hero-front.png", "characters/hero-side.png"
+        ])
+        self.assertEqual(result[0]["character_references"]["hero"], [
+            "characters/hero-front.png", "characters/hero-side.png"
+        ])
+        self.assertIn("CHARACTER IDENTITY LOCK — hero", result[0]["prompt"])
+        self.assertIn("thumb stops scrolling", result[0]["prompt"])
+
+    def test_multi_character_references_are_not_mixed(self):
+        project = sample_project()
+        project["characters"]["friend"] = {
+            "description": "young woman, long black hair, lavender kurti",
+            "reference_images": ["characters/friend-front.png"],
+        }
+        project["scenes"][0]["character_ids"] = ["hero", "friend"]
+        result = compile_animation_prompts(project)[0]
+        self.assertEqual(result["reference_images"], [])
+        self.assertEqual(set(result["character_references"]), {"hero", "friend"})
+        self.assertEqual(
+            result["character_references"]["friend"],
+            ["characters/friend-front.png"],
+        )
+
+    def test_unknown_character_is_rejected(self):
+        project = sample_project()
+        project["scenes"][0]["character_ids"] = ["missing"]
+        with self.assertRaisesRegex(AnimationPlanError, "unknown characters"):
+            validate_animation_project(project)
+
+    def test_missing_motion_description_is_rejected(self):
+        project = sample_project()
+        project["scenes"][0]["action"] = ""
+        with self.assertRaisesRegex(AnimationPlanError, "action"):
+            validate_animation_project(project)
+
+    def test_duration_is_limited_to_provider_supported_clip_lengths(self):
+        project = sample_project()
+        project["scenes"][0]["duration_seconds"] = 5
+        with self.assertRaisesRegex(AnimationPlanError, "4, 6, or 8"):
+            validate_animation_project(project)
+
+
+    def test_scene_transition_choice_and_duration_are_preserved(self):
+        project = sample_project()
+        project["scenes"][0]["transition_in"] = "cut"
+        project["scenes"][0]["transition_duration_seconds"] = 0.4
+        checked = validate_animation_project(project)
+        self.assertEqual(checked["scenes"][0]["transition_in"], "cut")
+        self.assertEqual(checked["scenes"][0]["transition_duration_seconds"], 0.4)
+
+    def test_invalid_scene_transition_is_rejected(self):
+        project = sample_project()
+        project["scenes"][0]["transition_in"] = "wipe"
+        with self.assertRaisesRegex(AnimationPlanError, "transition_in"):
+            validate_animation_project(project)
+
+    def test_scene_transition_duration_is_bounded(self):
+        project = sample_project()
+        project["scenes"][0]["transition_duration_seconds"] = 3
+        with self.assertRaisesRegex(AnimationPlanError, "between 0 and 2"):
+            validate_animation_project(project)
+
+    def test_duplicate_scene_ids_are_rejected(self):
+        project = sample_project()
+        project["scenes"].append(dict(project["scenes"][0]))
+        with self.assertRaisesRegex(AnimationPlanError, "duplicate id"):
+            validate_animation_project(project)
+
+
+if __name__ == "__main__":
+    unittest.main()
