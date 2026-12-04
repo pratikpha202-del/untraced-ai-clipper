@@ -61,6 +61,34 @@ class ScriptToPipelineTests(unittest.TestCase):
         self.assertEqual(scenes[-1]["ending"]["quote"], "Some college days become beautiful memories.")
         self.assertEqual(scenes[-1]["ending"]["brand"], "UNTRACED")
 
+    def test_accepts_flexible_scene_headers_and_generic_marathi_speakers(self):
+        raw = """Scene 1: Opening
+Action: शहरातील सकाळचा रस्ता.
+निवेदक: आजची गोष्ट सुरू होते.
+
+Scene 2 / 6-12s
+Scene: कॉलेजच्या गेटजवळ दोघे भेटतात.
+Meera: तयार आहेस ना?
+Character B: हो, चला!
+"""
+        scenes = parse_script(raw)
+        self.assertEqual([scene["scene_number"] for scene in scenes], [1, 2])
+        self.assertEqual((scenes[0]["start_sec"], scenes[0]["end_sec"]), (0.0, 8.0))
+        self.assertEqual((scenes[1]["start_sec"], scenes[1]["end_sec"]), (6.0, 12.0))
+        self.assertEqual(scenes[0]["dialogues"][0]["speaker"], "निवेदक")
+        self.assertIn("शहरातील सकाळचा रस्ता", scenes[0]["visual"])
+        self.assertEqual(scenes[1]["dialogues"][1]["speaker"], "Character B")
+
+    def test_srt_uses_real_newlines_not_literal_backslash_sequences(self):
+        scene = parse_script(SAMPLE)[0]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "captions.srt"
+            _write_srt([scene], [8.0], path)
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("\\n", content)
+            self.assertNotIn("\\\\n", content)
+            self.assertTrue(content.startswith("1\\n00:00:00,000 -->"))
+
     def test_rejects_overlapping_and_invalid_scene_ranges(self):
         overlap = """Scene 1 – First (0–8 sec)
 Visual: road
