@@ -67,7 +67,9 @@ Example:
 python -m untraced_2d_engine.script_to_pipeline_cli story.txt \
   --output-dir ./pratu_rutuja_pipeline \
   --audio-dir ./pratu_rutuja_pipeline/audio \
-  --subtitle-font ./assets/NotoSansDevanagari-Regular.ttf
+  --subtitle-font ./assets/NotoSansDevanagari-Regular.ttf \
+  --music ./audio/college-score.wav \
+  --ambience ./audio/campus-ambience.wav
 ```
 
 The pipeline fails rather than reporting success if FFmpeg fails, the rendered
