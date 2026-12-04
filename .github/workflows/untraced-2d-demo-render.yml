@@ -129,27 +129,23 @@ jobs:
       - name: Test offline atlas-to-rig authoring
         if: steps.queue.outputs.has_job == 'true'
         run: python -m unittest discover -s untraced_2d_engine/tests -v
-      - name: Generate articulated character with separate eyes and mouth
-        if: steps.queue.outputs.has_job == 'true'
-        run: python -m untraced_2d_engine.examples.build_rig_demo
-      - name: Generate moonlit bedroom plates for silent reaction shot
-        if: steps.queue.outputs.has_job == 'true'
-        run: python -m untraced_2d_engine.examples.build_emotional_scene
-      - name: Render silent emotional reaction with blink, breathing and camera push-in
-        if: steps.queue.outputs.has_job == 'true'
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/emotional_reaction_scene.json --output /tmp/untraced-emotional-reaction-frames --aspect 9:16 --fps 24
       - name: Install FFmpeg
         if: steps.queue.outputs.has_job == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - name: Encode and validate living-scene MP4
+      - name: Build Pratu and Rutuja college bike-to-cafeteria scene
+        if: steps.queue.outputs.has_job == 'true'
+        run: python -m untraced_2d_engine.examples.build_pratu_rutuja_college_scene /tmp/pratu-rutuja-college-demo
+      - name: Prepare local cinematic MP4 for Telegram delivery
         if: steps.queue.outputs.has_job == 'true'
         run: |
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-emotional-reaction-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
+          cp /tmp/pratu-rutuja-college-demo/pratu_rutuja_college_demo.mp4 untraced-living-image-scene-9x16.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "24/1"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 untraced-living-image-scene-9x16.mp4 | awk '{ if ($1 < 47.9 || $1 > 48.1) exit 1 }'
       - name: Run independent Gemini visual quality review (retry transient failures)
         if: steps.queue.outputs.has_job == 'true'
         continue-on-error: true
@@ -261,7 +257,7 @@ jobs:
           test -n "$TELEGRAM_CHAT_ID"
           curl --fail-with-body --silent --show-error \
             -F "chat_id=$TELEGRAM_CHAT_ID" \
-            -F "caption=UNTRACED 2D Engine Demo — offline render, 9:16 MP4" \
+            -F "caption=UNTRACED | Pratu & Rutuja — College Bike Ride to Cafeteria | 48s 9:16 MP4" \
             -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
 
