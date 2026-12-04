@@ -106,6 +106,20 @@ def vehicle_part_motion(kind: str, speed_mps: float, duration: float, fps: int, 
     count = max(2, math.ceil(float(duration) * int(fps)))
     result = {"body":{"keyframes":[{"time":0,"y":0,"rotation":0},
                                   {"time":float(duration),"y":dynamics["suspension_displacement_m"]*18,"rotation":0.4}],"easing":"linear"}}
+    if kind == "motorcycle":
+        # Small damped-looking rider response keeps the rider attached to the bike
+        # while avoiding exaggerated motion on a wet road.
+        result["rider_torso"] = {"keyframes":[
+            {"time":0,"rotation":-1.2,"y":-116},
+            {"time":float(duration)*0.5,"rotation":0.8,"y":-114},
+            {"time":float(duration),"rotation":-0.6,"y":-116}], "easing":"smoothstep"}
+        result["rider_helmet"] = {"keyframes":[
+            {"time":0,"rotation":0,"y":-205},
+            {"time":float(duration)*0.5,"rotation":1.0,"y":-204},
+            {"time":float(duration),"rotation":0,"y":-205}], "easing":"smoothstep"}
+        result["rider_arm"] = {"keyframes":[
+            {"time":0,"rotation":-1.0,"y":-157},
+            {"time":float(duration),"rotation":1.0,"y":-157}], "easing":"linear"}
     for wheel in ("wheel_0","wheel_1"):
         keys = []
         for i in range(count+1):
