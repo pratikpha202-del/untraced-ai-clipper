@@ -219,9 +219,9 @@ jobs:
       - name: Generate local background assets
         run: python -m untraced_2d_engine.examples.build_demo
       - name: Compile three narration beats into a scene project
-        run: python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_plan.example.json --output /tmp/untraced-script-project.json
+        run: python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_plan.example.json --output untraced_2d_engine/examples/script_compiled_project.json
       - name: Render compiled multi-scene project
-        run: python -m untraced_2d_engine.cli /tmp/untraced-script-project.json --output /tmp/untraced-script-frames --aspect 9:16 --fps 12
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/script_compiled_project.json --output /tmp/untraced-script-frames --aspect 9:16 --fps 12
       - name: Install FFmpeg
         run: |
           sudo apt-get update
