@@ -63,9 +63,7 @@ class VideoAnalysisTests(unittest.TestCase):
             source = root / "source.mp4"
             source.write_bytes(b"synthetic-video")
             output = root / "analysis"
-            with patch("untraced_2d_engine.video_analysis.extract.shutil.which", return_value="/usr/bin/tool"), \\
-                 patch("untraced_2d_engine.video_analysis.extract._run", side_effect=fake_run), \\
-                 patch("untraced_2d_engine.video_analysis.extract._motion_scores", return_value=[]):
+            with patch("untraced_2d_engine.video_analysis.extract.shutil.which", return_value="/usr/bin/tool"), patch("untraced_2d_engine.video_analysis.extract._run", side_effect=fake_run), patch("untraced_2d_engine.video_analysis.extract._motion_scores", return_value=[]):
                 result = analyze_video(source, output, sample_interval_seconds=1.0)
             self.assertEqual(result["metadata"]["duration_seconds"], 2.0)
             self.assertEqual(result["sampling"]["frame_count"], 1)
