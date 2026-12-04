@@ -61,9 +61,16 @@ async function callGemini(env, prompt, maxOutputTokens = 4600, jsonMode = false)
   if (!text) throw Object.assign(new Error("Gemini returned an empty response (temporary provider failure)"), { provider: "gemini", httpStatus: 503, retryAfter: "1", usage });
   return { text, usage, provider: "gemini" };
 }
+export function groqModelFor(env = {}, jsonMode = false) {
+  const requested = jsonMode ? (env.GROQ_JSON_MODEL || "openai/gpt-oss-120b") : (env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b");
+  // Groq shut down llama-3.3-70b-versatile on 2026-08-16. Normalize stale
+  // dashboard overrides as well as the default to its documented replacement.
+  if (requested === "llama-3.3-70b-versatile") return "openai/gpt-oss-120b";
+  return requested;
+}
 async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
-  const model = jsonMode ? (env.GROQ_JSON_MODEL || "llama-3.3-70b-versatile") : (env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b");
+  const model = groqModelFor(env, jsonMode);
   const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
