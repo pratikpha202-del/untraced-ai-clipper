@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from PIL import Image
 
-from untraced_2d_engine.examples.build_ayan_naziya_mall_scene import build_project\nfrom untraced_2d_engine.color_design import resolve_character_palette
+from untraced_2d_engine.examples.build_ayan_naziya_mall_scene import build_project
+from untraced_2d_engine.color_design import resolve_character_palette
 
 
 class AyanNaziyaMallSceneTests(unittest.TestCase):
