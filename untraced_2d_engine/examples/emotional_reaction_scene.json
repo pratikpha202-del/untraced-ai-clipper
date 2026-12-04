@@ -187,6 +187,11 @@
                 "frequency_hz": 0.22,
                 "phase_radians": 1.1,
                 "rotation_amplitude": 0.45
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
               }
             },
             "right_arm": {
@@ -216,6 +221,11 @@
                 "frequency_hz": 0.22,
                 "phase_radians": 2.2,
                 "rotation_amplitude": 0.45
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
               }
             },
             "torso": {
@@ -338,6 +348,11 @@
                 "phase_radians": 0.8,
                 "y_amplitude": 0.8,
                 "rotation_amplitude": 0.22
+              },
+              "spring_lag": {
+                "delay_seconds": 0.07,
+                "max_translation_px": 2,
+                "max_rotation_degrees": 1.2
               }
             }
           },
