@@ -28,6 +28,25 @@ class ScriptCompilerTests(unittest.TestCase):
         self.assertEqual(result["script_metadata"]["scene_count"], 2)
         self.assertEqual(result["transition"]["type"], "crossfade")
 
+    def test_dialogue_speaker_subtitle_acting_and_wardrobe_are_preserved(self):
+        result = compile_script_plan({
+            "title": "Cafe conversation",
+            "scenes": [{
+                "id": "cafe-talk", "narration": "They sit down.",
+                "speaker": "Meera", "dialogue": "Can we talk for a minute?",
+                "acting": {"mood": "concerned", "action": "sit and look down"},
+                "wardrobe": {"character_id": "meera", "variant": "approved-cafe-outfit"},
+                "visual": {"background": "assets/cafe.png", "sprites": []},
+            }],
+        })
+        scene = result["scenes"][0]
+        self.assertEqual(scene["speaker"], "Meera")
+        self.assertEqual(scene["dialogue"], "Can we talk for a minute?")
+        self.assertTrue(scene["subtitle"])
+        self.assertEqual(scene["acting"]["mood"], "concerned")
+        self.assertEqual(scene["wardrobe"]["variant"], "approved-cafe-outfit")
+        self.assertEqual(result["script_metadata"]["compiler"], "untraced-script-plan-v2")
+
     def test_rejects_duplicate_scene_ids(self):
         plan = {"title": "bad", "scenes": [
             {"id": "same", "visual": {"background": "a.png"}},
