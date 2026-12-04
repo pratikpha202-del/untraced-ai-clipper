@@ -59,8 +59,8 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         d.polygon([(17, 85), (28, 142), (53, 174), (80, 185),
                    (107, 174), (132, 142), (143, 85), (132, 52),
                    (108, 28), (80, 20), (52, 28), (28, 52)], fill=skin),
-        d.ellipse((17, 83, 37, 119), fill=skin),
-        d.ellipse((123, 83, 143, 119), fill=skin),
+        # Keep the temple contour continuous. Separate flesh-colored ear lobes
+        # previously read as detached appendages in small portrait renders.
         d.arc((24, 40, 136, 176), 18, 162, fill=(*skin_shadow[:3], 100), width=2)))
     hair_layer = asset("hair", (160, 120), lambda d: (
         d.pieslice((7, -8, 153, 132), 180, 360, fill=hair),
