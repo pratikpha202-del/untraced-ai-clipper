@@ -34,13 +34,17 @@ class PratuRutujaCollegeSceneTests(unittest.TestCase):
             self.assertEqual(bike["motion_model"], "automotive_wheel_kinematics")
             rig = project["characters"][bike["character_id"]]["rig"]
             part_ids = {part["id"] for part in rig}
-            self.assertIn("pratu_torso", part_ids)
-            self.assertIn("rutuja_torso", part_ids)
+            self.assertIn("riders", part_ids)
             self.assertIn("wheel_0", part_ids)
             self.assertIn("wheel_1", part_ids)
             self.assertTrue(set(bike.get("part_motion", {})).issubset(part_ids))
-            self.assertIn("pratu_eyelids", bike.get("part_states", {}))
-            self.assertIn("rutuja_eyelids", bike.get("part_states", {}))
+            self.assertIn("riders", bike.get("part_motion", {}))
+            self.assertTrue(project["characters"]["pratu"]["identity_lock"])
+            self.assertTrue(project["characters"]["rutuja"]["identity_lock"])
+            rider_asset = project["characters"][bike["character_id"]]["rig"][
+                next(i for i, part in enumerate(rig) if part["id"] == "riders")
+            ]["asset"]
+            self.assertTrue((project_path.parent / rider_asset).is_file())
 
     def test_dismount_and_cafeteria_scenes_keep_characters_separate(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -61,10 +65,8 @@ class PratuRutujaCollegeSceneTests(unittest.TestCase):
             bike = ride["sprites"][0]
             rig = project["characters"][bike["character_id"]]["rig"]
             parts = {part["id"]: part for part in rig}
-            self.assertAlmostEqual(parts["pratu_torso"]["y"], -45)
-            self.assertAlmostEqual(parts["pratu_torso"]["scale"], 0.48)
-            self.assertAlmostEqual(parts["rutuja_torso"]["y"], -52)
-            self.assertAlmostEqual(parts["rutuja_torso"]["scale"], 0.45)
+            self.assertIn("riders", parts)
+            self.assertEqual(parts["riders"]["pivot"], [260, 390])
             cafe = project["scenes"][4]
             for sprite in cafe["sprites"]:
                 self.assertEqual(sprite["y"], 1600)
