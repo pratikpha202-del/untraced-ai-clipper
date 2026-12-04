@@ -67,17 +67,17 @@ jobs:
           python -m pip install "Pillow>=10,<13"
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-      - name: Build six-second articulated sample (no hosted generation)
-        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-sample 30
-      - name: Upload rendered MP4 and frame preview
+      - name: Build six-second anatomical image-less sample
+        run: python untraced_2d_engine/examples/build_anatomical_sample.py /tmp/untraced-anatomy-sample 24
+      - name: Upload anatomical MP4 and frame preview
         uses: actions/upload-artifact@v4
         with:
-          name: untraced-owned-animation-sample
+          name: untraced-anatomy-physiology-sample
           path: |
-            /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4
-            /tmp/untraced-owned-sample/frames/frame_000000.png
-            /tmp/untraced-owned-sample/frames/frame_000036.png
-            /tmp/untraced-owned-sample/frames/frame_000071.png
+            /tmp/untraced-anatomy-sample/untraced-anatomy-physiology-sample.mp4
+            /tmp/untraced-anatomy-sample/frames/frame_000000.png
+            /tmp/untraced-anatomy-sample/frames/frame_000036.png
+            /tmp/untraced-anatomy-sample/frames/frame_000071.png
           if-no-files-found: error
 
   openbone-cpu-integration:
