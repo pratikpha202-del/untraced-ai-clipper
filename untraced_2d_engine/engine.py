@@ -220,6 +220,37 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _apply_spring_lag(
+    state: dict[str, float], part: dict[str, Any], seconds: float,
+) -> dict[str, float]:
+    """Apply deterministic delayed-follow overlap to a part's authored keyframes.
+
+    Sampling a delayed target makes renders frame-order independent: seeking to a
+    timestamp produces the same pose as rendering the whole sequence.
+    """
+    settings = part.get("spring_lag")
+    if settings is None:
+        return state
+    if not isinstance(settings, dict):
+        raise EngineError("rig spring_lag must be an object")
+    delay = _num(settings.get("delay_seconds", 0.08), "spring lag delay", 0)
+    if delay > 0.5:
+        raise EngineError("spring lag delay cannot exceed 0.5 seconds")
+    max_translation = _num(settings.get("max_translation_px", 3), "spring lag translation", 0)
+    max_rotation = _num(settings.get("max_rotation_degrees", 1.5), "spring lag rotation", 0)
+    if max_translation > 12 or max_rotation > 8:
+        raise EngineError("spring lag exceeds safe motion bounds")
+    if delay == 0:
+        return state
+    target = _motion(part, max(0.0, seconds - delay))
+    result = dict(state)
+    for key, limit in (("x", max_translation), ("y", max_translation),
+                       ("rotation", max_rotation)):
+        lag = target[key] - state[key]
+        result[key] += max(-limit, min(limit, lag))
+    return result
+
+
 def _apply_rig_idle_motion(
     state: dict[str, float], part: dict[str, Any], seconds: float,
 ) -> dict[str, float]:
@@ -414,6 +445,7 @@ def _resolve_rig_transforms(
         animated.update(motions.get(part_id, {}))
         state = _motion(animated, seconds)
         state = _apply_rig_idle_motion(state, part, seconds)
+        state = _apply_spring_lag(state, animated, seconds)
         constraints = part.get("constraints") or {}
         if not isinstance(constraints, dict):
             raise EngineError(f"rig constraints for {part_id} must be an object")
