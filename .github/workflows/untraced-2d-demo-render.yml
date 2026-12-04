@@ -63,6 +63,31 @@ jobs:
           path: untraced-emotional-reaction-9x16.mp4
           if-no-files-found: error
           retention-days: 7
+      - name: Extract frames for independent Gemini review
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GOOGLE_API_KEY" ] && [ -z "$GEMINI_API_KEY" ]; then
+            echo "Gemini review unavailable: GOOGLE_API_KEY or GEMINI_API_KEY is not configured."
+            exit 0
+          fi
+          python -m pip install "google-genai"
+          mkdir -p /tmp/untraced-emotional-review
+          ffmpeg -hide_banner -loglevel error -i untraced-emotional-reaction-9x16.mp4 \
+            -vf "fps=2,scale=480:-1" -frames:v 12 \
+            /tmp/untraced-emotional-review/frame_%02d.jpg
+          python -m services.gemini_visual_review \
+            --frames-dir /tmp/untraced-emotional-review \
+            --output untraced-emotional-gemini-review.md
+      - name: Upload independent Gemini review report
+        if: hashFiles('untraced-emotional-gemini-review.md') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-emotional-gemini-review
+          path: untraced-emotional-gemini-review.md
+          if-no-files-found: error
+          retention-days: 7
 
   render-demo:
     runs-on: ubuntu-latest
