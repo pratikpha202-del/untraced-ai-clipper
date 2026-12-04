@@ -103,8 +103,10 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             width = int((y - 1020) * .075)
             draw.rounded_rectangle((540-width//2, y, 540+width//2, y+48), radius=10, fill=(239, 226, 183, 180))
         if kind in ("college_arrival", "walk_to_cafe", "college_end"):
-            draw.rounded_rectangle((80, 1180, 1000, 1270), radius=22, fill=(28, 54, 65, 220), outline=(232, 211, 160, 210), width=5)
-            draw.text((355, 1206), "CAFETERIA - CAMPUS", fill=(255, 239, 207, 255))
+            # A compact roadside sign avoids reading as a bench behind the walking pair.
+            draw.rounded_rectangle((805, 1055, 1035, 1135), radius=16,
+                                   fill=(28, 54, 65, 230), outline=(232, 211, 160, 220), width=4)
+            draw.text((833, 1083), "CAFETERIA", fill=(255, 239, 207, 255))
         if kind == "college_end":
             draw.rounded_rectangle((365, 1785, 715, 1860), radius=18,
                                    fill=(9, 14, 23, 220), outline=(205, 165, 94, 230), width=3)
@@ -306,8 +308,8 @@ def _attach_two_up_riders(
 def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> None:
     sprites = {sprite.get("character_id"): sprite for sprite in scene.get("sprites", [])}
     for character_id, start_x, end_x in (
-        ("pratu", 405, 465),
-        ("rutuja", 690, 635),
+        ("pratu", 385, 475),
+        ("rutuja", 650, 740),
     ):
         sprite = sprites.get(character_id)
         if sprite is None:
@@ -340,6 +342,15 @@ def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> N
             ],
             "easing": "smoothstep",
         }
+        if mode == "walk":
+            # Keep the procedural gait readable at vertical-phone scale, without exaggerated kicks.
+            for part_id in ("left_upper_arm", "right_upper_arm", "left_forearm", "right_forearm",
+                            "left_thigh", "right_thigh", "left_shin", "right_shin",
+                            "left_foot", "right_foot"):
+                channel = sprite["part_motion"].get(part_id, {})
+                for keyframe in channel.get("keyframes", []):
+                    if "rotation" in keyframe:
+                        keyframe["rotation"] = round(float(keyframe["rotation"]) * 0.62, 3)
         if mode == "sit":
             # Bent knees and forward-leaning forearms create a readable seated pose.
             for part_id, rotation in {
