@@ -85,7 +85,7 @@ def _detect_cut_times(video: Path, ffmpeg: str, threshold: float) -> list[float]
         detail = (completed.stderr or "").strip()[-1200:]
         raise ReferenceAnalysisError(f"ffmpeg scene detection failed: {detail}")
     timestamps = []
-    for match in re.finditer(r"pts_time:([0-9]+(?:\\.[0-9]+)?)", completed.stderr or ""):
+    for match in re.finditer(r"pts_time:([0-9]+(?:\.[0-9]+)?)", completed.stderr or ""):
         value = float(match.group(1))
         if value > 0:
             timestamps.append(value)
