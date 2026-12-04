@@ -206,18 +206,25 @@ def _write_srt(scenes: list[dict[str, Any]], durations: list[float], path: Path)
     index = 1
     for scene, duration in zip(scenes, durations):
         dialogue = scene["dialogues"]
+        dialogue_window = max(0.5, duration - 4.0) if scene.get("ending") else duration
         if dialogue:
             weights = [max(1, len(item["text"])) for item in dialogue]
             total_weight = sum(weights)
             cursor = 0.0
             for item, weight in zip(dialogue, weights):
-                span = duration * weight / total_weight
+                span = dialogue_window * weight / total_weight
                 start = timeline + cursor
                 end = timeline + cursor + span
                 caption = f"{item['speaker']}: {item['text']}"
-                blocks.append(f"{index}\n{stamp(start)} --> {stamp(end)}\n{caption}\n")
+                blocks.append(f"{index}\\n{stamp(start)} --> {stamp(end)}\\n{caption}\\n")
                 index += 1
                 cursor += span
+        if scene.get("ending"):
+            ending = scene["ending"]
+            start = timeline + max(0.0, duration - 4.0)
+            caption = f"{ending['quote']}\\n{ending['brand']}"
+            blocks.append(f"{index}\\n{stamp(start)} --> {stamp(timeline + duration)}\\n{caption}\\n")
+            index += 1
         timeline += duration
     path.write_text("\n".join(blocks), encoding="utf-8")
 
