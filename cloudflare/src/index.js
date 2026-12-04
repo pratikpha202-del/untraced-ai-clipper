@@ -262,3 +262,5 @@ export default {
     return new Response("ok", { status: 200 });
   }
 };
+
+// Release sync: redeploy the production Worker after the 2D engine merge fd c6a165.
