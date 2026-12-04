@@ -186,15 +186,15 @@ def build_universal_script_plan(
         "scenes": scenes,
     }
     plan_path = out / "scenes_plan.json"
-    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     prompts_path = out / "ready_prompts.txt"
     prompts_path.write_text(
-        "\\n\\n".join(
-            f"=== Scene {scene['scene_number']}: {scene['title']} ({scene['duration_sec']:.2f}s) ===\\n"
-            f"Prompt: {scene['visual_prompt']}\\n"
+        "\n\n".join(
+            f"=== Scene {scene['scene_number']}: {scene['title']} ({scene['duration_sec']:.2f}s) ===\n"
+            f"Prompt: {scene['visual_prompt']}\n"
             f"Save clip as: {scene['clip_path']}"
             for scene in scenes
-        ) + "\\n",
+        ) + "\n",
         encoding="utf-8",
     )
     subtitles_path = out / "subtitles.srt"
