@@ -250,6 +250,102 @@ def _apply_rig_idle_motion(
     return result
 
 
+def _apply_character_rim_lighting(
+    layer: Image.Image, settings: dict[str, Any] | list[dict[str, Any]] | None,
+) -> Image.Image:
+    """Add restrained directional edge light to a transparent character-only layer."""
+    if settings is None:
+        return layer
+    sources = settings if isinstance(settings, list) else [settings]
+    if not all(isinstance(source, dict) for source in sources):
+        raise EngineError("rim_lights must be an object or a list of objects")
+    from PIL import ImageChops, ImageFilter
+    result = layer.copy()
+    for source in sources:
+        color = source.get("color", [160, 195, 235])
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("rim light color must be an RGB triplet")
+        rgb = tuple(int(_num(channel, "rim light color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("rim light color channels cannot exceed 255")
+        intensity = _num(source.get("intensity", 0.2), "rim light intensity", 0)
+        if intensity > 1:
+            raise EngineError("rim light intensity cannot exceed 1")
+        edge_width = int(_num(source.get("edge_width", 3), "rim light edge width", 1))
+        if edge_width > 9:
+            raise EngineError("rim light edge width cannot exceed 9")
+        direction = str(source.get("direction", "left")).lower()
+        offsets = {"left": (edge_width, 0), "right": (-edge_width, 0),
+                   "top": (0, edge_width), "bottom": (0, -edge_width)}
+        if direction not in offsets:
+            raise EngineError("rim light direction must be left, right, top or bottom")
+        dx, dy = offsets[direction]
+        alpha = result.getchannel("A")
+        edge = ImageChops.subtract(alpha, ImageChops.offset(alpha, dx, dy))
+        edge = ImageChops.multiply(edge, alpha)
+        if edge_width > 1:
+            kernel = edge_width if edge_width % 2 else edge_width + 1
+            edge = edge.filter(ImageFilter.MaxFilter(kernel))
+            edge = ImageChops.multiply(edge, alpha)
+        softness = _num(source.get("softness", 1.0), "rim light softness", 0)
+        if softness > 8:
+            raise EngineError("rim light softness cannot exceed 8")
+        if softness:
+            edge = edge.filter(ImageFilter.GaussianBlur(softness))
+            edge = ImageChops.multiply(edge, alpha)
+        edge = edge.point(lambda value, strength=intensity: round(value * strength))
+        tint = Image.new("RGBA", result.size, (*rgb, 255))
+        tint.putalpha(edge)
+        result.alpha_composite(tint)
+    return result
+
+
+def _apply_scene_light_sources(
+    canvas: Image.Image, lighting: dict[str, Any] | None,
+) -> Image.Image:
+    """Add soft practical/moon light pools to the background plate."""
+    if not lighting:
+        return canvas
+    if not isinstance(lighting, dict):
+        raise EngineError("lighting must be an object")
+    sources = lighting.get("sources") or []
+    if not isinstance(sources, list):
+        raise EngineError("lighting sources must be a list")
+    from PIL import ImageDraw, ImageFilter
+    result = canvas.copy()
+    width, height = result.size
+    for source in sources:
+        if not isinstance(source, dict):
+            raise EngineError("each lighting source must be an object")
+        color = source.get("color", [255, 210, 160])
+        position = source.get("position", [0.5, 0.5])
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("light source color must be an RGB triplet")
+        if not isinstance(position, (list, tuple)) or len(position) != 2:
+            raise EngineError("light source position must be [x, y] in normalized 0..1 coordinates")
+        rgb = tuple(int(_num(channel, "light source color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("light source color channels cannot exceed 255")
+        px = _num(position[0], "light source x", 0)
+        py = _num(position[1], "light source y", 0)
+        if px > 1 or py > 1:
+            raise EngineError("light source position must be normalized between 0 and 1")
+        radius = _num(source.get("radius", 0.25), "light source radius", 0.01)
+        if radius > 1:
+            raise EngineError("light source radius cannot exceed 1")
+        intensity = _num(source.get("intensity", 0.2), "light source intensity", 0)
+        if intensity > 1:
+            raise EngineError("light source intensity cannot exceed 1")
+        cx, cy = round(px * width), round(py * height)
+        rx, ry = round(radius * width), round(radius * height)
+        glow = Image.new("RGBA", result.size, (0, 0, 0, 0))
+        draw = ImageDraw.Draw(glow)
+        draw.ellipse((cx-rx, cy-ry, cx+rx, cy+ry), fill=(*rgb, round(110 * intensity)))
+        glow = glow.filter(ImageFilter.GaussianBlur(max(1, round(min(rx, ry) * 0.42))))
+        result.alpha_composite(glow)
+    return result
+
+
 def _resolve_rig_transforms(
     rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
     root_state: dict[str, float],
@@ -337,12 +433,17 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
         transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
+        character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]
             part_asset = _active_part_asset(part, sprite, part_id, seconds)
-            _draw_layer(canvas, root, part_asset, state["x"], state["y"],
+            _draw_layer(character_layer, root, part_asset, state["x"], state["y"],
                         state["scale"], state["rotation"], state["opacity"],
                         part.get("pivot"), asset_cache)
+        character_layer = _apply_character_rim_lighting(
+            character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
+        )
+        canvas.alpha_composite(character_layer)
         return
 
     character_assets = character.get("expressions", {}) if character_id else {}
@@ -356,8 +457,13 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
-    _draw_layer(canvas, root, asset_name, root_state["x"], root_state["y"],
+    character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    _draw_layer(character_layer, root, asset_name, root_state["x"], root_state["y"],
                 root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+    character_layer = _apply_character_rim_lighting(
+        character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
+    )
+    canvas.alpha_composite(character_layer)
 
 
 def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], seconds: float,
@@ -503,7 +609,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
             alpha = int(min(255, strength * pulse))
             draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*map(int, color), alpha))
         canvas.alpha_composite(overlay.filter(ImageFilter.GaussianBlur(24)))
-    return canvas
+    return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
 def _apply_reference_grade(frame: Image.Image, grade: dict[str, Any] | None) -> Image.Image:
