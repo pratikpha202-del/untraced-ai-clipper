@@ -15,7 +15,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
-      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
+      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
       if (update.auto_pack_resume) {
