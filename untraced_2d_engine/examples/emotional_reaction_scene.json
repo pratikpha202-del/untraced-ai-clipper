@@ -109,7 +109,7 @@
         }
       ],
       "camera": {
-        "parallax_pixels": 18,
+        "parallax_pixels": 20,
         "keyframes": [
           {
             "time": 0,
@@ -119,9 +119,9 @@
           },
           {
             "time": 5.5,
-            "x": 50,
-            "y": -12,
-            "zoom": 1.15
+            "x": 65,
+            "y": -15,
+            "zoom": 1.2
           }
         ]
       },
