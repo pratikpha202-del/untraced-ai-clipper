@@ -34,9 +34,9 @@ SCENE_HINTS = {
     6: "coffee cups by the window, warm sunlight and a gentle camera pullback",
 }
 HEADING = re.compile(
-    r"^Scene\\s+(\\d+)(?:\\s*[–:-]\\s*([^(]+?))?"
-    r"(?:\\s*(?:\\(\\s*|/\\s*)(\\d+(?:\\.\\d+)?)\\s*(?:–|-|to)\\s*"
-    r"(\\d+(?:\\.\\d+)?)\\s*s(?:ec)?\\s*\\)?)?$",
+    r"^Scene\s+(\d+)(?:\s*[–:-]\s*([^(]+?))?"
+    r"(?:\s*(?:\(\s*|/\s*)(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*"
+    r"(\d+(?:\.\d+)?)\s*s(?:ec)?\s*\)?)?$",
     re.IGNORECASE,
 )
 DEFAULT_SCENE_DURATION = 8.0
@@ -226,14 +226,14 @@ def _write_srt(scenes: list[dict[str, Any]], durations: list[float], path: Path)
                 start = timeline + cursor
                 end = timeline + cursor + span
                 caption = f"{item['speaker']}: {item['text']}"
-                blocks.append(f"{index}\\n{stamp(start)} --> {stamp(end)}\\n{caption}\\n")
+                blocks.append(f"{index}\n{stamp(start)} --> {stamp(end)}\n{caption}\n")
                 index += 1
                 cursor += span
         if scene.get("ending"):
             ending = scene["ending"]
             start = timeline + max(0.0, duration - 4.0)
-            caption = f"{ending['quote']}\\n{ending['brand']}"
-            blocks.append(f"{index}\\n{stamp(start)} --> {stamp(timeline + duration)}\\n{caption}\\n")
+            caption = f"{ending['quote']}\n{ending['brand']}"
+            blocks.append(f"{index}\n{stamp(start)} --> {stamp(timeline + duration)}\n{caption}\n")
             index += 1
         timeline += duration
     path.write_text("\n".join(blocks), encoding="utf-8")
