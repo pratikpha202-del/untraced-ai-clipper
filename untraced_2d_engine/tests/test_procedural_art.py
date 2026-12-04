@@ -1,0 +1,65 @@
+import tempfile
+import unittest
+from pathlib import Path
+from PIL import Image
+
+from untraced_2d_engine.engine import render_project
+from untraced_2d_engine.procedural_art import build_image_less_project
+
+
+class ImageLessProceduralArtTests(unittest.TestCase):
+    def test_scene_plan_generates_local_background_and_character_without_image_provider(self):
+        source = {
+            "title": "Last Train",
+            "fps": 2,
+            "image_less_mode": True,
+            "characters": {"lead": {"description": "young traveler in a jacket"}},
+            "scenes": [{
+                "id": "platform_night",
+                "duration_seconds": 2,
+                "visual_description": "A deserted railway station at night in heavy rain and fog",
+                "action": "The traveler walks slowly along the platform",
+                "emotion": "afraid and shocked",
+                "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            generated = build_image_less_project(source, root)
+            scene = generated["scenes"][0]
+            self.assertTrue(generated["image_less_generated"])
+            self.assertEqual(generated["image_generation_provider"], "none")
+            self.assertTrue((root / scene["background"]).is_file())
+            self.assertEqual(len(scene["sprites"]), 1)
+            character_file = root / scene["sprites"][0]["asset"]
+            self.assertTrue(character_file.is_file())
+            self.assertEqual(Image.open(character_file).mode, "RGBA")
+            self.assertGreater(len(list(root.rglob("*.png"))), 1)
+
+    def test_generated_scene_is_consumable_by_owned_renderer(self):
+        source = {
+            "title": "A quiet station",
+            "fps": 2,
+            "characters": {"lead": {"description": "traveler"}},
+            "scenes": [{
+                "id": "station",
+                "duration_seconds": 2,
+                "visual_description": "A railway station at night",
+                "action": "The traveler waits",
+                "emotion": "nervous",
+                "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            generated = build_image_less_project(source, root)
+            project_path = root / "project.json"
+            import json
+            project_path.write_text(json.dumps(generated), encoding="utf-8")
+            result = render_project(project_path, root / "frames", aspect="9:16", fps=2)
+            self.assertEqual(result["frames"], 4)
+            self.assertTrue((root / "frames" / "frame_000003.png").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
