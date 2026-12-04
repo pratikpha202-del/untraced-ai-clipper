@@ -11,6 +11,10 @@ on:
       - ".github/workflows/night-romance-render.yml"
   workflow_dispatch:
 
+concurrency:
+  group: night-romance-render-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
