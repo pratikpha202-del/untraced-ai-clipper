@@ -21,6 +21,7 @@ class AutomotiveTests(unittest.TestCase):
   motion=vehicle_part_motion("motorcycle",8,2,12)
   self.assertIn("rider_torso",motion)
   self.assertIn("rider_helmet",motion)
+  self.assertEqual({key["y"] for key in motion["rider_helmet"]["keyframes"]},{-210})
  def test_wheel_rotation_is_animated(self):
   motion=vehicle_part_motion("motorcycle",8,2,12)
   self.assertGreater(motion["wheel_0"]["keyframes"][-1]["rotation"],0)
