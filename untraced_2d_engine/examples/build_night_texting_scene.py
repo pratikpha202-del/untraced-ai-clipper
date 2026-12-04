@@ -128,6 +128,40 @@ def _split_background(path: Path, asset_dir: Path, root: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def _phone_asset(path: Path, root: Path) -> str:
+    """Draw a small glowing phone prop so texting is visible, not only implied."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    phone = Image.new("RGBA", (120, 220), (0, 0, 0, 0))
+    d = ImageDraw.Draw(phone, "RGBA")
+    d.rounded_rectangle((8, 4, 112, 216), radius=18,
+                        fill=(8, 12, 20, 255), outline=(112, 137, 165, 255), width=4)
+    d.rounded_rectangle((16, 22, 104, 198), radius=10,
+                        fill=(24, 47, 72, 255), outline=(100, 155, 205, 180), width=2)
+    d.rounded_rectangle((43, 10, 77, 15), radius=3, fill=(95, 112, 132, 255))
+    # Two small chat bubbles make the prop legible at portrait-video scale.
+    d.rounded_rectangle((24, 54, 82, 82), radius=9, fill=(63, 118, 160, 255))
+    d.rounded_rectangle((40, 94, 96, 124), radius=9, fill=(216, 226, 236, 255))
+    d.rounded_rectangle((24, 136, 78, 164), radius=9, fill=(63, 118, 160, 255))
+    d.ellipse((54, 204, 66, 216), fill=(110, 130, 150, 255))
+    phone.save(path)
+    return path.relative_to(root).as_posix()
+
+
+def _add_phone_prop(scene: dict[str, Any], character_id: str,
+                    x: float, y: float, asset: str) -> None:
+    """Place the phone beside the character's near hand as a foreground prop."""
+    offset = 92 if character_id == "ayan" else -92
+    scene["sprites"].append({
+        "id": f"{character_id}_phone",
+        "asset": asset,
+        "x": x + offset,
+        "y": y - 220,
+        "scale": 0.78,
+        "rotation": -7 if character_id == "ayan" else 7,
+        "opacity": 0.98,
+    })
+
+
 def _add_face_state_assets(project: dict[str, Any], root: Path) -> None:
     """Attach real brows/mouth image states to the existing anatomical rig."""
     for character_id, definition in project["characters"].items():
@@ -243,6 +277,7 @@ def build_night_project(root: Path = ROOT) -> Path:
     ayan_bg = _room_background(asset_dir / "ayan_room.png", project_root, "ayan")
     naziya_bg = _room_background(asset_dir / "naziya_room.png", project_root, "naziya")
     split_bg = _split_background(asset_dir / "split_screen.png", asset_dir, project_root)
+    phone_asset = _phone_asset(asset_dir / "phone.png", project_root)
 
     beats = [
         ("ayan_first_message", 8.0, ["ayan"], "Ayan reads a message in the rainy night room", "neutral"),
@@ -292,15 +327,19 @@ def build_night_project(root: Path = ROOT) -> Path:
         if index == 0:
             scene["background"] = ayan_bg
             _sprite(scene, "ayan", 540, 1300, "neutral", 1.05)
+            _add_phone_prop(scene, "ayan", 540, 1300, phone_asset)
         elif index == 1:
             scene["background"] = naziya_bg
             _sprite(scene, "naziya", 540, 1300, "smile", 1.05)
+            _add_phone_prop(scene, "naziya", 540, 1300, phone_asset)
         elif index == 2:
             scene["background"] = ayan_bg
             _sprite(scene, "ayan", 540, 1300, "shocked", 1.12)
+            _add_phone_prop(scene, "ayan", 540, 1300, phone_asset)
         elif index == 3:
             scene["background"] = naziya_bg
             _sprite(scene, "naziya", 540, 1300, "worried", 1.06)
+            _add_phone_prop(scene, "naziya", 540, 1300, phone_asset)
         else:
             scene["background"] = split_bg
             # Split-screen composition is authored into the background plate.
@@ -311,6 +350,8 @@ def build_night_project(root: Path = ROOT) -> Path:
             ]}
             _sprite(scene, "ayan", 520, 770 if index == 4 else 770, "neutral" if index == 4 else "sad", 0.92)
             _sprite(scene, "naziya", 560, 1640, "neutral" if index == 4 else "sad", 0.92)
+            _add_phone_prop(scene, "ayan", 520, 770, phone_asset)
+            _add_phone_prop(scene, "naziya", 560, 1640, phone_asset)
 
     project["title"] = source["title"]
     project["fps"] = FPS
