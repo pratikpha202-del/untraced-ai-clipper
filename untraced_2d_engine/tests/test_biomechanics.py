@@ -10,15 +10,17 @@ class BiomechanicsTests(unittest.TestCase):
     def test_two_bone_ik_reaches_target_within_limb_lengths(self):
         hip = (0.0, 0.0)
         target = (5.0, 6.0)
-        knee, _, _ = solve_two_bone_ik(hip, target, 7.0, 6.0)
+        knee, reachable_target, _, _ = solve_two_bone_ik(hip, target, 7.0, 6.0)
         self.assertAlmostEqual(math.dist(hip, knee), 7.0, places=5)
-        self.assertAlmostEqual(math.dist(knee, target), 6.0, places=5)
+        self.assertAlmostEqual(math.dist(knee, reachable_target), 6.0, places=5)
 
     def test_two_bone_ik_clamps_unreachable_target(self):
         hip = (0.0, 0.0)
         target = (100.0, 0.0)
-        knee, _, _ = solve_two_bone_ik(hip, target, 7.0, 6.0)
-        self.assertAlmostEqual(math.dist(hip, knee) + math.dist(knee, target), 13.0, places=4)
+        knee, reachable_target, _, _ = solve_two_bone_ik(hip, target, 7.0, 6.0)
+        self.assertAlmostEqual(math.dist(hip, reachable_target), 13.0, places=4)
+        self.assertAlmostEqual(math.dist(hip, knee), 7.0, places=4)
+        self.assertAlmostEqual(math.dist(knee, reachable_target), 6.0, places=4)
 
     def test_support_margin_reports_balance(self):
         self.assertGreater(support_margin((5.0, 2.0), 0.0, 10.0), 0)
