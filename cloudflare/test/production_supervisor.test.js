@@ -15,7 +15,7 @@ test("classifies malformed provider JSON for checkpoint-safe regeneration", () =
   assert.equal(canAutoRepairStage("Character and scene preparation", result), true);
 });
 
-test("does not auto-retry rate limits or quota exhaustion", () => {
+test("waits for rate limits and quota cooldown before checkpoint-safe recovery", () => {
   const result = classifyProductionError(new Error("429 rate limit exceeded"));
   assert.equal(result.category, "rate_limited");
   assert.equal(result.recoverable, false);
