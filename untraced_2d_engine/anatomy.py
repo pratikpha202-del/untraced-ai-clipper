@@ -163,13 +163,18 @@ def physiology_part_motion(duration: float, action: str, emotion: str,
             keys.append({"time": round(t, 5), "rotation": round(rotation, 4),
                          "scale": round(scale, 5)})
         motions[part_id] = {"keyframes": keys, "easing": "linear"}
-    # Natural blink every few seconds; fear shortens the interval.
+    # Natural frame-aware blink every few seconds; fear shortens the interval.
     blink_interval = 2.4 if fearful else 4.2
-    blink_keys = [{"time": 0.0, "opacity": 0.0}]
+    frame_cushion = 2.0 / fps
+    blink_states = [{"time": 0.0, "state": "open"}]
     blink = blink_interval
-    while blink < duration:
-        blink_keys.extend([{"time": round(blink, 4), "opacity": 0.0},
-                           {"time": round(blink + 0.12, 4), "opacity": 1.0}])
+    while blink + frame_cushion * 3 < duration:
+        blink_states.extend([
+            {"time": round(blink, 5), "state": "half"},
+            {"time": round(blink + frame_cushion, 5), "state": "closed"},
+            {"time": round(blink + frame_cushion * 2, 5), "state": "half"},
+            {"time": round(blink + frame_cushion * 3, 5), "state": "open"},
+        ])
         blink += blink_interval
-    motions["eyelids"] = {"keyframes": blink_keys, "easing": "linear"}
+    motions["eyelids"] = {"states": blink_states}
     return motions
