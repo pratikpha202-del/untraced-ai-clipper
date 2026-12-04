@@ -104,7 +104,7 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             draw.rounded_rectangle((540-width//2, y, 540+width//2, y+48), radius=10, fill=(239, 226, 183, 180))
         if kind in ("college_arrival", "walk_to_cafe", "college_end"):
             draw.rounded_rectangle((80, 1180, 1000, 1270), radius=22, fill=(28, 54, 65, 220), outline=(232, 211, 160, 210), width=5)
-            draw.text((355, 1206), "CAFETERIA  •  CAMPUS", fill=(255, 239, 207, 255))
+            draw.text((355, 1206), "CAFETERIA - CAMPUS", fill=(255, 239, 207, 255))
     else:
         image = _gradient((80, 112, 133), (226, 198, 155))
         draw = ImageDraw.Draw(image, "RGBA")
