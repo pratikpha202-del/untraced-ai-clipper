@@ -69,9 +69,15 @@ jobs:
       - name: Generate separable living-scene background plates
         if: steps.queue.outputs.has_job == 'true'
         run: python untraced_2d_engine/examples/build_living_scene.py
-      - name: Render living image scene with parallax, weather and speaking face
+      - name: Render reference-driven horror and romantic style previews
         if: steps.queue.outputs.has_job == 'true'
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json --output /tmp/untraced-living-scene-frames --aspect 9:16 --fps 24
+        run: |
+          python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json \
+            --output /tmp/untraced-horror-frames --aspect 16:9 --fps 24 \
+            --reference-profile cinematic_horror_anime
+          python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json \
+            --output /tmp/untraced-living-scene-frames --aspect 9:16 --fps 24 \
+            --reference-profile romantic_anime_story
       - name: Install FFmpeg
         if: steps.queue.outputs.has_job == 'true'
         run: |
@@ -80,8 +86,12 @@ jobs:
       - name: Encode and validate living-scene MP4
         if: steps.queue.outputs.has_job == 'true'
         run: |
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-horror-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-horror-reference-16x9.mp4
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-living-scene-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-horror-reference-16x9.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-horror-reference-16x9.mp4)" = "1920"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-horror-reference-16x9.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
       - name: Run independent Gemini visual quality review
@@ -130,7 +140,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: untraced-living-image-scene-9x16
-          path: untraced-living-image-scene-9x16.mp4
+          path: |
+            untraced-living-image-scene-9x16.mp4
+            untraced-horror-reference-16x9.mp4
           if-no-files-found: error
           retention-days: 7
       - name: Save private review copy to Google Drive
@@ -164,6 +176,17 @@ jobs:
             -F "chat_id=$TELEGRAM_CHAT_ID" \
             -F "caption=UNTRACED 2D Engine Demo — offline render, 9:16 MP4" \
             -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
+      - name: Send cinematic horror reference preview to Telegram
+        if: steps.queue.outputs.has_job == 'true'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ steps.queue.outputs.chat_id }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            -F "chat_id=$TELEGRAM_CHAT_ID" \
+            -F "caption=UNTRACED Reference Preview — Cinematic Horror Anime | 16:9" \
+            -F "video=@untraced-horror-reference-16x9.mp4;type=video/mp4" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
 
   sample-render:
