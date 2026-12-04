@@ -258,3 +258,50 @@ jobs:
             /tmp/untraced-owned-sample/frames/frame_000071.png
           if-no-files-found: error
           retention-days: 7
+
+  validate-reference-profile-previews:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Generate reference scene background plates
+        run: python untraced_2d_engine/examples/build_living_scene.py
+      - name: Render cinematic horror and romantic profile previews
+        run: |
+          python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json \
+            --output /tmp/untraced-horror-reference-frames --aspect 16:9 --fps 24 \
+            --reference-profile cinematic_horror_anime
+          python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json \
+            --output /tmp/untraced-romantic-reference-frames --aspect 9:16 --fps 24 \
+            --reference-profile romantic_anime_story
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Encode and validate both reference MP4 previews
+        run: |
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-horror-reference-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-horror-reference-16x9.mp4
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-romantic-reference-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-romantic-reference-9x16.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-horror-reference-16x9.mp4)" = "1920"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-horror-reference-16x9.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-romantic-reference-9x16.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-romantic-reference-9x16.mp4)" = "1920"
+          for video in untraced-horror-reference-16x9.mp4 untraced-romantic-reference-9x16.mp4; do
+            duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")"
+            awk -v d="$duration" 'BEGIN { exit !(d > 0) }'
+          done
+      - name: Upload both reference-style MP4 previews for human review
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-reference-style-previews
+          path: |
+            untraced-horror-reference-16x9.mp4
+            untraced-romantic-reference-9x16.mp4
+          if-no-files-found: error
+          retention-days: 7
