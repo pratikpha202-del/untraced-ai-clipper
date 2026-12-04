@@ -4,7 +4,7 @@ import unittest
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.engine import (
-    _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+    _active_part_asset, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
 )
 from services.procedural_scene_director import _blink_timeline
 
@@ -69,6 +69,19 @@ class CharacterQualityControlTests(unittest.TestCase):
         minimum = 2 / 24
         for left, right in zip(first_blink, first_blink[1:]):
             self.assertGreaterEqual(right["time"] - left["time"], minimum - 1e-5)
+
+    def test_physiology_blink_states_resolve_to_authored_half_lid_assets(self):
+        part = {
+            "asset": "open.png",
+            "states": {"open": "open.png", "half": "half.png", "closed": "closed.png"},
+        }
+        sprite = {"part_motion": {"eyelids": {"states": [
+            {"time": 0.0, "state": "open"},
+            {"time": 1.0, "state": "half"},
+            {"time": 1.1, "state": "closed"},
+        ]}}}
+        self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.05), "half.png")
+        self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.15), "closed.png")
 
     def test_directional_rim_light_wraps_only_the_lit_silhouette_edge(self):
         layer = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
