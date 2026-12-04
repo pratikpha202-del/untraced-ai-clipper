@@ -5,9 +5,6 @@ Python 2D renderer and its validated MP4 pipeline.
 """
 from __future__ import annotations
 
-import streamlit.components.v1 as components
-
-
 def anime_canvas_preview_html() -> str:
     """Return a self-contained, responsive mall-scene Canvas preview."""
     return r"""<!doctype html>
@@ -122,4 +119,6 @@ draw();requestAnimationFrame(frame);
 
 def render_anime_canvas_preview(height: int = 820) -> None:
     """Render the browser-side animated preview in the Studio page."""
+    import streamlit.components.v1 as components
+
     components.html(anime_canvas_preview_html(), height=height, scrolling=False)
