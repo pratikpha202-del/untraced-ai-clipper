@@ -16,9 +16,12 @@ def solve_two_bone_ik(hip, target, upper_length, lower_length, bend=1):
     ux, uy = dx / distance, dy / distance
     along = (upper_length**2 - lower_length**2 + reach**2) / (2 * reach)
     height = math.sqrt(max(0.0, upper_length**2 - along**2))
+    reachable_target = (hip[0] + ux * reach, hip[1] + uy * reach)
     knee = (hip[0] + ux * along - bend * uy * height,
             hip[1] + uy * along + bend * ux * height)
-    return knee, math.atan2(knee[1]-hip[1], knee[0]-hip[0]), math.atan2(target[1]-knee[1], target[0]-knee[0])
+    return (knee, reachable_target,
+            math.atan2(knee[1]-hip[1], knee[0]-hip[0]),
+            math.atan2(reachable_target[1]-knee[1], reachable_target[0]-knee[0]))
 
 
 def support_margin(center_of_mass, support_min_x, support_max_x):
