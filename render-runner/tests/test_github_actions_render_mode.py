@@ -16,7 +16,7 @@ class RenderModeTests(unittest.TestCase):
 
     def test_complete_animation_manifest_selects_owned_renderer(self):
         self.assertEqual(
-            _resolve_render_mode({
+            resolve_render_mode({
                 "animation_required": True,
                 "animation_project": {"scenes": [{"duration": 7, "sprites": []}]},
                 "animation_assets": {"bg.png": "telegram-file-id"},
@@ -25,11 +25,11 @@ class RenderModeTests(unittest.TestCase):
         )
 
     def test_legacy_projects_keep_existing_slideshow_path(self):
-        self.assertEqual(_resolve_render_mode({"scenes": [{"scene": 1}]}), "legacy_slideshow")
+        self.assertEqual(resolve_render_mode({"scenes": [{"scene": 1}]}), "legacy_slideshow")
 
     def test_partial_manifest_fails_closed_when_animation_required(self):
         with self.assertRaisesRegex(ValueError, "Refusing slideshow fallback"):
-            _resolve_render_mode({
+            resolve_render_mode({
                 "animation_required": True,
                 "animation_project": {"scenes": []},
             })
