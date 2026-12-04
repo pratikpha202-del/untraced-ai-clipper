@@ -128,3 +128,56 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
     assert.equal(requestBody.temperature, 0.35);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("OpenAI is an opt-in fallback and receives strict JSON requests", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = { prepare() { return { bind(...values) { return {
+    async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
+    async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
+  }; } }; } };
+  const originalFetch = globalThis.fetch;
+  let requestUrl;
+  let requestHeaders;
+  let requestBody;
+  globalThis.fetch = async (url, options) => {
+    requestUrl = String(url);
+    requestHeaders = options.headers;
+    requestBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: '{"scenes":[{"scene":7},{"scene":8}]}' } }],
+      usage: { prompt_tokens: 120, completion_tokens: 40, total_tokens: 160 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback({
+      DB: db, OPENAI_API_KEY: "test-openai-key", AI_PROVIDER_ORDER: "openai"
+    }, "Create scene JSON", { jsonMode: true, maxOutputTokens: 500 });
+    assert.equal(result.provider, "openai");
+    assert.equal(result.usage.total_tokens, 160);
+    assert.equal(requestUrl, "https://api.openai.com/v1/chat/completions");
+    assert.equal(requestHeaders.authorization, "Bearer test-openai-key");
+    assert.equal(requestBody.model, "gpt-4.1-mini");
+    assert.deepEqual(requestBody.response_format, { type: "json_object" });
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("OpenAI is never called unless explicitly included in provider order", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = { prepare() { return { bind(...values) { return {
+    async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
+    async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
+  }; } }; } };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; return new Response("{}", { status: 200 }); };
+  try {
+    await assert.rejects(
+      generateWithFallback({ DB: db, OPENAI_API_KEY: "test-openai-key", AI_PROVIDER_ORDER: "openai" }, "test"),
+      /No configured AI provider/
+    );
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = originalFetch; }
+});
