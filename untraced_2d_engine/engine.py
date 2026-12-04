@@ -1158,7 +1158,7 @@ def encode_video(
     if "music" in input_indexes:
         music_index = input_indexes["music"]
         filters.append(f"[{music_index}:a]aresample=48000,volume={music_level}[music]")
-        if "voice" in audio_labels:
+        if "narration" in input_indexes:
             filters.append(
                 "[music][voice]sidechaincompress=threshold=0.025:ratio=8:"
                 "attack=20:release=320[ducked_music]"
