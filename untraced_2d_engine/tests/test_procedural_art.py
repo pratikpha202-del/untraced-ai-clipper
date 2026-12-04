@@ -31,10 +31,17 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             self.assertEqual(generated["image_generation_provider"], "none")
             self.assertTrue((root / scene["background"]).is_file())
             self.assertEqual(len(scene["sprites"]), 1)
-            character_file = root / scene["sprites"][0]["asset"]
-            self.assertTrue(character_file.is_file())
-            self.assertEqual(Image.open(character_file).mode, "RGBA")
-            self.assertGreater(len(list(root.rglob("*.png"))), 1)
+            sprite = scene["sprites"][0]
+            self.assertEqual(sprite["character_id"], "lead")
+            self.assertEqual(sprite["motion_model"], "anatomical_physiology_gait")
+            self.assertIn("part_motion", sprite)
+            rig = generated["characters"]["lead"]["rig"]
+            self.assertGreaterEqual(len(rig), 10)
+            for part in rig:
+                part_file = root / part["asset"]
+                self.assertTrue(part_file.is_file(), part["id"])
+                self.assertEqual(Image.open(part_file).mode, "RGBA")
+            self.assertGreater(len(list(root.rglob("*.png"))), 5)
 
     def test_generated_scene_is_consumable_by_owned_renderer(self):
         source = {
@@ -76,8 +83,8 @@ class ImageLessProceduralArtTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             generated = build_image_less_project(source, Path(temp))
             sprite = generated["scenes"][0]["sprites"][0]
-            self.assertEqual(sprite["motion_model"], "biomechanical_gait")
-            self.assertGreater(len(sprite["keyframes"]), 10)
+            self.assertEqual(sprite["motion_model"], "anatomical_physiology_gait")
+            self.assertGreater(len(sprite["keyframes"]), 10)\n            self.assertIn("left_thigh", sprite["part_motion"])\n            self.assertIn("eyelids", sprite["part_motion"])
             self.assertGreater(sprite["keyframes"][-1]["x"], sprite["keyframes"][0]["x"])
             self.assertGreater(
                 max(frame["rotation"] for frame in sprite["keyframes"]),

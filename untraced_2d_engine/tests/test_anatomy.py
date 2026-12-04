@@ -1,0 +1,42 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from untraced_2d_engine.anatomy import build_anatomical_rig, physiology_part_motion
+
+
+class AnatomyPhysiologyTests(unittest.TestCase):
+    def test_rig_has_separate_anatomical_parts_with_valid_rgba_assets(self):
+        with tempfile.TemporaryDirectory() as temp:
+            rig = build_anatomical_rig(Path(temp), "hero", "traveler in jacket")
+            ids = {part["id"] for part in rig}
+            self.assertTrue({"torso", "head", "left_upper_arm", "left_forearm",
+                             "left_thigh", "left_shin", "left_foot", "eyes", "eyelids"} <= ids)
+            for part in rig:
+                image = Image.open(Path(temp) / part["asset"])
+                self.assertEqual(image.mode, "RGBA")
+                self.assertIn("pivot", part)
+
+    def test_walk_uses_antagonistic_arm_and_leg_swing(self):
+        motion = physiology_part_motion(2.0, "walk forward", "neutral", fps=12)
+        left_arm = motion["left_upper_arm"]["keyframes"]
+        right_arm = motion["right_upper_arm"]["keyframes"]
+        left_leg = motion["left_thigh"]["keyframes"]
+        right_leg = motion["right_thigh"]["keyframes"]
+        self.assertGreater(max(k["rotation"] for k in left_arm), 0)
+        self.assertLess(min(k["rotation"] for k in right_arm), 0)
+        self.assertNotEqual(left_leg[5]["rotation"], right_leg[5]["rotation"])
+
+    def test_breathing_and_blink_channels_are_generated(self):
+        motion = physiology_part_motion(6.0, "stand still", "afraid", fps=12)
+        torso = motion["torso"]["keyframes"]
+        eyelids = motion["eyelids"]["keyframes"]
+        self.assertGreater(max(k["scale"] for k in torso), min(k["scale"] for k in torso))
+        self.assertTrue(any(k["opacity"] == 1.0 for k in eyelids[1:]))
+        self.assertEqual(eyelids[0]["opacity"], 0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

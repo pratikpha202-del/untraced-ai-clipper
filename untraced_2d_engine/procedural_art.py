@@ -14,6 +14,8 @@ from typing import Any
 from PIL import Image, ImageDraw, ImageFilter
 
 from .biomechanics import biomechanical_walk_keyframes
+from .anatomy import build_anatomical_rig, physiology_part_motion
+from .color_design import resolve_character_palette
 
 SIZE = (540, 960)
 
@@ -158,6 +160,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        scene["color_design"] = resolve_character_palette("", description)
         character_ids = scene.get("character_ids") or list(characters.keys())[:1]
         sprites = []
         for character_index, character_id in enumerate(character_ids):
@@ -168,30 +171,38 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 char_description = str(definition.get("description") or definition.get("visual_description") or "")
             else:
                 char_description = str(definition)
-            emotion = str(scene.get("emotion") or "neutral")
-            asset_name = f"image_less/{character_id}_{hashlib.sha256(emotion.encode()).hexdigest()[:8]}.png"
-            asset_path = root / asset_name
-            if not asset_path.exists():
-                asset_path.parent.mkdir(parents=True, exist_ok=True)
-                _character(asset_path, str(character_id), char_description, emotion)
+                definition = {"description": char_description}
+            if not definition.get("color_palette"):
+                definition["color_palette"] = resolve_character_palette(char_description, description)
+            if not definition.get("rig"):
+                definition["rig"] = build_anatomical_rig(
+                    root, str(character_id), char_description,
+                    palette=definition["color_palette"]
+                )
+            characters[character_id] = definition
             x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
             duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
             action = str(scene.get("action", "")).lower()
+            emotion = str(scene.get("emotion") or "neutral")
             is_locomotion = any(word in action for word in ("walk", "run", "sprint", "चल", "धाव"))
-            if is_locomotion:
-                keyframes = biomechanical_walk_keyframes(x, 700, duration, action)
-            else:
-                keyframes = [{"time": 0, "x": x, "y": 700, "scale": 1.0},
-                             {"time": duration, "x": x, "y": 694, "scale": 1.0}]
-            sprites.append({"id": str(character_id), "asset": asset_name, "x": x, "y": 700,
-                            "scale": 1.0, "keyframes": keyframes,
-                            "motion_model": "biomechanical_gait" if is_locomotion else "idle"})
+            keyframes = (biomechanical_walk_keyframes(x, 700, duration, action)
+                         if is_locomotion else
+                         [{"time": 0, "x": x, "y": 700, "scale": 1.0},
+                          {"time": duration, "x": x, "y": 700, "scale": 1.0}])
+            sprites.append({
+                "id": str(character_id), "character_id": str(character_id),
+                "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes,
+                "part_motion": physiology_part_motion(duration, action, emotion,
+                                                       int(project.get("fps") or 12)),
+                "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
+            })
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
         if any(word in description.lower() for word in ("rain", "पाऊस", "पावस")):
             scene.setdefault("effects", {}).setdefault("rain", {"count": 120, "speed": 330, "seed": index * 31})
         compiled_scenes.append(scene)
+    result["characters"] = characters
     result["scenes"] = compiled_scenes
     result["image_less_generated"] = True
     result["image_generation_provider"] = "none"
