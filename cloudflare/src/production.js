@@ -159,8 +159,12 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
-      const result = await generateWithFallback(env,
-        `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
+      try {
+        // Keep provider failures inside the retry boundary too. Previously the
+        // request itself ran before this try block, so failed_generation /
+        // malformed provider responses escaped without using the 3 repair attempts.
+        const result = await generateWithFallback(env,
+          `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
 ${scriptExcerptForScenes(script, batchStart, batchEnd)}
@@ -171,9 +175,8 @@ ${JSON.stringify(characterBible)}
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
-        { maxOutputTokens: 2200, jsonMode: true }
-      );
-      try {
+          { maxOutputTokens: 2200, jsonMode: true }
+        );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
         if (!Array.isArray(candidate.scenes) || candidate.scenes.length !== batchEnd - batchStart + 1) {
           throw new Error(`Expected exactly ${batchEnd - batchStart + 1} scenes.`);
