@@ -2,6 +2,7 @@ import glob
 import os
 import re
 import subprocess
+import tempfile
 import uuid
 
 import streamlit as st
@@ -35,6 +36,7 @@ from services.auth_center import render_account_center, integration_status, perm
 from services.youtube_oauth import (
     authorization_url, handle_oauth_callback, oauth_configured, publish_video, youtube_oauth_config,
 )
+from untraced_2d_engine.video_analysis import analyze_video
 from services.google_drive import (
     authorization_url as drive_authorization_url,
     drive_oauth_config,
@@ -235,11 +237,12 @@ _app_page = st.sidebar.radio(
 )
 if _app_page == "🏠 Studio":
     # Stateful tabs let Dashboard shortcuts open the correct Studio workspace.
-    download_tab, reels_tab, studio_tab = st.tabs(
+    download_tab, reels_tab, studio_tab, video_analysis_tab = st.tabs(
         [
             "⬇️ YouTube Video Download",
             "🎬 Reels Generator",
-            "✨ AI Content Studio"
+            "✨ AI Content Studio",
+            "🎞️ Video Analysis"
         ],
         key="untraced_studio_tabs",
         on_change="rerun",
@@ -1233,6 +1236,73 @@ if _app_page == "🏠 Studio":
                                                 st.warning(f"Temporary media cleanup needs attention: {cleanup_error}")
 
             st.caption("This workflow generates scripts, narration, subtitles, long-form MP4s, publishing metadata and transcript-guided vertical clips. Gemini ranks transcript windows when available; heuristic ranking is the fallback. Cropping is center-framed. Google Flow images require export/import. Redis + R2 + a separate worker must be configured for durable background processing.")
+
+    with video_analysis_tab:
+        st.subheader("🎞️ Video-to-Animation Analysis")
+        st.caption("Upload a source video from your iPhone. UNTRACED extracts technical metadata, sample frames and basic motion measurements before any manual reconstruction or rigging.")
+        st.info("This analysis does not automatically create anime artwork, clean character cutouts, hidden background pixels or a finished animation. It creates a measurable source-video report.")
+        uploaded_source = st.file_uploader(
+            "Choose a source video",
+            type=["mp4", "mov", "mkv", "webm"],
+            key="untraced_video_analysis_upload",
+            help="Use a clear source video. Large uploads may take longer to process."
+        )
+        sample_interval = st.select_slider(
+            "Frame sampling interval",
+            options=[0.25, 0.5, 1.0, 2.0, 3.0],
+            value=1.0,
+            format_func=lambda value: f"{value:g} sec"
+        )
+        if st.button("🔍 Analyze Source Video", key="untraced_run_video_analysis", type="primary", disabled=uploaded_source is None):
+            try:
+                with st.spinner("Reading video metadata and extracting sample frames..."):
+                    analysis_root = tempfile.mkdtemp(prefix="untraced_video_analysis_")
+                    source_suffix = os.path.splitext(uploaded_source.name)[1] or ".mp4"
+                    source_path = os.path.join(analysis_root, "source" + source_suffix)
+                    with open(source_path, "wb") as source_file:
+                        source_file.write(uploaded_source.getbuffer())
+                    result = analyze_video(
+                        source_path,
+                        os.path.join(analysis_root, "report"),
+                        sample_interval_seconds=float(sample_interval),
+                    )
+                st.session_state["untraced_video_analysis_result"] = result
+                st.session_state["untraced_video_analysis_root"] = analysis_root
+                st.success("Source analysis completed. Review the extracted frames and capability report below.")
+            except Exception as error:
+                st.error(f"Video analysis failed: {error}")
+
+        analysis_result = st.session_state.get("untraced_video_analysis_result")
+        analysis_root = st.session_state.get("untraced_video_analysis_root")
+        if analysis_result and analysis_root:
+            metadata = analysis_result["metadata"]
+            metric_cols = st.columns(4)
+            metric_cols[0].metric("Duration", f"{metadata['duration_seconds']:.2f}s")
+            metric_cols[1].metric("Resolution", f"{metadata['width']}×{metadata['height']}")
+            metric_cols[2].metric("Frame rate", metadata["frame_rate"])
+            metric_cols[3].metric("Sample frames", analysis_result["sampling"]["frame_count"])
+            st.markdown("#### Extracted frame samples")
+            frame_paths = [os.path.join(analysis_root, "report", item) for item in analysis_result["frames"]]
+            if frame_paths:
+                preview_cols = st.columns(min(3, len(frame_paths)))
+                for index, frame_path in enumerate(frame_paths[:9]):
+                    with preview_cols[index % len(preview_cols)]:
+                        st.image(frame_path, caption=f"Sample {index + 1}", use_container_width=True)
+            if analysis_result["frame_motion"]:
+                st.markdown("#### Frame-to-frame motion difference")
+                st.dataframe(analysis_result["frame_motion"], use_container_width=True)
+            with open(analysis_result["manifest_path"], "rb") as manifest_file:
+                st.download_button(
+                    "⬇️ Download video analysis JSON",
+                    data=manifest_file.read(),
+                    file_name="UNTRACED_video_analysis.json",
+                    mime="application/json",
+                    key="untraced_download_video_analysis_json",
+                )
+            st.markdown("#### Reconstruction status")
+            st.json(analysis_result["capabilities"])
+            for limitation in analysis_result["limitations"]:
+                st.caption("• " + limitation)
 
     st.divider()
     st.caption("UNTRACED | AI CONTENT STUDIO")
