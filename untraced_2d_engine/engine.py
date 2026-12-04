@@ -689,6 +689,55 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
+def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any]) -> Image.Image:
+    """Render authored speaker/dialogue as a readable screen-space subtitle."""
+    if not scene.get("subtitle", False) or not str(scene.get("dialogue", "")).strip():
+        return frame
+    from PIL import ImageDraw, ImageFont
+    result = frame.copy()
+    draw = ImageDraw.Draw(result, "RGBA")
+    width, height = result.size
+    speaker = str(scene.get("speaker", "")).strip()
+    dialogue = str(scene.get("dialogue", "")).strip()
+    margin = max(28, round(width * 0.07))
+    box_width = width - margin * 2
+    font_size = max(18, round(width * 0.027))
+    speaker_size = max(16, round(font_size * 0.72))
+    try:
+        body_font = ImageFont.truetype("DejaVuSans.ttf", font_size)
+        speaker_font = ImageFont.truetype("DejaVuSans-Bold.ttf", speaker_size)
+    except OSError:
+        body_font, speaker_font = ImageFont.load_default(), ImageFont.load_default()
+
+    words = dialogue.split()
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if current and draw.textbbox((0, 0), candidate, font=body_font)[2] > box_width - 44:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    if current:
+        lines.append(current)
+    lines = lines[:3]
+    line_height = font_size + 9
+    speaker_height = speaker_size + 12 if speaker else 0
+    box_height = 28 + speaker_height + line_height * len(lines) + 20
+    top = height - max(34, round(height * 0.045)) - box_height
+    draw.rounded_rectangle((margin, top, width - margin, top + box_height),
+                           radius=max(12, round(width * 0.018)), fill=(0, 0, 0, 190))
+    y = top + 14
+    if speaker:
+        draw.text((margin + 22, y), speaker, font=speaker_font, fill=(255, 209, 102, 255))
+        y += speaker_height
+    for line in lines:
+        draw.text((margin + 22, y), line, font=body_font, fill=(255, 255, 255, 255))
+        y += line_height
+    return result
+
+
 def _apply_reference_grade(frame: Image.Image, grade: dict[str, Any] | None) -> Image.Image:
     """Apply a restrained, deterministic cinematic grade from a saved reference profile."""
     if not grade:
@@ -1024,6 +1073,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
+                frame = _draw_dialogue_subtitle(frame, scene)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
