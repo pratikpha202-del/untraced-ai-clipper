@@ -15,6 +15,8 @@ class EnvironmentVehicleIntegrationTests(unittest.TestCase):
    root=Path(temp); project=build_image_less_project(source,root); scene=project["scenes"][0]
    self.assertGreater(scene["environment"]["rain_intensity"],0.8)
    self.assertGreater(scene["environment"]["ground_wetness"],0.5)
+   self.assertGreater(scene["effects"]["tire_spray"]["intensity"],0)
+   self.assertEqual(len(scene["effects"]["tire_spray"]["wheels"]),2)
    self.assertEqual(scene["vehicle_dynamics"]["vehicle_type"],"motorcycle")
    vehicle=next(s for s in scene["sprites"] if s["motion_model"]=="automotive_wheel_kinematics")
    rig=project["characters"][vehicle["character_id"]]["rig"]
