@@ -37,10 +37,12 @@ class AnatomyPhysiologyTests(unittest.TestCase):
     def test_breathing_and_blink_channels_are_generated(self):
         motion = physiology_part_motion(6.0, "stand still", "afraid", fps=12)
         torso = motion["torso"]["keyframes"]
-        eyelids = motion["eyelids"]["keyframes"]
+        eyelids = motion["eyelids"]["states"]
         self.assertGreater(max(k["scale"] for k in torso), min(k["scale"] for k in torso))
-        self.assertTrue(any(k["opacity"] == 1.0 for k in eyelids[1:]))
-        self.assertEqual(eyelids[0]["opacity"], 0.0)
+        self.assertEqual([item["state"] for item in eyelids[1:5]],
+                         ["half", "closed", "half", "open"])
+        self.assertGreaterEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12)
+        self.assertGreaterEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12)
 
 
 if __name__ == "__main__":
