@@ -137,7 +137,7 @@ def physiology_part_motion(duration: float, action: str, emotion: str,
         motions[part_id] = {"keyframes": keys, "easing": "linear"}
     # Natural blink every few seconds; fear shortens the interval.
     blink_interval = 2.4 if fearful else 4.2
-    blink_keys = [{"time": 0.0, "opacity": 1.0}]
+    blink_keys = [{"time": 0.0, "opacity": 0.0}]
     blink = blink_interval
     while blink < duration:
         blink_keys.extend([{"time": round(blink, 4), "opacity": 0.0},
