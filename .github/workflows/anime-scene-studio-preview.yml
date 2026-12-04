@@ -37,11 +37,11 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_anime_canvas_preview.py' -v
       - name: Build Ayan and Naziya locked character rigs and mall scene
         run: python -m untraced_2d_engine.examples.build_ayan_naziya_mall_scene
-      - name: Render 8-second scene at 24 fps
-        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/ayan_naziya_mall_scene.json --output /tmp/ayan-naziya-mall-frames --aspect 9:16 --fps 24
+      - name: Render 8-second scene at native 60 fps
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/ayan_naziya_mall_scene.json --output /tmp/ayan-naziya-mall-frames --aspect 9:16 --fps 60
       - name: Encode and verify MP4
         run: |
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/ayan-naziya-mall-frames/frame_%06d.png -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -movflags +faststart ayan-naziya-mall-8s-9x16.mp4
+          ffmpeg -hide_banner -y -framerate 60 -i /tmp/ayan-naziya-mall-frames/frame_%06d.png -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -movflags +faststart ayan-naziya-mall-8s-9x16.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json ayan-naziya-mall-8s-9x16.mp4 > mall-video-probe.json
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1920"
