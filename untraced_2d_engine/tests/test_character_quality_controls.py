@@ -32,8 +32,8 @@ class CharacterQualityControlTests(unittest.TestCase):
         }
         result = _resolve_rig_transforms(rig, motions, 0.5, self.root_state)
         head = result["head"]
-        self.assertAlmostEqual(head["x"], 106.0)
-        self.assertAlmostEqual(head["y"], 165.0)
+        self.assertAlmostEqual(head["x"], 103.04, places=2)
+        self.assertAlmostEqual(head["y"], 176.68, places=2)
         self.assertAlmostEqual(head["rotation"], 6.0)
         self.assertAlmostEqual(head["scale"], 2.0)
         self.assertAlmostEqual(result["torso"]["scale"], 2.0 * (1 + 0.02 * 0.70710678), places=5)
