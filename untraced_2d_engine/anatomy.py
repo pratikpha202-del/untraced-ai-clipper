@@ -27,8 +27,11 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
                          emotion: str = "neutral", palette: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Generate reusable separated body-part artwork with anatomical joint pivots."""
     palette = palette or resolve_character_palette(description)
+    is_naziya = character_id.lower() == "naziya"
+    is_ayan = character_id.lower() == "ayan"
     coat = (*palette["outfit"], 255)
     coat_trim = (*palette["outfit_trim"], 255)
+    scarf = (*palette.get("scarf", (190, 104, 125)), 255)
     skin = (*palette["skin"], 255)
     skin_shadow = (*palette["skin_shadow"], 255)
     hair = (*palette["hair"], 255)
@@ -40,16 +43,38 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         _save_part(out / f"{name}.png", size, fn)
         return (folder / f"{name}.png").as_posix()
 
-    # Tapered torso silhouette with shoulder, waist and garment construction.
-    torso = asset("torso", (190, 270), lambda d: (
-        d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
-                   (184, 55), (166, 128), (151, 258), (39, 258),
-                   (24, 128), (6, 55)], fill=coat),
-        d.polygon([(68, 5), (95, 35), (122, 5), (111, 72), (95, 88),
-                   (79, 72)], fill=coat_trim),
-        d.line((95, 88, 95, 250), fill=(*palette["outfit_shadow"], 210), width=4),
-        d.line((34, 132, 54, 250), fill=(*palette["outfit_shadow"], 150), width=3),
-        d.line((156, 132, 136, 250), fill=(*palette["outfit_shadow"], 150), width=3)))
+    # Character-specific garment silhouettes: Ayan's open overshirt and
+    # Naziya's longer A-line kurti with a rose dupatta over the shoulder.
+    def draw_torso(d):
+        if is_naziya:
+            d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
+                       (184, 55), (174, 145), (164, 266), (26, 266),
+                       (16, 145), (6, 55)], fill=coat, outline=(28, 48, 52, 255))
+            d.polygon([(68, 5), (95, 35), (122, 5), (111, 72), (95, 88),
+                       (79, 72)], fill=coat_trim)
+            d.line((95, 88, 95, 258), fill=(*palette["outfit_shadow"], 220), width=4)
+            d.line((48, 112, 55, 250), fill=(*palette["outfit_trim"], 180), width=3)
+            d.line((142, 112, 135, 250), fill=(*palette["outfit_trim"], 180), width=3)
+            # Rose dupatta crosses the chest diagonally and falls along one side.
+            d.polygon([(120, 12), (151, 16), (133, 78), (112, 124),
+                       (150, 260), (121, 266), (91, 128), (104, 70)],
+                      fill=scarf, outline=(105, 54, 70, 255))
+            d.line((125, 32, 110, 106, 137, 240), fill=(235, 166, 174, 210), width=4)
+        else:
+            d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
+                       (184, 55), (166, 128), (151, 258), (39, 258),
+                       (24, 128), (6, 55)], fill=coat, outline=(22, 31, 45, 255))
+            # Ivory T-shirt is visible between the open overshirt panels.
+            d.polygon([(68, 5), (95, 35), (122, 5), (111, 72), (95, 88),
+                       (79, 72)], fill=(229, 224, 207, 255))
+            d.polygon([(28, 46), (68, 10), (88, 82), (78, 248), (42, 248)],
+                      fill=(*palette["outfit_shadow"], 255))
+            d.polygon([(162, 46), (122, 10), (102, 82), (112, 248), (148, 248)],
+                      fill=coat)
+            d.line((95, 88, 95, 250), fill=(*palette["outfit_shadow"], 210), width=3)
+            d.line((34, 132, 54, 250), fill=(*palette["outfit_shadow"], 150), width=3)
+            d.line((156, 132, 136, 250), fill=(*palette["outfit_shadow"], 150), width=3)
+    torso = asset("torso", (190, 270), draw_torso)
     neck = asset("neck", (76, 76), lambda d: (
         d.rounded_rectangle((19, 2, 57, 73), radius=15, fill=skin),
         d.polygon([(19, 42), (57, 42), (63, 70), (13, 70)], fill=skin_shadow)))
@@ -61,13 +86,28 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
                    (28, 145), (20, 112)], fill=skin),
         # Temple edges remain inside the cheek/jaw silhouette: no detached ear-like lobes.
         d.arc((24, 40, 136, 176), 18, 162, fill=(*skin_shadow[:3], 100), width=2)))
-    hair_layer = asset("hair", (160, 120), lambda d: (
-        d.pieslice((7, -8, 153, 132), 180, 360, fill=hair),
-        d.polygon([(12, 76), (15, 28), (43, 4), (72, 12), (92, 0),
-                   (126, 8), (151, 48), (145, 91), (128, 113),
-                   (119, 68), (101, 87), (82, 56), (66, 88),
-                   (48, 62), (32, 100), (20, 91)], fill=hair),
-        d.line((38, 20, 54, 57, 67, 72), fill=(*hair_shadow, 180), width=3)))
+    def draw_hair(d):
+        d.pieslice((7, -8, 153, 132), 180, 360, fill=hair)
+        if is_naziya:
+            # Soft bangs and long side locks distinguish Naziya's silhouette.
+            d.polygon([(12, 76), (15, 28), (43, 4), (72, 12), (92, 0),
+                       (126, 8), (151, 48), (145, 91), (128, 113),
+                       (119, 68), (101, 87), (82, 56), (66, 88),
+                       (48, 62), (32, 100), (20, 91)], fill=hair)
+            d.polygon([(20, 65), (38, 44), (58, 48), (72, 82),
+                       (88, 49), (107, 44), (130, 64), (113, 91),
+                       (92, 75), (73, 100), (54, 78), (35, 94)], fill=hair)
+            d.line((38, 20, 54, 57, 67, 72), fill=(*hair_shadow, 180), width=3)
+        else:
+            # Neat side-swept fringe rather than the shared spiky hairstyle.
+            d.polygon([(12, 76), (15, 28), (43, 4), (72, 12), (92, 0),
+                       (126, 8), (151, 48), (145, 91), (126, 72),
+                       (110, 48), (88, 63), (65, 55), (43, 74), (20, 91)],
+                      fill=hair)
+            d.polygon([(18, 57), (45, 23), (91, 15), (130, 36),
+                       (99, 45), (66, 56), (38, 82)], fill=hair)
+            d.line((38, 20, 72, 39, 111, 42), fill=(*hair_shadow, 180), width=3)
+    hair_layer = asset("hair", (160, 120), draw_hair)
     upper_arm = lambda color: lambda d: (
         d.polygon([(24, 4), (54, 4), (67, 28), (58, 104),
                    (49, 137), (26, 130), (13, 99), (13, 32)], fill=color),
@@ -122,7 +162,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
          "idle_motion": {"frequency_hz": 0.28, "scale_amplitude": 0.008}},
         {"id": "neck", "parent": "torso", "asset": neck, "x": 0, "y": -226, "pivot": [38, 8]},
         {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165],
-         "constraints": {"rigid_head": True, "max_translation_px": 2.5, "max_rotation_degrees": 2}},
+         "constraints": {"rigid_head": True, "max_translation_px": 2.5, "max_rotation_degrees": 10 if (is_ayan or is_naziya) else 2}},
         {"id": "hair", "parent": "head", "asset": hair_layer, "x": 0, "y": -116,
          "pivot": [80, 60], "idle_motion": {"frequency_hz": 0.5, "rotation_amplitude": 0.0}},
         {"id": "brows", "parent": "head", "asset": brows, "x": 0, "y": -105, "pivot": [55, 12]},
