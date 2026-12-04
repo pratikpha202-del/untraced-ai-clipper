@@ -95,21 +95,21 @@
       "background_layers": [
         {
           "asset": "assets/emotional_reaction/moon_city.png",
-          "depth": 0.18,
+          "depth": 0.10,
           "x": 0,
           "y": 0,
           "scale": 1
         },
         {
           "asset": "assets/emotional_reaction/window_curtains.png",
-          "depth": 0.72,
+          "depth": 0.78,
           "x": 0,
           "y": 0,
           "scale": 1
         }
       ],
       "camera": {
-        "parallax_pixels": 7,
+        "parallax_pixels": 16,
         "keyframes": [
           {
             "time": 0,
@@ -119,9 +119,9 @@
           },
           {
             "time": 5.5,
-            "x": 0,
-            "y": -8,
-            "zoom": 1.075
+            "x": 34,
+            "y": -10,
+            "zoom": 1.08
           }
         ]
       },
@@ -163,21 +163,25 @@
                 {
                   "time": 1.35,
                   "y": 25,
+                  "scale": 1.012,
                   "rotation": 0.15
                 },
                 {
                   "time": 2.75,
                   "y": 30,
+                  "scale": 1.0,
                   "rotation": -0.25
                 },
                 {
                   "time": 4.15,
                   "y": 25,
+                  "scale": 1.012,
                   "rotation": 0.15
                 },
                 {
                   "time": 5.5,
                   "y": 30,
+                  "scale": 1.0,
                   "rotation": -0.25
                 }
               ]
@@ -254,9 +258,9 @@
                 190,
                 245
               ],
-              "intensity": 0.24,
-              "edge_width": 3,
-              "softness": 1.1
+              "intensity": 0.42,
+              "edge_width": 5,
+              "softness": 2.2
             },
             {
               "direction": "right",
@@ -265,9 +269,9 @@
                 184,
                 112
               ],
-              "intensity": 0.12,
-              "edge_width": 2,
-              "softness": 1
+              "intensity": 0.32,
+              "edge_width": 4,
+              "softness": 2
             }
           ]
         },
