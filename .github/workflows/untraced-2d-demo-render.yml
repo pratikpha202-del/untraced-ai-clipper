@@ -226,10 +226,14 @@ jobs:
         run: python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_plan.example.json --output untraced_2d_engine/examples/script_compiled_project.json
       - name: Render compiled multi-scene project
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/script_compiled_project.json --output /tmp/untraced-script-frames --aspect 9:16 --fps 12
-      - name: Install FFmpeg
+      - name: Ensure FFmpeg is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Encode and validate script-driven MP4
         run: |
           ffmpeg -hide_banner -y -framerate 12 -i /tmp/untraced-script-frames/frame_%06d.png -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/untraced-script-driven.mp4
