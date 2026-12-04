@@ -4,7 +4,7 @@ import unittest
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.engine import (
-    _active_part_asset, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+    _active_part_asset, _active_part_transition, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
 )
 from services.procedural_scene_director import _blink_timeline
 
@@ -82,6 +82,26 @@ class CharacterQualityControlTests(unittest.TestCase):
         ]}}}
         self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.05), "half.png")
         self.assertEqual(_active_part_asset(part, sprite, "eyelids", 1.15), "closed.png")
+
+    def test_eye_and_mouth_states_crossfade_across_authored_boundaries(self):
+        part = {"asset": "open.png", "states": {
+            "open": "open.png", "half": "half.png", "closed": "closed.png"
+        }, "transition_seconds": 0.12}
+        sprite = {"part_states": {"eyes": [
+            {"time": 0.0, "state": "open"},
+            {"time": 1.0, "state": "half"},
+            {"time": 1.2, "state": "closed"},
+        ]}}
+        before = _active_part_transition(part, sprite, "eyes", 0.94)
+        midpoint = _active_part_transition(part, sprite, "eyes", 1.0)
+        after = _active_part_transition(part, sprite, "eyes", 1.06)
+        self.assertEqual(before[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(before[2], 0.0)
+        self.assertEqual(midpoint[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(midpoint[2], 0.5)
+        self.assertEqual(after[0:2], ("open.png", "half.png"))
+        self.assertAlmostEqual(after[2], 1.0)
+        self.assertIsNone(_active_part_transition(part, sprite, "eyes", 1.12))
 
     def test_directional_rim_light_wraps_only_the_lit_silhouette_edge(self):
         layer = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
