@@ -50,7 +50,7 @@ class CinematicCameraTests(unittest.TestCase):
             _camera_state({"zoom": float("nan")}, 0)
         with self.assertRaises(EngineError):
             _camera_state(
-                {"keyframes": [{"time": 0, "zoom": 0.4}, {"time": 1, "zoom": 0.8}]},
+                {"keyframes": [{"time": 0, "zoom": 0.4}, {"time": 1, "zoom": 0.4}]},
                 0.5,
             )
 
