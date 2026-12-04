@@ -45,7 +45,11 @@ def resolve_character_palette(description: str, scene_description: str = "") -> 
     """Resolve explicit identity/costume descriptors and scene lighting into stable colors."""
     text = (description or "").lower()
     scene = (scene_description or "").lower()
-    skin = next((rgb for name, rgb in SKIN_TONES.items() if name in text), (177, 119, 83))
+    skin = next(
+        (rgb for name, rgb in SKIN_TONES.items()
+         if re.search(r"(?<![a-z])" + re.escape(name) + r"\\s+(?:skin|complexion)", text)),
+        (177, 119, 83),
+    )
     hair_text = text.split("hair", 1)[0] if "hair" in text else text
     hair = _find_color(hair_text, (43, 31, 28))
     garment_match = re.search(r"((?:[a-z]+\s+){0,3}(?:raincoat|rain jacket|jacket|hoodie|shirt|t-shirt|coat|uniform|dress|kurta|sweater|trousers|pants|saree|पावसाचा कोट|शर्ट|कुर्ता))", text)
