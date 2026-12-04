@@ -22,7 +22,13 @@ The current study track draws on:
 | Depth-weighted background parallax | Implemented on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
 | Zoom-compensated parallax | Implemented on PR #132 branch | Compensation divides by camera zoom so final pan remains depth-weighted |
 | Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added; normalization shared by camera and background passes |
-| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |\n| Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |\n| Rigid head constraints | Implemented on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited |\n| Deterministic idle secondary motion | Implemented on PR #132 branch | Bounded sine-wave channels for torso scale and independently layered hair rotation |\n| Frame-aware blink poses | Implemented on PR #132 branch | Authored half/closed/half/open poses receive at least two frames each at the selected FPS |\n| Character rim-light wrap and scene light pools | Implemented on PR #132 branch | Directional edge light is applied to isolated character layers; soft point-light pools are applied to background plates |\n| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
+| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |
+| Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |
+| Rigid head constraints | Implemented on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited |
+| Deterministic idle secondary motion | Implemented on PR #132 branch | Bounded sine-wave channels for torso scale and independently layered hair rotation |
+| Frame-aware blink poses | Implemented on PR #132 branch | Authored half/closed/half/open poses receive at least two frames each at the selected FPS |
+| Character rim-light wrap and scene light pools | Implemented on PR #132 branch | Directional edge light is applied to isolated character layers; soft point-light pools are applied to background plates |
+| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
 
 ## Open gaps — prioritized
 
