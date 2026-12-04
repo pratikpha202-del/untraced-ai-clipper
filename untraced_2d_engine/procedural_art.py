@@ -30,6 +30,7 @@ def _background(description: str, path: Path, scene_id: str) -> None:
     rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस"))
     train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन"))
     fog = any(word in text for word in ("fog", "mist", "धुक"))
+    path.parent.mkdir(parents=True, exist_ok=True)
     w, h = SIZE
     top = (8, 15, 31) if night else (74, 111, 145)
     bottom = (25, 35, 54) if night else (177, 190, 194)
