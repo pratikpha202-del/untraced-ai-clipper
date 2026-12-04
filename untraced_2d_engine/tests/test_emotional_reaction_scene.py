@@ -16,6 +16,10 @@ class EmotionalReactionSceneRegressionTests(unittest.TestCase):
         depths = [layer["depth"] for layer in self.scene["background_layers"]]
         self.assertGreater(max(depths) - min(depths), 0.6)
         self.assertGreaterEqual(camera["parallax_pixels"], 16)
+        self.assertLessEqual(abs(keys[-1]["x"]), 50)
+        self.assertLessEqual(keys[-1]["zoom"], 1.15)
+        light_sources = self.hero["character_lights"]["sources"]
+        self.assertLessEqual(max(source["intensity"] for source in light_sources), 0.25)
 
     def test_face_overlays_follow_head_translation_without_independent_rotation(self):
         motion = self.hero["part_motion"]
