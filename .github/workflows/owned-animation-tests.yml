@@ -54,6 +54,11 @@ jobs:
         run: python -m unittest discover -s tests -p "test_video_provider_router.py" -v
       - name: Test zero-cost OpenBone adapter safeguards
         run: python -m unittest discover -s tests -p "test_openbone_video_provider.py" -v
+      - name: Test anatomical rig, physiology and color design
+        run: |
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_anatomy.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_procedural_art.py" -v
+          python -m unittest discover -s untraced_2d_engine/tests -p "test_color_design.py" -v
 
   sample-render:
     runs-on: ubuntu-latest
