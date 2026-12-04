@@ -100,7 +100,10 @@ def _parallax_layer_offset(camera_state: dict[str, float], depth: float) -> tupl
     plane_depth = _num(depth, "background layer depth")
     if not 0.0 <= plane_depth <= 1.0:
         raise EngineError("background layer depth must be between 0 and 1")
-    compensation = 1.0 - plane_depth
+    zoom = _num(camera_state.get("zoom", 1), "camera zoom", 0.5)
+    if zoom > 4:
+        raise EngineError("camera zoom cannot exceed 4")
+    compensation = (1.0 - plane_depth) / zoom
     return (
         -_num(camera_state.get("x", 0), "camera x") * compensation,
         -_num(camera_state.get("y", 0), "camera y") * compensation,
