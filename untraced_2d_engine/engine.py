@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline
+from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -205,6 +206,76 @@ def _resolve_rig_transforms(
     return resolved
 
 
+def _apply_rig_ik(
+    rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
+    root_state: dict[str, float], chains: Any,
+) -> dict[str, Any]:
+    """Solve declared 2D limb chains and express joint positions in parent-local rig space."""
+    if chains is None:
+        return motions
+    try:
+        validated = validate_ik_chains(rig, chains)
+    except RigIKError as exc:
+        raise EngineError(str(exc)) from exc
+    if not validated:
+        return motions
+    solved_motions = {key: dict(value) for key, value in motions.items()}
+    base_transforms = _resolve_rig_transforms(rig, solved_motions, seconds, root_state)
+
+    def parent_local(point: tuple[float, float], parent: dict[str, float]) -> tuple[float, float]:
+        scale = parent["scale"]
+        if not math.isfinite(scale) or scale <= 0:
+            raise EngineError("IK parent scale must be finite and positive")
+        dx, dy = point[0] - parent["x"], point[1] - parent["y"]
+        angle = math.radians(parent["rotation"])
+        return ((math.cos(angle) * dx + math.sin(angle) * dy) / scale,
+                (-math.sin(angle) * dx + math.cos(angle) * dy) / scale)
+
+    for chain in validated:
+        root_id, upper_id, lower_id = (str(chain[k]) for k in ("root_part", "upper_part", "lower_part"))
+        root = base_transforms[root_id]
+        target_spec = chain["target"]
+        target_motion = {
+            "x": float(target_spec["x"]), "y": float(target_spec["y"]),
+            "keyframes": target_spec.get("keyframes") or [],
+            "easing": target_spec.get("easing", "smoothstep"),
+        }
+        target_state = _motion(target_motion, seconds)
+        target_x, target_y = target_state["x"], target_state["y"]
+        if target_spec.get("space", "world") == "root_local":
+            angle = math.radians(root["rotation"])
+            target_x, target_y = (
+                root["x"] + root["scale"] * (math.cos(angle) * target_x - math.sin(angle) * target_y),
+                root["y"] + root["scale"] * (math.sin(angle) * target_x + math.cos(angle) * target_y),
+            )
+        upper_length = _num(chain["upper_length"], "IK upper_length", 0.000001) * root["scale"]
+        lower_length = _num(chain["lower_length"], "IK lower_length", 0.000001) * root["scale"]
+        try:
+            result, mapped = solve_rig_ik_chain(
+                (root["x"], root["y"]), (target_x, target_y),
+                upper_length, lower_length, root["rotation"],
+                float(chain.get("upper_bind_angle", 0)),
+                float(chain.get("lower_bind_angle", 0)),
+                int(chain.get("bend_direction", 1)),
+            )
+        except (RigIKError, ValueError, TypeError) as exc:
+            raise EngineError(f"IK chain {chain['id']}: {exc}") from exc
+
+        upper_local_xy = parent_local((result.joint.x, result.joint.y), root)
+        upper_motion = solved_motions.setdefault(upper_id, {})
+        upper_motion.update({"x": upper_local_xy[0], "y": upper_local_xy[1],
+                             "rotation": mapped["upper_rotation"]})
+        upper_transform = dict(base_transforms[upper_id])
+        upper_transform.update({"x": result.joint.x, "y": result.joint.y,
+                                "rotation": mapped["upper_world_rotation"]})
+        lower_local_xy = parent_local((result.target.x, result.target.y), upper_transform)
+        lower_motion = solved_motions.setdefault(lower_id, {})
+        lower_motion.update({"x": lower_local_xy[0], "y": lower_local_xy[1],
+                             "rotation": mapped["lower_rotation"]})
+    return solved_motions
+
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -232,6 +303,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
+        motions = _apply_rig_ik(rig, motions, seconds, root_state, character.get("ik_chains"))
         transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]
