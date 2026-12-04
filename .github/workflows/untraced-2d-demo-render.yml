@@ -56,11 +56,34 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-emotional-reaction-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-emotional-reaction-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-emotional-reaction-9x16.mp4)" = "1920"
-      - name: Upload rendered preview artifact
+      - name: Build 12-frame visual contact sheet
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          frames = sorted(Path("/tmp/untraced-emotional-frames").glob("frame_*.png"))
+          if len(frames) < 12:
+              raise SystemExit(f"Expected at least 12 rendered frames, got {len(frames)}")
+          selected = [frames[round(i * (len(frames) - 1) / 11)] for i in range(12)]
+          cell_w, cell_h, label_h = 180, 320, 24
+          sheet = Image.new("RGB", (cell_w * 4, (cell_h + label_h) * 3), (12, 16, 28))
+          draw = ImageDraw.Draw(sheet)
+          for index, path in enumerate(selected):
+              image = Image.open(path).convert("RGB")
+              image.thumbnail((cell_w, cell_h), Image.Resampling.LANCZOS)
+              x = (index % 4) * cell_w
+              y = (index // 4) * (cell_h + label_h)
+              sheet.paste(image, (x, y + label_h))
+              draw.text((x + 6, y + 5), f"Frame {path.stem[-6:]}", fill=(238, 232, 220))
+          sheet.save("untraced-emotional-visual-contact-sheet.jpg", quality=92)
+          PY
+      - name: Upload rendered preview and visual evidence
         uses: actions/upload-artifact@v4
         with:
           name: untraced-emotional-reaction-preview
-          path: untraced-emotional-reaction-9x16.mp4
+          path: |
+            untraced-emotional-reaction-9x16.mp4
+            untraced-emotional-visual-contact-sheet.jpg
           if-no-files-found: error
           retention-days: 7
 
