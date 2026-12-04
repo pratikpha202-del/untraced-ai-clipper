@@ -3,6 +3,7 @@
 Last updated: 2026-12-04
 
 ## Latest realism pass (PR branch `feat/realism-scene-rendering-v1`)
+- Implemented in branch: deterministic delayed-follow spring-lag is now enabled on the bedroom hero's head and both arms (0.07 s delay; bounded 2 px / 1.2°), with regression coverage. This is a bounded delayed-keyframe approximation, not a physical spring solver; jacket/hair mesh deformation remains open.
 - Implemented in branch: timed expression cross-fades for rigged eye/mouth states; the authored state boundaries now have eased in-between frames instead of hard asset swaps.
 - Implemented in branch: bedroom wall texture and a separately depth-layered furniture/practical-lamp plate; the bedroom now has distant city, wall/furniture, window/curtain and foreground-bed depth planes.
 - Implemented in branch: restrained deterministic head/torso/arm overlap and increased scene camera parallax for the bedroom proof shot.
