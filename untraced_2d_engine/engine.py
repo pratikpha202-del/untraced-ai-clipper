@@ -770,7 +770,11 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
             paths: list[Path] = []
             camera = scene.get("camera") or {}
-            dynamic_background = bool(scene.get("effects") or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0))
+            dynamic_background = bool(
+                scene.get("effects")
+                or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
+                or camera.get("keyframes")
+            )
             background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
             sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
