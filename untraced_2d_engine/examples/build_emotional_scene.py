@@ -39,6 +39,15 @@ def main():
     d.ellipse((885, 620, 955, 710), fill=(255, 207, 142, 28))
     save("room_base", room)
 
+    # A warm directional lamp spill reaches the right wall and headboard.
+    lamp_spill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    spill_draw = ImageDraw.Draw(lamp_spill)
+    spill_draw.polygon([(900, 700), (1010, 700), (1080, 1450), (620, 1460)],
+                       fill=(255, 170, 104, 42))
+    spill_draw.ellipse((760, 630, 1080, 1120), fill=(255, 186, 120, 35))
+    lamp_spill = lamp_spill.filter(ImageFilter.GaussianBlur(92))
+    save("lamp_spill", lamp_spill)
+
     # Moon and distant city are confined to the window opening.
     city = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(city)
