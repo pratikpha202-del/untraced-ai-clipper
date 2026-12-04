@@ -101,17 +101,24 @@ def parse_script(raw_script: str) -> list[dict[str, Any]]:
             continue
         visual_match = re.match(r"(?:Visual|Scene|Action|BG)\s*:\s*(.*)", line, re.IGNORECASE)
         if visual_match:
-            current["visual"] = visual_match.group(1).strip()
+            current["visual"] = " ".join(filter(None, [current["visual"], visual_match.group(1).strip()]))
             continue
         dialogue_match = re.match(
             r"([A-Za-z\u0900-\u097F_][A-Za-z\u0900-\u097F0-9_ \-]{0,38})"
             r"\s*:\s*[“\"']?(.*?)[”\"']?$", line
         )
+        if not dialogue_match:
+            dialogue_match = re.match(
+                r"([A-Za-z\u0900-\u097F_][A-Za-z\u0900-\u097F0-9_ \-]{0,38})"
+                r"\s+[–-]\s+(.+)$", line
+            )
         if dialogue_match and dialogue_match.group(1).strip().lower() not in NON_DIALOGUE_LABELS:
             speaker = dialogue_match.group(1).strip()
             text = dialogue_match.group(2).strip()
             if text:
                 current["dialogues"].append({"speaker": speaker, "text": text})
+        elif not dialogue_match:
+            current["visual"] = " ".join(filter(None, [current["visual"], line]))
 
     if current is not None:
         scenes.append(current)
