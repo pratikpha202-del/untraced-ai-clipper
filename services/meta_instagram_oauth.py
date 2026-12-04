@@ -143,27 +143,36 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
             except (ValueError, TypeError, requests.RequestException):
                 instagram_lookup_errors.append("Assigned Instagram lookup request failed")
 
-        # Do not silently attach an arbitrary account when multiple Pages/accounts exist.
+        # Keep every discovered account available for explicit selection. Never
+        # silently attach an arbitrary account when several Pages/accounts exist.
         unique_accounts = {str(item[0].get("id")): item for item in instagram_accounts}
-        if len(unique_accounts) == 1:
-            account, instagram_token, linked_page = next(iter(unique_accounts.values()))
+        instagram_account_options = []
+        for account, instagram_token, linked_page in unique_accounts.values():
             username = str(account.get("username") or "").strip()
-            if username:
-                ig_token = {
-                    "access_token": instagram_token,
-                    "user_id": str(account["id"]),
-                    "username": username,
-                    "account_type": str(account.get("account_type") or "Professional"),
-                    "page_id": str(linked_page.get("id") or ""),
-                    "expires_at": time.time() + int(token_data.get("expires_in", 0))
-                    if token_data.get("expires_in") else None,
-                }
-                from services.oauth_token_store import save_oauth_token
-                save_oauth_token("instagram", ig_token)
-                session["instagram_oauth_token"] = ig_token
-                instagram_name = " and Instagram @" + username
-        elif len(unique_accounts) > 1:
-            instagram_lookup_errors.append("More than one Instagram professional account is linked; select one explicitly")
+            if not username:
+                continue
+            instagram_account_options.append({
+                "access_token": instagram_token,
+                "user_id": str(account["id"]),
+                "username": username,
+                "account_type": str(account.get("account_type") or "Professional"),
+                "page_id": str(linked_page.get("id") or ""),
+                "page_name": str(linked_page.get("name") or ""),
+                "expires_at": time.time() + int(token_data.get("expires_in", 0))
+                if token_data.get("expires_in") else None,
+            })
+        session["instagram_account_options"] = instagram_account_options
+        if len(instagram_account_options) == 1:
+            ig_token = instagram_account_options[0]
+            from services.oauth_token_store import save_oauth_token
+            save_oauth_token("instagram", ig_token)
+            session["instagram_oauth_token"] = ig_token
+            session.pop("instagram_account_options", None)
+            instagram_name = " and Instagram @" + ig_token["username"]
+        elif len(instagram_account_options) > 1:
+            instagram_lookup_errors.append(
+                f"{len(instagram_account_options)} Instagram professional accounts found; choose one in Settings"
+            )
 
         if len(page_options) == 1:
             from services.oauth_token_store import save_oauth_token
@@ -176,7 +185,7 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
             suffix = " Encrypted connection saved." if persisted else " Connected for this session; configure private R2 + OAUTH_TOKEN_ENCRYPTION_KEY for persistence."
             return f"Facebook Page connected: {page['name']}{instagram_name}.{suffix}"
         if len(page_options) > 1:
-            return f"Meta login succeeded. {len(page_options)} Facebook Pages found; choose the Page in Settings to finish connecting.{instagram_name}."
+            return f"Meta login succeeded. {len(page_options)} Facebook Pages found; choose the Page in Settings to finish connecting{instagram_name}."
         return "Meta login succeeded, but no Facebook Pages were returned. Add the Page to this Login for Business configuration and grant pages_show_list, pages_read_engagement and pages_manage_posts."
     except requests.RequestException as exc:
         response = getattr(exc, "response", None)
