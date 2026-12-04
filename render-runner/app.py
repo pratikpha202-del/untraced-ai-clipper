@@ -6,7 +6,7 @@ import json
 import os
 import subprocess
 import tempfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 import requests
@@ -14,6 +14,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from services.video_renderer import render_slideshow
+from animation_assets import safe_asset_destination
 from untraced_2d_engine.engine import encode_video, render_project
 
 TELEGRAM_API = "https://api.telegram.org"
@@ -34,20 +35,6 @@ class RenderRequest(BaseModel):
 def _authorized(value: str | None) -> bool:
     expected = os.getenv("RENDER_RUNNER_TOKEN", "")
     return bool(expected and value and hmac.compare_digest(value, expected))
-
-
-def _safe_asset_destination(root: Path, relative: str) -> Path:
-    if not isinstance(relative, str) or not relative or "\\" in relative:
-        raise ValueError("Animation asset paths must be non-empty POSIX relative paths.")
-    path = PurePosixPath(relative)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
-        raise ValueError(f"Unsafe animation asset path: {relative}")
-    if len(relative) > 240:
-        raise ValueError("Animation asset path is too long.")
-    destination = (root / Path(*path.parts)).resolve()
-    if root.resolve() not in destination.parents:
-        raise ValueError(f"Animation asset escapes the project folder: {relative}")
-    return destination
 
 
 def _telegram_file(token: str, file_id: str, destination: Path) -> Path:
@@ -87,7 +74,7 @@ def _render_owned_2d(
     for relative, file_id in asset_file_ids.items():
         if not isinstance(file_id, str) or not file_id.strip():
             raise ValueError(f"Missing Telegram file ID for animation asset: {relative}")
-        _telegram_file(token, file_id, _safe_asset_destination(root, relative))
+        _telegram_file(token, file_id, safe_asset_destination(root, relative))
 
     narration = _telegram_file(token, narration_file_id, root / "narration.wav")
     project_path = root / "animation_project.json"
