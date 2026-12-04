@@ -9,7 +9,9 @@ import argparse
 import os
 from pathlib import Path
 
-DEFAULT_MODEL = os.getenv("GEMINI_REVIEW_MODEL", "gemini-3.8-flash")
+# GitHub Actions may define the variable but leave it empty. Treat that the
+# same as an unset variable so generate_content never receives model="".
+DEFAULT_MODEL = os.getenv("GEMINI_REVIEW_MODEL", "").strip() or "gemini-2.5-flash"
 
 
 def build_review_prompt(frame_count: int) -> str:
