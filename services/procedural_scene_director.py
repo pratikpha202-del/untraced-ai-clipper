@@ -162,7 +162,7 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
                 {"time": round(duration * 0.66, 3), "rotation": -amplitude * 0.55},
                 {"time": duration, "rotation": amplitude * 0.35},
             ]}
-        elif _has(role, "eye", "eyes"):
+        elif _has(role, "eye", "eyes", "eyelid"):
             states = part.get("states") or {}
             if "closed" in states and ("open" in states or "default" in states):
                 open_state = "open" if "open" in states else "default"
