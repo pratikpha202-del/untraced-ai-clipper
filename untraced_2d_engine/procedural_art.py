@@ -272,8 +272,24 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
-        if any(word in description.lower() for word in ("rain", "पाऊस", "पावस")):
-            scene.setdefault("effects", {}).setdefault("rain", {"count": 120, "speed": 330, "seed": index * 31})
+        weather = scene["weather_effects"]
+        effects = scene.setdefault("effects", {})
+        if environment["rain_intensity"] > 0:
+            effects.setdefault("rain", {
+                "count": round(180 * environment["rain_intensity"]),
+                "speed": round(260 + 180 * environment["wind_speed_factor"]),
+                "wind_angle_degrees": round(22 * environment["wind_speed_factor"]),
+                "seed": index * 31,
+            })
+        if environment["snow_intensity"] > 0:
+            effects.setdefault("snow", {
+                "count": round(130 * environment["snow_intensity"]),
+                "speed": 48 + round(24 * environment["snow_intensity"]),
+                "drift": environment["wind_speed_factor"],
+                "seed": index * 41,
+            })
+        if environment["lightning"]:
+            effects.setdefault("lightning", {"enabled": True, "period": 5.2})
         compiled_scenes.append(scene)
     result["characters"] = characters
     result["scenes"] = compiled_scenes
