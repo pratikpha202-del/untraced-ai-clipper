@@ -31,6 +31,13 @@ function metricsFromGemini(body, model) {
   const usage = body?.usageMetadata || {};
   return { model, prompt_tokens: Number(usage.promptTokenCount || 0), output_tokens: Number(usage.candidatesTokenCount || 0), total_tokens: Number(usage.totalTokenCount || 0) };
 }
+export function providerErrorMessage(body, fallback) {
+  const message = String(body?.error?.message || fallback || "Unknown provider error");
+  const failedGeneration = body?.error?.failed_generation;
+  if (failedGeneration == null || failedGeneration === "") return message;
+  const detail = typeof failedGeneration === "string" ? failedGeneration : JSON.stringify(failedGeneration);
+  return `${message} | failed_generation: ${detail.slice(0, 300)}`;
+}
 function metricsFromGroq(body, model) {
   const usage = body?.usage || {};
   return { model, prompt_tokens: Number(usage.prompt_tokens || 0), output_tokens: Number(usage.completion_tokens || 0), total_tokens: Number(usage.total_tokens || 0) };
@@ -61,7 +68,7 @@ async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
   if (!response.ok) {
-    const error = new Error(body?.error?.message || `Groq HTTP ${response.status}`);
+    const error = new Error(providerErrorMessage(body, `Groq HTTP ${response.status}`));
     error.provider = "groq"; error.httpStatus = response.status; error.usage = usage;
     error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-requests") || retryHintFromMessage(error.message);
     throw error;
