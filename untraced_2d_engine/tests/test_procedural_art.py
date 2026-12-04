@@ -61,5 +61,29 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             self.assertTrue((root / "frames" / "frame_000003.png").is_file())
 
 
+    def test_walk_scene_compiles_biomechanical_keyframes_for_owned_renderer(self):
+        source = {
+            "title": "Walk cycle",
+            "fps": 12,
+            "characters": {"lead": {"description": "traveler"}},
+            "scenes": [{
+                "id": "walk", "duration_seconds": 2,
+                "visual_description": "Railway platform at night",
+                "action": "The traveler walks forward",
+                "emotion": "afraid", "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            generated = build_image_less_project(source, Path(temp))
+            sprite = generated["scenes"][0]["sprites"][0]
+            self.assertEqual(sprite["motion_model"], "biomechanical_gait")
+            self.assertGreater(len(sprite["keyframes"]), 10)
+            self.assertGreater(sprite["keyframes"][-1]["x"], sprite["keyframes"][0]["x"])
+            self.assertGreater(
+                max(frame["rotation"] for frame in sprite["keyframes"]),
+                min(frame["rotation"] for frame in sprite["keyframes"]),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
