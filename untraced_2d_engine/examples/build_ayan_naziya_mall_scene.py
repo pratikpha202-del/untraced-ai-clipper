@@ -102,14 +102,16 @@ def _set_timeline(sprite: dict, character_id: str) -> None:
         keys = channel.get("keyframes")
         if not keys:
             continue
-        initial = dict(keys[0])
-        last = dict(keys[-1])
-        channel["keyframes"] = [
-            {"time": 0.0, **{k:v for k,v in initial.items() if k != "time"}},
-            {"time": 2.0, **{k:v for k,v in last.items() if k != "time"}},
-            {"time": 2.35, **{k:v for k,v in last.items() if k != "time"}},
-            {"time": 8.0, **{k:v for k,v in last.items() if k != "time"}},
-        ]
+        # Preserve the complete generated gait through the 2.0s stop.
+        # Freeze from the last in-walk pose instead of replacing the walk cycle
+        # with a single linear interpolation between its first and final samples.
+        walk_keys = [dict(key) for key in keys if float(key.get("time", 0)) <= 2.0]
+        if not walk_keys:
+            walk_keys = [dict(keys[0])]
+        stop_pose = {k: v for k, v in walk_keys[-1].items() if k != "time"}
+        walk_keys.append({"time": 2.35, **stop_pose})
+        walk_keys.append({"time": 8.0, **stop_pose})
+        channel["keyframes"] = walk_keys
     if character_id == "ayan":
         motion["head"] = {"keyframes": [
             {"time": 0.0, "rotation": 0}, {"time": 3.0, "rotation": -7},
