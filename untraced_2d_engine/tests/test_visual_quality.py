@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 
 from untraced_2d_engine.engine import (
     _apply_rig_idle_motion,
@@ -43,6 +43,31 @@ class VisualQualityTests(unittest.TestCase):
         self.assertAlmostEqual(state["y"], 77.78, delta=0.1)
         self.assertAlmostEqual(state["rotation"], 1)
         self.assertAlmostEqual(state["scale"], 1)
+
+    def test_rendered_idle_pose_changes_between_frames(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (1080, 1920), (12, 12, 20, 255)).save(root / "bg.png")
+            Image.new("RGBA", (80, 100), (180, 130, 100, 255)).save(root / "torso.png")
+            project = {
+                "fps": 2,
+                "characters": {"hero": {"rig": [
+                    {"id": "torso", "asset": "torso.png", "x": 0, "y": 0,
+                     "idle_motion": {"frequency_hz": 0.25, "y_amplitude": 3.0,
+                                     "scale_amplitude": 0.01}}
+                ]}},
+                "scenes": [{
+                    "duration": 1,
+                    "background": "bg.png",
+                    "sprites": [{"character_id": "hero", "x": 540, "y": 960, "scale": 1}],
+                }],
+            }
+            project_path = root / "project.json"
+            project_path.write_text(json.dumps(project), encoding="utf-8")
+            render_project(project_path, root / "frames", aspect="9:16", fps=2)
+            first = Image.open(root / "frames" / "frame_000000.png").convert("RGBA")
+            second = Image.open(root / "frames" / "frame_000001.png").convert("RGBA")
+            self.assertIsNotNone(ImageChops.difference(first, second).getbbox())
 
     def test_directional_rim_light_only_changes_character_edge(self):
         with tempfile.TemporaryDirectory() as directory:
