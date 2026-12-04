@@ -5,6 +5,7 @@ from pathlib import Path
 from PIL import Image
 
 from untraced_2d_engine.examples.build_ayan_naziya_mall_scene import build_project
+from untraced_2d_engine.color_design import resolve_character_palette
 
 
 class AyanNaziyaMallSceneTests(unittest.TestCase):
@@ -39,6 +40,28 @@ class AyanNaziyaMallSceneTests(unittest.TestCase):
             self.assertGreaterEqual(len(sprite["keyframes"]), 4)
             self.assertIn("head", sprite["part_motion"])
             self.assertIn("eyelids", sprite["part_states"])
+
+    def test_character_costumes_resolve_to_distinct_colors(self):
+        ayan = resolve_character_palette(
+            "young Indian anime man, navy casual overshirt over ivory tee"
+        )
+        naziya = resolve_character_palette(
+            "young Indian anime woman, teal kurti with cream details, rose scarf"
+        )
+        self.assertEqual(ayan["outfit"], (31, 52, 83))
+        self.assertEqual(naziya["outfit"], (35, 128, 125))
+        self.assertEqual(naziya["scarf"], (190, 104, 125))
+        self.assertNotEqual(ayan["outfit"], naziya["outfit"])
+
+    def test_walk_cycle_keyframes_are_not_discarded(self):
+        data = json.loads(build_project().read_text(encoding="utf-8"))
+        for sprite in data["scenes"][0]["sprites"]:
+            for part_id in ("left_thigh", "right_thigh", "right_upper_arm"):
+                keys = sprite["part_motion"][part_id]["keyframes"]
+                walk_keys = [key for key in keys if key["time"] <= 2.0]
+                self.assertGreater(len(walk_keys), 20, part_id)
+                self.assertEqual(keys[-2]["time"], 2.35)
+                self.assertEqual(keys[-1]["time"], 8.0)
 
 
 if __name__ == "__main__":
