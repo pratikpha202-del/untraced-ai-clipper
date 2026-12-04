@@ -34,23 +34,29 @@ def _has(role: str, *tokens: str) -> bool:
     return any(token in role for token in tokens)
 
 
-def _blink_timeline(duration: float, open_state: str, half_state: str | None = None) -> list[dict[str, Any]]:
-    """Schedule a short eased-looking blink using authored half-lid art when available."""
+def _blink_timeline(
+    duration: float, open_state: str, half_state: str | None = None, fps: int = 24,
+) -> list[dict[str, Any]]:
+    """Schedule frame-aware blinks with at least two frames for each authored pose."""
+    if not 1 <= int(fps) <= 60:
+        raise SceneDirectorError("blink fps must be between 1 and 60")
+    frame_cushion = 2.0 / int(fps)
     events: list[dict[str, Any]] = [{"time": 0.0, "state": open_state}]
     at = 1.35
     gaps = (2.9, 3.6, 3.1, 4.0)
     index = 0
-    while at + 0.18 < duration - 0.2:
+    while at + frame_cushion * (3 if half_state else 1) < duration - 0.2:
         if half_state:
             events.extend([
-                {"time": round(at, 3), "state": half_state},
-                {"time": round(at + 0.045, 3), "state": "closed"},
-                {"time": round(at + 0.14, 3), "state": open_state},
+                {"time": round(at, 5), "state": half_state},
+                {"time": round(at + frame_cushion, 5), "state": "closed"},
+                {"time": round(at + frame_cushion * 2, 5), "state": half_state},
+                {"time": round(at + frame_cushion * 3, 5), "state": open_state},
             ])
         else:
             events.extend([
-                {"time": round(at, 3), "state": "closed"},
-                {"time": round(at + 0.14, 3), "state": open_state},
+                {"time": round(at, 5), "state": "closed"},
+                {"time": round(at + frame_cushion, 5), "state": open_state},
             ])
         at += gaps[index % len(gaps)]
         index += 1
@@ -161,7 +167,9 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
             if "closed" in states and ("open" in states or "default" in states):
                 open_state = "open" if "open" in states else "default"
                 half_state = next((name for name in ("half", "half_closed", "half-closed") if name in states), None)
-                part_states[pid] = _blink_timeline(duration, open_state, half_state)
+                part_states[pid] = _blink_timeline(
+                    duration, open_state, half_state, int(scene.get("fps", 24))
+                )
         elif _has(role, "mouth", "lips") and part.get("states"):
             states = part["states"]
             if "open" in states and "closed" in states:
