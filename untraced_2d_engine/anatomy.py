@@ -55,12 +55,11 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         d.polygon([(19, 42), (57, 42), (63, 70), (13, 70)], fill=skin_shadow)))
     # A jaw-led face silhouette, rather than a featureless oval.
     head = asset("head", (160, 190), lambda d: (
-        d.ellipse((12, 12, 148, 166), fill=skin),
-        d.polygon([(17, 85), (28, 142), (53, 174), (80, 185),
-                   (107, 174), (132, 142), (143, 85), (132, 52),
-                   (108, 28), (80, 20), (52, 28), (28, 52)], fill=skin),
-        d.ellipse((17, 83, 37, 119), fill=skin),
-        d.ellipse((123, 83, 143, 119), fill=skin),
+        d.polygon([(17, 58), (28, 32), (52, 15), (80, 10),
+                   (108, 15), (132, 32), (143, 58), (140, 112),
+                   (132, 145), (108, 174), (80, 185), (52, 174),
+                   (28, 145), (20, 112)], fill=skin),
+        # Temple edges remain inside the cheek/jaw silhouette: no detached ear-like lobes.
         d.arc((24, 40, 136, 176), 18, 162, fill=(*skin_shadow[:3], 100), width=2)))
     hair_layer = asset("hair", (160, 120), lambda d: (
         d.pieslice((7, -8, 153, 132), 180, 360, fill=hair),
@@ -125,7 +124,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165],
          "constraints": {"rigid_head": True, "max_translation_px": 2.5, "max_rotation_degrees": 2}},
         {"id": "hair", "parent": "head", "asset": hair_layer, "x": 0, "y": -116,
-         "pivot": [80, 60], "idle_motion": {"frequency_hz": 0.5, "rotation_amplitude": 0.3}},
+         "pivot": [80, 60], "idle_motion": {"frequency_hz": 0.5, "rotation_amplitude": 0.0}},
         {"id": "brows", "parent": "head", "asset": brows, "x": 0, "y": -105, "pivot": [55, 12]},
         {"id": "eyes", "parent": "head", "asset": eye, "x": 0, "y": -83, "pivot": [55, 21]},
         {"id": "eyelids", "parent": "head", "asset": eyelids_open, "x": 0, "y": -83,
