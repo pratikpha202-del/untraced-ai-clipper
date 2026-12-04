@@ -1,8 +1,9 @@
 const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_API = "https://api.groq.com/openai/v1/chat/completions";
+const OPENAI_API = "https://api.openai.com/v1/chat/completions";
 
 export function providerOrder(env = {}) {
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq").split(",").map((v) => v.trim().toLowerCase()).filter((v) => ["gemini", "groq"].includes(v));
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq").split(",").map((v) => v.trim().toLowerCase()).filter((v) => ["gemini", "groq", "openai"].includes(v));
   return [...new Set(configured)];
 }
 export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.now()) {
@@ -41,6 +42,38 @@ export function providerErrorMessage(body, fallback) {
 function metricsFromGroq(body, model) {
   const usage = body?.usage || {};
   return { model, prompt_tokens: Number(usage.prompt_tokens || 0), output_tokens: Number(usage.completion_tokens || 0), total_tokens: Number(usage.total_tokens || 0) };
+}
+async function callOpenAI(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
+  if (!env.OPENAI_API_KEY) throw Object.assign(new Error("OpenAI API key not configured"), { provider: "openai", httpStatus: 401 });
+  const model = env.OPENAI_TEXT_MODEL || "gpt-4.1-mini";
+  const response = await fetch(OPENAI_API, {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.OPENAI_API_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      max_completion_tokens: maxOutputTokens,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {})
+    })
+  });
+  let body = {}; try { body = await response.json(); } catch {}
+  const usage = {
+    model,
+    prompt_tokens: Number(body?.usage?.prompt_tokens || 0),
+    output_tokens: Number(body?.usage?.completion_tokens || 0),
+    total_tokens: Number(body?.usage?.total_tokens || 0)
+  };
+  if (!response.ok) {
+    const error = new Error(body?.error?.message || `OpenAI HTTP ${response.status}`);
+    error.provider = "openai";
+    error.httpStatus = response.status;
+    error.usage = usage;
+    error.retryAfter = response.headers.get("retry-after");
+    throw error;
+  }
+  const text = String(body?.choices?.[0]?.message?.content || "").trim();
+  if (!text) throw Object.assign(new Error("OpenAI returned an empty response (temporary provider failure)"), { provider: "openai", httpStatus: 503, retryAfter: "1", usage });
+  return { text, usage, provider: "openai" };
 }
 async function callGemini(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   if (!env.GOOGLE_API_KEY) throw Object.assign(new Error("Gemini key not configured"), { provider: "gemini", httpStatus: 401 });
@@ -104,9 +137,9 @@ export async function generateWithFallback(env, prompt, {
   onWait = async () => {}
 } = {}) {
   const configured = providerOrder(env).filter((provider) =>
-    provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : Boolean(env.GROQ_API_KEY)
+    provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : provider === "groq" ? Boolean(env.GROQ_API_KEY) : Boolean(env.OPENAI_API_KEY)
   );
-  if (!configured.length) throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
+  if (!configured.length) throw new Error("No configured AI provider is available. Add GOOGLE_API_KEY and/or GROQ_API_KEY; OpenAI is optional and requires OPENAI_API_KEY plus AI_PROVIDER_ORDER including openai.");
 
   const failures = [];
   const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
@@ -125,7 +158,7 @@ export async function generateWithFallback(env, prompt, {
       try {
         const result = provider === "gemini"
           ? await callGemini(env, prompt, maxOutputTokens, jsonMode)
-          : await callGroq(env, prompt, maxOutputTokens, jsonMode);
+          : provider === "groq" ? await callGroq(env, prompt, maxOutputTokens, jsonMode) : await callOpenAI(env, prompt, maxOutputTokens, jsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
           error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
