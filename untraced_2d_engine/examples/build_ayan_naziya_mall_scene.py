@@ -15,7 +15,7 @@ from untraced_2d_engine.procedural_art import build_image_less_project
 ROOT = Path(__file__).resolve().parent
 ASSET_DIR = ROOT / "assets" / "ayan_naziya_mall"
 W, H = 1080, 1920
-FPS, DURATION = 24, 8.0
+FPS, DURATION = 60, 8.0
 
 
 def build_mall_background() -> tuple[str, str]:
