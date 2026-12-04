@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -105,6 +105,14 @@ def build_college_background(kind: str, output_dir: Path) -> str:
         if kind in ("college_arrival", "walk_to_cafe", "college_end"):
             draw.rounded_rectangle((80, 1180, 1000, 1270), radius=22, fill=(28, 54, 65, 220), outline=(232, 211, 160, 210), width=5)
             draw.text((355, 1206), "CAFETERIA - CAMPUS", fill=(255, 239, 207, 255))
+        if kind == "college_end":
+            draw.rounded_rectangle((365, 1785, 715, 1860), radius=18,
+                                   fill=(9, 14, 23, 220), outline=(205, 165, 94, 230), width=3)
+            try:
+                logo_font = ImageFont.truetype("DejaVuSans-Bold.ttf", 38)
+            except OSError:
+                logo_font = ImageFont.load_default()
+            draw.text((405, 1802), "UNTRACED", font=logo_font, fill=(237, 205, 145, 255))
     else:
         image = _gradient((80, 112, 133), (226, 198, 155))
         draw = ImageDraw.Draw(image, "RGBA")
