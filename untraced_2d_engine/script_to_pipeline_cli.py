@@ -16,6 +16,8 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True, help="Output directory for project, subtitles and MP4")
     parser.add_argument("--audio-dir", help="Optional directory containing scene_1.wav ... scene_6.wav")
     parser.add_argument("--subtitle-font", help="Optional Devanagari TTF/OTF font for Marathi captions")
+    parser.add_argument("--music", help="Optional looping background music file")
+    parser.add_argument("--ambience", help="Optional looping ambience/effects bed")
     args = parser.parse_args()
     try:
         raw_script = Path(args.script).read_text(encoding="utf-8")
@@ -24,6 +26,8 @@ def main() -> None:
             args.output_dir,
             audio_dir=args.audio_dir,
             subtitle_font=args.subtitle_font,
+            background_music=args.music,
+            ambience=args.ambience,
         )
     except (OSError, ScriptPipelineError) as exc:
         raise SystemExit(f"UNTRACED pipeline failed: {exc}") from exc
