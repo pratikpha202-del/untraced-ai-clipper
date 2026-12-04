@@ -386,6 +386,22 @@ def _apply_reference_profile(project: dict[str, Any], profile_name: str | None) 
             effects = scene.setdefault("effects", {})
             for key, value in defaults["effects"].items():
                 effects.setdefault(key, copy.deepcopy(value))
+        # Scene authors may opt into explicit per-profile framing without
+        # changing the authored layout used by any other profile or render.
+        layouts = scene.get("reference_profile_layouts") or {}
+        profile_layout = layouts.get(profile_name, {})
+        if not isinstance(profile_layout, dict):
+            raise EngineError("reference_profile_layouts entries must be objects")
+        sprite_layouts = profile_layout.get("sprites", profile_layout)
+        if not isinstance(sprite_layouts, dict):
+            raise EngineError("reference profile sprite layouts must be objects")
+        for sprite in scene.get("sprites", []):
+            sprite_id = str(sprite.get("id", ""))
+            overrides = sprite_layouts.get(sprite_id)
+            if overrides is not None:
+                if not isinstance(overrides, dict):
+                    raise EngineError(f"reference layout for sprite {sprite_id} must be an object")
+                sprite.update(copy.deepcopy(overrides))
     return configured
 
 

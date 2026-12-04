@@ -19,6 +19,26 @@ class ReferenceProfileTests(unittest.TestCase):
         self.assertEqual(result["scenes"][0]["camera"]["zoom"], 1.2)
         self.assertEqual(result["scenes"][0]["effects"]["rain"]["count"], 5)
 
+    def test_explicit_profile_layout_is_applied_without_mutating_source(self):
+        scene = {
+            "duration": 1,
+            "sprites": [{"id": "hero", "x": 540, "y": 1120}],
+            "reference_profile_layouts": {
+                "cinematic_horror_anime": {
+                    "sprites": {"hero": {"x": 960, "y": 560}}
+                }
+            },
+        }
+        base = {"scenes": [scene]}
+        horror = _apply_reference_profile(base, "cinematic_horror_anime")
+        romance = _apply_reference_profile(base, "romantic_anime_story")
+        self.assertEqual(horror["scenes"][0]["sprites"][0]["x"], 960)
+        self.assertEqual(horror["scenes"][0]["sprites"][0]["y"], 560)
+        self.assertEqual(romance["scenes"][0]["sprites"][0]["x"], 540)
+        self.assertEqual(romance["scenes"][0]["sprites"][0]["y"], 1120)
+        self.assertEqual(base["scenes"][0]["sprites"][0]["x"], 540)
+        self.assertEqual(base["scenes"][0]["sprites"][0]["y"], 1120)
+
     def test_grade_changes_pixels_and_preserves_dimensions(self):
         source = Image.new("RGBA", (16, 16), (120, 130, 140, 255))
         grade = {"brightness": 0.9, "contrast": 1.2, "saturation": 0.8,
