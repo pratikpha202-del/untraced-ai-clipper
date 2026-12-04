@@ -77,12 +77,27 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         sprites = visual.get("sprites", [])
         if not isinstance(sprites, list):
             raise ScriptCompileError(f"scene {scene_id} sprites must be a list")
+        speaker = item.get("speaker", "")
+        dialogue = item.get("dialogue", "")
+        subtitle = item.get("subtitle", bool(dialogue))
+        if not isinstance(speaker, str) or not isinstance(dialogue, str):
+            raise ScriptCompileError(f"scene {scene_id} speaker and dialogue must be text")
+        if not isinstance(subtitle, bool):
+            raise ScriptCompileError(f"scene {scene_id} subtitle must be true or false")
         compiled_scene = {
             "id": scene_id,
             "duration": _duration(item, wpm),
             "narration": narration,
             "shot_type": str(item.get("shot_type", "unspecified")),
             "story_beat": str(item.get("story_beat", "")),
+            "speaker": speaker.strip(),
+            "dialogue": dialogue.strip(),
+            "subtitle": subtitle,
+            # Keep authored acting/wardrobe instructions attached to the scene.
+            # The renderer only applies these when matching approved assets/rig
+            # variants are supplied; it never recolors or redraws a locked character.
+            "acting": item.get("acting", {}),
+            "wardrobe": item.get("wardrobe", {}),
             **visual,
         }
         compiled.append(compiled_scene)
@@ -99,7 +114,7 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "scenes": compiled,
         "transition": transition,
         "script_metadata": {
-            "compiler": "untraced-script-plan-v1",
+            "compiler": "untraced-script-plan-v2",
             "words_per_minute": wpm,
             "narration_preserved": True,
             "scene_count": len(compiled),

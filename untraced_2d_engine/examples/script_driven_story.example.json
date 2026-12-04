@@ -1,0 +1,97 @@
+{
+  "title": "Ayan and Naziya — From Mall to Cafe",
+  "fps": 24,
+  "words_per_minute": 135,
+  "characters": {
+    "ayan": {
+      "identity_lock": true,
+      "approved_outfits": ["mall-outfit", "cafe-outfit"]
+    },
+    "naziya": {
+      "identity_lock": true,
+      "approved_outfits": ["mall-outfit", "cafe-outfit"]
+    }
+  },
+  "scenes": [
+    {
+      "id": "mall-walk",
+      "duration": 5,
+      "shot_type": "wide",
+      "story_beat": "two characters walk through the mall",
+      "narration": "Ayan and Naziya walk together through the mall.",
+      "speaker": "Ayan",
+      "dialogue": "Aaj shopping mast zali na?",
+      "acting": {
+        "ayan": {"mood": "smile", "action": "walk"},
+        "naziya": {"mood": "happy", "action": "walk"}
+      },
+      "wardrobe": {
+        "ayan": "mall-outfit",
+        "naziya": "mall-outfit"
+      },
+      "visual": {
+        "background": "assets/mall-interior.png",
+        "sprites": [
+          {"id": "ayan", "asset": "assets/ayan-mall.png", "x": 470, "y": 980, "scale": 1.0},
+          {"id": "naziya", "asset": "assets/naziya-mall.png", "x": 650, "y": 980, "scale": 1.0}
+        ],
+        "camera": {"keyframes": [
+          {"time": 0, "zoom": 1.0, "x": 0, "y": 0},
+          {"time": 5, "zoom": 1.06, "x": 0, "y": 0}
+        ]}
+      }
+    },
+    {
+      "id": "night-street",
+      "duration": 6,
+      "shot_type": "medium",
+      "story_beat": "a serious conversation outside",
+      "narration": "They leave the mall and step into the quiet night.",
+      "speaker": "Naziya",
+      "dialogue": "Mala tuzyashi ek mahatvachi goshta bolaychi aahe.",
+      "acting": {
+        "ayan": {"mood": "serious", "action": "idle"},
+        "naziya": {"mood": "concerned", "action": "turn toward Ayan"}
+      },
+      "wardrobe": {
+        "ayan": "night-outfit",
+        "naziya": "night-outfit"
+      },
+      "visual": {
+        "background": "assets/night-street.png",
+        "sprites": [
+          {"id": "ayan", "asset": "assets/ayan-night.png", "x": 470, "y": 980, "scale": 1.0},
+          {"id": "naziya", "asset": "assets/naziya-night.png", "x": 650, "y": 980, "scale": 1.0}
+        ],
+        "lighting": {"sources": [
+          {"position": [0.5, 0.32], "color": [255, 190, 120], "radius": 0.22, "intensity": 0.25}
+        ]}
+      }
+    },
+    {
+      "id": "cafe-talk",
+      "duration": 6,
+      "shot_type": "medium-close-up",
+      "story_beat": "quiet cafe conversation",
+      "narration": "They sit across from each other in a warm cafe.",
+      "speaker": "Ayan",
+      "dialogue": "Ho, sang. Mi aiktoy.",
+      "acting": {
+        "ayan": {"mood": "gentle", "action": "sit and listen"},
+        "naziya": {"mood": "soft smile", "action": "speak"}
+      },
+      "wardrobe": {
+        "ayan": "cafe-outfit",
+        "naziya": "cafe-outfit"
+      },
+      "visual": {
+        "background": "assets/cafe-interior.png",
+        "sprites": [
+          {"id": "ayan", "asset": "assets/ayan-cafe.png", "x": 470, "y": 980, "scale": 1.0},
+          {"id": "naziya", "asset": "assets/naziya-cafe.png", "x": 650, "y": 980, "scale": 1.0}
+        ]
+      }
+    }
+  ],
+  "transition": {"type": "crossfade", "duration": 0.25}
+}
