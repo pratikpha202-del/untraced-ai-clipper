@@ -153,6 +153,24 @@
             }
           ],
           "part_motion": {
+            "left_arm": {
+              "keyframes": [
+                {"time": 0, "rotation": 0},
+                {"time": 1.35, "rotation": 0.7},
+                {"time": 2.75, "rotation": 0.2},
+                {"time": 4.15, "rotation": 0.7},
+                {"time": 5.5, "rotation": 0}
+              ]
+            },
+            "right_arm": {
+              "keyframes": [
+                {"time": 0, "rotation": 0},
+                {"time": 1.35, "rotation": -0.7},
+                {"time": 2.75, "rotation": -0.2},
+                {"time": 4.15, "rotation": -0.7},
+                {"time": 5.5, "rotation": 0}
+              ]
+            },
             "torso": {
               "keyframes": [
                 {
@@ -280,7 +298,12 @@
           "asset": "assets/emotional_reaction/bed_foreground.png",
           "x": 540,
           "y": 960,
-          "scale": 1
+          "scale": 1,
+          "keyframes": [
+            {"time": 0, "y": 960},
+            {"time": 2.75, "y": 958},
+            {"time": 5.5, "y": 960}
+          ]
         }
       ],
       "lighting": {
