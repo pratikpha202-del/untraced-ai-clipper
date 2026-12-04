@@ -79,7 +79,7 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json pratu-rutuja-college-48s-9x16.mp4 > pratu-rutuja-video-probe.json
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "1920"
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "24/1"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "60/1"
           ffprobe -v error -show_entries format=duration -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4 | awk '{ if ($1 < 47.9 || $1 > 48.1) exit 1 }'
       - name: Upload Pratu and Rutuja demo and review frames
         uses: actions/upload-artifact@v4
@@ -89,11 +89,11 @@ jobs:
             pratu-rutuja-college-48s-9x16.mp4
             pratu-rutuja-video-probe.json
             /tmp/pratu-rutuja-college-demo/frames/frame_000000.png
-            /tmp/pratu-rutuja-college-demo/frames/frame_000120.png
-            /tmp/pratu-rutuja-college-demo/frames/frame_000240.png
-            /tmp/pratu-rutuja-college-demo/frames/frame_000360.png
             /tmp/pratu-rutuja-college-demo/frames/frame_000480.png
-            /tmp/pratu-rutuja-college-demo/frames/frame_000575.png
+            /tmp/pratu-rutuja-college-demo/frames/frame_000960.png
+            /tmp/pratu-rutuja-college-demo/frames/frame_001440.png
+            /tmp/pratu-rutuja-college-demo/frames/frame_001920.png
+            /tmp/pratu-rutuja-college-demo/frames/frame_002879.png
             /tmp/pratu-rutuja-college-demo/assets/college_demo/motorcycle_rider_pair.png
             /tmp/pratu-rutuja-college-demo/pratu_rutuja_college_scene.json
           if-no-files-found: error
