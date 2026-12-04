@@ -144,7 +144,7 @@ jobs:
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
-          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "24/1"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "60/1"
           ffprobe -v error -show_entries format=duration -of csv=p=0 untraced-living-image-scene-9x16.mp4 | awk '{ if ($1 < 47.9 || $1 > 48.1) exit 1 }'
       - name: Run independent Gemini visual quality review (retry transient failures)
         if: steps.queue.outputs.has_job == 'true'
