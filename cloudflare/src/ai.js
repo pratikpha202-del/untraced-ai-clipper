@@ -20,7 +20,11 @@ export function retryHintFromMessage(message) {
   return match ? match[1].replace(/\s+/g, "") : null;
 }
 export function cooldownFor(status, retryAfter, now = Date.now()) {
-  const fallback = status === 429 ? 60 * 1000 : status >= 500 || status === 0 ? 30 * 1000 : 6 * 60 * 60 * 1000;
+  // Only transient provider failures should block a provider. Permanent 4xx
+  // request/validation errors (for example Groq failed_generation JSON errors)
+  // must not create a multi-hour cooldown that hides a fixable prompt/model issue.
+  if (status !== 429 && !(status >= 500 || status === 0)) return null;
+  const fallback = status === 429 ? 60 * 1000 : 30 * 1000;
   return new Date(now + parseRetryDelay(retryAfter, fallback, now)).toISOString();
 }
 function metricsFromGemini(body, model) {
@@ -52,7 +56,7 @@ async function callGemini(env, prompt, maxOutputTokens = 4600, jsonMode = false)
 }
 async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
-  const model = env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b";
+  const model = jsonMode ? (env.GROQ_JSON_MODEL || "llama-3.3-70b-versatile") : (env.GROQ_TEXT_MODEL || "openai/gpt-oss-120b");
   const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
