@@ -1,6 +1,13 @@
 name: UNTRACED Anime Scene Studio Preview
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "main.py"
+      - "services/anime_canvas_preview.py"
+      - "tests/test_anime_canvas_preview.py"
+      - ".github/workflows/anime-scene-studio-preview.yml"
   pull_request:
     paths:
       - "untraced_2d_engine/**"
@@ -26,6 +33,8 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Run full 2D engine tests
         run: python -m unittest discover -s untraced_2d_engine/tests -v
+      - name: Test Studio Canvas preview integration
+        run: python -m unittest discover -s tests -p 'test_anime_canvas_preview.py' -v
       - name: Build Ayan and Naziya locked character rigs and mall scene
         run: python -m untraced_2d_engine.examples.build_ayan_naziya_mall_scene
       - name: Render 8-second scene at 24 fps
