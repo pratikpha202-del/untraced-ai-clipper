@@ -150,8 +150,109 @@ def build_college_background(kind: str, output_dir: Path) -> str:
     return path.relative_to(output_dir.parents[1]).as_posix()
 
 
-def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], duration: float) -> None:
-    """Replace the generic helmeted rider with the two locked character rigs."""
+def build_motorcycle_rider_pair(output_dir: Path) -> str:
+    """Draw two distinct side-profile riders sized to sit naturally on the motorcycle."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    image = Image.new("RGBA", (520, 420), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image, "RGBA")
+    outline = (31, 37, 48, 255)
+    skin = (190, 125, 91, 255)
+    skin_light = (218, 158, 120, 255)
+    hair_pratu = (42, 29, 25, 255)
+    hair_rutuja = (82, 49, 37, 255)
+    navy = (32, 57, 91, 255)
+    navy_light = (48, 78, 116, 255)
+    teal = (25, 132, 127, 255)
+    teal_light = (43, 159, 151, 255)
+    rose = (177, 91, 111, 255)
+    ivory = (235, 226, 206, 255)
+    pants = (45, 57, 76, 255)
+    white = (235, 238, 239, 255)
+
+    # Rutuja rides pillion behind Pratu; her long hair and rose dupatta trail back.
+    d.polygon([(58, 78), (65, 36), (101, 12), (145, 18), (174, 55),
+               (168, 135), (151, 209), (119, 235), (93, 188), (75, 132)],
+              fill=hair_rutuja, outline=outline)
+    d.ellipse((91, 42, 173, 142), fill=skin, outline=outline, width=4)
+    d.polygon([(160, 88), (184, 103), (164, 115)], fill=skin_light, outline=outline)
+    d.ellipse((145, 76, 157, 89), fill=(248, 246, 234, 255))
+    d.ellipse((150, 78, 156, 88), fill=(34, 35, 42, 255))
+    d.line((141, 69, 158, 68), fill=hair_rutuja, width=4)
+    d.arc((151, 112, 174, 132), 5, 150, fill=(112, 48, 53, 255), width=3)
+    d.polygon([(82, 69), (92, 30), (126, 17), (158, 36), (169, 62),
+               (151, 75), (135, 56), (111, 67), (92, 92)], fill=hair_rutuja)
+    d.line((105, 35, 125, 58, 149, 65), fill=(130, 83, 63, 220), width=3)
+
+    # Teal kurti and rose scarf, angled forward with the bike's motion.
+    d.polygon([(94, 139), (151, 132), (195, 168), (209, 259),
+               (182, 295), (76, 287), (59, 211), (66, 166)],
+              fill=teal, outline=outline)
+    d.polygon([(144, 139), (169, 149), (149, 201), (177, 281),
+               (149, 292), (119, 211)], fill=rose, outline=(112, 55, 73, 255))
+    d.line((155, 157, 136, 208, 160, 275), fill=(226, 154, 166, 220), width=4)
+    d.line((84, 185, 101, 272), fill=teal_light, width=4)
+    # Her near arm reaches around the rider's waist.
+    d.line((167, 166, 194, 198, 229, 221), fill=teal, width=29)
+    d.line((191, 198, 231, 222), fill=skin, width=21)
+    d.ellipse((221, 211, 244, 233), fill=skin_light, outline=outline, width=2)
+
+    # Rutuja's bent legs and white sneakers rest on the pillion foot pegs.
+    d.polygon([(91, 274), (145, 279), (187, 311), (169, 337),
+               (121, 321), (81, 302)], fill=teal, outline=outline)
+    d.polygon([(145, 309), (183, 325), (211, 354), (193, 371),
+               (160, 348), (130, 331)], fill=pants, outline=outline)
+    d.rounded_rectangle((183, 350, 235, 373), radius=10, fill=white, outline=outline, width=3)
+
+    # Pratu leans slightly forward on the front seat, facing the road.
+    d.ellipse((244, 38, 335, 145), fill=skin, outline=outline, width=4)
+    d.polygon([(325, 85), (350, 101), (329, 116)], fill=skin_light, outline=outline)
+    d.ellipse((312, 77, 324, 91), fill=(248, 246, 234, 255))
+    d.ellipse((318, 79, 324, 90), fill=(30, 33, 41, 255))
+    d.line((308, 69, 326, 68), fill=hair_pratu, width=4)
+    d.arc((322, 116, 342, 133), 5, 150, fill=(112, 48, 53, 255), width=3)
+    d.polygon([(239, 78), (241, 36), (268, 9), (309, 10), (339, 37),
+               (342, 67), (324, 59), (304, 42), (280, 57), (257, 80)],
+              fill=hair_pratu, outline=outline)
+    d.line((257, 36, 286, 48, 321, 44), fill=(94, 65, 54, 210), width=3)
+
+    # Navy overshirt, ivory tee and natural forward lean.
+    d.polygon([(251, 139), (314, 132), (354, 164), (371, 254),
+               (348, 289), (232, 284), (218, 204)],
+              fill=navy, outline=outline)
+    d.polygon([(276, 139), (306, 139), (319, 197), (291, 221), (267, 192)],
+              fill=ivory, outline=(90, 83, 73, 255))
+    d.line((250, 165, 264, 267), fill=navy_light, width=5)
+    d.line((335, 166, 347, 250), fill=navy_light, width=5)
+
+    # Arms extend to the handlebars; the hand is placed at the front grip.
+    d.line((319, 158, 354, 181), fill=navy, width=32)
+    d.line((352, 181, 390, 177), fill=skin, width=22)
+    d.ellipse((382, 166, 405, 189), fill=skin_light, outline=outline, width=2)
+    d.line((259, 162, 284, 192, 312, 204), fill=navy, width=27)
+    d.line((310, 204, 342, 207), fill=skin, width=19)
+    d.ellipse((334, 197, 355, 217), fill=skin_light, outline=outline, width=2)
+
+    # Driver's knees bend around the tank; feet stay close to the foot pegs.
+    d.polygon([(239, 267), (294, 273), (335, 308), (312, 333),
+               (268, 316), (229, 294)], fill=pants, outline=outline)
+    d.polygon([(294, 306), (335, 319), (364, 349), (345, 367),
+               (310, 347), (279, 327)], fill=pants, outline=outline)
+    d.rounded_rectangle((337, 346, 392, 369), radius=10, fill=white, outline=outline, width=3)
+
+    # Small garment highlights and seams keep the silhouettes readable at phone size.
+    d.line((100, 163, 112, 238, 105, 270), fill=teal_light, width=3)
+    d.line((260, 174, 278, 239), fill=navy_light, width=3)
+    d.line((292, 286, 320, 301), fill=(93, 104, 122, 255), width=3)
+
+    asset_path = output_dir / "motorcycle_rider_pair.png"
+    image.save(asset_path, optimize=True)
+    return asset_path.relative_to(output_dir.parents[1]).as_posix()
+
+
+def _attach_two_up_riders(
+    project: dict[str, Any], scene: dict[str, Any], duration: float, output_root: Path,
+) -> None:
+    """Replace the generic driver with a locally drawn, side-profile Pratu/Rutuja pair."""
     sprites = scene.get("sprites", [])
     vehicle_sprite = next((item for item in sprites if item.get("motion_model") == "automotive_wheel_kinematics"), None)
     if vehicle_sprite is None:
@@ -161,60 +262,32 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
     original = vehicle["rig"]
     frame_parts = [part for part in original if part["id"] == "body"]
     wheel_parts = [part for part in original if part["id"].startswith("wheel_")]
-    vehicle["rig"] = frame_parts
-    # Drop the compiler's generic helmeted rider channels before attaching the two named rigs.
+    rider_asset = build_motorcycle_rider_pair(output_root / "assets" / "college_demo")
+    vehicle["rig"] = frame_parts + [
+        {
+            "id": "riders",
+            "asset": rider_asset,
+            "parent": "body",
+            "x": 0,
+            "y": 35,
+            "pivot": [260, 390],
+            "idle_motion": {"frequency_hz": 0.8, "rotation_amplitude": 0.8},
+        }
+    ] + wheel_parts
+    base_motion = vehicle_sprite.get("part_motion") or {}
     vehicle_sprite["part_motion"] = {
-        key: value for key, value in (vehicle_sprite.get("part_motion") or {}).items()
+        key: value for key, value in base_motion.items()
         if key in {"body", "wheel_0", "wheel_1"}
     }
-
-    for character_id, x_offset, y_offset, scale in (
-        # Place both torso anchors on the two-up seat plane; the smaller scale
-        # keeps their heads, arms and feet proportionate to the motorcycle rig.
-        ("pratu", 12, -45, 0.48),
-        ("rutuja", -108, -52, 0.45),
-    ):
-        character = project["characters"][character_id]
-        prefix = character_id + "_"
-        for source_part in character["rig"]:
-            part = copy.deepcopy(source_part)
-            old_id = str(part["id"])
-            part["id"] = prefix + old_id
-            parent = part.get("parent")
-            part["parent"] = "body" if parent is None else prefix + str(parent)
-            if old_id == "torso":
-                part["x"] = x_offset
-                part["y"] = y_offset
-                part["scale"] = scale
-            elif old_id == "head":
-                # Rigid-head constraints bypass parent scale, so apply rider scale explicitly.
-                part["scale"] = scale
-            vehicle["rig"].append(part)
-        # Animate each character's face and subtle riding posture while attached to the bike.
-        motion = physiology_part_motion(duration, "ride", "calm", FPS)
-        for part_id, channel in motion.items():
-            channel = copy.deepcopy(channel)
-            if part_id == "torso":
-                # Keep the authored rider scale when the breathing timeline is applied.
-                for keyframe in channel.get("keyframes", []):
-                    if "scale" in keyframe:
-                        keyframe["scale"] = round(float(keyframe["scale"]) * scale, 5)
-            vehicle_sprite.setdefault("part_motion", {})[prefix + part_id] = channel
-        vehicle_sprite["part_motion"][prefix + "head"] = {
-            "keyframes": [
-                {"time": 0, "rotation": -1 if character_id == "pratu" else 2},
-                {"time": duration * .48, "rotation": 2 if character_id == "pratu" else -2},
-                {"time": duration, "rotation": 0},
-            ],
-            "easing": "smoothstep",
-        }
-        vehicle_sprite.setdefault("part_states", {})[prefix + "eyelids"] = [
-            {"time": 0, "state": "open"},
-            {"time": duration * .36, "state": "half"},
-            {"time": duration * .36 + .08, "state": "closed"},
-            {"time": duration * .36 + .16, "state": "open"},
-        ]
-    vehicle["rig"].extend(wheel_parts)
+    vehicle_sprite["part_motion"]["riders"] = {
+        "keyframes": [
+            {"time": 0, "rotation": 0},
+            {"time": duration * 0.5, "rotation": 1.0},
+            {"time": duration, "rotation": 0},
+        ],
+        "easing": "smoothstep",
+    }
+    vehicle_sprite["part_states"] = {}
     scene["sprites"] = [vehicle_sprite]
     vehicle_sprite["x"] = 540
     vehicle_sprite["y"] = 1510
@@ -223,7 +296,6 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
         {"time": 0, "x": 510, "y": 1510, "scale": 1.18},
         {"time": duration, "x": 590, "y": 1498, "scale": 1.18},
     ]
-
 
 def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> None:
     sprites = {sprite.get("character_id"): sprite for sprite in scene.get("sprites", [])}
@@ -334,7 +406,7 @@ def build_project(output_dir: str | Path) -> Path:
             ]
         }
         if index == 0:
-            _attach_two_up_riders(project, scene, duration)
+            _attach_two_up_riders(project, scene, duration, out)
         else:
             mode = "walk" if scene_id == "walk_to_cafe" else ("sit" if scene_id == "cafe_talk" else "idle")
             _position_characters(scene, duration, mode)
