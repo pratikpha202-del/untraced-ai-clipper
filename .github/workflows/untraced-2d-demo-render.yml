@@ -378,3 +378,41 @@ jobs:
             untraced-romantic-reference-9x16.mp4
           if-no-files-found: error
           retention-days: 7
+
+
+  validate-multi-plane-parallax:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer dependency and FFmpeg
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Render multi-plane camera parallax preview
+        run: python -m untraced_2d_engine.examples.build_parallax_preview /tmp/untraced-parallax
+      - name: Validate parallax MP4 dimensions and duration
+        run: |
+          video=/tmp/untraced-parallax/untraced-multi-plane-parallax.mp4
+          test -s "$video"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$video"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$video")" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$video")" = "1920"
+          duration="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$video")"
+          awk -v d="$duration" 'BEGIN { exit !(d >= 3.9 && d <= 4.1) }'
+      - name: Upload parallax MP4 and representative frames
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-multi-plane-parallax-preview
+          path: |
+            /tmp/untraced-parallax/untraced-multi-plane-parallax.mp4
+            /tmp/untraced-parallax/frames/frame_000000.png
+            /tmp/untraced-parallax/frames/frame_000048.png
+            /tmp/untraced-parallax/frames/frame_000095.png
+          if-no-files-found: error
+          retention-days: 7
