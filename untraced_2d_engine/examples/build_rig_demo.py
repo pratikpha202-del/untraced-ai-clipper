@@ -169,6 +169,17 @@ def paint_eyes_open(d):
     d.line([(193,123),(208,119),(222,125)],fill=INK,width=4)
 
 
+def paint_eyes_half_closed(d):
+    # Upper lids lower over the irises for a distinct half-blink in-between.
+    for x in (151, 201):
+        d.ellipse((x-9, 135, x+10, 154), fill=(48,69,91,255))
+        d.ellipse((x-5, 137, x+6, 152), fill=(17,24,37,255))
+        d.rectangle((x-13, 124, x+13, 140), fill=(226,174,145,255))
+        d.arc((x-12, 125, x+13, 158), 185, 350, fill=INK, width=3)
+    d.line([(139,132),(153,128),(168,130)], fill=INK, width=4)
+    d.line([(193,130),(208,128),(222,132)], fill=INK, width=4)
+
+
 def paint_eyes_closed(d):
     d.arc((139,125,170,146),10,170,fill=INK,width=5)
     d.arc((190,125,222,146),10,170,fill=INK,width=5)
@@ -187,10 +198,11 @@ def main():
     head = save_layer("head", paint_head)
     eyes = save_layer("eyes_open", paint_eyes_open)
     eyes_closed = save_layer("eyes_closed", paint_eyes_closed)
+    eyes_half = save_layer("eyes_half", paint_eyes_half_closed)
     mouth = save_layer("mouth_closed", paint_mouth_closed)
     mouth_open = save_layer("mouth_open", paint_mouth_open)
     eyes["id"] = "eyes"
-    eyes["states"] = {"open": eyes["asset"], "closed": eyes_closed["asset"]}
+    eyes["states"] = {"open": eyes["asset"], "half": eyes_half["asset"], "closed": eyes_closed["asset"]}
     mouth["id"] = "mouth"
     mouth["states"] = {"closed": mouth["asset"], "open": mouth_open["asset"]}
     parts = [

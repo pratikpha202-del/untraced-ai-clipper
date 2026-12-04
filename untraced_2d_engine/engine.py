@@ -55,6 +55,57 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
             return result
     return {**base, **values(ordered[-1])}
 
+def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
+    """Sample a cinematic camera timeline with smoothstep easing."""
+    if not isinstance(camera, dict):
+        raise EngineError("camera must be an object")
+    base = {
+        "x": _num(camera.get("x", 0), "camera x"),
+        "y": _num(camera.get("y", 0), "camera y"),
+        "zoom": _num(camera.get("zoom", 1), "camera zoom", 1),
+    }
+    if base["zoom"] > 4:
+        raise EngineError("camera zoom cannot exceed 4")
+    keys = camera.get("keyframes") or []
+    if not keys:
+        return base
+    ordered = sorted(keys, key=lambda item: _num(item.get("time"), "camera keyframe time", 0))
+    if seconds <= float(ordered[0]["time"]):
+        return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[0].items() if k in base}}
+    for left, right in zip(ordered, ordered[1:]):
+        t0, t1 = float(left["time"]), float(right["time"])
+        if t0 <= seconds <= t1:
+            amount = 0 if t1 == t0 else (seconds - t0) / (t1 - t0)
+            amount = amount * amount * (3 - 2 * amount)
+            state = dict(base)
+            for key in base:
+                if key in left or key in right:
+                    a = _num(left.get(key, base[key]), f"camera {key}")
+                    b = _num(right.get(key, base[key]), f"camera {key}")
+                    state[key] = a + (b - a) * amount
+            if not 1 <= state["zoom"] <= 4:
+                raise EngineError("camera zoom must remain between 1 and 4")
+            return state
+    return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[-1].items() if k in base}}
+
+
+def _apply_camera(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
+    """Apply the virtual camera after scene compositing so all depth layers move together."""
+    state = _camera_state(camera, seconds)
+    width, height = frame.size
+    zoom = state["zoom"]
+    if zoom == 1 and state["x"] == 0 and state["y"] == 0:
+        return frame
+    resized = frame.resize((max(width, round(width * zoom)), max(height, round(height * zoom))),
+                           Image.Resampling.LANCZOS)
+    max_left, max_top = resized.width - width, resized.height - height
+    left = round((max_left / 2) + state["x"] * zoom)
+    top = round((max_top / 2) + state["y"] * zoom)
+    left = max(0, min(max_left, left))
+    top = max(0, min(max_top, top))
+    return resized.crop((left, top, left + width, top + height))
+
+
 def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
     """Resolve a project-locked character expression to its registered local asset."""
     character_id = sprite.get("character_id")
@@ -321,6 +372,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+                frame = _apply_camera(frame, camera, timestamp)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
