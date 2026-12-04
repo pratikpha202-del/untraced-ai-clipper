@@ -42,10 +42,14 @@ jobs:
         run: python -m untraced_2d_engine.examples.build_emotional_scene
       - name: Render 5.5-second emotional reaction at 24 fps
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/emotional_reaction_scene.json --output /tmp/untraced-emotional-frames --aspect 9:16 --fps 24
-      - name: Install FFmpeg
+      - name: Ensure FFmpeg is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Encode and validate preview MP4
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-emotional-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-emotional-reaction-9x16.mp4
