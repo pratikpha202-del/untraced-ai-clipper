@@ -24,5 +24,5 @@ export function classifyProductionError(error) {
 export function canAutoRepairStage(stage, diagnosis) {
   return stage === "Character and scene preparation" &&
     diagnosis?.recoverable === true &&
-    ["transient_provider", "invalid_provider_output"].includes(diagnosis.category);
+    ["transient_provider", "invalid_provider_output", "rate_limited"].includes(diagnosis.category);
 }
