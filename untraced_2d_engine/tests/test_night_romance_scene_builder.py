@@ -20,6 +20,10 @@ class NightRomanceSceneBuilderTests(unittest.TestCase):
             self.assertEqual(len(project["scenes"]), 6)
             self.assertAlmostEqual(sum(scene["duration"] for scene in project["scenes"]), 48.0)
             self.assertEqual(set(project["characters"]), {"ayan", "naziya"})
+            self.assertTrue((project_path.parent / "assets" / "night_romance_48s" / "phone.png").is_file())
+            for scene in project["scenes"]:
+                phone_props = [sprite for sprite in scene["sprites"] if sprite["id"].endswith("_phone")]
+                self.assertEqual(len(phone_props), len(scene["character_ids"]))
 
     def test_split_screen_keeps_both_characters_inside_locked_panels(self):
         with tempfile.TemporaryDirectory() as temp:
