@@ -85,14 +85,14 @@ def build_vehicle_rig(root: Path, vehicle_id: str, kind: str) -> list[dict[str, 
             d.polygon([(56,44),(92,55),(82,67),(48,58)], fill=(95,139,163,235)),
             d.line((55,43,84,52), fill=(205,220,228,255), width=3)))
         arm = save("rider_arm", (145,62), lambda d: (
-            d.line((14,14,72,35,128,17), fill=jacket, width=24),
-            d.ellipse((116,6,143,31), fill=(28,31,37,255)),
-            d.line((18,13,72,34,128,17), fill=(95,119,137,255), width=3)))
+            d.line((12,12,62,39,126,20), fill=jacket, width=24),
+            d.ellipse((116,8,143,34), fill=(28,31,37,255)),
+            d.line((15,12,62,39,126,20), fill=(95,119,137,255), width=3)))
         # Rider is drawn behind the frame; the near arm sits over the tank/handlebar.
         rig.extend([
-            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-45},
-            {"id":"rider_torso","parent":"body","asset":torso,"x":-20,"y":-150},
-            {"id":"rider_helmet","parent":"body","asset":head,"x":-10,"y":-265},
+            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-45,"scale":0.8},
+            {"id":"rider_torso","parent":"body","asset":torso,"x":-20,"y":-150,"scale":0.8},
+            {"id":"rider_helmet","parent":"body","asset":head,"x":-10,"y":-210,"scale":0.8},
         ])
     rig.append({"id":"body","asset":body,"x":0,"y":-35,"pivot":[pivot_x,pivot_y]})
     if kind == "motorcycle":
@@ -115,7 +115,7 @@ def vehicle_part_motion(kind: str, speed_mps: float, duration: float, fps: int, 
             {"time":float(duration)*0.5,"rotation":0.8,"y":-148},
             {"time":float(duration),"rotation":-0.6,"y":-150}], "easing":"smoothstep"}
         result["rider_helmet"] = {"keyframes":[
-            {"time":0,"rotation":0,"y":-265},
+            {"time":0,"rotation":0,"y":-210},
             {"time":float(duration)*0.5,"rotation":1.0,"y":-264},
             {"time":float(duration),"rotation":0,"y":-265}], "easing":"smoothstep"}
         result["rider_arm"] = {"keyframes":[
