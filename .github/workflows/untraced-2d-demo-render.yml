@@ -270,6 +270,8 @@ jobs:
           python-version: "3.11"
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13"
+      - name: Generate locked character rig assets
+        run: python -m untraced_2d_engine.examples.build_rig_demo
       - name: Generate reference scene background plates
         run: python untraced_2d_engine/examples/build_living_scene.py
       - name: Render cinematic horror and romantic profile previews
