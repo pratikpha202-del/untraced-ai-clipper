@@ -71,5 +71,24 @@ class RigIKMappingTests(unittest.TestCase):
             validate_ik_chains(self.rig, [base, dict(base)])
 
 
+    def test_rejects_non_hierarchical_chain(self):
+        chain = {
+            "id": "arm", "root_part": "shoulder", "upper_part": "forearm",
+            "lower_part": "upper_arm", "upper_length": 40, "lower_length": 32,
+            "target": {"space": "world", "x": 10, "y": 20},
+        }
+        with self.assertRaises(RigIKError):
+            validate_ik_chains(self.rig, [chain])
+
+    def test_rejects_non_finite_target_coordinates(self):
+        chain = {
+            "id": "arm", "root_part": "shoulder", "upper_part": "upper_arm",
+            "lower_part": "forearm", "upper_length": 40, "lower_length": 32,
+            "target": {"space": "world", "x": float("nan"), "y": 20},
+        }
+        with self.assertRaises(RigIKError):
+            validate_ik_chains(self.rig, [chain])
+
+
 if __name__ == "__main__":
     unittest.main()
