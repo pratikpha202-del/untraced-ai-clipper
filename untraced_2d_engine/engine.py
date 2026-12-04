@@ -119,12 +119,12 @@ def _parallax_layer_offset(camera_state: dict[str, float], depth: float) -> tupl
     zoom = _num(camera_state.get("zoom", 1), "camera zoom", 0.5)
     if zoom > 4:
         raise EngineError("camera zoom cannot exceed 4")
-    # The final camera crop contributes -pan * zoom. Offset each plane in
-    # the opposite direction so its net screen displacement is -pan * depth.
-    compensation = 1.0 - plane_depth / zoom
+    # The production camera stage scales the composite, then translates it
+    # in screen pixels. Counteract the non-depth share before that final pass.
+    compensation = (1.0 - plane_depth) / zoom
     return (
-        _num(camera_state.get("x", 0), "camera x") * compensation,
-        _num(camera_state.get("y", 0), "camera y") * compensation,
+        -_num(camera_state.get("x", 0), "camera x") * compensation,
+        -_num(camera_state.get("y", 0), "camera y") * compensation,
     )
 
 
