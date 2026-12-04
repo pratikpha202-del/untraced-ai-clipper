@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import json
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -483,7 +482,7 @@ def build_demo(output_dir: str | Path, fps: int = FPS) -> dict[str, Any]:
     video_path = out / "pratu_rutuja_college_demo.mp4"
     encode_video(frames_dir, video_path, fps=FPS)
     if not video_path.is_file() or video_path.stat().st_size == 0:
-        raise RuntimeError("FFmpeg did not create the final 24 fps MP4.")
+        raise RuntimeError("FFmpeg did not create the final native 60 fps MP4.")
     return {
         "project": str(project_path),
         "render": render,
