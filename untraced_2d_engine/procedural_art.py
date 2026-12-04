@@ -13,6 +13,12 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from .biomechanics import biomechanical_walk_keyframes
+from .anatomy import build_anatomical_rig, physiology_part_motion
+from .color_design import resolve_character_palette
+from .environment import derive_environment, weather_effects, apply_environment_to_background
+from .automotive import detect_vehicle_type, build_vehicle_rig, vehicle_part_motion, VEHICLE_SPECS
+
 SIZE = (540, 960)
 
 
@@ -156,6 +162,11 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        environment = derive_environment(description, float(scene.get("duration") or scene.get("duration_seconds") or 6))
+        scene["environment"] = environment
+        scene["weather_effects"] = weather_effects(environment)
+        apply_environment_to_background(root / background_name, environment)
+        scene["color_design"] = resolve_character_palette("", description)
         character_ids = scene.get("character_ids") or list(characters.keys())[:1]
         sprites = []
         for character_index, character_id in enumerate(character_ids):
@@ -166,27 +177,68 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 char_description = str(definition.get("description") or definition.get("visual_description") or "")
             else:
                 char_description = str(definition)
-            emotion = str(scene.get("emotion") or "neutral")
-            asset_name = f"image_less/{character_id}_{hashlib.sha256(emotion.encode()).hexdigest()[:8]}.png"
-            asset_path = root / asset_name
-            if not asset_path.exists():
-                asset_path.parent.mkdir(parents=True, exist_ok=True)
-                _character(asset_path, str(character_id), char_description, emotion)
+                definition = {"description": char_description}
+            if not definition.get("color_palette"):
+                definition["color_palette"] = resolve_character_palette(char_description, description)
+            if not definition.get("rig"):
+                definition["rig"] = build_anatomical_rig(
+                    root, str(character_id), char_description,
+                    palette=definition["color_palette"]
+                )
+            characters[character_id] = definition
             x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
             duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
             action = str(scene.get("action", "")).lower()
-            keyframes = [{"time": 0, "x": x, "y": 700, "scale": 1.0}]
-            if any(word in action for word in ("walk", "run", "चल", "धाव")):
-                keyframes.append({"time": duration, "x": x + 44, "y": 700, "scale": 1.0})
-            else:
-                keyframes.append({"time": duration, "x": x, "y": 694, "scale": 1.0})
-            sprites.append({"id": str(character_id), "asset": asset_name, "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes})
+            emotion = str(scene.get("emotion") or "neutral")
+            is_locomotion = any(word in action for word in ("walk", "run", "sprint", "चल", "धाव"))
+            keyframes = (biomechanical_walk_keyframes(x, 700, duration, action)
+                         if is_locomotion else
+                         [{"time": 0, "x": x, "y": 700, "scale": 1.0},
+                          {"time": duration, "x": x, "y": 700, "scale": 1.0}])
+            sprites.append({
+                "id": str(character_id), "character_id": str(character_id),
+                "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes,
+                "part_motion": physiology_part_motion(duration, action, emotion,
+                                                       int(project.get("fps") or 12)),
+                "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
+            })
+        vehicle_kind = detect_vehicle_type(description)
+        if vehicle_kind:
+            vehicle_id = f"vehicle_{scene_id}"
+            vehicle_key = f"__{vehicle_id}"
+            if vehicle_key not in characters:
+                characters[vehicle_key] = {
+                    "description": f"procedural {vehicle_kind}",
+                    "vehicle_type": vehicle_kind,
+                    "vehicle_specs": dict(VEHICLE_SPECS[vehicle_kind]),
+                    "rig": build_vehicle_rig(root, vehicle_id, vehicle_kind),
+                }
+            vehicle_speed = float(scene.get("vehicle_speed_mps") or VEHICLE_SPECS[vehicle_kind]["speed_mps"])
+            sprites.append({
+                "id": vehicle_id, "character_id": vehicle_key,
+                "x": 540, "y": 1530 if vehicle_kind == "motorcycle" else 1550,
+                "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82,
+                "keyframes": [
+                    {"time": 0, "x": 500, "y": 1530 if vehicle_kind == "motorcycle" else 1550, "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82},
+                    {"time": float(scene.get("duration") or scene.get("duration_seconds") or 6), "x": 580, "y": 1530 if vehicle_kind == "motorcycle" else 1550, "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82},
+                ],
+                "part_motion": vehicle_part_motion(vehicle_kind, vehicle_speed,
+                    float(scene.get("duration") or scene.get("duration_seconds") or 6),
+                    int(project.get("fps") or 12), environment["ground_wetness"]),
+                "motion_model": "automotive_wheel_kinematics",
+            })
+            scene["vehicle_dynamics"] = {
+                "vehicle_type": vehicle_kind, "speed_mps": vehicle_speed,
+                "wet_tire_spray_factor": min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0),
+                "tire_grip_factor": round(1.0 - 0.38 * environment["ground_wetness"], 3),
+            }
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
         if any(word in description.lower() for word in ("rain", "पाऊस", "पावस")):
             scene.setdefault("effects", {}).setdefault("rain", {"count": 120, "speed": 330, "seed": index * 31})
         compiled_scenes.append(scene)
+    result["characters"] = characters
     result["scenes"] = compiled_scenes
     result["image_less_generated"] = True
     result["image_generation_provider"] = "none"
