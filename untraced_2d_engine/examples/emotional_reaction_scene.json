@@ -109,7 +109,7 @@
         }
       ],
       "camera": {
-        "parallax_pixels": 20,
+        "parallax_pixels": 18,
         "keyframes": [
           {
             "time": 0,
@@ -119,9 +119,9 @@
           },
           {
             "time": 5.5,
-            "x": 65,
-            "y": -15,
-            "zoom": 1.2
+            "x": 50,
+            "y": -12,
+            "zoom": 1.15
           }
         ]
       },
@@ -292,13 +292,13 @@
                 "position": [0.30, 0.52],
                 "radius": 0.36,
                 "color": [150, 190, 245],
-                "intensity": 0.52
+                "intensity": 0.20
               },
               {
                 "position": [0.86, 0.52],
                 "radius": 0.36,
                 "color": [255, 184, 112],
-                "intensity": 0.42
+                "intensity": 0.16
               }
             ]
           },
