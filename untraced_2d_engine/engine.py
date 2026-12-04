@@ -89,6 +89,21 @@ def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
     return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[-1].items() if k in base}}
 
 
+def _apply_scene_color_grade(frame: Image.Image, scene: dict[str, Any]) -> Image.Image:
+    """Apply a restrained scene illuminant while preserving the character's base palette."""
+    design = scene.get("color_design") or {}
+    ambient = design.get("ambient_rgb")
+    if not isinstance(ambient, (list, tuple)) or len(ambient) != 3:
+        return frame
+    channels = frame.convert("RGBA").split()
+    graded = []
+    for channel, factor in zip(channels[:3], ambient):
+        multiplier = max(0.55, min(1.15, float(factor)))
+        graded.append(channel.point(lambda value, m=multiplier: max(0, min(255, round(value * m)))))
+    graded.append(channels[3])
+    return Image.merge("RGBA", tuple(graded))
+
+
 def _apply_camera(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
     """Apply the virtual camera after scene compositing so all depth layers move together."""
     state = _camera_state(camera, seconds)
@@ -669,6 +684,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+                frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
