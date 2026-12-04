@@ -264,3 +264,4 @@ export default {
 };
 
 // Release sync: redeploy the production Worker after the 2D engine merge fd c6a165.
+// Deployment trigger: verified PR #132 scene-engine release 0e233fd2.
