@@ -7,5 +7,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY services ./services
 COPY untraced_2d_engine ./untraced_2d_engine
 COPY render-runner/app.py ./app.py
+COPY render-runner/animation_assets.py ./animation_assets.py
 EXPOSE 8080
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]
