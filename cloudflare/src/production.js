@@ -106,19 +106,43 @@ export async function generateProductionPack(env, project, onProgress = async ()
   };
 
   if (!characterBible) {
-    await onProgress("Preparing character bible and visual style…");
-    const bibleResult = await generateWithFallback(env,
-      `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
+    let bibleError = null;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await onProgress(attempt === 1
+        ? "Preparing character bible and visual style…"
+        : `Repairing character bible JSON (attempt ${attempt}/3)…`);
+      const retryInstruction = attempt === 1 ? "" : `
+PREVIOUS RESPONSE FAILED VALIDATION: ${String(bibleError?.message || "invalid JSON").slice(0, 300)}.
+Return a completely fresh response. Output one JSON object only. Do not use markdown fences, comments, trailing commas, or text before/after the object.`;
+      try {
+        const bibleResult = await generateWithFallback(env,
+          `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
 TOPIC: ${topic}
 APPROVED SCRIPT:
 ${script}
 
-Return ONLY valid compact JSON: {"visual_style":"...","global_negative_prompt":"...","characters":[{"id":"CHAR_01","name":"...","age_range":"...","role":"...","face_and_hair":"...","body_and_posture":"...","fixed_costume":"...","distinctive_details":"...","personality_and_expression":"..."}],"locations":[{"id":"LOC_01","name":"...","fixed_visual_details":"..."}]}. Include every recurring or visually important character. Be concise but highly specific. Do not invent characters. Lock each character's exact face shape, eye design, iris color, hairstyle silhouette, hair color, skin tone, body proportions, age appearance, costume colors, fabric details, accessories and signature silhouette; these must never drift between scenes. Define a unified premium 2D anime film look: expressive hand-drawn character linework, refined clean outlines, controlled cel shading with soft painted gradients, detailed fabric and hair highlights, rich illustrated environments, atmospheric perspective, layered foreground/midground/background, cinematic color grading and emotionally readable faces. Avoid flat vector art, geometric cutout puppets, clip-art, chibi proportions, plastic 3D, photorealism, sketchy unfinished art, inconsistent character designs and text. No markdown.`,
-      { maxOutputTokens: 1200 }
-    );
-    characterBible = parseJson(bibleResult.text, "character bible");
-    if (!Array.isArray(characterBible.characters) || !characterBible.characters.length || !characterBible.visual_style) {
-      throw new Error("Character bible is incomplete; no production pack was saved.");
+Return exactly one valid JSON object matching this schema:
+{"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string"}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
+Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. Lock each character's exact face shape, eye design, iris color, hairstyle silhouette, hair color, skin tone, body proportions, age appearance, costume colors, fabric details, accessories and signature silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, controlled cel shading, soft painted gradients, detailed fabric and hair highlights, rich illustrated environments, atmospheric perspective, layered foreground/midground/background and cinematic color grading. Avoid flat vector art, geometric cutout puppets, clip-art, chibi proportions, plastic 3D, photorealism, unfinished art, inconsistent designs and text.
+Output rules: JSON only; use double quotes for every key and string; no markdown; no comments; no trailing commas; no NaN or undefined; escape any quotation marks inside string values.${retryInstruction}`,
+          { maxOutputTokens: 1800, jsonMode: true }
+        );
+        const parsedBible = parseJson(bibleResult.text, "character bible");
+        if (!parsedBible || typeof parsedBible !== "object" ||
+            typeof parsedBible.visual_style !== "string" || !parsedBible.visual_style.trim() ||
+            !Array.isArray(parsedBible.characters) || !parsedBible.characters.length ||
+            !Array.isArray(parsedBible.locations)) {
+          throw new Error("Character bible is incomplete; expected visual_style, non-empty characters, and locations arrays.");
+        }
+        characterBible = parsedBible;
+        bibleError = null;
+        break;
+      } catch (error) {
+        bibleError = error;
+      }
+    }
+    if (!characterBible) {
+      throw new Error(`Character bible generation failed after 3 JSON-mode attempts: ${bibleError?.message || "unknown validation error"}. Approved script and narration are preserved; retry /produce to continue.`);
     }
     await persistProgress();
   }
