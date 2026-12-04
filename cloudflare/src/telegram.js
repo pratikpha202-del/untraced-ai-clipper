@@ -899,7 +899,11 @@ async function handleMessage(env, update) {
     }
     const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     const statusUpdate = { callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + String(statusRef?.ref || "") } };
-    await updateProductionProgress(env, statusUpdate, "🔵 Production started — preparing narration so actual audio duration determines scene count.", project);
+    // Clear the previous attempt's error so /status reports only the current run.
+    project.last_production_error = null;
+    project.production = { ...(project.production || {}), last_error: null, status: "generating", last_attempt_started_at: new Date().toISOString() };
+    await saveProject(env, project);
+    await updateProductionProgress(env, statusUpdate, "🔵 Production retry started — reusing the approved script and saved narration.", project);
     try {
       if (!(Number(project.voice?.duration_seconds) > 0)) {
         project.status = "voice_generating";
@@ -918,7 +922,17 @@ async function handleMessage(env, update) {
       const targetCount = updated.production.target_scene_count || updated.production.scenes.length;
       await updateProductionProgress(env, statusUpdate, "🟢 PRODUCTION PACK COMPLETE\nCharacters: " + updated.production.character_bible.characters.length + "\nLocations: " + (updated.production.character_bible.locations || []).length + "\nScene prompts: " + updated.production.scenes.length + "/" + targetCount + "\nAudio duration: " + updated.voice.duration_seconds + " seconds\nScene count is calculated from the actual narration duration.", updated);
     } catch (error) {
-      await updateProductionProgress(env, statusUpdate, "🔴 PRODUCTION STOPPED\nReason: " + String(error?.message || error).slice(0, 700) + "\nSaved scenes are preserved. Retry with /produce when safe.", project);
+      const failure = {
+        stage: "Character and scene preparation",
+        message: String(error?.message || error || "Unknown production error").slice(0, 1000),
+        code: String(error?.code || error?.httpStatus || error?.name || "production_error").slice(0, 120),
+        failed_at: new Date().toISOString(),
+        project_status_at_failure: project.status
+      };
+      project.production = { ...(project.production || {}), status: "failed", last_error: failure };
+      project.last_production_error = failure;
+      await saveProject(env, project);
+      await updateProductionProgress(env, statusUpdate, "🔴 PRODUCTION STOPPED\nReason: " + failure.message.slice(0, 700) + "\nSaved script and narration are preserved. Retry with /produce after the blocker is fixed.", project);
     }
     return;
   }
