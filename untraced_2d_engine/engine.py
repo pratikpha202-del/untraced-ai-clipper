@@ -368,13 +368,6 @@ def _resolve_rig_transforms(
         if not isinstance(constraints, dict):
             raise EngineError(f"rig constraints for {part_id} must be an object")
         if constraints.get("rigid_head"):
-            max_translation = _num(constraints.get("max_translation_px", 4), "head max translation", 0)
-            max_rotation = _num(constraints.get("max_rotation_degrees", 6), "head max rotation", 0)
-            base_x = _num(part.get("x", 0), "head base x")
-            base_y = _num(part.get("y", 0), "head base y")
-            state["x"] = base_x + max(-max_translation, min(max_translation, state["x"] - base_x))
-            state["y"] = base_y + max(-max_translation, min(max_translation, state["y"] - base_y))
-            state["rotation"] = max(-max_rotation, min(max_rotation, state["rotation"]))
             # Keep the raster head silhouette rigid; it may inherit character scale,
             # but not breathing scale from the torso parent.
             state["scale"] = _num(part.get("scale", 1), "head scale", 0.01)
@@ -392,17 +385,39 @@ def _resolve_rig_transforms(
             parent_id = str(parent_id)
             if parent_id not in parts: raise EngineError(f"rig part {part_id} has unknown parent: {parent_id}")
             parent = resolve(parent_id)
+        constraints = part.get("constraints") or {}
+        if constraints.get("rigid_head"):
+            max_translation = _num(constraints.get("max_translation_px", 4), "head max translation", 0)
+            max_rotation = _num(constraints.get("max_rotation_degrees", 6), "head max rotation", 0)
+            parent_scale = max(parent["scale"], 1e-9)
+            base_x = _num(part.get("x", 0), "head base x")
+            base_y = _num(part.get("y", 0), "head base y")
+            state_x = base_x + max(
+                -max_translation / parent_scale,
+                min(max_translation / parent_scale, state["x"] - base_x),
+            )
+            state_y = base_y + max(
+                -max_translation / parent_scale,
+                min(max_translation / parent_scale, state["y"] - base_y),
+            )
+            world_rotation = root_state["rotation"] + max(
+                -max_rotation,
+                min(max_rotation, parent["rotation"] + state["rotation"] - root_state["rotation"]),
+            )
+        else:
+            state_x, state_y = state["x"], state["y"]
+            world_rotation = parent["rotation"] + state["rotation"]
         radians = math.radians(parent["rotation"])
-        local_x, local_y = state["x"] * parent["scale"], state["y"] * parent["scale"]
+        local_x, local_y = state_x * parent["scale"], state_y * parent["scale"]
         world = {
             "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
             "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
             "scale": (
                 root_state["scale"] * state["scale"]
-                if (part.get("constraints") or {}).get("rigid_head")
+                if constraints.get("rigid_head")
                 else parent["scale"] * state["scale"]
             ),
-            "rotation": parent["rotation"] + state["rotation"],
+            "rotation": world_rotation,
             "opacity": parent["opacity"] * state["opacity"],
         }
         visiting.remove(part_id); resolved[part_id] = world
