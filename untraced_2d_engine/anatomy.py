@@ -12,7 +12,7 @@ from typing import Any
 
 from PIL import Image, ImageDraw
 
-from .biomechanics import biomechanical_walk_keyframes, damped_spring_step
+from .biomechanics import solve_two_bone_ik
 
 
 def _save_part(path: Path, size: tuple[int, int], draw_fn) -> None:
@@ -114,9 +114,16 @@ def physiology_part_motion(duration: float, action: str, emotion: str,
                 side = -1 if part_id.startswith("left") else 1
                 rotation = side * math.sin(phase) * (24 if running else 15)
                 scale = 1.0
-            elif walking and "thigh" in part_id:
+            elif walking and ("thigh" in part_id or "shin" in part_id):
                 side = -1 if part_id.startswith("left") else 1
-                rotation = -side * math.sin(phase) * (30 if running else 20)
+                limb_phase = phase + (0.0 if side < 0 else math.pi)
+                foot_target = (math.sin(limb_phase) * (48 if running else 30), 145.0)
+                _, _, hip_angle, knee_angle = solve_two_bone_ik(
+                    (0.0, 0.0), foot_target, 92.0, 88.0, bend=1
+                )
+                thigh_rotation = math.degrees(hip_angle) - 90.0
+                knee_flexion = math.degrees(knee_angle - hip_angle)
+                rotation = thigh_rotation if "thigh" in part_id else max(0.0, min(42.0, knee_flexion - 90.0))
                 scale = 1.0
             elif walking and "forearm" in part_id:
                 side = -1 if part_id.startswith("left") else 1
