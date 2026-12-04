@@ -20,7 +20,7 @@ The current study track draws on:
 | Camera keyframe interpolation with smoothstep | Implemented | Regression tests cover interpolation and endpoint holds |
 | Full-frame camera pan / zoom transform | Implemented | Regression tests cover dimensions and pixel change |
 | Depth-weighted background parallax | Implemented on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
-| Zoom-compensated parallax | Implemented on PR #132 branch | Pre-composite offset compensates the final zoomed camera crop so screen-space pan remains depth-weighted |
+| Zoom-compensated parallax | Implemented on PR #132 branch | Pre-composite offset compensates the production camera's zoomed composite so final screen-space pan remains depth-weighted |
 | Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added; normalization shared by camera and background passes |
 | Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |
 | Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |
