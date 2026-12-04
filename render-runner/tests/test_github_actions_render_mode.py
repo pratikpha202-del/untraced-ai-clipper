@@ -6,13 +6,13 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from github_actions_render import _resolve_render_mode
+from render_mode import resolve_render_mode
 
 
 class RenderModeTests(unittest.TestCase):
     def test_animation_required_without_manifest_fails_closed(self):
         with self.assertRaisesRegex(ValueError, "Refusing slideshow fallback"):
-            _resolve_render_mode({"animation_required": True})
+            resolve_render_mode({"animation_required": True})
 
     def test_complete_animation_manifest_selects_owned_renderer(self):
         self.assertEqual(
