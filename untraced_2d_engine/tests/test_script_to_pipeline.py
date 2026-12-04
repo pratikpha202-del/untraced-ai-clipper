@@ -7,6 +7,7 @@ from untraced_2d_engine.script_to_pipeline import (
     ScriptPipelineError,
     _scale_keyframe_times,
     _write_srt,
+    build_universal_script_plan,
     parse_script,
 )
 
@@ -88,6 +89,29 @@ Character B: हो, चला!
             self.assertIn("\\n", content)
             self.assertNotIn("\\\\n", content)
             self.assertTrue(content.startswith("1\\n00:00:00,000 -->"))
+
+    def test_universal_plan_exports_any_scene_count_without_claiming_video_render(self):
+        raw = """Scene 1: Opening
+Action: शहरातील सकाळचा रस्ता.
+निवेदक: आजची गोष्ट सुरू होते.
+
+Scene 2 / 6-12s
+Visual: कॉलेजच्या गेटजवळ दोघे भेटतात.
+Meera: तयार आहेस ना?
+Character B: हो, चला!
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            result = build_universal_script_plan(raw, temp)
+            plan = json.loads(Path(result["scene_plan"]).read_text(encoding="utf-8"))
+            prompts = Path(result["prompts"]).read_text(encoding="utf-8")
+            subtitles = Path(result["subtitles"]).read_text(encoding="utf-8")
+            self.assertEqual(plan["scene_count"], 2)
+            self.assertEqual(len(plan["scenes"]), 2)
+            self.assertIn("Meera", plan["characters"])
+            self.assertIn("Character B", prompts)
+            self.assertIn("आजची गोष्ट सुरू होते", subtitles)
+            self.assertNotIn("Every story leaves a mark", subtitles)
+            self.assertTrue(subtitles.startswith("1\\n00:00:00,000 -->"))
 
     def test_rejects_overlapping_and_invalid_scene_ranges(self):
         overlap = """Scene 1 – First (0–8 sec)
