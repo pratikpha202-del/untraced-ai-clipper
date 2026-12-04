@@ -89,6 +89,24 @@ def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
     return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[-1].items() if k in base}}
 
 
+def _parallax_layer_offset(camera_state: dict[str, float], depth: float) -> tuple[float, float]:
+    """Return the pre-composite offset for a depth plane.
+
+    Depth is normalized: 0 is a distant plane (no camera-pan displacement),
+    1 is a near plane (full camera-pan displacement). The final camera pass
+    translates the whole composite, so this compensating offset makes each
+    plane move by camera_pan * depth without changing the authored scene layout.
+    """
+    plane_depth = _num(depth, "background layer depth")
+    if not 0.0 <= plane_depth <= 1.0:
+        raise EngineError("background layer depth must be between 0 and 1")
+    compensation = 1.0 - plane_depth
+    return (
+        -_num(camera_state.get("x", 0), "camera x") * compensation,
+        -_num(camera_state.get("y", 0), "camera y") * compensation,
+    )
+
+
 def _apply_scene_color_grade(frame: Image.Image, scene: dict[str, Any]) -> Image.Image:
     """Apply a restrained scene illuminant while preserving the character's base palette."""
     design = scene.get("color_design") or {}
@@ -284,6 +302,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     if not isinstance(layers, list):
         raise EngineError("background_layers must be a list")
     camera = scene.get("camera") or {}
+    camera_state = _camera_state(camera, seconds)
     drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
     for layer_spec in layers:
         if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
@@ -301,8 +320,9 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
                                               Image.Resampling.LANCZOS)
         layer = cache[cache_key].copy()
         depth = _num(layer_spec.get("depth", 0.5), "background layer depth")
-        offset_x = state["x"] + math.sin(seconds * 0.7) * drift * depth
-        offset_y = state["y"] + math.sin(seconds * 0.43) * drift * depth * 0.35
+        parallax_x, parallax_y = _parallax_layer_offset(camera_state, depth)
+        offset_x = state["x"] + parallax_x + math.sin(seconds * 0.7) * drift * depth
+        offset_y = state["y"] + parallax_y + math.sin(seconds * 0.43) * drift * depth * 0.35
         if state["opacity"] < 1:
             layer.putalpha(layer.getchannel("A").point(lambda p: round(p * state["opacity"])))
         x, y = round((width-layer.width)/2 + offset_x), round((height-layer.height)/2 + offset_y)
