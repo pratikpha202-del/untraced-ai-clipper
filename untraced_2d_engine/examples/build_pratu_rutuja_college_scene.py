@@ -270,7 +270,7 @@ def build_project(output_dir: str | Path) -> Path:
                 "action": action,
                 "emotion": emotion,
                 "character_ids": ["pratu", "rutuja"],
-                "vehicle_speed_mps": 7.0 if scene_id == "college_ride" else 0.0,
+                "vehicle_speed_mps": 7.0 if scene_id == "college_ride" else 0.001,
             }
             for scene_id, duration, background, action, emotion in BEATS
         ],
