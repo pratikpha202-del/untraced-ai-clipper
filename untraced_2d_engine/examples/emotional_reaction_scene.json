@@ -6,74 +6,313 @@
       "display_name": "Hero Rig V1",
       "identity_lock": true,
       "rig": [
-        {"id":"left_leg","asset":"assets/hero_rig/left_leg.png","x":-54,"y":250,"pivot":[210,30]},
-        {"id":"right_leg","asset":"assets/hero_rig/right_leg.png","x":34,"y":243,"pivot":[45,30]},
-        {"id":"torso","asset":"assets/hero_rig/torso.png","x":0,"y":30},
-        {"id":"left_arm","asset":"assets/hero_rig/left_arm.png","x":-117,"y":62,"pivot":[189,30]},
-        {"id":"right_arm","asset":"assets/hero_rig/right_arm.png","x":113,"y":63,"pivot":[60,30]},
-        {"id":"head","asset":"assets/hero_rig/head.png","x":0,"y":-210,"pivot":[207,651]},
-        {"id":"eyes","asset":"assets/hero_rig/eyes_open.png","x":0,"y":-300,
-         "states":{"open":"assets/hero_rig/eyes_open.png","half":"assets/hero_rig/eyes_half.png","closed":"assets/hero_rig/eyes_closed.png"}},
-        {"id":"mouth","asset":"assets/hero_rig/mouth_closed.png","x":1,"y":-215,
-         "states":{"closed":"assets/hero_rig/mouth_closed.png","open":"assets/hero_rig/mouth_open.png"}}
+        {
+          "id": "left_leg",
+          "asset": "assets/hero_rig/left_leg.png",
+          "x": -54,
+          "y": 250,
+          "pivot": [
+            210,
+            30
+          ]
+        },
+        {
+          "id": "right_leg",
+          "asset": "assets/hero_rig/right_leg.png",
+          "x": 34,
+          "y": 243,
+          "pivot": [
+            45,
+            30
+          ]
+        },
+        {
+          "id": "torso",
+          "asset": "assets/hero_rig/torso.png",
+          "x": 0,
+          "y": 30
+        },
+        {
+          "id": "left_arm",
+          "asset": "assets/hero_rig/left_arm.png",
+          "x": -117,
+          "y": 62,
+          "pivot": [
+            189,
+            30
+          ]
+        },
+        {
+          "id": "right_arm",
+          "asset": "assets/hero_rig/right_arm.png",
+          "x": 113,
+          "y": 63,
+          "pivot": [
+            60,
+            30
+          ]
+        },
+        {
+          "id": "head",
+          "asset": "assets/hero_rig/head.png",
+          "x": 0,
+          "y": -210,
+          "pivot": [
+            207,
+            651
+          ]
+        },
+        {
+          "id": "eyes",
+          "asset": "assets/hero_rig/eyes_open.png",
+          "x": 0,
+          "y": -300,
+          "states": {
+            "open": "assets/hero_rig/eyes_open.png",
+            "half": "assets/hero_rig/eyes_half.png",
+            "closed": "assets/hero_rig/eyes_closed.png"
+          }
+        },
+        {
+          "id": "mouth",
+          "asset": "assets/hero_rig/mouth_closed.png",
+          "x": 1,
+          "y": -215,
+          "states": {
+            "closed": "assets/hero_rig/mouth_closed.png",
+            "open": "assets/hero_rig/mouth_open.png"
+          }
+        }
       ],
       "art_scale": 3
     }
   },
-  "scenes": [{
-    "id":"silent_emotional_reaction",
-    "duration":5.5,
-    "background":"assets/emotional_reaction/room_base.png",
-    "background_layers":[
-      {"asset":"assets/emotional_reaction/moon_city.png","depth":0.18,"x":0,"y":0,"scale":1},
-      {"asset":"assets/emotional_reaction/window_curtains.png","depth":0.72,"x":0,"y":0,"scale":1}
-    ],
-    "camera":{
-      "parallax_pixels":7,
-      "keyframes":[
-        {"time":0,"x":0,"y":0,"zoom":1.0},
-        {"time":5.5,"x":0,"y":-8,"zoom":1.075}
-      ]
-    },
-    "sprites":[
-      {
-        "id":"hero","character_id":"hero_rig_v1",
-        "x":540,"y":1240,"scale":0.41666667,
-        "keyframes":[
-          {"time":0,"x":540,"y":1240,"rotation":0},
-          {"time":2.75,"x":540,"y":1234,"rotation":0.5},
-          {"time":5.5,"x":540,"y":1240,"rotation":0}
-        ],
-        "part_motion":{
-          "torso":{"keyframes":[
-            {"time":0,"y":30,"rotation":-0.25},
-            {"time":1.35,"y":25,"rotation":0.15},
-            {"time":2.75,"y":30,"rotation":-0.25},
-            {"time":4.15,"y":25,"rotation":0.15},
-            {"time":5.5,"y":30,"rotation":-0.25}
-          ]},
-          "head":{"keyframes":[
-            {"time":0,"y":-210,"rotation":0},
-            {"time":1.2,"y":-213,"rotation":1.4},
-            {"time":2.75,"y":-215,"rotation":1.8},
-            {"time":4.2,"y":-212,"rotation":0.6},
-            {"time":5.5,"y":-210,"rotation":0}
-          ]}
+  "scenes": [
+    {
+      "id": "silent_emotional_reaction",
+      "duration": 5.5,
+      "background": "assets/emotional_reaction/room_base.png",
+      "background_layers": [
+        {
+          "asset": "assets/emotional_reaction/moon_city.png",
+          "depth": 0.18,
+          "x": 0,
+          "y": 0,
+          "scale": 1
         },
-        "part_states":{
-          "mouth":[{"time":0,"state":"closed"}],
-          "eyes":[
-            {"time":0,"state":"open"},
-            {"time":1.28,"state":"half"},
-            {"time":1.36,"state":"closed"},
-            {"time":3.04,"state":"closed"},
-            {"time":3.12,"state":"half"},
-            {"time":3.2,"state":"open"}
-          ]
+        {
+          "asset": "assets/emotional_reaction/window_curtains.png",
+          "depth": 0.72,
+          "x": 0,
+          "y": 0,
+          "scale": 1
         }
+      ],
+      "camera": {
+        "parallax_pixels": 7,
+        "keyframes": [
+          {
+            "time": 0,
+            "x": 0,
+            "y": 0,
+            "zoom": 1
+          },
+          {
+            "time": 5.5,
+            "x": 0,
+            "y": -8,
+            "zoom": 1.075
+          }
+        ]
       },
-      {"id":"bed_foreground","asset":"assets/emotional_reaction/bed_foreground.png","x":540,"y":960,"scale":1}
-    ]
-  }],
-  "transition":{"type":"cut","duration":0}
+      "sprites": [
+        {
+          "id": "hero",
+          "character_id": "hero_rig_v1",
+          "x": 540,
+          "y": 1240,
+          "scale": 0.41666667,
+          "keyframes": [
+            {
+              "time": 0,
+              "x": 540,
+              "y": 1240,
+              "rotation": 0
+            },
+            {
+              "time": 2.75,
+              "x": 540,
+              "y": 1234,
+              "rotation": 0.5
+            },
+            {
+              "time": 5.5,
+              "x": 540,
+              "y": 1240,
+              "rotation": 0
+            }
+          ],
+          "part_motion": {
+            "torso": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": 30,
+                  "rotation": -0.25
+                },
+                {
+                  "time": 1.35,
+                  "y": 25,
+                  "rotation": 0.15
+                },
+                {
+                  "time": 2.75,
+                  "y": 30,
+                  "rotation": -0.25
+                },
+                {
+                  "time": 4.15,
+                  "y": 25,
+                  "rotation": 0.15
+                },
+                {
+                  "time": 5.5,
+                  "y": 30,
+                  "rotation": -0.25
+                }
+              ]
+            },
+            "head": {
+              "keyframes": [
+                {
+                  "time": 0,
+                  "y": -210,
+                  "rotation": 0
+                },
+                {
+                  "time": 1.2,
+                  "y": -213,
+                  "rotation": 1.4
+                },
+                {
+                  "time": 2.75,
+                  "y": -215,
+                  "rotation": 1.8
+                },
+                {
+                  "time": 4.2,
+                  "y": -212,
+                  "rotation": 0.6
+                },
+                {
+                  "time": 5.5,
+                  "y": -210,
+                  "rotation": 0
+                }
+              ]
+            }
+          },
+          "part_states": {
+            "mouth": [
+              {
+                "time": 0,
+                "state": "closed"
+              }
+            ],
+            "eyes": [
+              {
+                "time": 0,
+                "state": "open"
+              },
+              {
+                "time": 1.28,
+                "state": "half"
+              },
+              {
+                "time": 1.36,
+                "state": "closed"
+              },
+              {
+                "time": 3.04,
+                "state": "closed"
+              },
+              {
+                "time": 3.12,
+                "state": "half"
+              },
+              {
+                "time": 3.2,
+                "state": "open"
+              }
+            ]
+          },
+          "rim_lights": [
+            {
+              "direction": "left",
+              "color": [
+                150,
+                190,
+                245
+              ],
+              "intensity": 0.24,
+              "edge_width": 3,
+              "softness": 1.1
+            },
+            {
+              "direction": "right",
+              "color": [
+                255,
+                184,
+                112
+              ],
+              "intensity": 0.12,
+              "edge_width": 2,
+              "softness": 1
+            }
+          ]
+        },
+        {
+          "id": "bed_foreground",
+          "asset": "assets/emotional_reaction/bed_foreground.png",
+          "x": 540,
+          "y": 960,
+          "scale": 1
+        }
+      ],
+      "lighting": {
+        "sources": [
+          {
+            "position": [
+              0.3,
+              0.36
+            ],
+            "radius": 0.24,
+            "color": [
+              150,
+              190,
+              245
+            ],
+            "intensity": 0.3
+          },
+          {
+            "position": [
+              0.86,
+              0.37
+            ],
+            "radius": 0.22,
+            "color": [
+              255,
+              184,
+              112
+            ],
+            "intensity": 0.24
+          }
+        ]
+      }
+    }
+  ],
+  "transition": {
+    "type": "cut",
+    "duration": 0
+  }
 }
