@@ -32,6 +32,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     skin = (*palette["skin"], 255)
     skin_shadow = (*palette["skin_shadow"], 255)
     hair = (*palette["hair"], 255)
+    hair_shadow = tuple(round(channel * 0.62) for channel in palette["hair"])
     folder = Path("image_less") / ("rig_" + hashlib.sha256((character_id + emotion).encode()).hexdigest()[:10])
     out = root / folder
 
@@ -67,7 +68,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
                    (126, 8), (151, 48), (145, 91), (128, 113),
                    (119, 68), (101, 87), (82, 56), (66, 88),
                    (48, 62), (32, 100), (20, 91)], fill=hair),
-        d.line((38, 20, 54, 57, 67, 72), fill=(*palette["hair_shadow"], 180), width=3)))
+        d.line((38, 20, 54, 57, 67, 72), fill=(*hair_shadow, 180), width=3)))
     upper_arm = lambda color: lambda d: (
         d.polygon([(24, 4), (54, 4), (67, 28), (58, 104),
                    (49, 137), (26, 130), (13, 99), (13, 32)], fill=color),
