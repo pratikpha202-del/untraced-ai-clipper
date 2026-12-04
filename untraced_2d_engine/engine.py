@@ -55,8 +55,24 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
             return result
     return {**base, **values(ordered[-1])}
 
+def _normalize_camera(camera: dict[str, Any]) -> dict[str, Any]:
+    """Normalize legacy camera scale keyframes to the canonical zoom field."""
+    if not isinstance(camera, dict):
+        raise EngineError("camera must be an object")
+    normalized = dict(camera)
+    normalized_keys = []
+    for keyframe in camera.get("keyframes") or []:
+        item = dict(keyframe)
+        if "zoom" not in item and "scale" in item:
+            item["zoom"] = item["scale"]
+        normalized_keys.append(item)
+    normalized["keyframes"] = normalized_keys
+    return normalized
+
+
 def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
     """Sample a cinematic camera timeline with smoothstep easing."""
+    camera = _normalize_camera(camera)
     if not isinstance(camera, dict):
         raise EngineError("camera must be an object")
     base = {
@@ -305,7 +321,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     if not isinstance(layers, list):
         raise EngineError("background_layers must be a list")
     camera = scene.get("camera") or {}
-    camera_state = _camera_state(camera, seconds)
+    camera_state = _camera_state(_normalize_camera(camera), seconds)
     drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
     for layer_spec in layers:
         if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
@@ -662,16 +678,7 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
     """Apply authored pan/zoom to the complete composited frame, not just the background."""
     if not camera:
         return frame
-    # Accept both historical scale keyframes and authored zoom keyframes.
-    normalized = dict(camera)
-    normalized_keys = []
-    for keyframe in camera.get("keyframes") or []:
-        item = dict(keyframe)
-        if "zoom" not in item and "scale" in item:
-            item["zoom"] = item["scale"]
-        normalized_keys.append(item)
-    normalized["keyframes"] = normalized_keys
-    state = _camera_state(normalized, seconds)
+    state = _camera_state(_normalize_camera(camera), seconds)
     zoom = state["zoom"]
     if not 0.5 <= zoom <= 3:
         raise EngineError("camera zoom must be between 0.5 and 3")
