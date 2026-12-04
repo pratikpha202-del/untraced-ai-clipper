@@ -179,6 +179,12 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
         # Animate each character's face and subtle riding posture while attached to the bike.
         motion = physiology_part_motion(duration, "ride", "calm", FPS)
         for part_id, channel in motion.items():
+            channel = copy.deepcopy(channel)
+            if part_id == "torso":
+                # Keep the authored rider scale when the breathing timeline is applied.
+                for keyframe in channel.get("keyframes", []):
+                    if "scale" in keyframe:
+                        keyframe["scale"] = round(float(keyframe["scale"]) * scale, 5)
             vehicle_sprite.setdefault("part_motion", {})[prefix + part_id] = channel
         vehicle_sprite["part_motion"][prefix + "head"] = {
             "keyframes": [
@@ -243,11 +249,6 @@ def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> N
                 {"time": duration * .52, "state": "half"},
                 {"time": duration * .52 + .08, "state": "closed"},
                 {"time": duration * .52 + .16, "state": "open"},
-            ],
-            "mouth": [
-                {"time": 0, "state": "closed"},
-                {"time": duration * .38, "state": "open"},
-                {"time": duration * .5, "state": "closed"},
             ],
         }
 
