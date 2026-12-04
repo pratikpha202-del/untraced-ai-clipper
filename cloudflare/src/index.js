@@ -1,10 +1,23 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { providerOrder } from "./ai.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 export { TelegramUpdateWorkflow };
+
+async function hasAvailableFreeTextProvider(env) {
+  const configured = providerOrder(env).filter((provider) =>
+    provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : provider === "groq" ? Boolean(env.GROQ_API_KEY) : false
+  );
+  if (!configured.length) return false;
+  for (const provider of configured) {
+    const row = await env.DB.prepare("SELECT cooldown_until FROM ai_provider_health WHERE provider = ?").bind(provider).first();
+    if (!row?.cooldown_until || Date.parse(row.cooldown_until) <= Date.now()) return true;
+  }
+  return false;
+}
 
 async function webhookSecret(token) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
@@ -22,6 +35,10 @@ export default {
     ).all();
     for (const row of staleProduction.results || []) {
       if (!row.ref) continue;
+      // Do not spend the supervisor retry budget while every configured free
+      // text provider is still cooling down. The next scheduled tick will
+      // resume this same checkpoint once at least one provider is available.
+      if (!(await hasAvailableFreeTextProvider(env))) continue;
       const userId = String(row.user_id);
       const update = {
         auto_approved_project: true,

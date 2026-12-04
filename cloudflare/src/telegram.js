@@ -931,11 +931,15 @@ async function handleMessage(env, update) {
         failed_at: new Date().toISOString(),
         project_status_at_failure: project.status
       };
+      const waitingForProvider = /AI providers unavailable|cooling until|rate.?limit|quota exceeded|resource exhausted/i.test(failure.message);
       project.status = "production_pack_failed";
-      project.production = { ...(project.production || {}), status: "failed", last_error: failure };
+      project.production = { ...(project.production || {}), status: waitingForProvider ? "waiting_for_provider" : "failed", last_error: failure };
       project.last_production_error = failure;
       await saveProject(env, project);
-      await updateProductionProgress(env, statusUpdate, "🔴 PRODUCTION STOPPED\nReason: " + failure.message.slice(0, 700) + "\nSaved script and narration are preserved. Retry with /produce after the blocker is fixed.", project);
+      const statusText = waitingForProvider
+        ? "🟡 WAITING FOR FREE AI PROVIDER\\nReason: " + failure.message.slice(0, 650) + "\\nSaved character bible and scene prompts are preserved. The supervisor will resume from the next missing scene when a free provider cooldown ends. Do not resend /produce."
+        : "🔴 PRODUCTION STOPPED\\nReason: " + failure.message.slice(0, 700) + "\\nSaved script and narration are preserved. Manual review is required before retry.";
+      await updateProductionProgress(env, statusUpdate, statusText, project);
     }
     return;
   }
