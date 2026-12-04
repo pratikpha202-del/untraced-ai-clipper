@@ -113,13 +113,13 @@ def build_vehicle_rig(root: Path, vehicle_id: str, kind: str) -> list[dict[str, 
             d.line((15,12,62,39,126,20), fill=(95,119,137,255), width=3)))
         # Rider is drawn behind the frame; the near arm sits over the tank/handlebar.
         rig.extend([
-            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-45,"scale":0.8},
+            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-125,"scale":0.8},
             {"id":"rider_torso","parent":"body","asset":torso,"x":-20,"y":-150,"scale":0.8},
             {"id":"rider_helmet","parent":"body","asset":head,"x":-10,"y":-210,"scale":0.8},
         ])
     rig.append({"id":"body","asset":body,"x":0,"y":-35,"pivot":[pivot_x,pivot_y]})
     if kind == "motorcycle":
-        rig.append({"id":"rider_arm","parent":"body","asset":arm,"x":34,"y":-157,"pivot":[12,14]})
+        rig.append({"id":"rider_arm","parent":"body","asset":arm,"x":-6,"y":-50,"pivot":[12,14]})
     for i, x in enumerate(wheel_x):
         rig.append({"id":f"wheel_{i}","parent":"body","asset":wheel,
                     "x":x-pivot_x,"y":wheel_y-pivot_y,"pivot":[wheel_size/2,wheel_size/2]})
