@@ -140,6 +140,73 @@ def extract_ending_text(text: str) -> dict[str, str]:
     }
 
 
+
+def build_universal_script_plan(
+    raw_script: str,
+    output_dir: str | Path,
+    *,
+    style_suffix: str = (
+        "original 2D anime cinematic illustration, vertical 9:16 composition, "
+        "expressive acting, coherent character design, layered environment, "
+        "natural body mechanics and cinematic lighting"
+    ),
+) -> dict[str, str]:
+    """Create a script-agnostic scene plan, prompt list and Marathi-capable SRT.
+
+    This plan stage accepts any scene count. Rendering still requires a matching
+    authored character/scene project; prompts alone are never treated as video.
+    """
+    scenes = parse_script(raw_script)
+    out = Path(output_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    speakers = []
+    for scene in scenes:
+        for dialogue in scene["dialogues"]:
+            name = dialogue["speaker"]
+            if name.lower() not in {"narrator", "निवेदक"} and name not in speakers:
+                speakers.append(name)
+    character_bible = (
+        "consistent recurring characters: " + ", ".join(speakers)
+        if speakers else "consistent recurring visual subjects"
+    )
+    for scene in scenes:
+        visual = scene["visual"] or scene["title"]
+        scene["visual_prompt"] = (
+            f"{visual}. {scene['title']}. {character_bible}. {style_suffix}"
+        )
+        scene["clip_path"] = f"clips/scene_{scene['scene_number']}.mp4"
+        scene["audio_path"] = f"audio/scene_{scene['scene_number']}.wav"
+        scene["srt_path"] = "subtitles.srt"
+    plan = {
+        "resolution": f"{WIDTH}x{HEIGHT}",
+        "fps": FPS,
+        "scene_count": len(scenes),
+        "duration_seconds": round(sum(scene["duration_sec"] for scene in scenes), 3),
+        "characters": speakers,
+        "scenes": scenes,
+    }
+    plan_path = out / "scenes_plan.json"
+    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    prompts_path = out / "ready_prompts.txt"
+    prompts_path.write_text(
+        "\\n\\n".join(
+            f"=== Scene {scene['scene_number']}: {scene['title']} ({scene['duration_sec']:.2f}s) ===\\n"
+            f"Prompt: {scene['visual_prompt']}\\n"
+            f"Save clip as: {scene['clip_path']}"
+            for scene in scenes
+        ) + "\\n",
+        encoding="utf-8",
+    )
+    subtitles_path = out / "subtitles.srt"
+    _write_srt(scenes, [scene["duration_sec"] for scene in scenes], subtitles_path)
+    return {
+        "scene_plan": str(plan_path),
+        "prompts": str(prompts_path),
+        "subtitles": str(subtitles_path),
+        "scene_count": str(len(scenes)),
+    }
+
+
 def _run(command: list[str], *, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     try:
         return subprocess.run(command, cwd=cwd, check=True, capture_output=True, text=True)
