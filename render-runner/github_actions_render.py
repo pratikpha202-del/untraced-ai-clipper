@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app import _send_video, _telegram_file
+from app import _send_video, _telegram_file, _render_owned_2d
 import requests
 from services.video_renderer import render_slideshow
 
@@ -53,28 +53,45 @@ def main() -> dict:
     if not token or not chat_id or (not repair_only and len(callback_ref) < 8):
         raise SystemExit("Telegram token and chat_id are required; normal preview rendering also requires callback_ref.")
 
-    scenes = sorted(project.get("production", {}).get("scenes", []),
-                    key=lambda item: int(item.get("scene", 0)))
+    production = project.get("production") or {}
+    scenes = sorted(production.get("scenes", []), key=lambda item: int(item.get("scene", 0)))
     voice = project.get("voice") or {}
-    if not scenes or not voice.get("file_id"):
-        raise SystemExit("Project is missing generated scene images or narration.")
-    missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
-    if missing:
-        raise SystemExit("Missing Telegram image IDs for scenes: " + ", ".join(missing))
+    animation_project = production.get("animation_project")
+    animation_assets = production.get("animation_assets")
+    animation_required = production.get("animation_required") is True
+    use_owned_2d = isinstance(animation_project, dict) and isinstance(animation_assets, dict)
+    if animation_required and not use_owned_2d:
+        raise SystemExit("This project requires owned 2D animation, but its animation_project/animation_assets manifest is incomplete. Refusing slideshow fallback.")
+    if not voice.get("file_id"):
+        raise SystemExit("Project is missing generated narration.")
+    if not use_owned_2d:
+        if not scenes:
+            raise SystemExit("Project is missing generated scene images.")
+        missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
+        if missing:
+            raise SystemExit("Missing Telegram image IDs for scenes: " + ", ".join(missing))
     with tempfile.TemporaryDirectory(prefix="untraced-gha-") as directory:
         root = Path(directory)
         image_paths = []
-        for index, scene in enumerate(scenes, 1):
-            target = root / f"scene_{index:04d}.jpg"
-            _telegram_file(token, scene["image_file_id"], target)
-            image_paths.append(str(target))
-            print(f"Downloaded scene {index}/{len(scenes)}", flush=True)
+        if not use_owned_2d:
+            for index, scene in enumerate(scenes, 1):
+                target = root / f"scene_{index:04d}.jpg"
+                _telegram_file(token, scene["image_file_id"], target)
+                image_paths.append(str(target))
+                print(f"Downloaded scene {index}/{len(scenes)}", flush=True)
+        else:
+            print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
         variants = []
         for aspect in aspects:
             source = root / f"source_{aspect.replace(':', 'x')}.mp4"
             final = root / f"UNTRACED_{aspect.replace(':', 'x')}.mp4"
-            render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
+            if use_owned_2d:
+                rendered = _render_owned_2d(token, animation_project, animation_assets,
+                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect)
+                source = rendered
+            else:
+                render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
             # Keep each Telegram preview below the Bot API's 50 MB cloud limit.
             width = 1280 if aspect == "16:9" else 720
             height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
@@ -111,13 +128,15 @@ def main() -> dict:
             delivery = {
                 "repair_only": True,
                 "variants": variants,
-                "scene_count": len(scenes),
+                "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
+                "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
             }
         else:
             delivery = {
                 "telegram_video_file_id": variants[0]["telegram_video_file_id"],
                 "telegram_videos": variants,
-                "scene_count": len(scenes),
+                "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
+                "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
             }
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
