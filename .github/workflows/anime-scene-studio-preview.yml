@@ -1,0 +1,48 @@
+name: UNTRACED Anime Scene Studio Preview
+
+on:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/**"
+      - ".github/workflows/anime-scene-studio-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render-ayan-naziya-mall:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Run full 2D engine tests
+        run: python -m unittest discover -s untraced_2d_engine/tests -v
+      - name: Build Ayan and Naziya locked character rigs and mall scene
+        run: python -m untraced_2d_engine.examples.build_ayan_naziya_mall_scene
+      - name: Render 8-second scene at 24 fps
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/ayan_naziya_mall_scene.json --output /tmp/ayan-naziya-mall-frames --aspect 9:16 --fps 24
+      - name: Encode and verify MP4
+        run: |
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/ayan-naziya-mall-frames/frame_%06d.png -c:v libx264 -preset medium -crf 19 -pix_fmt yuv420p -movflags +faststart ayan-naziya-mall-8s-9x16.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json ayan-naziya-mall-8s-9x16.mp4 > mall-video-probe.json
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4)" = "1920"
+          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 ayan-naziya-mall-8s-9x16.mp4 | awk '{ if ($1 < 7.9 || $1 > 8.1) exit 1 }')"
+      - name: Upload scene MP4 and render metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: ayan-naziya-mall-scene-8s
+          path: |
+            ayan-naziya-mall-8s-9x16.mp4
+            mall-video-probe.json
+          if-no-files-found: error
+          retention-days: 14
