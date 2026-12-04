@@ -302,6 +302,56 @@ def _apply_character_rim_lighting(
     return result
 
 
+
+def _apply_character_light_sources(
+    layer: Image.Image, lighting: dict[str, Any] | list[dict[str, Any]] | None,
+) -> Image.Image:
+    """Apply soft, position-based light falloff to character pixels only."""
+    if lighting is None:
+        return layer
+    sources = lighting.get("sources", []) if isinstance(lighting, dict) else lighting
+    if not isinstance(sources, list):
+        raise EngineError("character_lights must be a list or an object with sources")
+    from PIL import ImageChops, ImageDraw, ImageFilter
+    result = layer.copy()
+    width, height = result.size
+    light_size = (max(1, width // 4), max(1, height // 4))
+    character_alpha = result.getchannel("A")
+    for source in sources:
+        if not isinstance(source, dict):
+            raise EngineError("each character light must be an object")
+        position = source.get("position", [0.5, 0.5])
+        color = source.get("color", [220, 230, 255])
+        if not isinstance(position, (list, tuple)) or len(position) != 2:
+            raise EngineError("character light position must be [x, y]")
+        if not isinstance(color, (list, tuple)) or len(color) != 3:
+            raise EngineError("character light color must be an RGB triplet")
+        px = _num(position[0], "character light x", 0)
+        py = _num(position[1], "character light y", 0)
+        if px > 1 or py > 1:
+            raise EngineError("character light position must be normalized between 0 and 1")
+        rgb = tuple(int(_num(channel, "character light color", 0)) for channel in color)
+        if any(channel > 255 for channel in rgb):
+            raise EngineError("character light color channels cannot exceed 255")
+        radius = _num(source.get("radius", 0.3), "character light radius", 0.01)
+        intensity = _num(source.get("intensity", 0.25), "character light intensity", 0)
+        if radius > 1 or intensity > 1:
+            raise EngineError("character light radius and intensity cannot exceed 1")
+        cx, cy = round(px * light_size[0]), round(py * light_size[1])
+        rx, ry = max(1, round(radius * light_size[0])), max(1, round(radius * light_size[1]))
+        falloff = Image.new("L", light_size, 0)
+        ImageDraw.Draw(falloff).ellipse(
+            (cx-rx, cy-ry, cx+rx, cy+ry), fill=round(190 * intensity)
+        )
+        falloff = falloff.filter(ImageFilter.GaussianBlur(max(1, round(min(rx, ry) * 0.42))))
+        falloff = falloff.resize(result.size, Image.Resampling.BICUBIC)
+        falloff = ImageChops.multiply(falloff, character_alpha)
+        tint = Image.new("RGBA", result.size, (*rgb, 255))
+        tint.putalpha(falloff)
+        result.alpha_composite(tint)
+    return result
+
+
 def _apply_scene_light_sources(
     canvas: Image.Image, lighting: dict[str, Any] | None,
 ) -> Image.Image:
@@ -461,6 +511,9 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             _draw_layer(character_layer, root, part_asset, state["x"], state["y"],
                         state["scale"], state["rotation"], state["opacity"],
                         part.get("pivot"), asset_cache)
+        character_layer = _apply_character_light_sources(
+            character_layer, sprite.get("character_lights")
+        )
         character_layer = _apply_character_rim_lighting(
             character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
         )
@@ -481,6 +534,9 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
     character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     _draw_layer(character_layer, root, asset_name, root_state["x"], root_state["y"],
                 root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+    character_layer = _apply_character_light_sources(
+        character_layer, sprite.get("character_lights")
+    )
     character_layer = _apply_character_rim_lighting(
         character_layer, sprite.get("rim_lights") or sprite.get("rim_light")
     )

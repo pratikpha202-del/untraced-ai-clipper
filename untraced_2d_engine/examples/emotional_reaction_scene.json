@@ -95,21 +95,21 @@
       "background_layers": [
         {
           "asset": "assets/emotional_reaction/moon_city.png",
-          "depth": 0.18,
+          "depth": 0.10,
           "x": 0,
           "y": 0,
           "scale": 1
         },
         {
           "asset": "assets/emotional_reaction/window_curtains.png",
-          "depth": 0.72,
+          "depth": 0.78,
           "x": 0,
           "y": 0,
           "scale": 1
         }
       ],
       "camera": {
-        "parallax_pixels": 7,
+        "parallax_pixels": 18,
         "keyframes": [
           {
             "time": 0,
@@ -119,9 +119,9 @@
           },
           {
             "time": 5.5,
-            "x": 0,
-            "y": -8,
-            "zoom": 1.075
+            "x": 50,
+            "y": -12,
+            "zoom": 1.15
           }
         ]
       },
@@ -153,6 +153,24 @@
             }
           ],
           "part_motion": {
+            "left_arm": {
+              "keyframes": [
+                {"time": 0, "rotation": 0},
+                {"time": 1.35, "rotation": 0.7},
+                {"time": 2.75, "rotation": 0.2},
+                {"time": 4.15, "rotation": 0.7},
+                {"time": 5.5, "rotation": 0}
+              ]
+            },
+            "right_arm": {
+              "keyframes": [
+                {"time": 0, "rotation": 0},
+                {"time": 1.35, "rotation": -0.7},
+                {"time": 2.75, "rotation": -0.2},
+                {"time": 4.15, "rotation": -0.7},
+                {"time": 5.5, "rotation": 0}
+              ]
+            },
             "torso": {
               "keyframes": [
                 {
@@ -163,23 +181,45 @@
                 {
                   "time": 1.35,
                   "y": 25,
+                  "scale": 1.012,
                   "rotation": 0.15
                 },
                 {
                   "time": 2.75,
                   "y": 30,
+                  "scale": 1.0,
                   "rotation": -0.25
                 },
                 {
                   "time": 4.15,
                   "y": 25,
+                  "scale": 1.012,
                   "rotation": 0.15
                 },
                 {
                   "time": 5.5,
                   "y": 30,
+                  "scale": 1.0,
                   "rotation": -0.25
                 }
+              ]
+            },
+            "eyes": {
+              "keyframes": [
+                {"time": 0, "y": -300},
+                {"time": 1.2, "y": -303},
+                {"time": 2.75, "y": -305},
+                {"time": 4.2, "y": -302},
+                {"time": 5.5, "y": -300}
+              ]
+            },
+            "mouth": {
+              "keyframes": [
+                {"time": 0, "y": -215},
+                {"time": 1.2, "y": -218},
+                {"time": 2.75, "y": -220},
+                {"time": 4.2, "y": -217},
+                {"time": 5.5, "y": -215}
               ]
             },
             "head": {
@@ -192,17 +232,17 @@
                 {
                   "time": 1.2,
                   "y": -213,
-                  "rotation": 1.4
+                  "rotation": 0
                 },
                 {
                   "time": 2.75,
                   "y": -215,
-                  "rotation": 1.8
+                  "rotation": 0
                 },
                 {
                   "time": 4.2,
                   "y": -212,
-                  "rotation": 0.6
+                  "rotation": 0
                 },
                 {
                   "time": 5.5,
@@ -246,6 +286,22 @@
               }
             ]
           },
+          "character_lights": {
+            "sources": [
+              {
+                "position": [0.30, 0.52],
+                "radius": 0.36,
+                "color": [150, 190, 245],
+                "intensity": 0.20
+              },
+              {
+                "position": [0.86, 0.52],
+                "radius": 0.36,
+                "color": [255, 184, 112],
+                "intensity": 0.16
+              }
+            ]
+          },
           "rim_lights": [
             {
               "direction": "left",
@@ -254,9 +310,9 @@
                 190,
                 245
               ],
-              "intensity": 0.24,
-              "edge_width": 3,
-              "softness": 1.1
+              "intensity": 0.42,
+              "edge_width": 5,
+              "softness": 2.2
             },
             {
               "direction": "right",
@@ -265,9 +321,9 @@
                 184,
                 112
               ],
-              "intensity": 0.12,
-              "edge_width": 2,
-              "softness": 1
+              "intensity": 0.32,
+              "edge_width": 4,
+              "softness": 2
             }
           ]
         },
@@ -276,7 +332,12 @@
           "asset": "assets/emotional_reaction/bed_foreground.png",
           "x": 540,
           "y": 960,
-          "scale": 1
+          "scale": 1,
+          "keyframes": [
+            {"time": 0, "y": 960},
+            {"time": 2.75, "y": 958},
+            {"time": 5.5, "y": 960}
+          ]
         }
       ],
       "lighting": {

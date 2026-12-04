@@ -243,3 +243,40 @@ Still required before reference-quality production:
   those assets to be supplied.
 - Per-shot render and visual QA against an actual MP4. Unit tests cannot prove anime
   artwork quality, natural acting or temporal stability.
+
+
+## Gemini visual review remediation — 2026-12-04
+
+The independent 5.5-second bedroom preview scored 4.5/10 and returned NEEDS WORK.
+The remediation branch tracks the review defects separately from verified acceptance:
+
+Implemented in the current review branch:
+- Removed paired temple ellipses from both the procedural anatomy rig and the actual
+  bedroom demo artwork; small ear folds now sit inside the face silhouette.
+- Replaced the bedroom demo's angular polygon hair spikes with rounded overlapping hair
+  masses and softer strand highlights.
+- Disabled independent hair-layer rotation in the anatomy rig until a deformation rig can
+  keep the hairline stable; hair remains parented to the head.
+- Added regression assertions for transparent outer temple pixels and fixed hair anchoring.
+- Increased authored horizontal camera travel and the depth spread of the moon-city and
+  curtain planes in the bedroom scene so differential parallax is measurable.
+- Added subtle torso breathing scale, opposing shoulder/arm rotations and a small
+  synchronized bed-foreground movement.
+- Increased the bedroom's cool/warm directional rim-light strength, edge width and softness.
+- Added an alpha-masked, position-based radial light-falloff pass for character pixels so
+  moon and bedside-lamp sources can tint the character independently of the background.
+
+Not yet verified / still open:
+- Full temporal stability across the rendered face, eyes, brows and all frame transitions.
+- Organic anime hair strands and variable-width line work.
+- True deforming jacket lapels and blanket folds (the current bed foreground only shifts
+  as one plate; it is not cloth simulation).
+- Visual calibration and acceptance of the new character-surface moon/lamp falloff. The
+  current pass is a soft alpha-masked color overlay, not a physically based material shader
+  or cast-shadow system.
+- A visually inspected bedroom MP4/contact sheet proving parallax and lighting are visible.
+- Independent Gemini review at or above 7/10, plus separate audio/video synchronization checks.
+
+Do not mark these items accepted based on unit tests or authored parameter values alone.
+The new MP4 and representative frames must be inspected before changing any visual status
+to PASS. This branch is not merged or deployed.

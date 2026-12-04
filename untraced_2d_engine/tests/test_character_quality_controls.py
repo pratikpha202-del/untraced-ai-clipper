@@ -4,7 +4,7 @@ import unittest
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.engine import (
-    _active_part_asset, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+    _active_part_asset, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
 )
 from services.procedural_scene_director import _blink_timeline
 
@@ -95,6 +95,21 @@ class CharacterQualityControlTests(unittest.TestCase):
         self.assertGreater(left[0], right[0])
         self.assertEqual(left[3], 255)
         self.assertEqual(right[:3], (100, 100, 100))
+
+    def test_position_based_character_lights_respect_alpha_and_falloff(self):
+        layer = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rectangle((35, 35, 65, 65), fill=(100, 100, 100, 255))
+        lit = _apply_character_light_sources(layer, {"sources": [{
+            "position": [0.5, 0.5], "radius": 0.3,
+            "color": [255, 80, 40], "intensity": 0.8,
+        }]})
+        center = lit.getpixel((50, 50))
+        edge = lit.getpixel((35, 50))
+        outside = lit.getpixel((10, 10))
+        self.assertGreater(center[0], 100)
+        self.assertGreater(center[0], edge[0])
+        self.assertEqual(center[3], 255)
+        self.assertEqual(outside[3], 0)
 
     def test_scene_light_source_adds_a_soft_localized_pool(self):
         plate = Image.new("RGBA", (64, 64), (10, 10, 10, 255))
