@@ -79,6 +79,11 @@ def build(output_dir: str | Path) -> Path:
     _build_room(root)
     rig = build_anatomical_rig(root, "gemini_review_character_v1",
                                "young traveler in a dark jacket", emotion="neutral")
+    rig_parts = {part["id"]: part for part in rig}
+    if rig_parts["hair"]["y"] != -116 or not rig_parts["head"]["constraints"].get("rigid_head"):
+        raise RuntimeError("Generated head/hair rig failed its silhouette-lock acceptance checks")
+    if set(rig_parts["eyelids"]["states"]) != {"open", "half", "closed"}:
+        raise RuntimeError("Generated eyelid rig is missing an authored blink in-between")
     project = {
         "fps": 24,
         "aspect_ratio": "9:16",
