@@ -16,6 +16,8 @@ from PIL import Image, ImageDraw, ImageFilter
 from .biomechanics import biomechanical_walk_keyframes
 from .anatomy import build_anatomical_rig, physiology_part_motion
 from .color_design import resolve_character_palette
+from .environment import derive_environment, weather_effects, apply_environment_to_background
+from .automotive import detect_vehicle_type, build_vehicle_rig, vehicle_part_motion, VEHICLE_SPECS
 
 SIZE = (540, 960)
 
@@ -160,6 +162,10 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        environment = derive_environment(description, float(scene.get("duration") or scene.get("duration_seconds") or 6))
+        scene["environment"] = environment
+        scene["weather_effects"] = weather_effects(environment)
+        apply_environment_to_background(root / background_name, environment)
         scene["color_design"] = resolve_character_palette("", description)
         character_ids = scene.get("character_ids") or list(characters.keys())[:1]
         sprites = []
@@ -196,6 +202,36 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                                                        int(project.get("fps") or 12)),
                 "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
             })
+        vehicle_kind = detect_vehicle_type(description)
+        if vehicle_kind:
+            vehicle_id = f"vehicle_{scene_id}"
+            vehicle_key = f"__{vehicle_id}"
+            if vehicle_key not in characters:
+                characters[vehicle_key] = {
+                    "description": f"procedural {vehicle_kind}",
+                    "vehicle_type": vehicle_kind,
+                    "vehicle_specs": dict(VEHICLE_SPECS[vehicle_kind]),
+                    "rig": build_vehicle_rig(root, vehicle_id, vehicle_kind),
+                }
+            vehicle_speed = float(scene.get("vehicle_speed_mps") or VEHICLE_SPECS[vehicle_kind]["speed_mps"])
+            sprites.append({
+                "id": vehicle_id, "character_id": vehicle_key,
+                "x": 270, "y": 780 if vehicle_kind == "motorcycle" else 800,
+                "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82,
+                "keyframes": [
+                    {"time": 0, "x": 245, "y": 780 if vehicle_kind == "motorcycle" else 800, "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82},
+                    {"time": float(scene.get("duration") or scene.get("duration_seconds") or 6), "x": 315, "y": 780 if vehicle_kind == "motorcycle" else 800, "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82},
+                ],
+                "part_motion": vehicle_part_motion(vehicle_kind, vehicle_speed,
+                    float(scene.get("duration") or scene.get("duration_seconds") or 6),
+                    int(project.get("fps") or 12), environment["ground_wetness"]),
+                "motion_model": "automotive_wheel_kinematics",
+            })
+            scene["vehicle_dynamics"] = {
+                "vehicle_type": vehicle_kind, "speed_mps": vehicle_speed,
+                "wet_tire_spray_factor": min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0),
+                "tire_grip_factor": round(1.0 - 0.38 * environment["ground_wetness"], 3),
+            }
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
