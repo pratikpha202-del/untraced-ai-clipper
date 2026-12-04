@@ -67,7 +67,7 @@ class ScriptToPipelineTests(unittest.TestCase):
 Action: शहरातील सकाळचा रस्ता.
 निवेदक: आजची गोष्ट सुरू होते.
 
-Scene 2 / 6-12s
+Scene 2 / 8-14s
 Scene: कॉलेजच्या गेटजवळ दोघे भेटतात.
 Meera: तयार आहेस ना?
 Character B: हो, चला!
@@ -75,7 +75,7 @@ Character B: हो, चला!
         scenes = parse_script(raw)
         self.assertEqual([scene["scene_number"] for scene in scenes], [1, 2])
         self.assertEqual((scenes[0]["start_sec"], scenes[0]["end_sec"]), (0.0, 8.0))
-        self.assertEqual((scenes[1]["start_sec"], scenes[1]["end_sec"]), (6.0, 12.0))
+        self.assertEqual((scenes[1]["start_sec"], scenes[1]["end_sec"]), (8.0, 14.0))
         self.assertEqual(scenes[0]["dialogues"][0]["speaker"], "निवेदक")
         self.assertIn("शहरातील सकाळचा रस्ता", scenes[0]["visual"])
         self.assertEqual(scenes[1]["dialogues"][1]["speaker"], "Character B")
