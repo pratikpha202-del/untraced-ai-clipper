@@ -1,0 +1,15 @@
+import unittest
+from untraced_2d_engine.automotive import detect_vehicle_type, vehicle_dynamics, vehicle_part_motion, VEHICLE_SPECS
+class AutomotiveTests(unittest.TestCase):
+ def test_vehicle_detection_and_wheel_kinematics(self):
+  self.assertEqual(detect_vehicle_type("A motorcycle on wet road"),"motorcycle")
+  d=vehicle_dynamics("car",12,wetness=0.8)
+  self.assertGreater(d["wheel_angular_velocity_rad_s"],0)
+  self.assertLess(d["tire_grip_factor"],1)
+ def test_steering_changes_yaw_and_suspension_responds_to_bump(self):
+  straight=vehicle_dynamics("car",10,0,0,0); turn=vehicle_dynamics("car",10,15,0.08,0)
+  self.assertNotEqual(straight["yaw_rate_rad_s"],turn["yaw_rate_rad_s"])
+  self.assertGreater(turn["suspension_displacement_m"],0)
+ def test_wheel_rotation_is_animated(self):
+  motion=vehicle_part_motion("motorcycle",8,2,12)
+  self.assertGreater(motion["wheel_0"]["keyframes"][-1]["rotation"],0)
