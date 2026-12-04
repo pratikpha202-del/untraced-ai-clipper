@@ -327,6 +327,37 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
             y = int((y0 + seconds * speed) % (height + length))
             draw.line((x, y, x-5, y+length), fill=(174, 207, 232, opacity), width=1)
         canvas.alpha_composite(overlay)
+    spray = effects.get("tire_spray")
+    if spray:
+        from PIL import ImageDraw
+        import random
+        if not isinstance(spray, dict): raise EngineError("tire_spray effect must be an object")
+        intensity = _num(spray.get("intensity", 0), "tire spray intensity", 0)
+        if intensity > 1: raise EngineError("tire spray intensity cannot exceed 1")
+        count = int(_num(spray.get("count", 36), "tire spray count", 0))
+        if count > 300: raise EngineError("tire spray count cannot exceed 300")
+        wheels = spray.get("wheels", [{"x_ratio":0.35,"y_ratio":0.80},{"x_ratio":0.64,"y_ratio":0.80}])
+        if not isinstance(wheels, list) or len(wheels) > 4: raise EngineError("tire spray wheels must be a list of at most four positions")
+        rng = random.Random(int(spray.get("seed", 29)))
+        overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
+        for wheel in wheels:
+            if not isinstance(wheel, dict): raise EngineError("each tire spray wheel must be an object")
+            wx = _num(wheel.get("x_ratio"), "tire spray wheel x_ratio") * width
+            wy = _num(wheel.get("y_ratio"), "tire spray wheel y_ratio") * height
+            for particle in range(count):
+                phase = (seconds * (1.7 + intensity * 2.8) + rng.random() * 2.4) % 2.4
+                spread = rng.uniform(-1.0, 1.0)
+                travel = phase * (24 + 76 * intensity)
+                x = wx - travel - phase * 18
+                y = wy + spread * (8 + phase * 32) - phase * 8
+                alpha = int(18 + 70 * intensity * max(0.0, 1.0 - phase / 2.4))
+                radius = max(1, int(1 + intensity * 2))
+                draw.ellipse((x-radius, y-radius, x+radius, y+radius),
+                             fill=(175, 207, 222, alpha))
+                if particle % 3 == 0:
+                    draw.line((x, y, x-5-int(7*intensity), y-2),
+                              fill=(190, 218, 230, max(8, alpha-8)), width=1)
+        canvas.alpha_composite(overlay)
     glow = effects.get("glow")
     if glow:
         from PIL import ImageDraw, ImageFilter
