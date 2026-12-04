@@ -10,6 +10,17 @@ class AutomotiveTests(unittest.TestCase):
   straight=vehicle_dynamics("car",10,0,0,0); turn=vehicle_dynamics("car",10,15,0.08,0)
   self.assertNotEqual(straight["yaw_rate_rad_s"],turn["yaw_rate_rad_s"])
   self.assertGreater(turn["suspension_displacement_m"],0)
+ def test_motorcycle_rig_includes_rider_and_articulated_posture(self):
+  import tempfile
+  from pathlib import Path
+  from untraced_2d_engine.automotive import build_vehicle_rig
+  with tempfile.TemporaryDirectory() as temp:
+   rig=build_vehicle_rig(Path(temp),"bike","motorcycle")
+  ids={part["id"] for part in rig}
+  self.assertTrue({"rider_torso","rider_helmet","rider_arm","rider_leg","wheel_0","wheel_1"}.issubset(ids))
+  motion=vehicle_part_motion("motorcycle",8,2,12)
+  self.assertIn("rider_torso",motion)
+  self.assertIn("rider_helmet",motion)
  def test_wheel_rotation_is_animated(self):
   motion=vehicle_part_motion("motorcycle",8,2,12)
   self.assertGreater(motion["wheel_0"]["keyframes"][-1]["rotation"],0)
