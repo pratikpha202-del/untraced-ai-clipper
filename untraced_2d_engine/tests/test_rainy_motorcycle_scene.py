@@ -28,6 +28,11 @@ class RainyMotorcycleSceneTests(unittest.TestCase):
         self.assertGreater(scene["vehicle_dynamics"]["wet_tire_spray_factor"], 0)
         self.assertTrue(any(s.get("motion_model") == "automotive_wheel_kinematics"
                             for s in scene["sprites"]))
+        motorcycle = next(s for s in scene["sprites"]
+                          if s.get("motion_model") == "automotive_wheel_kinematics")
+        self.assertEqual(motorcycle["x"], 540)
+        self.assertEqual(motorcycle["y"], 1530)
+        self.assertEqual(motorcycle["scale"], 1.55)
 
 
 if __name__ == "__main__":
