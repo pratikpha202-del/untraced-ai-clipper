@@ -6,7 +6,7 @@ from typing import Any
 
 COLOR_NAMES = {
     "black": (35, 38, 45), "काळा": (35, 38, 45),
-    "navy": (31, 52, 83), "blue": (47, 91, 150), "निळा": (47, 91, 150),
+    "navy": (31, 52, 83), "teal": (35, 128, 125), "rose": (190, 104, 125), "blue": (47, 91, 150), "निळा": (47, 91, 150),
     "red": (150, 48, 54), "लाल": (150, 48, 54),
     "maroon": (105, 39, 53), "green": (54, 103, 72), "हिरवा": (54, 103, 72),
     "olive": (104, 105, 58), "white": (220, 222, 218), "पांढरा": (220, 222, 218),
@@ -52,13 +52,17 @@ def resolve_character_palette(description: str, scene_description: str = "") -> 
     )
     hair_text = text.split("hair", 1)[0] if "hair" in text else text
     hair = _find_color(hair_text, (43, 31, 28))
-    garment_match = re.search(r"((?:[a-z]+\s+){0,3}(?:raincoat|rain jacket|jacket|hoodie|shirt|t-shirt|coat|uniform|dress|kurta|sweater|trousers|pants|saree|पावसाचा कोट|शर्ट|कुर्ता))", text)
+    garment_match = re.search(r"((?:[a-z]+\s+){0,3}(?:raincoat|rain jacket|jacket|hoodie|shirt|t-shirt|coat|uniform|dress|kurta|kurti|overshirt|sweater|trousers|pants|saree|पावसाचा कोट|शर्ट|कुर्ता))", text)
     garment_text = garment_match.group(1) if garment_match else text
     outfit = _find_color(garment_text, (35, 57, 82))
     if any(word in garment_text for word in ("raincoat", "rain jacket", "waterproof", "पावसाचा कोट")):
         outfit = _find_color(garment_text, (38, 65, 91))
     if any(word in text for word in ("uniform", "police", "रेल्वे कर्मचारी")) and outfit == (35, 57, 82):
         outfit = (42, 65, 88)
+    # Secondary costume color is resolved independently for layered garments.
+    scarf_match = re.search(r"((?:[a-z]+\s+){0,2}(?:scarf|dupatta))", text)
+    scarf_text = scarf_match.group(1) if scarf_match else text
+    scarf = _find_color(scarf_text, (190, 104, 125))
     trim = _shade(outfit, 1.35)
     shadow = _shade(outfit, 0.58)
     skin_shadow = _shade(skin, 0.78)
@@ -81,7 +85,7 @@ def resolve_character_palette(description: str, scene_description: str = "") -> 
         accent = (255, 220, 170)
     return {
         "skin": skin, "skin_shadow": skin_shadow, "skin_highlight": skin_highlight,
-        "hair": hair, "outfit": outfit, "outfit_trim": trim, "outfit_shadow": shadow,
+        "hair": hair, "outfit": outfit, "outfit_trim": trim, "outfit_shadow": shadow, "scarf": scarf,
         "light_profile": light, "ambient_rgb": ambient, "accent_rgb": accent,
         "organs": dict(ORGAN_COLORS),
         "organ_display_policy": "hidden_unless_explicit_anatomy_cutaway",
