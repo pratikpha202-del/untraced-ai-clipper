@@ -60,6 +60,12 @@ jobs:
           sudo apt-get install -y ffmpeg
       - name: Test reference video shot analysis
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_reference_analyzer.py" -v
+      - name: Test two-bone inverse kinematics geometry
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_two_bone_ik.py" -v
+      - name: Test hierarchical rig IK mapping and validation
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_rig_ik.py" -v
+      - name: Test renderer IK joint placement integration
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_engine_ik_integration.py" -v
       - name: Smoke-test real scene detection and sample extraction
         run: |
           mkdir -p /tmp/reference-smoke/frames
