@@ -458,6 +458,36 @@ def _apply_reference_profile(project: dict[str, Any], profile_name: str | None) 
             effects = scene.setdefault("effects", {})
             for key, value in defaults["effects"].items():
                 effects.setdefault(key, copy.deepcopy(value))
+
+        # Apply explicitly authored per-profile sprite placement after selecting
+        # the profile. Layout overrides are deliberately limited to transforms;
+        # assets, character IDs and authored animation remain untouched.
+        layouts = scene.get("reference_profile_layouts") or {}
+        if not isinstance(layouts, dict):
+            raise EngineError("reference_profile_layouts must be an object")
+        selected_layout = layouts.get(profile_name) or {}
+        if not isinstance(selected_layout, dict):
+            raise EngineError(f"reference layout for {profile_name} must be an object")
+        sprite_layouts = selected_layout.get("sprites") or {}
+        if not isinstance(sprite_layouts, dict):
+            raise EngineError(f"reference sprite layouts for {profile_name} must be an object")
+        if sprite_layouts:
+            sprites = scene.get("sprites") or []
+            if not isinstance(sprites, list):
+                raise EngineError("scene sprites must be a list")
+            sprites_by_id = {
+                str(sprite.get("id")): sprite
+                for sprite in sprites
+                if isinstance(sprite, dict) and sprite.get("id") is not None
+            }
+            for sprite_id, transform in sprite_layouts.items():
+                if sprite_id not in sprites_by_id:
+                    raise EngineError(f"reference layout {profile_name} targets unknown sprite: {sprite_id}")
+                if not isinstance(transform, dict):
+                    raise EngineError(f"reference layout for sprite {sprite_id} must be an object")
+                for key in ("x", "y", "scale", "rotation", "opacity"):
+                    if key in transform:
+                        sprites_by_id[sprite_id][key] = copy.deepcopy(transform[key])
     return configured
 
 
