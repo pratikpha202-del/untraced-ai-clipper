@@ -45,12 +45,35 @@ def build_vehicle_rig(root: Path, vehicle_id: str, kind: str) -> list[dict[str, 
     body_color = spec["body_color"]
     if kind == "motorcycle":
         body = save("body", (310, 170), lambda d: (
-            d.line((70,118,155,76,225,113), fill=(*body_color,255), width=13),
-            d.ellipse((125,54,202,120), fill=(*body_color,255)),
-            d.line((180,68,235,35), fill=(45,48,55,255), width=8),
-            d.line((70,118,45,65), fill=(65,70,78,255), width=7),
-            d.line((228,112,263,68), fill=(65,70,78,255), width=7),
-            d.ellipse((222,45,258,70), fill=(255,225,165,255))))
+            # Rear subframe, swingarm and main trellis frame.
+            d.line((42,112,142,91,248,112), fill=(43,48,57,255), width=11),
+            d.line((70,112,145,73,220,111), fill=(112,130,145,255), width=8),
+            d.line((90,58,146,54,184,82), fill=(32,37,45,255), width=13),
+            # Sculpted fuel tank and side fairing.
+            d.polygon([(132,51),(177,43),(207,63),(216,91),(183,103),(143,88),(119,72)],
+                      fill=(35,83,133,255), outline=(20,35,54,255)),
+            d.line((142,57,180,51,199,66), fill=(117,164,198,255), width=5),
+            d.polygon([(145,91),(185,95),(177,119),(128,119),(113,105)],
+                      fill=(48,57,68,255), outline=(22,27,34,255)),
+            # Engine casing, exhaust and foot peg.
+            d.ellipse((132,91,183,133), fill=(93,105,115,255), outline=(28,34,42,255), width=4),
+            d.ellipse((144,101,171,124), fill=(49,58,67,255), outline=(157,166,174,255), width=3),
+            d.line((157,127,224,140,255,132), fill=(119,128,137,255), width=9),
+            d.ellipse((215,133,226,144), fill=(183,190,194,255)),
+            # Rear seat, tail section and red tail lamp.
+            d.polygon([(66,54),(112,45),(146,53),(139,66),(83,68)],
+                      fill=(29,34,43,255)),
+            d.polygon([(45,65),(80,52),(92,65),(68,82)], fill=(38,76,113,255)),
+            d.ellipse((42,63,55,76), fill=(228,58,51,255)),
+            # Front fork, handlebar and headlight.
+            d.line((225,112,250,65), fill=(76,88,101,255), width=9),
+            d.line((240,62,266,47), fill=(46,52,61,255), width=7),
+            d.line((245,65,270,67), fill=(46,52,61,255), width=5),
+            d.ellipse((247,47,276,72), fill=(255,225,165,255), outline=(75,83,92,255), width=3),
+            d.polygon([(211,91),(235,88),(244,101),(226,111)], fill=(43,70,98,255)),
+            # Chain and rear brake detail.
+            d.ellipse((56,96,87,127), outline=(156,165,174,255), width=3),
+            d.line((75,116,133,128), fill=(80,88,97,255), width=3)))
         wheel_y = 112; wheel_x = (42, 248); wheel_size = 64
     else:
         width = 390 if kind in ("car", "truck") else 470
