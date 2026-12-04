@@ -303,10 +303,14 @@ jobs:
           python -m untraced_2d_engine.cli untraced_2d_engine/examples/living_image_scene.json \
             --output /tmp/untraced-romantic-reference-frames --aspect 9:16 --fps 24 \
             --reference-profile romantic_anime_story
-      - name: Install FFmpeg
+      - name: Ensure FFmpeg is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Encode and validate both reference MP4 previews
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-horror-reference-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-horror-reference-16x9.mp4
