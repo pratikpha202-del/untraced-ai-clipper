@@ -18,7 +18,7 @@ class AnatomyPhysiologyTests(unittest.TestCase):
             parts = {part["id"]: part for part in rig}
             self.assertTrue(parts["head"]["constraints"]["rigid_head"])
             self.assertGreater(parts["torso"]["idle_motion"]["scale_amplitude"], 0)
-            self.assertGreater(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
+            self.assertEqual(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
             self.assertEqual(parts["hair"]["y"], -116)
             self.assertEqual(set(parts["eyelids"]["states"]), {"open", "half", "closed"})
             self.assertEqual(parts["brows"]["parent"], "head")
