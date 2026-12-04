@@ -319,6 +319,10 @@ def build_project(output_dir: str | Path) -> Path:
                     rig = project["characters"][vehicle_key]["rig"]
                     project["characters"][vehicle_key]["rig"] = [p for p in rig if p["id"] in ("body", "wheel_0", "wheel_1")]
                     vehicle_sprite["x"], vehicle_sprite["y"], vehicle_sprite["scale"] = 790, 1515, 0.9
+                    vehicle_sprite["keyframes"] = [
+                        {"time": 0, "x": 790, "y": 1515, "scale": 0.9},
+                        {"time": duration, "x": 790, "y": 1515, "scale": 0.9},
+                    ]
                     vehicle_sprite["part_motion"] = {}
                     scene["sprites"] = [s for s in scene["sprites"] if s is not vehicle_sprite] + [vehicle_sprite]
         if index in (0, 1):
