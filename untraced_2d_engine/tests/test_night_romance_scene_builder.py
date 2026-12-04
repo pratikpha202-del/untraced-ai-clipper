@@ -33,7 +33,7 @@ class NightRomanceSceneBuilderTests(unittest.TestCase):
             for scene in project["scenes"][4:]:
                 self.assertEqual(scene["camera"]["zoom"], 1.0)
                 self.assertEqual(scene["camera"]["keyframes"][-1]["y"], 0)
-                sprites = {sprite["character_id"]: sprite for sprite in scene["sprites"]}
+                sprites = {sprite["character_id"]: sprite for sprite in scene["sprites"] if "character_id" in sprite}
                 self.assertLess(sprites["ayan"]["y"], 940)
                 self.assertGreater(sprites["naziya"]["y"], 980)
                 self.assertLess(sprites["naziya"]["y"], 1860)
