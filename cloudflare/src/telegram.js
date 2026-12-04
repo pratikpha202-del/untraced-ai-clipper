@@ -1250,7 +1250,7 @@ async function handleCallback(env, callback) {
     project.script = { ...project.script, status }; project.status = `script_${status}`; await saveProject(env, project);
     const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
     await answerCallback(env, callbackId, reply);
-    if (action === "approve") await updateProductionProgress(env, update, "⏳ Script approved — starting automatic production…");
+    if (action === "approve") await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
     else await sendText(env, chatId, `${reply}\nProject: ${projectId}`);
     return;
   }
