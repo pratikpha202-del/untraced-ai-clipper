@@ -45,7 +45,7 @@ def _vertical_gradient() -> Image.Image:
     return image
 
 
-def _room_background(path: Path, variant: str = "ayan") -> str:
+def _room_background(path: Path, root: Path, variant: str = "ayan") -> str:
     """Create a deterministic, layered night room plate with window/rain/lamp."""
     path.parent.mkdir(parents=True, exist_ok=True)
     image = _vertical_gradient()
@@ -109,14 +109,14 @@ def _room_background(path: Path, variant: str = "ayan") -> str:
     draw.rectangle((0, floor_y, WIDTH, HEIGHT), fill=(10, 15, 26, 255))
     draw.line((0, floor_y, WIDTH, floor_y), fill=(78, 94, 117, 130), width=4)
     image.convert("RGB").save(path, quality=94)
-    return path.relative_to(ROOT).as_posix()
+    return path.relative_to(root).as_posix()
 
 
-def _split_background(path: Path) -> str:
+def _split_background(path: Path, asset_dir: Path, root: Path) -> str:
     """Compose two independent room plates into top/bottom portrait panels."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    top = Image.open(ASSET_DIR / "ayan_room.png").convert("RGBA").resize((1000, 870))
-    bottom = Image.open(ASSET_DIR / "naziya_room.png").convert("RGBA").resize((1000, 870))
+    top = Image.open(asset_dir / "ayan_room.png").convert("RGBA").resize((1000, 870))
+    bottom = Image.open(asset_dir / "naziya_room.png").convert("RGBA").resize((1000, 870))
     canvas = Image.new("RGBA", (WIDTH, HEIGHT), (5, 8, 16, 255))
     mask = Image.new("L", top.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, 999, 869), radius=28, fill=255)
@@ -126,7 +126,7 @@ def _split_background(path: Path) -> str:
     draw.rectangle((0, 940, WIDTH, 980), fill=(5, 8, 16, 255))
     draw.line((80, 959, WIDTH-80, 959), fill=(116, 143, 178, 185), width=3)
     canvas.convert("RGB").save(path, quality=94)
-    return path.relative_to(ROOT).as_posix()
+    return path.relative_to(root).as_posix()
 
 
 def _add_face_state_assets(project: dict[str, Any], root: Path) -> None:
@@ -209,8 +209,8 @@ def _sprite(scene: dict[str, Any], character_id: str, x: float, y: float,
         "easing": "smoothstep",
         "part_states": _face_timeline(duration, expression),
         "character_lights": [{
-            "position": [0.50, 0.43], "color": [174, 215, 255],
-            "radius": 0.32, "intensity": 0.38,
+            "position": [max(0.02, min(0.98, x / WIDTH)), max(0.02, min(0.98, (y - 170) / HEIGHT))],
+            "color": [174, 215, 255], "radius": 0.18, "intensity": 0.38,
         }],
         "rim_lights": [{
             "direction": "left" if character_id == "ayan" else "right",
@@ -239,15 +239,9 @@ def build_night_project(root: Path = ROOT) -> Path:
     asset_dir = root / "assets" / "night_romance_48s"
     asset_dir.mkdir(parents=True, exist_ok=True)
     # Room plates are generated once; their paths remain inside the project root.
-    global ASSET_DIR
-    previous_asset_dir = ASSET_DIR
-    ASSET_DIR = asset_dir
-    try:
-        ayan_bg = _room_background(asset_dir / "ayan_room.png", "ayan")
-        naziya_bg = _room_background(asset_dir / "naziya_room.png", "naziya")
-        split_bg = _split_background(asset_dir / "split_screen.png")
-    finally:
-        ASSET_DIR = previous_asset_dir
+    ayan_bg = _room_background(asset_dir / "ayan_room.png", root, "ayan")
+    naziya_bg = _room_background(asset_dir / "naziya_room.png", root, "naziya")
+    split_bg = _split_background(asset_dir / "split_screen.png", asset_dir, root)
 
     beats = [
         ("ayan_first_message", 8.0, ["ayan"], "Ayan reads a message in the rainy night room", "neutral"),
