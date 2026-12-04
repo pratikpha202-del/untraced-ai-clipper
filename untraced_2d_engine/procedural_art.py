@@ -216,11 +216,11 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             vehicle_speed = float(scene.get("vehicle_speed_mps") or VEHICLE_SPECS[vehicle_kind]["speed_mps"])
             sprites.append({
                 "id": vehicle_id, "character_id": vehicle_key,
-                "x": 270, "y": 780 if vehicle_kind == "motorcycle" else 800,
-                "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82,
+                "x": 540, "y": 1530 if vehicle_kind == "motorcycle" else 1550,
+                "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82,
                 "keyframes": [
-                    {"time": 0, "x": 245, "y": 780 if vehicle_kind == "motorcycle" else 800, "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82},
-                    {"time": float(scene.get("duration") or scene.get("duration_seconds") or 6), "x": 315, "y": 780 if vehicle_kind == "motorcycle" else 800, "scale": 0.9 if vehicle_kind == "motorcycle" else 0.82},
+                    {"time": 0, "x": 500, "y": 1530 if vehicle_kind == "motorcycle" else 1550, "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82},
+                    {"time": float(scene.get("duration") or scene.get("duration_seconds") or 6), "x": 580, "y": 1530 if vehicle_kind == "motorcycle" else 1550, "scale": 1.55 if vehicle_kind == "motorcycle" else 0.82},
                 ],
                 "part_motion": vehicle_part_motion(vehicle_kind, vehicle_speed,
                     float(scene.get("duration") or scene.get("duration_seconds") or 6),
