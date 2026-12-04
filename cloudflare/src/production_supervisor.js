@@ -3,7 +3,7 @@
 export function classifyProductionError(error) {
   const message = String(error?.message || error || "").toLowerCase();
   const status = Number(error?.status || error?.httpStatus || error?.response?.status || 0);
-  if (status === 429 || /rate.?limit|quota exceeded|resource exhausted/.test(message)) {
+  if (status === 429 || /http\\s*429|429 too many requests|rate.?limit|quota exceeded|resource exhausted/.test(message)) {
     return { category: "rate_limited", recoverable: false, action: "cooldown_and_retry_later" };
   }
   if ([500, 502, 503, 504].includes(status) || /http (500|502|503|504)|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded/.test(message)) {
