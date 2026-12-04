@@ -509,13 +509,14 @@ export async function generateApprovedImagesStage(env, update) {
       (scene.characters || []).includes(character.id) || (scene.characters || []).includes(character.name)
     ).map((character) => [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", "));
     const prompt = [
-      "Cinematic 2D anime illustration, high quality storyboard frame.",
-      bible.visual_style || "consistent cinematic 2D illustrated animation style",
-      characters.length ? "Character appearance continuity: " + characters.join("; ") : "",
+      "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
+      bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
+      characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
+      "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
       scene.location || "",
       scene.image_prompt || "",
-      (scene.negative_prompt || bible.global_negative_prompt) ? "Avoid: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
-      "Single coherent scene, no captions, no lettering, no watermark, consistent character design."
+      (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
+      "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
     ].filter(Boolean).join(" ").slice(0, 2048);
     // FLUX.1 schnell Workers AI schema rejects `seed`; omit unsupported fields.
     const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });

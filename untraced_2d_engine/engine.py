@@ -1,6 +1,6 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
-import json, math, subprocess, tempfile
+import json, math, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
@@ -62,7 +62,7 @@ def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
     base = {
         "x": _num(camera.get("x", 0), "camera x"),
         "y": _num(camera.get("y", 0), "camera y"),
-        "zoom": _num(camera.get("zoom", 1), "camera zoom", 1),
+        "zoom": _num(camera.get("zoom", 1), "camera zoom", 0.5),
     }
     if base["zoom"] > 4:
         raise EngineError("camera zoom cannot exceed 4")
@@ -83,7 +83,7 @@ def _camera_state(camera: dict[str, Any], seconds: float) -> dict[str, float]:
                     a = _num(left.get(key, base[key]), f"camera {key}")
                     b = _num(right.get(key, base[key]), f"camera {key}")
                     state[key] = a + (b - a) * amount
-            if not 1 <= state["zoom"] <= 4:
+            if not 0.5 <= state["zoom"] <= 4:
                 raise EngineError("camera zoom must remain between 1 and 4")
             return state
     return {**base, **{k: _num(v, f"camera {k}") for k, v in ordered[-1].items() if k in base}}
@@ -166,6 +166,45 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _resolve_rig_transforms(
+    rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
+    root_state: dict[str, float],
+) -> dict[str, dict[str, float]]:
+    """Resolve optional parent-child transforms; legacy unparented rigs keep root offsets."""
+    parts = {str(part["id"]): part for part in rig}
+    local = {}
+    for part_id, part in parts.items():
+        animated = dict(part)
+        animated.update(motions.get(part_id, {}))
+        local[part_id] = _motion(animated, seconds)
+    resolved: dict[str, dict[str, float]] = {}
+    visiting: set[str] = set()
+    def resolve(part_id: str) -> dict[str, float]:
+        if part_id in resolved: return resolved[part_id]
+        if part_id in visiting: raise EngineError(f"rig parent cycle includes part: {part_id}")
+        visiting.add(part_id)
+        part, state = parts[part_id], local[part_id]
+        parent_id = part.get("parent")
+        if parent_id is None: parent = root_state
+        else:
+            parent_id = str(parent_id)
+            if parent_id not in parts: raise EngineError(f"rig part {part_id} has unknown parent: {parent_id}")
+            parent = resolve(parent_id)
+        radians = math.radians(parent["rotation"])
+        local_x, local_y = state["x"] * parent["scale"], state["y"] * parent["scale"]
+        world = {
+            "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
+            "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
+            "scale": parent["scale"] * state["scale"],
+            "rotation": parent["rotation"] + state["rotation"],
+            "opacity": parent["opacity"] * state["opacity"],
+        }
+        visiting.remove(part_id); resolved[part_id] = world
+        return world
+    for part_id in parts: resolve(part_id)
+    return resolved
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -190,18 +229,16 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             seen.add(part_id)
             if not part.get("asset"):
                 raise EngineError(f"rig part {part_id} is missing its asset")
-            animated = dict(part)
-            animated.update(motions.get(part_id, {}))
-            part_state = _motion(animated, seconds)
-            part_asset = _active_part_asset(part, sprite, part_id, seconds)
-            _draw_layer(canvas, root, part_asset,
-                        root_state["x"] + part_state["x"], root_state["y"] + part_state["y"],
-                        root_state["scale"] * part_state["scale"],
-                        root_state["rotation"] + part_state["rotation"],
-                        root_state["opacity"] * part_state["opacity"], part.get("pivot"), asset_cache)
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
+        transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
+        for part in rig:
+            part_id = str(part["id"]); state = transforms[part_id]
+            part_asset = _active_part_asset(part, sprite, part_id, seconds)
+            _draw_layer(canvas, root, part_asset, state["x"], state["y"],
+                        state["scale"], state["rotation"], state["opacity"],
+                        part.get("pivot"), asset_cache)
         return
 
     character_assets = character.get("expressions", {}) if character_id else {}
@@ -281,7 +318,10 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
         if not isinstance(glow, list): raise EngineError("glow effect must be a list")
         overlay = Image.new("RGBA", size, (0, 0, 0, 0)); draw = ImageDraw.Draw(overlay)
         for light in glow:
-            x = _num(light.get("x"), "glow x"); y = _num(light.get("y"), "glow y")
+            x = (_num(light["x_ratio"], "glow x_ratio") * width
+                 if "x_ratio" in light else _num(light.get("x"), "glow x"))
+            y = (_num(light["y_ratio"], "glow y_ratio") * height
+                 if "y_ratio" in light else _num(light.get("y"), "glow y"))
             radius = _num(light.get("radius", 80), "glow radius", 1)
             period = _num(light.get("period", 3), "glow period", 0.01)
             strength = _num(light.get("opacity", 55), "glow opacity", 0)
@@ -293,6 +333,112 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
             draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(*map(int, color), alpha))
         canvas.alpha_composite(overlay.filter(ImageFilter.GaussianBlur(24)))
     return canvas
+
+
+def _scene_timeline_offsets(scene_frame_counts: list[int], overlaps: list[int], fps: int) -> list[float]:
+    """Return each scene's start time on the final, crossfaded output timeline."""
+    if fps <= 0:
+        raise EngineError("fps must be positive")
+    if len(overlaps) != max(0, len(scene_frame_counts) - 1):
+        raise EngineError("one overlap is required between each pair of scenes")
+    offsets: list[float] = []
+    output_start_frame = 0
+    for index, frame_count in enumerate(scene_frame_counts):
+        if frame_count < 0:
+            raise EngineError("scene frame counts cannot be negative")
+        offsets.append(output_start_frame / fps)
+        output_start_frame += frame_count
+        if index < len(overlaps):
+            overlap = overlaps[index]
+            if overlap < 0 or overlap > min(frame_count, scene_frame_counts[index + 1]):
+                raise EngineError("scene overlap is outside the adjacent scene frame range")
+            output_start_frame -= overlap
+    return offsets
+
+
+def _scene_transition_overlaps(
+    scenes: list[dict[str, Any]], scene_frames: list[list[Path]],
+    transition_type: str, transition_seconds: float, fps: int,
+) -> list[int]:
+    """Calculate overlaps from each incoming scene's authored transition."""
+    if len(scenes) != len(scene_frames):
+        raise EngineError("one scene frame list is required per scene")
+    overlaps: list[int] = []
+    for index in range(len(scene_frames) - 1):
+        incoming_spec = scenes[index + 1].get("transition_in")
+        if isinstance(incoming_spec, dict):
+            incoming_type = incoming_spec.get("type", transition_type)
+            incoming_seconds = _num(
+                incoming_spec.get("duration", transition_seconds),
+                "scene transition duration", 0,
+            )
+        else:
+            incoming_type = incoming_spec or transition_type
+            incoming_seconds = transition_seconds
+        if incoming_type == "match_action":
+            incoming_type = "crossfade"
+        if incoming_type not in ("cut", "crossfade"):
+            raise EngineError("scene transition_in must be cut, crossfade or match_action")
+        if incoming_type == "cut" or incoming_seconds <= 0:
+            overlaps.append(0)
+            continue
+        requested = round(incoming_seconds * fps)
+        limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
+        overlaps.append(max(0, min(requested, limit)))
+    return overlaps
+
+
+
+def _prepare_scene_timing(
+    scenes: list[dict[str, Any]],
+    transition_type: str,
+    transition_seconds: float,
+    fps: int,
+    mouth_timeline: list[dict[str, Any]] | None = None,
+    part_id: str | None = None,
+    character_id: str | None = None,
+) -> tuple[list[int], list[int]]:
+    """Resolve output timing and attach lip-sync before any scene frames are rendered."""
+    if fps <= 0:
+        raise EngineError("fps must be positive")
+    frame_counts: list[int] = []
+    elapsed = 0.0
+    for scene in scenes:
+        duration = _num(scene.get("duration"), "scene duration", 0.001)
+        start_frame = round(elapsed * fps)
+        elapsed += duration
+        end_frame = round(elapsed * fps)
+        frame_counts.append(max(1, end_frame - start_frame))
+    # Only frame counts are needed to resolve crossfade overlaps; no images exist yet.
+    overlaps = _scene_transition_overlaps(
+        scenes, [[None] * count for count in frame_counts],
+        transition_type, transition_seconds, fps,
+    )
+    if mouth_timeline is not None:
+        if not part_id:
+            raise EngineError("audio_lipsync requires local asset and part_id")
+        offsets = _scene_timeline_offsets(frame_counts, overlaps, fps)
+        _apply_lipsync_to_scenes(
+            scenes, mouth_timeline, part_id, offsets, character_id=character_id,
+        )
+    return frame_counts, overlaps
+
+
+def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float) -> list[dict[str, Any]]:
+    """Slice a global state timeline into scene-local time, carrying its active state in."""
+    offset = _num(offset_seconds, "timeline offset", 0)
+    ordered = sorted(timeline, key=lambda item: _num(item.get("time"), "part state time", 0))
+    local: list[dict[str, Any]] = []
+    active = None
+    for item in ordered:
+        item_time = _num(item.get("time"), "part state time", 0)
+        if item_time <= offset:
+            active = item
+        else:
+            local.append({"time": item_time - offset, "state": str(item.get("state", ""))})
+    if active is not None:
+        local.insert(0, {"time": 0.0, "state": str(active.get("state", ""))})
+    return local
 
 
 def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float) -> str:
@@ -311,29 +457,99 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
         raise EngineError(f"rig part {part_id} has no state: {state_name}")
     return str(states[state_name])
 
-def render_project(project_file: str | Path, output_dir: str | Path, aspect: str = "9:16", fps: int | None = None) -> dict[str, Any]:
+def _resolve_aspect(project: dict[str, Any], requested: str | None) -> str:
+    """Use an explicit render override, otherwise honor the aspect authored in the project."""
+    aspect = requested if requested is not None else project.get("aspect_ratio", "9:16")
+    if not isinstance(aspect, str) or aspect not in ASPECTS:
+        raise EngineError("aspect must be 9:16, 16:9 or 4:5")
+    return str(aspect)
+
+
+def _apply_lipsync_to_scenes(
+    scenes: list[dict[str, Any]],
+    mouth_timeline: list[dict[str, Any]],
+    part_id: str,
+    scene_offsets: list[float],
+    character_id: str | None = None,
+) -> None:
+    """Attach a narration timeline only to the requested character, or all legacy targets."""
+    if len(scenes) != len(scene_offsets):
+        raise EngineError("one lip-sync offset is required for each scene")
+    if character_id is not None and (not isinstance(character_id, str) or not character_id.strip()):
+        raise EngineError("audio_lipsync character_id must be a non-empty string")
+    for scene, scene_offset in zip(scenes, scene_offsets):
+        for sprite in scene.get("sprites") or []:
+            if character_id is not None and sprite.get("character_id") != character_id:
+                continue
+            part_states = sprite.setdefault("part_states", {})
+            part_states[part_id] = _timeline_from_offset(mouth_timeline, scene_offset)
+
+
+def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds: float) -> Image.Image:
+    """Apply authored pan/zoom to the complete composited frame, not just the background."""
+    if not camera:
+        return frame
+    # Accept both historical scale keyframes and authored zoom keyframes.
+    normalized = dict(camera)
+    normalized_keys = []
+    for keyframe in camera.get("keyframes") or []:
+        item = dict(keyframe)
+        if "zoom" not in item and "scale" in item:
+            item["zoom"] = item["scale"]
+        normalized_keys.append(item)
+    normalized["keyframes"] = normalized_keys
+    state = _camera_state(normalized, seconds)
+    zoom = state["zoom"]
+    if not 0.5 <= zoom <= 3:
+        raise EngineError("camera zoom must be between 0.5 and 3")
+    width, height = frame.size
+    scaled = frame.resize((max(1, round(width * zoom)), max(1, round(height * zoom))), Image.Resampling.LANCZOS)
+    # A smaller-than-frame image is centered on a blurred copy to avoid hard empty borders.
+    if zoom < 1:
+        from PIL import ImageFilter
+        backdrop = frame.filter(ImageFilter.GaussianBlur(max(8, round(24 * (1 - zoom)))))
+        backdrop = backdrop.resize((width, height), Image.Resampling.LANCZOS)
+        x = round((width - scaled.width) / 2 + state["x"])
+        y = round((height - scaled.height) / 2 + state["y"])
+        backdrop.alpha_composite(scaled, (x, y))
+        return backdrop
+    x = round((width - scaled.width) / 2 + state["x"])
+    y = round((height - scaled.height) / 2 + state["y"])
+    output = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    # Crop the zoomed composite to the viewport. Translation is applied in screen pixels.
+    output.alpha_composite(scaled.crop((max(0, -x), max(0, -y),
+        min(scaled.width, width - x), min(scaled.height, height - y))),
+        (max(0, x), max(0, y)))
+    return output
+
+
+def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
     if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
     try: project = json.loads(source.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc: raise EngineError(f"invalid project JSON: {exc}") from exc
-    if aspect not in ASPECTS: raise EngineError("aspect must be 9:16, 16:9 or 4:5")
+    aspect = _resolve_aspect(project, aspect)
     width, height = ASPECTS[aspect]; rate = int(fps or project.get("fps", 24))
     if not 1 <= rate <= 60: raise EngineError("fps must be between 1 and 60")
     characters = project.get("characters") or {}
     if not isinstance(characters, dict): raise EngineError("characters must be an object keyed by character_id")
     audio_lipsync = project.get("audio_lipsync")
+    mouth_timeline = None
     if audio_lipsync:
         if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
             raise EngineError("audio_lipsync requires local asset and part_id")
+        target_character_id = audio_lipsync.get("character_id")
+        if target_character_id is not None and (
+            not isinstance(target_character_id, str) or not target_character_id.strip()
+        ):
+            raise EngineError("audio_lipsync character_id must be a non-empty string")
+        if target_character_id is not None and target_character_id not in characters:
+            raise EngineError(f"unknown audio_lipsync character_id: {target_character_id}")
         audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
         mouth_timeline = audio_file_to_mouth_timeline(
             audio_path, fps=rate,
             threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
         )
-        for scene in project.get("scenes") or []:
-            for sprite in scene.get("sprites") or []:
-                part_states = sprite.setdefault("part_states", {})
-                part_states[str(audio_lipsync["part_id"])] = mouth_timeline
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
@@ -345,6 +561,14 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
     scene_frames: list[list[Path]] = []
     duration_total = 0.0
+    # Resolve transition overlaps and attach narration mouth states BEFORE drawing.
+    # Applying them after the frame loop silently produced videos with no lip-sync.
+    scene_frame_counts, overlaps = _prepare_scene_timing(
+        scenes, transition_type, transition_seconds, rate,
+        mouth_timeline=mouth_timeline,
+        part_id=str(audio_lipsync["part_id"]) if mouth_timeline is not None else None,
+        character_id=audio_lipsync.get("character_id") if mouth_timeline is not None else None,
+    )
     scheduled_duration = 0.0
     with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
         temp_root = Path(temp)
@@ -372,18 +596,10 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
                          if dynamic_background else background.copy())
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
-                frame = _apply_camera(frame, camera, timestamp)
+                frame = _apply_camera_transform(frame, camera, timestamp)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
             scene_frames.append(paths); duration_total += duration
-
-        overlaps: list[int] = []
-        for index in range(len(scene_frames) - 1):
-            if transition_type != "crossfade" or transition_seconds <= 0:
-                overlaps.append(0); continue
-            requested = round(transition_seconds * rate)
-            limit = min(len(scene_frames[index]), len(scene_frames[index + 1]))
-            overlaps.append(max(0, min(requested, limit)))
 
         output_index = 0
         for scene_index, paths in enumerate(scene_frames):
@@ -399,7 +615,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                     output_index += 1
             stop = len(paths) - outgoing
             for path in paths[incoming:stop]:
-                Image.open(path).save(output / f"frame_{output_index:06d}.png")
+                shutil.copyfile(path, output / f"frame_{output_index:06d}.png")
                 output_index += 1
 
     actual_duration = round(output_index / rate, 3)

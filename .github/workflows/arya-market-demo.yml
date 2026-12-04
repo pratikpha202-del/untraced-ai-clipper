@@ -1,0 +1,40 @@
+name: UNTRACED Arya Market Demo
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/examples/build_arya_market_demo.py"
+      - ".github/workflows/arya-market-demo.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  render-arya-market:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Pillow and FFmpeg
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Render six-second Arya market scene
+        run: python untraced_2d_engine/examples/build_arya_market_demo.py /tmp/arya-market
+      - name: Validate MP4
+        run: |
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 /tmp/arya-market/arya-market-demo.mp4)" = "720"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 /tmp/arya-market/arya-market-demo.mp4)" = "1280"
+          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/arya-market/arya-market-demo.mp4 | cut -d. -f1)" -ge 5
+      - name: Upload Arya market MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: arya-market-demo
+          path: /tmp/arya-market/arya-market-demo.mp4
+          if-no-files-found: error
+          retention-days: 7

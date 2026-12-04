@@ -1,0 +1,48 @@
+import unittest
+
+from untraced_2d_engine.engine import (
+    EngineError,
+    _scene_timeline_offsets,
+    _timeline_from_offset,
+)
+
+
+class EngineLipSyncTimelineTests(unittest.TestCase):
+    def test_scene_offsets_follow_final_crossfaded_timeline(self):
+        offsets = _scene_timeline_offsets(
+            scene_frame_counts=[72, 72, 72],
+            overlaps=[12, 12],
+            fps=24,
+        )
+        self.assertEqual(offsets, [0.0, 2.5, 5.0])
+
+    def test_scene_timeline_carries_active_mouth_state_and_shifts_future_events(self):
+        timeline = [
+            {"time": 0.0, "state": "closed"},
+            {"time": 1.0, "state": "open"},
+            {"time": 2.0, "state": "closed"},
+            {"time": 3.0, "state": "open"},
+        ]
+        self.assertEqual(
+            _timeline_from_offset(timeline, 1.5),
+            [
+                {"time": 0.0, "state": "open"},
+                {"time": 0.5, "state": "closed"},
+                {"time": 1.5, "state": "open"},
+            ],
+        )
+
+    def test_scene_timeline_before_first_event_keeps_event_delay(self):
+        timeline = [{"time": 1.0, "state": "open"}]
+        self.assertEqual(
+            _timeline_from_offset(timeline, 0.25),
+            [{"time": 0.75, "state": "open"}],
+        )
+
+    def test_scene_offsets_reject_invalid_overlap_count(self):
+        with self.assertRaisesRegex(EngineError, "one overlap"):
+            _scene_timeline_offsets([24, 24], [], 24)
+
+
+if __name__ == "__main__":
+    unittest.main()

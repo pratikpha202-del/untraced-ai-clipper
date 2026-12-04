@@ -1,0 +1,44 @@
+{
+  "title": "UNTRACED Script-to-Scene Compiler Example",
+  "fps": 24,
+  "words_per_minute": 135,
+  "scenes": [
+    {
+      "id": "opening-hook",
+      "shot_type": "wide",
+      "story_beat": "establishing",
+      "narration": "At midnight, the city seemed to hold its breath.",
+      "duration": 2.5,
+      "visual": {
+        "background": "assets/rainy_city_night.png",
+        "sprites": []
+      }
+    },
+    {
+      "id": "character-reaction",
+      "shot_type": "medium",
+      "story_beat": "reaction",
+      "narration": "A lone figure stopped beneath the flickering streetlight.",
+      "duration": 2.5,
+      "visual": {
+        "background": "assets/rainy_city_night.png",
+        "sprites": []
+      }
+    },
+    {
+      "id": "closing-beat",
+      "shot_type": "close-up",
+      "story_beat": "cliffhanger",
+      "narration": "Then, a second shadow moved where nobody stood.",
+      "duration": 2.5,
+      "visual": {
+        "background": "assets/rainy_city_night.png",
+        "sprites": []
+      }
+    }
+  ],
+  "transition": {
+    "type": "crossfade",
+    "duration": 0.2
+  }
+}

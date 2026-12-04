@@ -37,6 +37,15 @@ def build_character_rig(atlas_path: str | Path, spec_path: str | Path,
         raise RigAuthoringError("character_id is required")
     with Image.open(atlas_file) as source:
         atlas = source.convert("RGBA")
+    # A flattened RGB/opaque illustration cannot be safely cut into articulated
+    # sprites: every crop would carry the same background and create hard boxes.
+    # Require a genuinely transparent atlas before accepting any rig spec.
+    alpha_min, alpha_max = atlas.getchannel("A").getextrema()
+    if alpha_min == 255:
+        raise RigAuthoringError(
+            "atlas has no transparent pixels; provide separated transparent PNG parts, "
+            "not a flattened character image"
+        )
     origin = spec.get("origin", [atlas.width / 2, atlas.height / 2])
     if not isinstance(origin, (list, tuple)) or len(origin) != 2:
         raise RigAuthoringError("origin must be [x, y]")

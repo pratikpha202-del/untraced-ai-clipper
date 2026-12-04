@@ -42,10 +42,14 @@ jobs:
         run: python -m untraced_2d_engine.examples.build_emotional_scene
       - name: Render 5.5-second emotional reaction at 24 fps
         run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/emotional_reaction_scene.json --output /tmp/untraced-emotional-frames --aspect 9:16 --fps 24
-      - name: Install FFmpeg
+      - name: Ensure FFmpeg is available
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version
+          ffprobe -version
       - name: Encode and validate preview MP4
         run: |
           ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-emotional-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-emotional-reaction-9x16.mp4
@@ -117,7 +121,7 @@ jobs:
       - name: Encode and validate living-scene MP4
         if: steps.queue.outputs.has_job == 'true'
         run: |
-          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-living-scene-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
+          ffmpeg -hide_banner -y -framerate 24 -i /tmp/untraced-emotional-reaction-frames/frame_%06d.png -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -movflags +faststart untraced-living-image-scene-9x16.mp4
           ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json untraced-living-image-scene-9x16.mp4
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1080"
           test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 untraced-living-image-scene-9x16.mp4)" = "1920"
@@ -202,3 +206,72 @@ jobs:
             -F "caption=UNTRACED 2D Engine Demo — offline render, 9:16 MP4" \
             -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
+
+  validate-script-to-scene-compiler:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Test script compiler and engine
+        run: python -m unittest discover -s untraced_2d_engine/tests -v
+      - name: Generate local background assets
+        run: python -m untraced_2d_engine.examples.build_demo
+      - name: Compile three narration beats into a scene project
+        run: python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_plan.example.json --output untraced_2d_engine/examples/script_compiled_project.json
+      - name: Render compiled multi-scene project
+        run: python -m untraced_2d_engine.cli untraced_2d_engine/examples/script_compiled_project.json --output /tmp/untraced-script-frames --aspect 9:16 --fps 12
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Encode and validate script-driven MP4
+        run: |
+          ffmpeg -hide_banner -y -framerate 12 -i /tmp/untraced-script-frames/frame_%06d.png -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/untraced-script-driven.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 /tmp/untraced-script-driven.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 /tmp/untraced-script-driven.mp4)" = "1920"
+          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/untraced-script-driven.mp4 | cut -d. -f1)" -ge 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: untraced-script-driven-multiscene-preview
+          path: /tmp/untraced-script-driven.mp4
+          if-no-files-found: error
+          retention-days: 7
+
+  sample-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install local renderer dependencies
+        run: |
+          python -m pip install "Pillow>=10,<13"
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Build six-second articulated sample using local assets only
+        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-sample
+      - name: Verify MP4 duration and dimensions
+        run: |
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4
+          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4 | cut -d. -f1)" -ge 5
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4)" = "1920"
+      - name: Upload owned animation sample and frame previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-owned-animation-sample
+          path: |
+            /tmp/untraced-owned-sample/untraced-owned-animation-sample.mp4
+            /tmp/untraced-owned-sample/frames/frame_000000.png
+            /tmp/untraced-owned-sample/frames/frame_000036.png
+            /tmp/untraced-owned-sample/frames/frame_000071.png
+          if-no-files-found: error
+          retention-days: 7
