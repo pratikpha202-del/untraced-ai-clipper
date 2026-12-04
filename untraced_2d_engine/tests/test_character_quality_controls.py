@@ -4,7 +4,7 @@ import unittest
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.engine import (
-    _active_part_asset, _active_part_transition, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms,
+    _active_part_asset, _active_part_transition, _apply_character_light_sources, _apply_character_rim_lighting, _apply_scene_light_sources, _resolve_rig_transforms, _apply_spring_lag,
 )
 from services.procedural_scene_director import _blink_timeline
 
@@ -54,6 +54,29 @@ class CharacterQualityControlTests(unittest.TestCase):
         second = _resolve_rig_transforms(rig, {}, 0.5, self.root_state)
         self.assertEqual(first, second)
         self.assertAlmostEqual(first["hair"]["rotation"], 1.5)
+
+    def test_spring_lag_is_deterministic_bounded_and_follows_keyframe_motion(self):
+        part = {
+            "x": 0, "y": 0, "rotation": 0,
+            "keyframes": [
+                {"time": 0, "x": 0, "rotation": 0},
+                {"time": 1, "x": 10, "rotation": 8},
+            ],
+            "spring_lag": {
+                "delay_seconds": 0.1,
+                "max_translation_px": 3,
+                "max_rotation_degrees": 2,
+            },
+        }
+        current = {"x": 10.0, "y": 0.0, "scale": 1.0, "rotation": 8.0, "opacity": 1.0}
+        first = _apply_spring_lag(current, part, 1.0)
+        second = _apply_spring_lag(current, part, 1.0)
+        self.assertEqual(first, second)
+        self.assertLess(first["x"], current["x"])
+        self.assertLess(first["rotation"], current["rotation"])
+        self.assertGreaterEqual(current["x"] - first["x"], 0)
+        self.assertLessEqual(current["x"] - first["x"], 3)
+        self.assertLessEqual(current["rotation"] - first["rotation"], 2)
 
     def test_idle_motion_rejects_excessive_amplitude(self):
         rig = [{"id": "torso", "x": 0, "y": 0,
