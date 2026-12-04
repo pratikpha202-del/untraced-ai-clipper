@@ -507,10 +507,21 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]
-            part_asset = _active_part_asset(part, sprite, part_id, seconds)
-            _draw_layer(character_layer, root, part_asset, state["x"], state["y"],
-                        state["scale"], state["rotation"], state["opacity"],
-                        part.get("pivot"), asset_cache)
+            transition = _active_part_transition(part, sprite, part_id, seconds)
+            if transition is None:
+                part_asset = _active_part_asset(part, sprite, part_id, seconds)
+                _draw_layer(character_layer, root, part_asset, state["x"], state["y"],
+                            state["scale"], state["rotation"], state["opacity"],
+                            part.get("pivot"), asset_cache)
+            else:
+                from_asset, to_asset, blend = transition
+                from_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+                to_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+                for target, asset in ((from_layer, from_asset), (to_layer, to_asset)):
+                    _draw_layer(target, root, asset, state["x"], state["y"],
+                                state["scale"], state["rotation"], state["opacity"],
+                                part.get("pivot"), asset_cache)
+                character_layer.alpha_composite(Image.blend(from_layer, to_layer, blend))
         character_layer = _apply_character_light_sources(
             character_layer, sprite.get("character_lights")
         )
@@ -863,6 +874,42 @@ def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float)
     if active is not None:
         local.insert(0, {"time": 0.0, "state": str(active.get("state", ""))})
     return local
+
+
+def _active_part_transition(
+    part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float,
+) -> tuple[str, str, float] | None:
+    """Return a smooth cross-fade between adjacent authored expression drawings.
+
+    The transition is centered on each state boundary. This creates in-between
+    visual frames for blinks and mouth poses instead of a one-frame hard swap.
+    """
+    states = part.get("states") or {}
+    timeline = (
+        (sprite.get("part_states") or {}).get(part_id)
+        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
+        or []
+    )
+    if not states or len(timeline) < 2:
+        return None
+    duration = _num(part.get("transition_seconds", sprite.get("state_transition_seconds", 0.10)),
+                    "state transition seconds", 0)
+    if duration > 0.5:
+        raise EngineError("state transition seconds cannot exceed 0.5")
+    if duration == 0:
+        return None
+    ordered = sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0))
+    for previous, current in zip(ordered, ordered[1:]):
+        boundary = _num(current.get("time"), "part state time", 0)
+        start, end = boundary - duration / 2, boundary + duration / 2
+        if start <= seconds <= end:
+            from_name, to_name = str(previous.get("state", "")), str(current.get("state", ""))
+            if from_name not in states or to_name not in states:
+                raise EngineError(f"rig part {part_id} has an unknown transition state")
+            amount = max(0.0, min(1.0, (seconds - start) / duration))
+            amount = amount * amount * (3.0 - 2.0 * amount)
+            return str(states[from_name]), str(states[to_name]), amount
+    return None
 
 
 def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float) -> str:
