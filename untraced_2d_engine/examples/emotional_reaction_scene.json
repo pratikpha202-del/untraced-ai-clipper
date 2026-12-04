@@ -8,12 +8,12 @@
       "rig": [
         {"id":"left_leg","asset":"assets/hero_rig/left_leg.png","x":-54,"y":250,"pivot":[210,30]},
         {"id":"right_leg","asset":"assets/hero_rig/right_leg.png","x":34,"y":243,"pivot":[45,30]},
-        {"id":"torso","asset":"assets/hero_rig/torso.png","x":0,"y":30},
+        {"id":"torso","asset":"assets/hero_rig/torso.png","x":0,"y":30,"idle_motion":{"frequency_hz":0.28,"y_amplitude":1.8,"scale_amplitude":0.008}},
         {"id":"left_arm","asset":"assets/hero_rig/left_arm.png","x":-117,"y":62,"pivot":[189,30]},
         {"id":"right_arm","asset":"assets/hero_rig/right_arm.png","x":113,"y":63,"pivot":[60,30]},
-        {"id":"head","asset":"assets/hero_rig/head.png","x":0,"y":-210,"pivot":[207,651]},
+        {"id":"head","asset":"assets/hero_rig/head.png","x":0,"y":-210,"pivot":[207,651],"constraints":{"rigid_head":true,"max_translation_px":2.5,"max_rotation_degrees":2.0},"idle_motion":{"frequency_hz":0.28,"y_amplitude":0.35,"rotation_amplitude":0.12}},
         {"id":"eyes","asset":"assets/hero_rig/eyes_open.png","x":0,"y":-300,
-         "states":{"open":"assets/hero_rig/eyes_open.png","half":"assets/hero_rig/eyes_half.png","closed":"assets/hero_rig/eyes_closed.png"}},
+         "states":{"open":"assets/hero_rig/eyes_open.png","blink_25":"assets/hero_rig/eyes_blink_25.png","half":"assets/hero_rig/eyes_half.png","blink_75":"assets/hero_rig/eyes_blink_75.png","closed":"assets/hero_rig/eyes_closed.png"}},
         {"id":"mouth","asset":"assets/hero_rig/mouth_closed.png","x":1,"y":-215,
          "states":{"closed":"assets/hero_rig/mouth_closed.png","open":"assets/hero_rig/mouth_open.png"}}
       ],
@@ -26,8 +26,10 @@
     "background":"assets/emotional_reaction/room_base.png",
     "background_layers":[
       {"asset":"assets/emotional_reaction/moon_city.png","depth":0.18,"x":0,"y":0,"scale":1},
+      {"asset":"assets/emotional_reaction/lamp_spill.png","depth":0.55,"x":0,"y":0,"scale":1},
       {"asset":"assets/emotional_reaction/window_curtains.png","depth":0.72,"x":0,"y":0,"scale":1}
     ],
+    "lighting":{"rim_lights":[{"source":"left","color":[145,190,245],"intensity":0.24,"width":7},{"source":"right","color":[255,177,112],"intensity":0.12,"width":5}]},
     "camera":{
       "parallax_pixels":7,
       "keyframes":[
@@ -64,11 +66,16 @@
           "mouth":[{"time":0,"state":"closed"}],
           "eyes":[
             {"time":0,"state":"open"},
+            {"time":1.20,"state":"open"},
+            {"time":1.24,"state":"blink_25"},
             {"time":1.28,"state":"half"},
+            {"time":1.32,"state":"blink_75"},
             {"time":1.36,"state":"closed"},
             {"time":3.04,"state":"closed"},
-            {"time":3.12,"state":"half"},
-            {"time":3.2,"state":"open"}
+            {"time":3.12,"state":"blink_75"},
+            {"time":3.20,"state":"half"},
+            {"time":3.28,"state":"blink_25"},
+            {"time":3.36,"state":"open"}
           ]
         }
       },
