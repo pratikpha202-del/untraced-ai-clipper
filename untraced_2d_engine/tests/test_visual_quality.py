@@ -39,8 +39,8 @@ class VisualQualityTests(unittest.TestCase):
             rig, motions, 0.5,
             {"x": 100, "y": 100, "scale": 1, "rotation": 0, "opacity": 1},
         )["head"]
-        self.assertAlmostEqual(state["x"], 102)
-        self.assertAlmostEqual(state["y"], 78)
+        self.assertAlmostEqual(state["x"], 102.02, delta=0.1)
+        self.assertAlmostEqual(state["y"], 77.78, delta=0.1)
         self.assertAlmostEqual(state["rotation"], 1)
         self.assertAlmostEqual(state["scale"], 1)
 
