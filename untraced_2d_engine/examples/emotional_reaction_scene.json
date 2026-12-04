@@ -286,6 +286,22 @@
               }
             ]
           },
+          "character_lights": {
+            "sources": [
+              {
+                "position": [0.30, 0.52],
+                "radius": 0.36,
+                "color": [150, 190, 245],
+                "intensity": 0.52
+              },
+              {
+                "position": [0.86, 0.52],
+                "radius": 0.36,
+                "color": [255, 184, 112],
+                "intensity": 0.42
+              }
+            ]
+          },
           "rim_lights": [
             {
               "direction": "left",
