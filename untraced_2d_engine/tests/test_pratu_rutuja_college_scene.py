@@ -53,5 +53,23 @@ class PratuRutujaCollegeSceneTests(unittest.TestCase):
             self.assertEqual({s["character_id"] for s in cafe["sprites"]}, {"pratu", "rutuja"})
 
 
+    def test_rider_seat_alignment_and_cafeteria_sitting_pose(self):
+        with tempfile.TemporaryDirectory() as temp:
+            project_path = build_project(temp)
+            project = json.loads(project_path.read_text(encoding="utf-8"))
+            ride = project["scenes"][0]
+            bike = ride["sprites"][0]
+            rig = project["characters"][bike["character_id"]]["rig"]
+            parts = {part["id"]: part for part in rig}
+            self.assertAlmostEqual(parts["pratu_torso"]["y"], -45)
+            self.assertAlmostEqual(parts["pratu_torso"]["scale"], 0.48)
+            self.assertAlmostEqual(parts["rutuja_torso"]["y"], -52)
+            self.assertAlmostEqual(parts["rutuja_torso"]["scale"], 0.45)
+            cafe = project["scenes"][4]
+            for sprite in cafe["sprites"]:
+                self.assertEqual(sprite["y"], 1600)
+                self.assertEqual(sprite["part_motion"]["left_thigh"]["keyframes"][0]["rotation"], -68)
+                self.assertEqual(sprite["part_motion"]["left_shin"]["keyframes"][0]["rotation"], 68)
+
 if __name__ == "__main__":
     unittest.main()
