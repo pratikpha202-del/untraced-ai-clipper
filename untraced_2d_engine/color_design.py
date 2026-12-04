@@ -47,7 +47,7 @@ def resolve_character_palette(description: str, scene_description: str = "") -> 
     scene = (scene_description or "").lower()
     skin = next(
         (rgb for name, rgb in SKIN_TONES.items()
-         if re.search(r"(?<![a-z])" + re.escape(name) + r"\\s+(?:skin|complexion)", text)),
+         if re.search(r"(?<![a-z])" + re.escape(name) + r"\s+(?:skin|complexion)", text)),
         (177, 119, 83),
     )
     hair_text = text.split("hair", 1)[0] if "hair" in text else text
