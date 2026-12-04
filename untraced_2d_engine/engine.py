@@ -316,6 +316,10 @@ def _apply_scene_light_sources(
     from PIL import ImageDraw, ImageFilter
     result = canvas.copy()
     width, height = result.size
+    # Build each soft light pool at quarter resolution, then upscale once. This
+    # keeps dynamic-camera renders from blurring a full 1080x1920 overlay per frame.
+    light_size = (max(1, width // 4), max(1, height // 4))
+    scale_x, scale_y = light_size[0] / width, light_size[1] / height
     for source in sources:
         if not isinstance(source, dict):
             raise EngineError("each lighting source must be an object")
@@ -338,12 +342,13 @@ def _apply_scene_light_sources(
         intensity = _num(source.get("intensity", 0.2), "light source intensity", 0)
         if intensity > 1:
             raise EngineError("light source intensity cannot exceed 1")
-        cx, cy = round(px * width), round(py * height)
-        rx, ry = round(radius * width), round(radius * height)
-        glow = Image.new("RGBA", result.size, (0, 0, 0, 0))
+        cx, cy = round(px * light_size[0]), round(py * light_size[1])
+        rx, ry = max(1, round(radius * light_size[0])), max(1, round(radius * light_size[1]))
+        glow = Image.new("RGBA", light_size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(glow)
         draw.ellipse((cx-rx, cy-ry, cx+rx, cy+ry), fill=(*rgb, round(110 * intensity)))
         glow = glow.filter(ImageFilter.GaussianBlur(max(1, round(min(rx, ry) * 0.42))))
+        glow = glow.resize(result.size, Image.Resampling.BICUBIC)
         result.alpha_composite(glow)
     return result
 
