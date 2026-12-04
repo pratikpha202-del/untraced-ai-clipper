@@ -94,5 +94,7 @@ jobs:
             /tmp/pratu-rutuja-college-demo/frames/frame_000360.png
             /tmp/pratu-rutuja-college-demo/frames/frame_000480.png
             /tmp/pratu-rutuja-college-demo/frames/frame_000575.png
+            /tmp/pratu-rutuja-college-demo/assets/college_demo/motorcycle_rider_pair.png
+            /tmp/pratu-rutuja-college-demo/pratu_rutuja_college_scene.json
           if-no-files-found: error
           retention-days: 14
