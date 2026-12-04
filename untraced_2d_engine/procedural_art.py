@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .biomechanics import biomechanical_walk_keyframes
 from .anatomy import build_anatomical_rig, physiology_part_motion
+from .color_design import resolve_character_palette
 
 SIZE = (540, 960)
 
@@ -159,6 +160,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        scene["color_design"] = resolve_character_palette("", description)
         character_ids = scene.get("character_ids") or list(characters.keys())[:1]
         sprites = []
         for character_index, character_id in enumerate(character_ids):
@@ -170,8 +172,13 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             else:
                 char_description = str(definition)
                 definition = {"description": char_description}
+            if not definition.get("color_palette"):
+                definition["color_palette"] = resolve_character_palette(char_description, description)
             if not definition.get("rig"):
-                definition["rig"] = build_anatomical_rig(root, str(character_id), char_description)
+                definition["rig"] = build_anatomical_rig(
+                    root, str(character_id), char_description,
+                    palette=definition["color_palette"]
+                )
             characters[character_id] = definition
             x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
             duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
