@@ -140,7 +140,8 @@ def main() -> dict:
             }
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
-            "scene_count": len(scenes), "variants": [{"aspect": item["aspect"], "size_mb": item["size_mb"]} for item in variants]
+            "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
+            "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow", "variants": [{"aspect": item["aspect"], "size_mb": item["size_mb"]} for item in variants]
         }), flush=True)
         return delivery
 
