@@ -13,6 +13,8 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter
 
+from .biomechanics import biomechanical_walk_keyframes
+
 SIZE = (540, 960)
 
 
@@ -175,12 +177,15 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
             duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
             action = str(scene.get("action", "")).lower()
-            keyframes = [{"time": 0, "x": x, "y": 700, "scale": 1.0}]
-            if any(word in action for word in ("walk", "run", "चल", "धाव")):
-                keyframes.append({"time": duration, "x": x + 44, "y": 700, "scale": 1.0})
+            is_locomotion = any(word in action for word in ("walk", "run", "sprint", "चल", "धाव"))
+            if is_locomotion:
+                keyframes = biomechanical_walk_keyframes(x, 700, duration, action)
             else:
-                keyframes.append({"time": duration, "x": x, "y": 694, "scale": 1.0})
-            sprites.append({"id": str(character_id), "asset": asset_name, "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes})
+                keyframes = [{"time": 0, "x": x, "y": 700, "scale": 1.0},
+                             {"time": duration, "x": x, "y": 694, "scale": 1.0}]
+            sprites.append({"id": str(character_id), "asset": asset_name, "x": x, "y": 700,
+                            "scale": 1.0, "keyframes": keyframes,
+                            "motion_model": "biomechanical_gait" if is_locomotion else "idle"})
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
