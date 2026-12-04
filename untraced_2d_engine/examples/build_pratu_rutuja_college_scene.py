@@ -138,7 +138,7 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             draw.ellipse((x+8, 765, x+50, 777), fill=(92, 57, 39, 255))
     path = output_dir / f"{kind}_background.png"
     image.save(path, optimize=True)
-    return path.relative_to(ROOT).as_posix()
+    return path.relative_to(output_dir.parents[1]).as_posix()
 
 
 def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], duration: float) -> None:
@@ -153,6 +153,11 @@ def _attach_two_up_riders(project: dict[str, Any], scene: dict[str, Any], durati
     frame_parts = [part for part in original if part["id"] == "body"]
     wheel_parts = [part for part in original if part["id"].startswith("wheel_")]
     vehicle["rig"] = frame_parts
+    # Drop the compiler's generic helmeted rider channels before attaching the two named rigs.
+    vehicle_sprite["part_motion"] = {
+        key: value for key, value in (vehicle_sprite.get("part_motion") or {}).items()
+        if key in {"body", "wheel_0", "wheel_1"}
+    }
 
     for character_id, x_offset, y_offset, scale in (
         ("pratu", 8, -188, 0.60),
@@ -297,6 +302,9 @@ def build_project(output_dir: str | Path) -> Path:
             _attach_two_up_riders(project, scene, duration)
         else:
             _position_characters(scene, duration, "walk" if scene_id == "walk_to_cafe" else "idle")
+            if scene_id == "walk_to_cafe":
+                # The motorcycle remains parked off-camera after the characters dismount.
+                scene["sprites"] = [s for s in scene["sprites"] if s.get("motion_model") != "automotive_wheel_kinematics"]
             if scene_id == "college_arrival":
                 # Keep the parked bike in frame without the generic rider.
                 vehicle_sprite = next((s for s in scene["sprites"] if s.get("motion_model") == "automotive_wheel_kinematics"), None)
