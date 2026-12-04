@@ -16,7 +16,7 @@ def derive_environment(description: str, duration: float = 6.0) -> dict[str, Any
     thunder=bool(has("thunder","lightning","विजा","मेघगर्जना"))
     night=bool(has("night","midnight","रात्र","अंधार"))
     wetness=min(1.0, rain*0.9 + (0.1 if has("wet road","ओला रस्ता") else 0))
-    visibility=max(0.18,1.0-0.55*fog-0.35*dust-0.18*snow)
+    visibility=max(0.18,1.0-0.68*fog-0.35*dust-0.18*snow)
     return {"weather":"storm" if thunder or rain>0.8 else "rain" if rain else "snow" if snow else "fog" if fog else "dust" if dust else "clear",
       "rain_intensity":rain,"wind_speed_factor":wind,"fog_density":fog,"snow_intensity":snow,
       "dust_density":dust,"lightning":thunder,"night":night,"ground_wetness":wetness,
