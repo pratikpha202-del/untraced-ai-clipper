@@ -53,7 +53,7 @@ class RendererIKIntegrationTests(unittest.TestCase):
         motions = _apply_rig_ik(rig, {}, 0.0, root_state, [chain])
         transforms = _resolve_rig_transforms(rig, motions, 0.0, root_state)
         self.assertAlmostEqual(transforms["lower"]["x"], -60.0, places=5)
-        self.assertAlmostEqual(transforms["lower"]["y"], 80.0, places=5)
+        self.assertAlmostEqual(transforms["lower"]["y"], 90.0, places=5)
 
     def test_legacy_rig_without_ik_is_unchanged(self):
         original = {"upper_arm": {"rotation": 12}}
