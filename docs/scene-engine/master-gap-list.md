@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-04
 
-This is the cumulative implementation backlog. Research notes are not counted as completed engineering. A capability is marked **implemented** only after code exists; it is marked **verified** only after the relevant automated tests and rendered output have been inspected.
+This is the cumulative implementation backlog. Research notes are not counted as completed engineering. A capability is marked **implemented** only after code exists; it is marked **verified** only after the relevant automated tests and rendered output have been inspected. All PR #132 statuses below apply to its feature branch only; nothing here implies merge or production deployment.
 
 ## Reference framework
 
@@ -17,18 +17,20 @@ The current study track draws on:
 
 | Capability | Status | Evidence / limitation |
 |---|---|---|
-| Camera keyframe interpolation with smoothstep | Implemented | Regression tests cover interpolation and endpoint holds |
-| Full-frame camera pan / zoom transform | Implemented | Regression tests cover dimensions and pixel change |
-| Depth-weighted background parallax | Implemented on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
-| Zoom-compensated parallax | Implemented on PR #132 branch | Pre-composite offset compensates the production camera's zoomed composite so final screen-space pan remains depth-weighted |
-| Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added; normalization shared by camera and background passes |
-| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |
-| Multi-plane parallax MP4 preview | Workflow and deterministic local-asset scene added on PR #132 branch | CI encodes and uploads the MP4 plus start/middle/end frames; frame-marker QA measures far/mid/near displacement |
-| Rigid head constraints | Implemented on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited |
-| Deterministic idle secondary motion | Implemented on PR #132 branch | Bounded sine-wave channels for torso scale and independently layered hair rotation |
-| Frame-aware blink poses | Implemented on PR #132 branch | Authored half/closed/half/open poses receive at least two frames each at the selected FPS |
-| Character rim-light wrap and scene light pools | Implemented on PR #132 branch | Directional edge light is applied to isolated character layers; soft point-light pools are applied to background plates |
-| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
+| Camera keyframe interpolation with smoothstep | Verified on PR #132 branch | Regression tests pass for interpolation and endpoint holds |
+| Full-frame camera pan / zoom transform | Verified on PR #132 branch | Regression tests cover dimensions and pixel change |
+| Depth-weighted background parallax | Verified on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
+| Zoom-compensated parallax | Verified on PR #132 branch | Pre-composite offset compensates the production camera's zoomed composite so final screen-space pan remains depth-weighted |
+| Legacy `scale` keyframes normalized to `zoom` | Verified on PR #132 branch | Regression test added; normalization shared by camera and background passes |
+| Production-path parallax integration test | Verified on PR #132 branch | CI renders animated pan + zoom and measures relative displacement across far/mid/near markers |
+| Multi-plane parallax MP4 preview | Visually inspected on PR #132 branch | 1080×1920, 24 FPS, 4 seconds; start/middle/end frames inspected and visible depth-dependent movement confirmed |
+| Rigid head constraints | Verified on PR #132 branch | Head raster silhouette remains rigid, translation/rotation are bounded, and torso breathing scale is not inherited; this is not vertex-weighted mesh deformation |
+| Separate head and hair layers | Implemented and tested on PR #132 branch | Hair can receive independent bounded secondary motion; visual preview inspected |
+| Deterministic idle secondary motion | Implemented and tested on PR #132 branch | Bounded deterministic torso/hair channels; current emotional preview motion remains subtle |
+| Frame-aware blink poses | Visually inspected on PR #132 branch | Authored half/closed/half/open poses; CI confirms minimum two-frame timing at selected FPS |
+| Character rim-light wrap and scene light pools | Visually inspected on PR #132 branch | Directional edge light on isolated character layers and soft background light pools; stylized 2D approximation |
+| Emotional bedroom MP4 | Visually inspected on PR #132 branch | 1080×1920, 24 FPS, 5.5 seconds, 132 frames; blink sequence and stable head placement visible; no audio stream in this preview |
+| Latest PR #132 CI | Passed on latest head `e4d656e8731169ce4297bce94c86630437a8cc22` | Studio tests, owned animation director tests, render runner tests and all 2D demo render jobs succeeded |
 
 ## Open gaps — prioritized
 
@@ -39,36 +41,36 @@ The current study track draws on:
 - Add alpha-mask support for partial occlusion (character behind railing, doorway, table, etc.).
 - Preserve legacy scenes that only use the existing `sprites` array and `background_layers`.
 
-### P0 — Character anatomy and temporal stability (Gemini visual review)
-- Add rigid head constraints and bounded head motion so temple/cheek geometry cannot warp through procedural deformation.
-- Use separate head and hair layers; keep head scale independent of torso breathing.
-- Enforce authored half-lid in-betweens with a minimum two-frame cushion at the output FPS.
-- Add subtle, deterministic and bounded breathing/hair secondary motion; no unbounded random per-frame noise.
-- Remove central facial seams from the source character artwork/atlas. The procedural anatomical head has no intentional center seam; imported/generated atlas art still requires asset-level review and cleanup.
-- Add visual regression frames that compare face silhouette and head landmarks over a complete idle/blink cycle.
+### P0 — Character source-art quality and deformation
+- Remove central facial seams from imported/generated character atlases where the seam is baked into source artwork. The procedural anatomical head has no intentional center seam; arbitrary external artwork still needs asset-level cleanup.
+- Add golden-frame / landmark regression comparisons for face silhouette across a complete idle/blink cycle.
+- Add true mesh or deformable-vector skinning only if required by the target art style; current rigid raster-head constraints do not provide vertex-weighted deformation.
+- Improve expressive body acting: the current emotional preview proves blink timing and subtle idle motion, but the character still reads mostly static outside the eye sequence.
 
 ### P1 — Motivated lighting
-- Add directional rim-light wrap to isolated character composites and soft point-light pools to background plates.
-- Add scene-specific moon/window and practical lamp lighting presets; verify that light direction matches the scene composition.
-- Add lighting tests for direction, falloff and intensity bounds. Current light pools are a stylized 2D approximation, not physically based global illumination.
+- Add tests for light-pool falloff and intensity bounds across multiple scene layouts.
+- Current rim wrap and light pools are stylized 2D approximations, not physically based global illumination.
 
 ### P1 — Camera and depth correctness
-- Extend the production-path integration test to render far, mid and near planes together and verify their relative screen displacement.
-- Inspect the uploaded multi-plane parallax MP4 and start/middle/end frames; automated marker QA checks far/mid/near displacement, but human visual inspection remains open.
 - Add camera boundary / edge-fill behavior so pans and zoom-outs do not expose unintended empty borders.
 - Define whether depth affects only pan or also scale, blur and atmospheric perspective; implement each as an explicit opt-in rather than silently changing existing scenes.
-- Add a rendered-scene regression test for legacy camera `scale` keyframes across every render pass.
+- Add rendered-scene regression coverage for legacy camera `scale` keyframes across every render pass.
+- Extend visual parallax review to more complex character scenes; the current multi-plane proof scene demonstrates the depth effect, but the bedroom scene has not yet been authored with multiple depth planes.
 
 ### P1 — Scene graph and transforms
 - Introduce parent/child transforms for scene groups while preserving current flat-scene compatibility.
 - Support transform pivots and inherited opacity/visibility for grouped assets.
 - Add tests for nested translation, rotation and scale composition.
 
+### P1 — Audio and performance validation
+- Add muxed narration/audio preview and verify audio/video duration and sync.
+- Add phoneme/viseme-driven lip-sync validation; mouth keyframe generation from amplitude alone is not phoneme-accurate lip-sync.
+- Measure render time and memory for representative 9:16 and 16:9 scenes.
+
 ### P2 — Rendering quality and performance
 - Establish explicit alpha-compositing and color-space behavior for layered assets.
 - Add reusable asset caching and bounds-aware rendering for moving layers.
 - Add golden-frame regression comparisons with controlled tolerances, alongside behavioral tests.
-- Measure render time and memory for representative 9:16 and 16:9 scenes.
 
 ## Acceptance rule
 
