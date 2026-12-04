@@ -89,9 +89,9 @@ Character B: हो, चला!
             path = Path(temp) / "captions.srt"
             _write_srt([scene], [8.0], path)
             content = path.read_text(encoding="utf-8")
-            self.assertIn("\\n", content)
+            self.assertIn("\n", content)
             self.assertNotIn("\\\\n", content)
-            self.assertTrue(content.startswith("1\\n00:00:00,000 -->"))
+            self.assertTrue(content.startswith("1\n00:00:00,000 -->"))
 
     def test_universal_plan_exports_any_scene_count_without_claiming_video_render(self):
         raw = """Scene 1: Opening
@@ -114,7 +114,7 @@ Character B: हो, चला!
             self.assertIn("Character B", prompts)
             self.assertIn("आजची गोष्ट सुरू होते", subtitles)
             self.assertNotIn("Every story leaves a mark", subtitles)
-            self.assertTrue(subtitles.startswith("1\\n00:00:00,000 -->"))
+            self.assertTrue(subtitles.startswith("1\n00:00:00,000 -->"))
 
     def test_rejects_overlapping_and_invalid_scene_ranges(self):
         overlap = """Scene 1 – First (0–8 sec)
