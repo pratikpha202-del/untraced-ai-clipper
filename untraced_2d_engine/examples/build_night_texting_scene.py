@@ -208,7 +208,7 @@ def _sprite(scene: dict[str, Any], character_id: str, x: float, y: float,
         "easing": "smoothstep",
         "part_states": _face_timeline(duration, expression),
         "character_lights": [{
-            "position": [max(0.02, min(0.98, x / WIDTH)), max(0.02, min(0.98, (y - 170) / HEIGHT))],
+            "position": [max(0.02, min(0.98, x / WIDTH)), max(0.02, min(0.98, (y - 430) / HEIGHT))],
             "color": [174, 215, 255], "radius": 0.18, "intensity": 0.38,
         }],
         "rim_lights": [{
