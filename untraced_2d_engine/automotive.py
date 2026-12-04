@@ -139,8 +139,8 @@ def vehicle_part_motion(kind: str, speed_mps: float, duration: float, fps: int, 
             {"time":float(duration),"rotation":-0.6,"y":-150}], "easing":"smoothstep"}
         result["rider_helmet"] = {"keyframes":[
             {"time":0,"rotation":0,"y":-210},
-            {"time":float(duration)*0.5,"rotation":1.0,"y":-264},
-            {"time":float(duration),"rotation":0,"y":-265}], "easing":"smoothstep"}
+            {"time":float(duration)*0.5,"rotation":1.0,"y":-210},
+            {"time":float(duration),"rotation":0,"y":-210}], "easing":"smoothstep"}
         result["rider_arm"] = {"keyframes":[
             {"time":0,"rotation":-1.0,"y":-120},
             {"time":float(duration),"rotation":1.0,"y":-120}], "easing":"linear"}
