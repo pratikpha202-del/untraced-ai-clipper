@@ -55,3 +55,22 @@ jobs:
             mall-video-probe.json
           if-no-files-found: error
           retention-days: 14
+      - name: Build Pratu and Rutuja 48-second college scene
+        run: python -m untraced_2d_engine.examples.build_pratu_rutuja_college_scene /tmp/pratu-rutuja-college-demo
+      - name: Verify Pratu and Rutuja demo MP4
+        run: |
+          cp /tmp/pratu-rutuja-college-demo/pratu_rutuja_college_demo.mp4 pratu-rutuja-college-48s-9x16.mp4
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json pratu-rutuja-college-48s-9x16.mp4 > pratu-rutuja-video-probe.json
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "1920"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4)" = "24/1"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 pratu-rutuja-college-48s-9x16.mp4 | awk '{ if ($1 < 47.9 || $1 > 48.1) exit 1 }'
+      - name: Upload Pratu and Rutuja demo video
+        uses: actions/upload-artifact@v4
+        with:
+          name: pratu-rutuja-college-demo-48s
+          path: |
+            pratu-rutuja-college-48s-9x16.mp4
+            pratu-rutuja-video-probe.json
+          if-no-files-found: error
+          retention-days: 14
