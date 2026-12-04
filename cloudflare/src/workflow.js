@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
@@ -74,10 +75,43 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       }
       return { processed: true };
     } catch (error) {
-      console.error("Telegram workflow failed at " + currentStage, error);
+      let finalError = error;
+      const diagnosis = classifyProductionError(error);
+      if (canAutoRepairStage(currentStage, diagnosis) && !update.auto_supervisor_repair_attempted) {
+        try {
+          await updateTelegramProductionProgress(this.env, update,
+            "🛠️ Supervisor detected " + diagnosis.category + ". Reusing saved checkpoints and repairing the scene-production stage (one safe retry)…");
+          await step.do("supervisor-safe-repair-scene-production", async () => {
+            update.auto_supervisor_repair_attempted = true;
+            return generateApprovedProductionStage(this.env, update);
+          });
+          currentStage = "Scene timing and Flow manifest (after repair)";
+          await step.do("supervisor-after-repair-flow-manifest", {
+            retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+            timeout: "10 minutes"
+          }, async () => deliverApprovedFlowManifest(this.env, update));
+          currentStage = "AI scene image generation (after repair)";
+          await step.do("supervisor-after-repair-scene-images", {
+            retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+            timeout: "1 hour"
+          }, async () => generateApprovedImagesStage(this.env, update));
+          currentStage = "Cloud video rendering (after repair)";
+          await step.do("supervisor-after-repair-cloud-render", {
+            retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+            timeout: "1 hour"
+          }, async () => dispatchApprovedRender(this.env, update));
+          await updateTelegramProductionProgress(this.env, update,
+            "✅ AI Supervisor repaired the scene-production error, verified the saved production pack, and resumed the next stages.");
+          return { processed: true, recovered: true, diagnosis };
+        } catch (repairError) {
+          finalError = repairError;
+          console.error("AI Supervisor safe repair failed", currentStage, repairError);
+        }
+      }
+      console.error("Telegram workflow failed at " + currentStage, finalError);
       let failureSaved = false;
       try {
-        const saved = await markProductionFailure(this.env, update, currentStage, error);
+        const saved = await markProductionFailure(this.env, update, currentStage, finalError);
         failureSaved = Boolean(saved.saved);
       } catch (saveError) {
         console.error("Could not persist production failure", saveError);
@@ -85,7 +119,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       if (chatId) {
         try {
           await step.do("notify-telegram-error", async () => {
-            const reason = String(error?.message || error).slice(0, 350);
+            const reason = String(finalError?.message || finalError).slice(0, 350);
             const savedNote = failureSaved
               ? "Project error saved. Your approved script and generated assets are preserved."
               : "Project error could not be saved; please send /status.";
@@ -102,7 +136,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           console.error("Could not notify Telegram user", notifyError);
         }
       }
-      throw error;
+      throw finalError;
     }
   }
 }
