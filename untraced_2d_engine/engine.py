@@ -218,17 +218,65 @@ def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: floa
     canvas.alpha_composite(crop, (dst_left, dst_top))
 
 
+def _apply_rig_idle_motion(
+    state: dict[str, float], part: dict[str, Any], seconds: float,
+) -> dict[str, float]:
+    """Apply bounded, deterministic secondary motion to authored rig parts."""
+    idle = part.get("idle_motion")
+    if idle is None:
+        return state
+    if not isinstance(idle, dict):
+        raise EngineError("rig idle_motion must be an object")
+    frequency = _num(idle.get("frequency_hz", 0.25), "idle frequency", 0.01)
+    phase = _num(idle.get("phase_radians", 0), "idle phase")
+    wave = math.sin(2 * math.pi * frequency * seconds + phase)
+    result = dict(state)
+    limits = {
+        "x_amplitude": ("x", 8.0),
+        "y_amplitude": ("y", 8.0),
+        "rotation_amplitude": ("rotation", 3.0),
+        "scale_amplitude": ("scale", 0.03),
+    }
+    for config_key, (state_key, maximum) in limits.items():
+        amplitude = _num(idle.get(config_key, 0), f"idle {config_key}")
+        if abs(amplitude) > maximum:
+            raise EngineError(f"idle {config_key} cannot exceed {maximum}")
+        if state_key == "scale":
+            result[state_key] *= 1.0 + amplitude * wave
+            if result[state_key] <= 0:
+                raise EngineError("idle scale must remain positive")
+        else:
+            result[state_key] += amplitude * wave
+    return result
+
+
 def _resolve_rig_transforms(
     rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
     root_state: dict[str, float],
 ) -> dict[str, dict[str, float]]:
-    """Resolve optional parent-child transforms; legacy unparented rigs keep root offsets."""
+    """Resolve parent-child transforms with optional rigid-head locks and bounded idle motion."""
     parts = {str(part["id"]): part for part in rig}
     local = {}
     for part_id, part in parts.items():
         animated = dict(part)
         animated.update(motions.get(part_id, {}))
-        local[part_id] = _motion(animated, seconds)
+        state = _motion(animated, seconds)
+        state = _apply_rig_idle_motion(state, part, seconds)
+        constraints = part.get("constraints") or {}
+        if not isinstance(constraints, dict):
+            raise EngineError(f"rig constraints for {part_id} must be an object")
+        if constraints.get("rigid_head"):
+            max_translation = _num(constraints.get("max_translation_px", 4), "head max translation", 0)
+            max_rotation = _num(constraints.get("max_rotation_degrees", 6), "head max rotation", 0)
+            base_x = _num(part.get("x", 0), "head base x")
+            base_y = _num(part.get("y", 0), "head base y")
+            state["x"] = base_x + max(-max_translation, min(max_translation, state["x"] - base_x))
+            state["y"] = base_y + max(-max_translation, min(max_translation, state["y"] - base_y))
+            state["rotation"] = max(-max_rotation, min(max_rotation, state["rotation"]))
+            # Keep the raster head silhouette rigid; it may inherit character scale,
+            # but not breathing scale from the torso parent.
+            state["scale"] = _num(part.get("scale", 1), "head scale", 0.01)
+        local[part_id] = state
     resolved: dict[str, dict[str, float]] = {}
     visiting: set[str] = set()
     def resolve(part_id: str) -> dict[str, float]:
@@ -247,7 +295,11 @@ def _resolve_rig_transforms(
         world = {
             "x": parent["x"] + math.cos(radians) * local_x - math.sin(radians) * local_y,
             "y": parent["y"] + math.sin(radians) * local_x + math.cos(radians) * local_y,
-            "scale": parent["scale"] * state["scale"],
+            "scale": (
+                root_state["scale"] * state["scale"]
+                if (part.get("constraints") or {}).get("rigid_head")
+                else parent["scale"] * state["scale"]
+            ),
             "rotation": parent["rotation"] + state["rotation"],
             "opacity": parent["opacity"] * state["opacity"],
         }
