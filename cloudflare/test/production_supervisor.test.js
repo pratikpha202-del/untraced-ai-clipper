@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { classifyProductionError, canAutoRepairStage } from "../src/production_supervisor.js";
+
+test("classifies temporary provider failures as recoverable", () => {
+  const result = classifyProductionError(new Error("Gemini HTTP 503 service unavailable"));
+  assert.equal(result.category, "transient_provider");
+  assert.equal(result.recoverable, true);
+  assert.equal(canAutoRepairStage("Character and scene preparation", result), true);
+});
+
+test("classifies malformed provider JSON for checkpoint-safe regeneration", () => {
+  const result = classifyProductionError(new Error("AI returned malformed character bible JSON."));
+  assert.equal(result.category, "invalid_provider_output");
+  assert.equal(canAutoRepairStage("Character and scene preparation", result), true);
+});
+
+test("does not auto-retry rate limits or quota exhaustion", () => {
+  const result = classifyProductionError(new Error("429 rate limit exceeded"));
+  assert.equal(result.category, "rate_limited");
+  assert.equal(result.recoverable, false);
+  assert.equal(canAutoRepairStage("Character and scene preparation", result), false);
+});
+
+test("does not auto-retry credentials, permissions, or unknown failures", () => {
+  const denied = classifyProductionError(new Error("Google API key is not configured"));
+  const unknown = classifyProductionError(new Error("Project schema is inconsistent"));
+  assert.equal(canAutoRepairStage("Character and scene preparation", denied), false);
+  assert.equal(canAutoRepairStage("Character and scene preparation", unknown), false);
+});
+
+test("never repeats image generation or render stages automatically through this repair path", () => {
+  const transient = classifyProductionError(new Error("fetch failed: connection reset"));
+  assert.equal(canAutoRepairStage("AI scene image generation", transient), false);
+  assert.equal(canAutoRepairStage("Cloud video rendering", transient), false);
+});
