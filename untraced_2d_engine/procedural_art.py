@@ -276,13 +276,22 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                          if is_locomotion else
                          [{"time": 0, "x": x, "y": 700, "scale": 1.0},
                           {"time": duration, "x": x, "y": 700, "scale": 1.0}])
-            sprites.append({
+            sprite = {
                 "id": str(character_id), "character_id": str(character_id),
                 "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes,
                 "part_motion": physiology_part_motion(duration, action, emotion,
                                                        int(project.get("fps") or 12)),
                 "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
-            })
+            }
+            if any(word in description.lower() for word in ("phone", "texting", "text message", "typing", "मेसेज", "फोन")):
+                # Cool light from the phone softly reaches the face and hands.
+                sprite["character_lights"] = [
+                    {"position": [max(0.02, min(0.98, x / 540)), 0.43],
+                     "color": [115, 174, 238], "radius": 0.13, "intensity": 0.28},
+                    {"position": [max(0.02, min(0.98, x / 540)), 0.58],
+                     "color": [104, 163, 226], "radius": 0.10, "intensity": 0.20},
+                ]
+            sprites.append(sprite)
         vehicle_kind = detect_vehicle_type(description)
         if vehicle_kind:
             vehicle_id = f"vehicle_{scene_id}"
