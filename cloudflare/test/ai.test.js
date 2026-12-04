@@ -16,7 +16,8 @@ test("provider cooldown uses bounded fallback windows", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
   assert.equal(cooldownFor(429, null, now), "2026-12-01T00:01:00.000Z");
   assert.equal(cooldownFor(503, null, now), "2026-12-01T00:00:30.000Z");
-  assert.equal(cooldownFor(401, null, now), "2026-12-01T06:00:00.000Z");
+  assert.equal(cooldownFor(401, null, now), null);
+  assert.equal(cooldownFor(400, null, now), null);
 });
 
 test("extracts short retry hints from Groq rate-limit messages", () => {
@@ -112,6 +113,7 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
     const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "Return JSON", { jsonMode: true, maxOutputTokens: 200 });
     assert.equal(result.text, '{"scenes":[]}');
     assert.deepEqual(requestBody.response_format, { type: "json_object" });
+    assert.equal(requestBody.model, "llama-3.3-70b-versatile");
     assert.equal(requestBody.temperature, 0.35);
   } finally { globalThis.fetch = originalFetch; }
 });
