@@ -44,9 +44,11 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         d.polygon([(72, 12), (95, 65), (118, 12), (109, 190), (82, 190)], fill=coat_trim),
         d.line((95, 65, 95, 250), fill=(*palette["outfit_shadow"], 255), width=5)))
     head = asset("head", (160, 190), lambda d: (
-        d.ellipse((15, 8, 145, 175), fill=skin),
+        d.ellipse((15, 8, 145, 175), fill=skin)))
+    hair_layer = asset("hair", (160, 120), lambda d: (
         d.pieslice((9, -5, 151, 125), 180, 360, fill=hair),
-        d.polygon([(18, 70), (20, 24), (60, 0), (95, 18), (130, 0), (153, 56), (140, 98), (112, 65), (88, 90), (62, 61), (39, 94)], fill=hair)))
+        d.polygon([(18, 70), (20, 24), (60, 0), (95, 18), (130, 0), (153, 56),
+                   (140, 98), (112, 65), (88, 90), (62, 61), (39, 94)], fill=hair)))
     upper_arm = lambda color: lambda d: d.rounded_rectangle((18, 8, 62, 128), radius=21, fill=color)
     forearm = lambda d: (d.rounded_rectangle((20, 5, 58, 112), radius=18, fill=skin), d.line((24, 18, 24, 96), fill=skin_shadow, width=3))
     thigh = lambda color: lambda d: d.rounded_rectangle((8, 8, 62, 168), radius=23, fill=color)
@@ -57,16 +59,32 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         d.ellipse((68, 8, 98, 34), fill=(250, 247, 237, 255)),
         d.ellipse((23, 11, 35, 32), fill=(25, 32, 45, 255)),
         d.ellipse((79, 11, 91, 32), fill=(25, 32, 45, 255))))
-    eyelid = asset("eyes_closed", (110, 18), lambda d: (
-        d.line((10, 10, 44, 10), fill=(45, 35, 35, 255), width=5),
-        d.line((66, 10, 100, 10), fill=(45, 35, 35, 255), width=5)))
+    eyelids_open = asset("eyelids_open", (110, 42), lambda d: None)
+    eyelids_half = asset("eyelids_half", (110, 42), lambda d: (
+        d.polygon([(12, 8), (20, 8), (34, 8), (42, 15), (42, 22),
+                   (12, 22)], fill=skin),
+        d.polygon([(68, 15), (76, 8), (90, 8), (98, 8), (98, 22),
+                   (68, 22)], fill=skin),
+        d.arc((12, 8, 42, 34), 5, 175, fill=(45, 35, 35, 255), width=3),
+        d.arc((68, 8, 98, 34), 5, 175, fill=(45, 35, 35, 255), width=3)))
+    eyelids_closed = asset("eyelids_closed", (110, 42), lambda d: (
+        d.ellipse((12, 8, 42, 34), fill=skin),
+        d.ellipse((68, 8, 98, 34), fill=skin),
+        d.line((10, 22, 44, 22), fill=(45, 35, 35, 255), width=4),
+        d.line((66, 22, 100, 22), fill=(45, 35, 35, 255), width=4)))
     mouth = asset("mouth", (34, 24), lambda d: d.arc((3, 0, 31, 22), 5, 175, fill=(100, 42, 48, 255), width=3))
 
     rig: list[dict[str, Any]] = [
-        {"id": "torso", "asset": torso, "x": 0, "y": -260, "pivot": [95, 250]},
-        {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165]},
+        {"id": "torso", "asset": torso, "x": 0, "y": -260, "pivot": [95, 250],
+         "idle_motion": {"frequency_hz": 0.28, "scale_amplitude": 0.012}},
+        {"id": "head", "parent": "torso", "asset": head, "x": 0, "y": -205, "pivot": [80, 165],
+         "constraints": {"rigid_head": True, "max_translation_px": 4, "max_rotation_degrees": 6}},
+        {"id": "hair", "parent": "head", "asset": hair_layer, "x": 0, "y": -35,
+         "pivot": [80, 60], "idle_motion": {"frequency_hz": 0.5, "rotation_amplitude": 0.45}},
         {"id": "eyes", "parent": "head", "asset": eye, "x": 0, "y": -83, "pivot": [55, 21]},
-        {"id": "eyelids", "parent": "head", "asset": eyelid, "x": 0, "y": -83, "pivot": [55, 9]},
+        {"id": "eyelids", "parent": "head", "asset": eyelids_open, "x": 0, "y": -83,
+         "pivot": [55, 21], "states": {
+             "open": eyelids_open, "half": eyelids_half, "closed": eyelids_closed}},
         {"id": "mouth", "parent": "head", "asset": mouth, "x": 0, "y": -48, "pivot": [17, 12]},
     ]
     for side, sign in (("left", -1), ("right", 1)):
