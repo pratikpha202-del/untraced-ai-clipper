@@ -9,6 +9,7 @@ from untraced_2d_engine.reference_analyzer import (
     _build_shots,
     _parse_rate,
     _probe,
+    _detect_cut_times,
     analyze_reference_video,
 )
 
@@ -50,6 +51,14 @@ class ReferenceAnalyzerTests(unittest.TestCase):
         self.assertEqual(data["height"], 854)
         self.assertEqual(data["fps"], 24.0)
         self.assertAlmostEqual(data["duration_seconds"], 48.0833)
+
+    @patch("untraced_2d_engine.reference_analyzer.subprocess.run")
+    def test_scene_detector_parses_showinfo_timestamps(self, run):
+        run.return_value = MagicMock(returncode=0, stderr="[Parsed_showinfo] n:0 pts_time:1.250\n[Parsed_showinfo] n:1 pts_time:4.500\n")
+        with tempfile.TemporaryDirectory() as directory:
+            video = Path(directory) / "ref.mp4"
+            video.touch()
+            self.assertEqual(_detect_cut_times(video, "ffmpeg", 0.3), [1.25, 4.5])
 
     def test_analyzer_rejects_missing_file(self):
         with self.assertRaises(ReferenceAnalysisError):
