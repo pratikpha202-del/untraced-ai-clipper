@@ -67,7 +67,7 @@ class VisualQualityTests(unittest.TestCase):
             render_project(project_path, root / "frames", aspect="9:16", fps=2)
             first = Image.open(root / "frames" / "frame_000000.png").convert("RGBA")
             second = Image.open(root / "frames" / "frame_000001.png").convert("RGBA")
-            self.assertIsNotNone(ImageChops.difference(first, second).getbbox())
+            self.assertIsNotNone(ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox())
 
     def test_directional_rim_light_only_changes_character_edge(self):
         with tempfile.TemporaryDirectory() as directory:
