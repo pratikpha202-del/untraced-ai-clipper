@@ -46,10 +46,13 @@ def resolve_character_palette(description: str, scene_description: str = "") -> 
     text = (description or "").lower()
     scene = (scene_description or "").lower()
     skin = next((rgb for name, rgb in SKIN_TONES.items() if name in text), (177, 119, 83))
-    hair = _find_color(text, (43, 31, 28))
-    outfit = _find_color(text, (35, 57, 82))
-    if any(word in text for word in ("raincoat", "rain jacket", "waterproof", "पावसाचा कोट")):
-        outfit = _find_color(text, (38, 65, 91))
+    hair_text = text.split("hair", 1)[0] if "hair" in text else text
+    hair = _find_color(hair_text, (43, 31, 28))
+    garment_match = re.search(r"((?:[a-z]+\\s+){0,3}(?:raincoat|rain jacket|jacket|hoodie|shirt|t-shirt|coat|uniform|dress|kurta|sweater|trousers|pants|saree|पावसाचा कोट|शर्ट|कुर्ता))", text)
+    garment_text = garment_match.group(1) if garment_match else text
+    outfit = _find_color(garment_text, (35, 57, 82))
+    if any(word in garment_text for word in ("raincoat", "rain jacket", "waterproof", "पावसाचा कोट")):
+        outfit = _find_color(garment_text, (38, 65, 91))
     if any(word in text for word in ("uniform", "police", "रेल्वे कर्मचारी")) and outfit == (35, 57, 82):
         outfit = (42, 65, 88)
     trim = _shade(outfit, 1.35)
