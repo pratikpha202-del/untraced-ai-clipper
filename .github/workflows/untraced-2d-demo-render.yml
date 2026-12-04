@@ -203,6 +203,42 @@ jobs:
             -F "video=@untraced-living-image-scene-9x16.mp4;type=video/mp4" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo"
 
+  validate-script-to-scene-compiler:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Test script compiler and engine
+        run: python -m unittest discover -s untraced_2d_engine/tests -v
+      - name: Generate local background assets
+        run: python -m untraced_2d_engine.examples.build_demo
+      - name: Compile three narration beats into a scene project
+        run: python -m untraced_2d_engine.script_compiler untraced_2d_engine/examples/script_plan.example.json --output /tmp/untraced-script-project.json
+      - name: Render compiled multi-scene project
+        run: python -m untraced_2d_engine.cli /tmp/untraced-script-project.json --output /tmp/untraced-script-frames --aspect 9:16 --fps 12
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Encode and validate script-driven MP4
+        run: |
+          ffmpeg -hide_banner -y -framerate 12 -i /tmp/untraced-script-frames/frame_%06d.png -c:v libx264 -pix_fmt yuv420p -movflags +faststart /tmp/untraced-script-driven.mp4
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 /tmp/untraced-script-driven.mp4)" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 /tmp/untraced-script-driven.mp4)" = "1920"
+          test "$(ffprobe -v error -show_entries format=duration -of csv=p=0 /tmp/untraced-script-driven.mp4 | cut -d. -f1)" -ge 6
+      - uses: actions/upload-artifact@v4
+        with:
+          name: untraced-script-driven-multiscene-preview
+          path: /tmp/untraced-script-driven.mp4
+          if-no-files-found: error
+          retention-days: 7
+
   sample-render:
     runs-on: ubuntu-latest
     timeout-minutes: 10
