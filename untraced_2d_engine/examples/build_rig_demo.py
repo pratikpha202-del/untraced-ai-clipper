@@ -69,36 +69,31 @@ def save_layer(name, painter):
 
 
 def paint_head(d):
-    # Neck and ears sit behind the face silhouette.
+    # Neck is tucked behind one continuous face silhouette; no detached temple lobes.
     d.rounded_rectangle((158, 213, 203, 278), radius=16, fill=SKIN_SHADE)
-    d.ellipse((111, 108, 147, 177), fill=SKIN_SHADE)
-    d.ellipse((215, 108, 251, 177), fill=SKIN_SHADE)
-    d.ellipse((117, 99, 145, 169), fill=SKIN)
-    d.ellipse((219, 99, 247, 169), fill=SKIN)
     d.ellipse((123, 55, 237, 258), fill=SKIN)
     # Soft cheek/jaw shadows and warm highlights.
-    d.ellipse((126, 167, 160, 221), fill=(216, 151, 132, 255))
-    d.ellipse((202, 167, 234, 221), fill=(216, 151, 132, 255))
+    d.ellipse((132, 167, 160, 218), fill=(216, 151, 132, 255))
+    d.ellipse((200, 167, 228, 218), fill=(216, 151, 132, 255))
     d.ellipse((145, 67, 214, 119), fill=(239, 195, 166, 255))
     d.arc((128, 92, 235, 258), 8, 172, fill=(139, 84, 78, 190), width=2)
-    # Layered hair cap, fringe and individual locks.
+    # Rounded overlapping hair masses replace the hard, triangular polygon spikes.
     d.pieslice((106, 25, 254, 190), 180, 360, fill=HAIR)
-    d.polygon([(116, 126),(107, 72),(132, 35),(165, 22),(188, 39),
-               (216, 15),(253, 62),(246, 139),(226, 111),(211, 151),
-               (192, 111),(177, 155),(158, 111),(140, 145),(132, 105)], fill=HAIR)
-    d.polygon([(132, 48),(164, 29),(188, 43),(164, 71)], fill=HAIR_LIGHT)
-    d.polygon([(193, 43),(216, 23),(244, 66),(222, 82)], fill=(39, 47, 68, 255))
-    d.line([(129, 83),(145, 47),(164, 35)], fill=(83, 94, 119, 230), width=2)
-    d.line([(180, 63),(205, 34),(218, 30)], fill=(83, 94, 119, 220), width=2)
-    d.line([(220, 81),(239, 67),(246, 91)], fill=(77, 88, 111, 210), width=2)
-    d.line([(145, 93),(157, 67),(176, 49)], fill=(47, 55, 78, 255), width=2)
+    d.ellipse((109, 44, 251, 143), fill=HAIR)
+    d.ellipse((116, 54, 158, 135), fill=HAIR)
+    d.ellipse((139, 31, 190, 124), fill=HAIR)
+    d.ellipse((171, 28, 220, 124), fill=HAIR)
+    d.ellipse((207, 49, 249, 137), fill=HAIR)
+    d.arc((127, 36, 221, 111), 190, 350, fill=HAIR_LIGHT, width=4)
+    d.arc((138, 52, 198, 126), 190, 330, fill=(83, 94, 119, 220), width=2)
+    d.arc((182, 46, 240, 125), 205, 345, fill=(77, 88, 111, 210), width=2)
+    # Small ear folds are drawn inside the face boundary, never as protruding lobes.
+    d.arc((128, 119, 145, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
+    d.arc((215, 119, 232, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
     # Keep a complete neutral face underneath the independently animated eye/mouth overlays.
     d.line([(178, 157),(174, 183),(181, 185)], fill=(161, 103, 91, 220), width=2)
     d.arc((151, 181, 169, 193), 195, 330, fill=(235, 173, 147, 170), width=2)
     d.arc((191, 181, 209, 193), 210, 345, fill=(235, 173, 147, 170), width=2)
-        # Ear details and small rim light.
-    d.arc((116, 119, 142, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
-    d.arc((220, 119, 246, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
 
 
 def paint_torso(d):
