@@ -258,6 +258,17 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 "wet_tire_spray_factor": min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0),
                 "tire_grip_factor": round(1.0 - 0.38 * environment["ground_wetness"], 3),
             }
+            spray_intensity = min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0)
+            if spray_intensity > 0:
+                scene.setdefault("effects", {})["tire_spray"] = {
+                    "intensity": round(spray_intensity, 3),
+                    "count": 42,
+                    "seed": index * 47,
+                    "wheels": [
+                        {"x_ratio": 0.345, "y_ratio": 0.797},
+                        {"x_ratio": 0.642, "y_ratio": 0.797},
+                    ],
+                }
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
         scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
