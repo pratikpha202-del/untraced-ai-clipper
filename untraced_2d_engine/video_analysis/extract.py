@@ -110,14 +110,25 @@ def analyze_video(
     frames_dir = out / "sampled_frames"
     frames_dir.mkdir(parents=True, exist_ok=True)
     interval = float(sample_interval_seconds)
-    _run([
-        "ffmpeg", "-hide_banner", "-y", "-i", str(source_path), "-vf",
-        f"fps=1/{interval:.6f}", "-q:v", "3", str(frames_dir / "frame_%06d.jpg"),
-    ])
-    frames = sorted(frames_dir.glob("frame_*.jpg"))
-    if not frames:
-        raise VideoAnalysisError("FFmpeg did not extract any sample frames")
     timestamps = sample_frame_times(metadata["duration_seconds"], interval)
+    if len(timestamps) > 1000:
+        raise VideoAnalysisError(
+            f"sampling would create {len(timestamps)} frames; increase the interval "
+            "so the analysis stays at or below 1000 frames"
+        )
+    frames: list[Path] = []
+    for index, timestamp in enumerate(timestamps, start=1):
+        frame_path = frames_dir / f"frame_{index:06d}.jpg"
+        # Seek after opening the input for accurate per-frame timestamps, including
+        # the final near-end sample. This avoids assuming CFR source media.
+        _run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(source_path), "-ss", f"{timestamp:.6f}",
+            "-frames:v", "1", "-q:v", "3", str(frame_path),
+        ])
+        if not frame_path.is_file() or frame_path.stat().st_size == 0:
+            raise VideoAnalysisError(f"FFmpeg could not extract frame at {timestamp:.3f}s")
+        frames.append(frame_path)
     motion = _motion_scores(frames)
     manifest = {
         "source_file": source_path.name,
