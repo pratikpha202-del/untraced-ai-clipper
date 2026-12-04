@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from services.video_renderer import render_slideshow
 from animation_assets import safe_asset_destination
 from untraced_2d_engine.engine import encode_video, render_project
+from untraced_2d_engine.procedural_art import build_image_less_project
 
 TELEGRAM_API = "https://api.telegram.org"
 app = FastAPI(title="UNTRACED Render Runner", version="1.1.0")
@@ -68,17 +69,23 @@ def _render_owned_2d(
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
-        raise ValueError("animation_project must contain authored 2D scenes.")
-    if not isinstance(asset_file_ids, dict) or not asset_file_ids or len(asset_file_ids) > 250:
-        raise ValueError("animation_assets must map 1–250 relative asset paths to Telegram file IDs.")
-    for relative, file_id in asset_file_ids.items():
-        if not isinstance(file_id, str) or not file_id.strip():
-            raise ValueError(f"Missing Telegram file ID for animation asset: {relative}")
-        _telegram_file(token, file_id, safe_asset_destination(root, relative))
+        raise ValueError("animation_project must contain structured 2D scenes.")
+    render_project_data = animation_project
+    if animation_project.get("image_less_mode") is True:
+        if asset_file_ids:
+            raise ValueError("Image-less mode must not receive image-provider assets.")
+        render_project_data = build_image_less_project(animation_project, root)
+    else:
+        if not isinstance(asset_file_ids, dict) or not asset_file_ids or len(asset_file_ids) > 250:
+            raise ValueError("animation_assets must map 1–250 relative asset paths to Telegram file IDs.")
+        for relative, file_id in asset_file_ids.items():
+            if not isinstance(file_id, str) or not file_id.strip():
+                raise ValueError(f"Missing Telegram file ID for animation asset: {relative}")
+            _telegram_file(token, file_id, safe_asset_destination(root, relative))
 
     narration = _telegram_file(token, narration_file_id, root / "narration.wav")
     project_path = root / "animation_project.json"
-    project_path.write_text(json.dumps(animation_project, ensure_ascii=False), encoding="utf-8")
+    project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
     result = render_project(project_path, frames, aspect=aspect)
     silent_video = root / "animation_silent.mp4"
@@ -148,8 +155,10 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
-    elif payload.animation_project is None or payload.animation_assets is None:
-        raise HTTPException(status_code=422, detail="2D animation requires both animation_project and animation_assets; no slideshow fallback is allowed.")
+    elif payload.animation_project is None or (
+        payload.animation_assets is None and payload.animation_project.get("image_less_mode") is not True
+    ):
+        raise HTTPException(status_code=422, detail="2D animation requires animation_project and either animation_assets or explicit image_less_mode; no slideshow fallback is allowed.")
     try:
         with tempfile.TemporaryDirectory(prefix="untraced-runner-") as tmp:
             root = Path(tmp)
