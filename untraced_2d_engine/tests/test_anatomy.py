@@ -12,8 +12,13 @@ class AnatomyPhysiologyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             rig = build_anatomical_rig(Path(temp), "hero", "traveler in jacket")
             ids = {part["id"] for part in rig}
-            self.assertTrue({"torso", "head", "left_upper_arm", "left_forearm",
+            self.assertTrue({"torso", "head", "hair", "left_upper_arm", "left_forearm",
                              "left_thigh", "left_shin", "left_foot", "eyes", "eyelids"} <= ids)
+            parts = {part["id"]: part for part in rig}
+            self.assertTrue(parts["head"]["constraints"]["rigid_head"])
+            self.assertGreater(parts["torso"]["idle_motion"]["scale_amplitude"], 0)
+            self.assertGreater(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
+            self.assertEqual(set(parts["eyelids"]["states"]), {"open", "half", "closed"})
             for part in rig:
                 image = Image.open(Path(temp) / part["asset"])
                 self.assertEqual(image.mode, "RGBA")
