@@ -113,9 +113,9 @@ def build_vehicle_rig(root: Path, vehicle_id: str, kind: str) -> list[dict[str, 
             d.line((15,12,62,39,126,20), fill=(95,119,137,255), width=3)))
         # Rider is drawn behind the frame; the near arm sits over the tank/handlebar.
         rig.extend([
-            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-125,"scale":0.8},
-            {"id":"rider_torso","parent":"body","asset":torso,"x":-20,"y":-150,"scale":0.8},
-            {"id":"rider_helmet","parent":"body","asset":head,"x":-10,"y":-210,"scale":0.8},
+            {"id":"rider_leg","parent":"body","asset":leg,"x":10,"y":-50,"scale":0.8},
+            {"id":"rider_torso","parent":"body","asset":torso,"x":-20,"y":-120,"scale":0.8},
+            {"id":"rider_helmet","parent":"body","asset":head,"x":-10,"y":-180,"scale":0.8},
         ])
     rig.append({"id":"body","asset":body,"x":0,"y":-35,"pivot":[pivot_x,pivot_y]})
     if kind == "motorcycle":
@@ -134,9 +134,9 @@ def vehicle_part_motion(kind: str, speed_mps: float, duration: float, fps: int, 
         # Small damped-looking rider response keeps the rider attached to the bike
         # while avoiding exaggerated motion on a wet road.
         result["rider_torso"] = {"keyframes":[
-            {"time":0,"rotation":-1.2,"y":-150},
-            {"time":float(duration)*0.5,"rotation":0.8,"y":-148},
-            {"time":float(duration),"rotation":-0.6,"y":-150}], "easing":"smoothstep"}
+            {"time":0,"rotation":-1.2,"y":-120},
+            {"time":float(duration)*0.5,"rotation":0.8,"y":-118},
+            {"time":float(duration),"rotation":-0.6,"y":-120}], "easing":"smoothstep"}
         result["rider_helmet"] = {"keyframes":[
             {"time":0,"rotation":0,"y":-210},
             {"time":float(duration)*0.5,"rotation":1.0,"y":-210},
