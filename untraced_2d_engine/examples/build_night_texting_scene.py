@@ -32,7 +32,6 @@ WIDTH, HEIGHT = 1080, 1920
 FPS = 24
 TOTAL_SECONDS = 48.0
 EXAMPLE_DIR = ROOT / "untraced_2d_engine" / "examples"
-ASSET_DIR = ROOT / "assets" / "night_romance_48s"
 
 
 def _vertical_gradient() -> Image.Image:
@@ -236,12 +235,14 @@ def _sprite(scene: dict[str, Any], character_id: str, x: float, y: float,
 
 def build_night_project(root: Path = ROOT) -> Path:
     root = Path(root).resolve()
-    asset_dir = root / "assets" / "night_romance_48s"
+    project_root = root / "untraced_2d_engine" / "examples"
+    project_root.mkdir(parents=True, exist_ok=True)
+    asset_dir = project_root / "assets" / "night_romance_48s"
     asset_dir.mkdir(parents=True, exist_ok=True)
-    # Room plates are generated once; their paths remain inside the project root.
-    ayan_bg = _room_background(asset_dir / "ayan_room.png", root, "ayan")
-    naziya_bg = _room_background(asset_dir / "naziya_room.png", root, "naziya")
-    split_bg = _split_background(asset_dir / "split_screen.png", asset_dir, root)
+    # All scene assets are relative to the JSON project directory, as required by render_project.
+    ayan_bg = _room_background(asset_dir / "ayan_room.png", project_root, "ayan")
+    naziya_bg = _room_background(asset_dir / "naziya_room.png", project_root, "naziya")
+    split_bg = _split_background(asset_dir / "split_screen.png", asset_dir, project_root)
 
     beats = [
         ("ayan_first_message", 8.0, ["ayan"], "Ayan reads a message in the rainy night room", "neutral"),
@@ -270,8 +271,8 @@ def build_night_project(root: Path = ROOT) -> Path:
             "character_ids": character_ids,
         } for scene_id, duration, character_ids, description, expression in beats],
     }
-    project = build_image_less_project(source, root)
-    _add_face_state_assets(project, root)
+    project = build_image_less_project(source, project_root)
+    _add_face_state_assets(project, project_root)
 
     for index, scene in enumerate(project["scenes"]):
         scene["effects"] = {"rain": {
@@ -314,7 +315,7 @@ def build_night_project(root: Path = ROOT) -> Path:
     project["title"] = source["title"]
     project["fps"] = FPS
     project["aspect_ratio"] = "9:16"
-    out = root / "untraced_2d_engine" / "examples" / "night_romance_48s.json"
+    out = project_root / "night_romance_48s.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(project, ensure_ascii=False, indent=2), encoding="utf-8")
     return out
