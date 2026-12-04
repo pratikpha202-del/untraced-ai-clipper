@@ -21,8 +21,8 @@ The current study track draws on:
 | Full-frame camera pan / zoom transform | Implemented | Regression tests cover dimensions and pixel change |
 | Depth-weighted background parallax | Implemented on PR #132 branch | Normalized depth 0..1; 0 = far plane, 1 = near plane |
 | Zoom-compensated parallax | Implemented on PR #132 branch | Compensation divides by camera zoom so final pan remains depth-weighted |
-| Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added |
-| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
+| Legacy `scale` keyframes normalized to `zoom` | Implemented on PR #132 branch | Regression test added; normalization shared by camera and background passes |
+| Production-path parallax integration test | Added on PR #132 branch | Renders two frames with animated pan + zoom and measures the mid-depth marker displacement; CI pending |\n| Latest PR #132 CI and visual render | Pending | Do not call verified until latest-head workflows finish and output is inspected |
 
 ## Open gaps — prioritized
 
@@ -34,11 +34,11 @@ The current study track draws on:
 - Preserve legacy scenes that only use the existing `sprites` array and `background_layers`.
 
 ### P1 — Camera and depth correctness
-- Add an integration test that renders multiple background planes through camera pan + zoom and measures their final screen displacement.
+- Extend the production-path integration test to render far, mid and near planes together and verify their relative screen displacement.
 - Render a dedicated multi-plane parallax MP4 and inspect near/mid/far motion at start, midpoint and end.
 - Add camera boundary / edge-fill behavior so pans and zoom-outs do not expose unintended empty borders.
 - Define whether depth affects only pan or also scale, blur and atmospheric perspective; implement each as an explicit opt-in rather than silently changing existing scenes.
-- Validate the legacy camera `scale` alias consistently across every render pass.
+- Add a rendered-scene regression test for legacy camera `scale` keyframes across every render pass.
 
 ### P1 — Scene graph and transforms
 - Introduce parent/child transforms for scene groups while preserving current flat-scene compatibility.
