@@ -70,6 +70,32 @@ def _background(description: str, path: Path, scene_id: str) -> None:
                     if (wx + wy + i * 9) % 3:
                         d.rectangle((wx, wy, wx + 5, wy + 12), fill=(95, 150, 190, 105))
         d.rectangle((0, 720, w, h), fill=(7, 12, 24, 230))
+    # Perspective road plane for vehicle scenes: clear vanishing point, road edges,
+    # receding lane markers and elongated wet reflections establish depth.
+    vehicle_scene = any(word in text for word in (
+        "motorcycle", "motorbike", "bike", "car", "sedan", "suv", "bus",
+        "truck", "highway", "road", "रस्ता", "दुचाकी", "बाईक"
+    ))
+    if vehicle_scene and not train:
+        horizon_y = 625
+        d.polygon([(245, horizon_y), (295, horizon_y), (w, h), (0, h)],
+                  fill=(23, 31, 45, 255))
+        d.line((245, horizon_y, 0, h), fill=(111, 130, 146, 170), width=3)
+        d.line((295, horizon_y, w, h), fill=(111, 130, 146, 170), width=3)
+        # Broken centre line segments shrink toward the vanishing point.
+        for i, y in enumerate((670, 730, 805, 900)):
+            half = 3 + (y - horizon_y) * 0.075
+            length = 8 + (y - horizon_y) * 0.20
+            d.polygon([(270-half, y), (270+half, y),
+                       (270+half*0.55, y+length), (270-half*0.55, y+length)],
+                      fill=(185, 195, 194, 155))
+        # Roadside practical lights and their wet reflections.
+        for x, y, radius in ((65, 700, 10), (470, 735, 13), (120, 790, 16), (420, 835, 19)):
+            d.ellipse((x-radius, y-radius, x+radius, y+radius),
+                      fill=(241, 183, 117, 55))
+            d.ellipse((x-radius*2, y+radius*2, x+radius*2, y+radius*4),
+                      fill=(185, 205, 220, 22))
+
     # A warm practical light and atmospheric haze.
     glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
