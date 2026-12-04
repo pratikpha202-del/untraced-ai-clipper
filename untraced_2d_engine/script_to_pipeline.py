@@ -327,14 +327,14 @@ def _build_narration_mix(
     filters: list[str] = []
     labels: list[str] = []
     for input_index, (scene_index, _) in enumerate(present):
-        delay_ms = round(sum(durations[:scene_index]) * 1000)
+        delay_ms = round(float(scenes[scene_index]["start_sec"]) * 1000)
         label = f"voice{input_index}"
         filters.append(
             f"[{input_index}:a]aresample=48000,apad,atrim=duration={durations[scene_index]:.6f},"
             f"adelay={delay_ms}|{delay_ms}[{label}]"
         )
         labels.append(f"[{label}]")
-    total = sum(durations)
+    total = max(float(scene["end_sec"]) for scene in scenes)
     filters.append(
         f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:dropout_transition=0,"
         f"apad,atrim=duration={total:.6f}[mixed]"
@@ -420,15 +420,29 @@ def build_clip_pipeline(
         clips.append(path)
 
     inputs, filters, labels = [], [], []
-    for i, (path, duration) in enumerate(zip(clips, durations)):
+    cursor = 0.0
+    clip_input_index = 0
+    for scene, path, duration in zip(scenes, clips, durations):
+        start = float(scene["start_sec"])
+        if start > cursor + 1e-6:
+            gap = start - cursor
+            gap_label = f"gap{len(labels)}"
+            filters.append(
+                f"color=c=black:s={WIDTH}x{HEIGHT}:r=60:d={gap:.6f},"
+                f"format=yuv420p[{gap_label}]"
+            )
+            labels.append(f"[{gap_label}]")
         inputs.extend(["-i", str(path)])
-        label = f"v{i}"
+        label = f"v{clip_input_index}"
         filters.append(
-            f"[{i}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
+            f"[{clip_input_index}:v]scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=decrease,"
             f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=60,"
+            f"tpad=stop_mode=clone:stop_duration={duration:.6f},"
             f"trim=duration={duration:.6f},setpts=PTS-STARTPTS[{label}]"
         )
         labels.append(f"[{label}]")
+        clip_input_index += 1
+        cursor = float(scene["end_sec"])
     filters.append(f"{''.join(labels)}concat=n={len(labels)}:v=1:a=0[vout]")
     silent = out / "assembled_silent.mp4"
     _run([
@@ -459,7 +473,7 @@ def build_clip_pipeline(
     if not video or (int(video.get("width", 0)), int(video.get("height", 0)),
                      video.get("r_frame_rate")) != (WIDTH, HEIGHT, "60/1"):
         raise ScriptPipelineError(f"final MP4 failed 1080x1920/60fps validation: {video}")
-    expected = sum(durations)
+    expected = max(float(scene["end_sec"]) for scene in scenes)
     actual = float(details["format"]["duration"])
     if abs(actual - expected) > max(0.15, expected * 0.01):
         raise ScriptPipelineError(f"duration mismatch: planned {expected:.3f}s, got {actual:.3f}s")
