@@ -25,6 +25,10 @@ class Owned2DRenderContractTests(unittest.TestCase):
                            "/tmp/outside.png", r"characters\\head.png"):
                 with self.subTest(path=unsafe):
                     with self.assertRaises(ValueError):
-                        _safe_asset_destination(root, unsafe)
+                        safe_asset_destination(root, unsafe)
 
 
+
+
+if __name__ == "__main__":
+    unittest.main()
