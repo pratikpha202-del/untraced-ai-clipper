@@ -1,0 +1,192 @@
+"""Deterministic, image-provider-free scene artwork for the owned 2D renderer.
+
+This creates original procedural backgrounds and reusable character illustrations from
+structured scene descriptions. It is a stylized fallback, not a generative image model.
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageFilter
+
+SIZE = (540, 960)
+
+
+def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    hair = (24 + digest[0] % 45, 22 + digest[1] % 38, 32 + digest[2] % 45)
+    coat = (28 + digest[3] % 55, 42 + digest[4] % 65, 65 + digest[5] % 75)
+    skin = (185 + digest[6] % 35, 126 + digest[7] % 35, 98 + digest[8] % 30)
+    return hair, coat, skin
+
+
+def _background(description: str, path: Path, scene_id: str) -> None:
+    text = description.lower()
+    night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार"))
+    rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस"))
+    train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन"))
+    fog = any(word in text for word in ("fog", "mist", "धुक"))
+    w, h = SIZE
+    top = (8, 15, 31) if night else (74, 111, 145)
+    bottom = (25, 35, 54) if night else (177, 190, 194)
+    im = Image.new("RGB", (w, h))
+    pixels = im.load()
+    for y in range(h):
+        t = y / max(1, h - 1)
+        color = tuple(round(top[i] * (1 - t) + bottom[i] * t) for i in range(3))
+        for x in range(w):
+            pixels[x, y] = color
+    d = ImageDraw.Draw(im, "RGBA")
+    # Distant hills/buildings establish a readable environment silhouette.
+    if train:
+        d.polygon([(0, 530), (75, 430), (170, 510), (270, 405), (390, 500), (540, 420), (540, 720), (0, 720)], fill=(19, 31, 48, 235))
+        for x in (45, 175, 355, 465):
+            d.rectangle((x, 465, x + 42, 590), fill=(17, 24, 38, 235))
+            d.rectangle((x + 9, 485, x + 17, 502), fill=(230, 185, 115, 180))
+        d.rectangle((0, 690, w, 960), fill=(22, 29, 42, 255))
+        # Rails and sleepers recede toward the vanishing point.
+        d.line((170, 960, 245, 675), fill=(147, 157, 166, 230), width=5)
+        d.line((380, 960, 295, 675), fill=(147, 157, 166, 230), width=5)
+        for y in range(730, 970, 34):
+            half = (y - 660) * 0.72
+            d.line((270-half, y, 270+half, y), fill=(91, 91, 93, 210), width=4)
+    else:
+        for i, (x, bw, bh) in enumerate(((8, 76, 300), (92, 58, 390), (160, 90, 330), (270, 68, 430), (348, 76, 350), (440, 90, 410))):
+            y = h - bh
+            d.rectangle((x, y, x + bw, h), fill=(8, 13, 28, 225))
+            for wy in range(y + 24, h - 40, 42):
+                for wx in range(x + 12, x + bw - 8, 22):
+                    if (wx + wy + i * 9) % 3:
+                        d.rectangle((wx, wy, wx + 5, wy + 12), fill=(95, 150, 190, 105))
+        d.rectangle((0, 720, w, h), fill=(7, 12, 24, 230))
+    # A warm practical light and atmospheric haze.
+    glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    gd.ellipse((325, 230, 575, 500), fill=(245, 165, 92, 75))
+    im = Image.alpha_composite(im.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(65)))
+    d = ImageDraw.Draw(im, "RGBA")
+    d.ellipse((420, 380, 485, 445), fill=(255, 198, 128, 205))
+    if fog:
+        haze = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+        hd = ImageDraw.Draw(haze)
+        for y in (440, 590, 735):
+            hd.ellipse((-80, y, 620, y + 95), fill=(185, 204, 214, 48))
+        im = Image.alpha_composite(im, haze.filter(ImageFilter.GaussianBlur(28)))
+    if rain:
+        d = ImageDraw.Draw(im, "RGBA")
+        seed = int(hashlib.sha256(scene_id.encode()).hexdigest()[:8], 16)
+        for i in range(150):
+            x = (i * 47 + seed % w) % w
+            y = (i * 83 + seed % h) % h
+            d.line((x, y, x - 7, y + 22), fill=(155, 195, 225, 80), width=1)
+    im.convert("RGB").save(path, quality=94)
+
+
+def _character(path: Path, character_id: str, description: str, emotion: str) -> None:
+    hair, coat, skin = _palette(character_id + description)
+    w, h = 360, 720
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    # Ground shadow, legs and shoes.
+    d.ellipse((55, 675, 305, 710), fill=(0, 0, 0, 90))
+    d.polygon([(118, 470), (177, 470), (169, 654), (142, 685), (104, 677)], fill=(*coat, 255))
+    d.polygon([(188, 470), (245, 470), (258, 654), (287, 680), (268, 696), (216, 682)], fill=(*coat, 255))
+    d.rounded_rectangle((91, 665, 166, 705), radius=15, fill=(218, 225, 230, 255))
+    d.rounded_rectangle((229, 670, 301, 710), radius=15, fill=(218, 225, 230, 255))
+    # Torso, jacket panels and arms.
+    d.rounded_rectangle((145, 245, 220, 335), radius=24, fill=(*skin, 255))
+    d.polygon([(108, 300), (150, 278), (213, 278), (258, 306), (283, 500), (78, 500)], fill=(*coat, 255))
+    d.polygon([(150, 285), (182, 330), (211, 285), (198, 420), (170, 420)], fill=(220, 220, 215, 255))
+    d.line((182, 333, 182, 492), fill=(105, 128, 150, 255), width=5)
+    d.polygon([(107, 315), (76, 330), (47, 480), (73, 495), (128, 370)], fill=(*coat, 255))
+    d.polygon([(255, 315), (286, 335), (312, 474), (287, 491), (235, 370)], fill=(*coat, 255))
+    d.ellipse((48, 474, 82, 514), fill=(*skin, 255))
+    d.ellipse((278, 472, 312, 512), fill=(*skin, 255))
+    # Face and hair with anime-inspired clean silhouettes.
+    d.ellipse((112, 86, 151, 150), fill=(*skin, 255))
+    d.ellipse((211, 86, 250, 150), fill=(*skin, 255))
+    d.ellipse((126, 58, 236, 250), fill=(*skin, 255))
+    d.pieslice((113, 32, 249, 205), 180, 360, fill=(*hair, 255))
+    d.polygon([(119, 112), (111, 59), (145, 26), (180, 42), (210, 18), (251, 67), (240, 133), (219, 98), (194, 124), (180, 82), (153, 125), (137, 93)], fill=(*hair, 255))
+    mood = emotion.lower()
+    if any(k in mood for k in ("fear", "shock", "surpris", "afraid", "scared", "भय", "घाबर")):
+        d.ellipse((146, 139, 168, 171), fill=(24, 32, 48, 255))
+        d.ellipse((194, 139, 216, 171), fill=(24, 32, 48, 255))
+        d.ellipse((166, 184, 198, 222), fill=(75, 36, 44, 255))
+    elif any(k in mood for k in ("sad", "cry", "दुःख", "रड")):
+        d.line((143, 142, 164, 149), fill=(48, 38, 37, 255), width=5)
+        d.line((194, 149, 216, 142), fill=(48, 38, 37, 255), width=5)
+        d.ellipse((149, 151, 166, 165), fill=(29, 37, 49, 255))
+        d.ellipse((195, 151, 212, 165), fill=(29, 37, 49, 255))
+        d.arc((164, 184, 198, 218), 205, 335, fill=(106, 51, 57, 255), width=4)
+        d.ellipse((207, 164, 213, 184), fill=(120, 190, 220, 180))
+    else:
+        d.line((143, 143, 165, 139), fill=(48, 38, 37, 255), width=4)
+        d.line((194, 139, 216, 143), fill=(48, 38, 37, 255), width=4)
+        d.ellipse((147, 148, 165, 165), fill=(25, 34, 48, 255))
+        d.ellipse((195, 148, 213, 165), fill=(25, 34, 48, 255))
+        d.arc((164, 177, 198, 205), 10, 165, fill=(106, 51, 57, 255), width=4)
+    d.line((105, 322, 139, 350, 121, 379), fill=(100, 129, 157, 255), width=5)
+    d.line((259, 322, 225, 350, 244, 379), fill=(100, 129, 157, 255), width=5)
+    im.save(path)
+
+
+def build_image_less_project(project: dict[str, Any], output_dir: str | Path) -> dict[str, Any]:
+    """Create deterministic artwork assets for a scene plan without calling image APIs."""
+    if not isinstance(project, dict) or not isinstance(project.get("scenes"), list) or not project["scenes"]:
+        raise ValueError("Image-less mode requires a non-empty structured scenes list.")
+    root = Path(output_dir).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    result = dict(project)
+    characters = project.get("characters") or {}
+    if not isinstance(characters, dict):
+        raise ValueError("characters must be an object keyed by stable character ID.")
+    compiled_scenes = []
+    for index, source in enumerate(project["scenes"], 1):
+        if not isinstance(source, dict):
+            raise ValueError(f"scene {index} must be an object.")
+        scene = dict(source)
+        scene_id = str(scene.get("id") or f"scene_{index:03d}")
+        description = " ".join(str(scene.get(key, "")) for key in ("visual_description", "action", "background_description"))
+        background_name = f"image_less/{scene_id}_background.png"
+        _background(description, root / background_name, scene_id)
+        scene["background"] = background_name
+        character_ids = scene.get("character_ids") or list(characters.keys())[:1]
+        sprites = []
+        for character_index, character_id in enumerate(character_ids):
+            if character_id not in characters:
+                raise ValueError(f"{scene_id} references unknown character {character_id}.")
+            definition = characters[character_id]
+            if isinstance(definition, dict):
+                char_description = str(definition.get("description") or definition.get("visual_description") or "")
+            else:
+                char_description = str(definition)
+            emotion = str(scene.get("emotion") or "neutral")
+            asset_name = f"image_less/{character_id}_{hashlib.sha256(emotion.encode()).hexdigest()[:8]}.png"
+            asset_path = root / asset_name
+            if not asset_path.exists():
+                asset_path.parent.mkdir(parents=True, exist_ok=True)
+                _character(asset_path, str(character_id), char_description, emotion)
+            x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
+            duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
+            action = str(scene.get("action", "")).lower()
+            keyframes = [{"time": 0, "x": x, "y": 700, "scale": 1.0}]
+            if any(word in action for word in ("walk", "run", "चल", "धाव")):
+                keyframes.append({"time": duration, "x": x + 44, "y": 700, "scale": 1.0})
+            else:
+                keyframes.append({"time": duration, "x": x, "y": 694, "scale": 1.0})
+            sprites.append({"id": str(character_id), "asset": asset_name, "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes})
+        scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
+        scene["sprites"] = sprites
+        scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
+        if any(word in description.lower() for word in ("rain", "पाऊस", "पावस")):
+            scene.setdefault("effects", {}).setdefault("rain", {"count": 120, "speed": 330, "seed": index * 31})
+        compiled_scenes.append(scene)
+    result["scenes"] = compiled_scenes
+    result["image_less_generated"] = True
+    result["image_generation_provider"] = "none"
+    return result
