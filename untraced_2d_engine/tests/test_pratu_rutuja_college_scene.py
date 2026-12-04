@@ -16,7 +16,7 @@ class PratuRutujaCollegeSceneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             project_path = build_project(temp)
             project = json.loads(project_path.read_text(encoding="utf-8"))
-            self.assertEqual(project["fps"], 24)
+            self.assertEqual(project["fps"], 60)
             self.assertEqual(project["aspect_ratio"], "9:16")
             self.assertEqual(len(project["scenes"]), 6)
             self.assertAlmostEqual(sum(s["duration"] for s in project["scenes"]), 48.0)
