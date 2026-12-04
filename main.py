@@ -14,6 +14,7 @@ from services.gemini_tts import generate_narration
 from services.video_renderer import render_slideshow
 from services.scene_timing import scene_durations_from_whisper
 from services.gemini_script import generate_video_script
+from services.anime_canvas_preview import render_anime_canvas_preview
 from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.social_teasers import create_facebook_teasers
@@ -579,6 +580,10 @@ if _app_page == "🏠 Studio":
     with studio_tab:
         st.subheader("✨ UNTRACED AI Content Studio")
         st.caption("Topic → script → Google Flow images → Gemini voice → YouTube video + Shorts")
+
+        with st.expander("🎞️ Live Anime Canvas Preview (Ayan & Naziya)", expanded=False):
+            st.caption("Interactive browser preview with walk-cycle motion, moving camera and mall background. This is a preview; final MP4 export remains on the 2D render pipeline.")
+            render_anime_canvas_preview()
 
         topic = st.text_input(
             "Video topic",
