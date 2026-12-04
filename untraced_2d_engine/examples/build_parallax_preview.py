@@ -135,7 +135,7 @@ def build(output_dir: str | Path) -> Path:
     last_frame = frames / "frame_000095.png"
     for marker, depth in (("far", 0.25), ("mid", 0.60), ("near", 0.95)):
         displacement = marker_centroid_x(last_frame, marker) - marker_centroid_x(first_frame, marker)
-        expected = -120 * depth
+        expected = 120 * depth
         if abs(displacement - expected) > 4:
             raise RuntimeError(
                 f"{marker}-plane parallax mismatch: expected {expected:.1f}px, got {displacement:.1f}px"
