@@ -19,6 +19,12 @@ class EnvironmentVehicleIntegrationTests(unittest.TestCase):
    vehicle=next(s for s in scene["sprites"] if s["motion_model"]=="automotive_wheel_kinematics")
    rig=project["characters"][vehicle["character_id"]]["rig"]
    self.assertIn("wheel_0",{p["id"] for p in rig})
+   rig_ids={p["id"] for p in rig}
+   self.assertTrue({"rider_torso","rider_helmet","rider_arm","rider_leg"}.issubset(rig_ids))
+   self.assertIn("rider_torso",vehicle["part_motion"])
+   from PIL import Image
+   background=Image.open(root/scene["background"]).convert("RGB")
+   self.assertNotEqual(background.getpixel((20,900)),background.getpixel((20,500)))
    self.assertGreater(vehicle["part_motion"]["wheel_0"]["keyframes"][-1]["rotation"],0)
    path=root/"project.json"; path.write_text(json.dumps(project),encoding="utf-8")
    result=render_project(path,root/"frames",aspect="9:16",fps=2)
