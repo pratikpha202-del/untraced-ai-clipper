@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cooldownFor, parseRetryDelay, providerOrder, retryHintFromMessage } from "../src/ai.js";
+import { cooldownFor, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
+
+test("includes Groq failed_generation details in actionable provider errors", () => {
+  assert.equal(providerErrorMessage({ error: { message: "Failed to generate JSON.", failed_generation: "missing required field" } }, "fallback"), "Failed to generate JSON. | failed_generation: missing required field");
+  assert.equal(providerErrorMessage({ error: { message: "Bad request" } }, "fallback"), "Bad request");
+});
 
 test("provider order defaults to Gemini then Groq and removes duplicates", () => {
   assert.deepEqual(providerOrder({}), ["gemini", "groq"]);
