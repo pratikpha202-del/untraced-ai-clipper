@@ -42,6 +42,7 @@ def _mountains(path: Path) -> None:
                  fill=(188, 204, 224, 220))
     draw.polygon([(990, 760), (940, 850), (990, 820), (1035, 875)],
                  fill=(188, 204, 224, 200))
+    draw.ellipse((108, 588, 132, 612), fill=(0, 255, 255, 255))
     image.save(path)
 
 
@@ -57,6 +58,7 @@ def _city(path: Path) -> None:
             for wy in range(top + 32, bottom - 25, 54):
                 if (wx // 38 + wy // 54 + index) % 3:
                     draw.rectangle((wx, wy, wx + 12, wy + 20), fill=(222, 190, 118, 190))
+    draw.rectangle((480, 1380, 520, 1420), fill=(255, 255, 0, 255))
     image.save(path)
 
 
@@ -72,6 +74,7 @@ def _foreground(path: Path) -> None:
     draw.rectangle((0, 1685, WIDTH, 1735), fill=(8, 20, 27, 255))
     for x in range(40, WIDTH, 150):
         draw.rectangle((x, 1640, x + 14, 1840), fill=(8, 20, 27, 255))
+    draw.ellipse((882, 1792, 918, 1828), fill=(255, 0, 255, 255))
     image.save(path)
 
 
@@ -96,8 +99,8 @@ def build(output_dir: str | Path) -> Path:
             ],
             "camera": {
                 "keyframes": [
-                    {"time": 0, "x": -60, "y": 0, "zoom": 1.05},
-                    {"time": 4, "x": 60, "y": 0, "zoom": 1.15},
+                    {"time": 0, "x": -60, "y": 0, "zoom": 1.1},
+                    {"time": 4, "x": 60, "y": 0, "zoom": 1.1},
                 ]
             },
         }],
@@ -107,6 +110,38 @@ def build(output_dir: str | Path) -> Path:
     project_path.write_text(json.dumps(project, indent=2), encoding="utf-8")
     frames = output / "frames"
     render_project(project_path, frames, aspect="9:16", fps=24)
+
+    def marker_centroid_x(frame_path: Path, marker: str) -> float:
+        frame = Image.open(frame_path).convert("RGBA")
+        pixels = frame.load()
+        coordinates = []
+        for y in range(frame.height):
+            for x in range(frame.width):
+                red, green, blue, alpha = pixels[x, y]
+                if alpha == 0:
+                    continue
+                matched = (
+                    (marker == "far" and red < 50 and green > 220 and blue > 220)
+                    or (marker == "mid" and red > 220 and green > 220 and blue < 50)
+                    or (marker == "near" and red > 220 and green < 50 and blue > 220)
+                )
+                if matched:
+                    coordinates.append(x)
+        if not coordinates:
+            raise RuntimeError(f"Missing {marker}-plane QA marker in {frame_path.name}")
+        return sum(coordinates) / len(coordinates)
+
+    first_frame = frames / "frame_000000.png"
+    last_frame = frames / "frame_000095.png"
+    for marker, depth in (("far", 0.25), ("mid", 0.60), ("near", 0.95)):
+        displacement = marker_centroid_x(last_frame, marker) - marker_centroid_x(first_frame, marker)
+        expected = 120 * depth
+        if abs(displacement - expected) > 4:
+            raise RuntimeError(
+                f"{marker}-plane parallax mismatch: expected {expected:.1f}px, got {displacement:.1f}px"
+            )
+        print(f"{marker}-plane displacement: {displacement:.1f}px (expected {expected:.1f}px)")
+
     video = output / "untraced-multi-plane-parallax.mp4"
     encode_video(frames, video, fps=24)
     return video
