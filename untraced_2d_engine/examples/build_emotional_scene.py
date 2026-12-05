@@ -39,6 +39,15 @@ def main():
     room.alpha_composite(texture)
     save("room_base", room)
 
+    # Separate warm lamp spill layer for controlled background compositing.
+    lamp_spill = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    spill_draw = ImageDraw.Draw(lamp_spill)
+    spill_draw.polygon([(900, 700), (1010, 700), (1080, 1450), (620, 1460)],
+                       fill=(255, 170, 104, 42))
+    spill_draw.ellipse((760, 630, 1080, 1120), fill=(255, 186, 120, 35))
+    lamp_spill = lamp_spill.filter(ImageFilter.GaussianBlur(92))
+    save("lamp_spill", lamp_spill)
+
     # Mid-depth furniture/practical-light plane, separated from the wall so it
     # participates in camera parallax instead of being painted into a flat plate.
     furniture = Image.new("RGBA", (W, H), (0, 0, 0, 0))
