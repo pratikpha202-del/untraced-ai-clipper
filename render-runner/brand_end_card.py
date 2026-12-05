@@ -1,4 +1,4 @@
-"""Aspect-aware UNTRACED brand end card and subscribe CTA for rendered videos."""
+"""Premium aspect-aware UNTRACED brand end card for rendered videos."""
 from __future__ import annotations
 
 import subprocess
@@ -7,81 +7,179 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "4:5": (864, 1080)}
+GOLD_TOP = (255, 239, 190)
+GOLD_MID = (218, 174, 91)
+GOLD_LOW = (132, 88, 34)
+
+
+def _font(size: int, family: str = "display") -> ImageFont.FreeTypeFont:
+    """Prefer distinctive serif display lettering; fall back safely in CI."""
+    choices = {
+        "display": [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSerif-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ],
+        "sans": [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
+        ],
+        "sans_bold": [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf",
+        ],
+    }
+    for candidate in choices[family]:
+        try:
+            return ImageFont.truetype(candidate, max(10, int(size)))
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _tracked_width(draw: ImageDraw.ImageDraw, text: str, font, tracking: int) -> int:
+    return sum(int(draw.textlength(char, font=font)) for char in text) + max(0, len(text) - 1) * tracking
+
+
+def _draw_tracked(draw: ImageDraw.ImageDraw, xy, text: str, font, fill, tracking: int = 2) -> None:
+    x, y = xy
+    for char in text:
+        draw.text((x, y), char, font=font, fill=fill)
+        x += int(draw.textlength(char, font=font)) + tracking
+
+
+def _gold_text(image: Image.Image, text: str, font, y: int, tracking: int, shadow: bool = True) -> None:
+    """Render crisp tracked lettering with a restrained metallic-gold gradient."""
+    mask = Image.new("L", image.size, 0)
+    md = ImageDraw.Draw(mask)
+    width = _tracked_width(md, text, font, tracking)
+    x = (image.width - width) // 2
+    md_cursor = x
+    for char in text:
+        md.text((md_cursor, y), char, font=font, fill=255, stroke_width=0)
+        md_cursor += int(md.textlength(char, font=font)) + tracking
+    if shadow:
+        shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
+        shadow_mask = mask.point(lambda value: int(value * 0.45))
+        shadow_layer = Image.new("RGBA", image.size, (0, 0, 0, 150))
+        shadow_layer.putalpha(shadow_mask)
+        shadow.alpha_composite(shadow_layer, (0, 4))
+        image_rgba = image.convert("RGBA")
+        image_rgba.alpha_composite(shadow)
+        image.paste(image_rgba.convert("RGB"))
+    gold = Image.new("RGB", image.size, GOLD_MID)
+    gp = gold.load()
+    for yy in range(max(0, y), min(image.height, y + max(1, font.size * 2))):
+        t = (yy - y) / max(1, font.size * 2)
+        if t < 0.42:
+            u = t / 0.42
+            color = tuple(round(GOLD_TOP[i] * (1-u) + GOLD_MID[i] * u) for i in range(3))
+        else:
+            u = (t - 0.42) / 0.58
+            color = tuple(round(GOLD_MID[i] * (1-u) + GOLD_LOW[i] * u) for i in range(3))
+        for xx in range(image.width):
+            gp[xx, yy] = color
+    image.paste(gold, (0, 0), mask)
+
+
+def _center_text(draw: ImageDraw.ImageDraw, text: str, font, y: int, fill, tracking: int = 0) -> None:
+    width = _tracked_width(draw, text, font, tracking)
+    _draw_tracked(draw, ((draw.im.size[0] - width) // 2, y), text, font, fill, tracking)
+
+
+def _draw_emblem(draw: ImageDraw.ImageDraw, cx: int, cy: int, radius: int, scale: float) -> None:
+    """A minimal compass/trace monogram above the wordmark."""
+    gold = (218, 174, 91)
+    pale = (255, 232, 177)
+    draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), outline=gold, width=max(2, round(2*scale)))
+    inner = int(radius * 0.72)
+    draw.ellipse((cx-inner, cy-inner, cx+inner, cy+inner), outline=(111, 83, 47), width=max(1, round(scale)))
+    # Open-path U/compass mark: distinctive without adding another word.
+    points = [
+        (cx-int(radius*.35), cy-int(radius*.38)),
+        (cx-int(radius*.35), cy+int(radius*.18)),
+        (cx-int(radius*.20), cy+int(radius*.38)),
+        (cx+int(radius*.22), cy+int(radius*.38)),
+        (cx+int(radius*.35), cy+int(radius*.18)),
+        (cx+int(radius*.35), cy-int(radius*.38)),
+    ]
+    draw.line(points, fill=pale, width=max(3, round(4*scale)), joint="curve")
+    draw.line((cx, cy-int(radius*.58), cx, cy-int(radius*.34)), fill=gold, width=max(2, round(2*scale)))
 
 
 def create_brand_end_card(path: Path, aspect: str) -> Path:
-    """Create a clean, reusable UNTRACED outro card for the requested aspect."""
+    """Create a refined charcoal-and-metallic-gold outro for the requested aspect."""
     if aspect not in SIZES:
         raise ValueError("Unsupported UNTRACED end-card aspect: " + str(aspect))
     width, height = SIZES[aspect]
     image = Image.new("RGB", (width, height))
     pixels = image.load()
-    # Subtle charcoal-to-midnight gradient; keep the center calm for legibility.
     for y in range(height):
         t = y / max(1, height - 1)
-        shade = int(13 + 9 * t)
+        shade = int(8 + 10 * t)
         for x in range(width):
-            glow = max(0.0, 1.0 - (((x - width * 0.5) / (width * 0.8)) ** 2 +
-                                   ((y - height * 0.43) / (height * 0.75)) ** 2))
-            lift = int(9 * glow)
-            pixels[x, y] = (shade + lift, shade + lift, shade + lift + 3)
+            dx = (x - width * 0.5) / (width * 0.78)
+            dy = (y - height * 0.40) / (height * 0.72)
+            glow = max(0.0, 1.0 - (dx * dx + dy * dy))
+            warm = int(8 * glow)
+            pixels[x, y] = (shade + warm, shade + int(warm*.82), shade + int(warm*.42) + 2)
+
     draw = ImageDraw.Draw(image)
     scale = min(width / 720, height / 1280)
-    def font(size: int, bold: bool = False):
-        candidates = [
-            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-            "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf",
-        ]
-        for candidate in candidates:
-            try:
-                return ImageFont.truetype(candidate, max(12, round(size * scale)))
-            except OSError:
-                pass
-        return ImageFont.load_default()
+    cx, cy = width // 2, height // 2
+    # Keep the complete composition balanced on landscape, vertical and feed crops.
+    emblem_r = max(22, round(39 * scale))
+    emblem_y = cy - round(235 * scale)
+    _draw_emblem(draw, cx, emblem_y, emblem_r, scale)
 
-    center_x = width // 2
-    center_y = height // 2
-    brand_font = font(76, True)
-    tagline_font = font(19, False)
-    cta_font = font(24, True)
-    small_font = font(15, False)
-    brand = "UNTRACED"
-    bounds = draw.textbbox((0, 0), brand, font=brand_font, stroke_width=0)
-    brand_y = center_y - round(100 * scale)
-    draw.text((center_x - (bounds[2] - bounds[0]) // 2, brand_y), brand,
-              font=brand_font, fill=(239, 215, 170), stroke_width=0)
-    byline = "BY PRATIK"
-    byline_font = font(17, True)
-    byline_box = draw.textbbox((0, 0), byline, font=byline_font)
-    byline_y = brand_y + round(78 * scale)
-    draw.text((center_x - (byline_box[2] - byline_box[0]) // 2, byline_y),
-              byline, font=byline_font, fill=(190, 190, 194))
-    line_y = brand_y + round(125 * scale)
-    line_width = round(150 * scale)
-    draw.rounded_rectangle((center_x - line_width // 2, line_y,
-                            center_x + line_width // 2, line_y + max(2, round(3 * scale))),
-                           radius=max(1, round(2 * scale)), fill=(177, 137, 79))
+    brand_font = _font(round(66 * scale), "display")
+    brand_y = cy - round(165 * scale)
+    _gold_text(image, "UNTRACED", brand_font, brand_y, max(1, round(2.2 * scale)))
+    draw = ImageDraw.Draw(image)
+
+    byline_font = _font(round(15 * scale), "sans_bold")
+    _center_text(draw, "B Y   P R A T I K", byline_font, brand_y + round(80*scale),
+                 (214, 207, 190), 0)
+
+    divider_y = brand_y + round(119 * scale)
+    divider_w = round(166 * scale)
+    draw.rounded_rectangle(
+        (cx-divider_w//2, divider_y, cx+divider_w//2, divider_y+max(2, round(2*scale))),
+        radius=max(1, round(scale)), fill=(194, 145, 66)
+    )
+    # Small diamond accents make the gold line feel like a deliberate brand device.
+    d = max(2, round(4*scale))
+    for px in (cx-divider_w//2, cx+divider_w//2):
+        draw.polygon([(px, divider_y-d), (px+d, divider_y), (px, divider_y+d), (px-d, divider_y)],
+                     fill=(245, 211, 143))
+
+    tagline_font = _font(round(16*scale), "sans")
     tagline = "STORIES THAT STAY WITH YOU"
-    box = draw.textbbox((0, 0), tagline, font=tagline_font)
-    tagline_y = line_y + round(35 * scale)
-    draw.text((center_x - (box[2] - box[0]) // 2, tagline_y), tagline,
-              font=tagline_font, fill=(190, 190, 194))
-    button_w, button_h = round(290 * scale), round(66 * scale)
-    button_top = tagline_y + round(75 * scale)
-    draw.rounded_rectangle((center_x - button_w // 2, button_top,
-                            center_x + button_w // 2, button_top + button_h),
-                           radius=round(16 * scale), fill=(181, 45, 47),
-                           outline=(224, 175, 116), width=max(1, round(2 * scale)))
-    cta = "SUBSCRIBE"
-    box = draw.textbbox((0, 0), cta, font=cta_font)
-    draw.text((center_x - (box[2] - box[0]) // 2,
-               button_top + (button_h - (box[3] - box[1])) // 2 - box[1]),
-              cta, font=cta_font, fill=(255, 250, 242))
-    footer = "FOR MORE ANIME STORIES"
-    box = draw.textbbox((0, 0), footer, font=small_font)
-    footer_y = button_top + button_h + round(28 * scale)
-    draw.text((center_x - (box[2] - box[0]) // 2, footer_y),
-              footer, font=small_font, fill=(166, 166, 172))
+    _center_text(draw, tagline, tagline_font, divider_y + round(31*scale),
+                 (195, 190, 181), max(1, round(1.1*scale)))
+
+    cta_font = _font(round(19*scale), "sans_bold")
+    button_w, button_h = round(250*scale), round(58*scale)
+    button_top = divider_y + round(82*scale)
+    draw.rounded_rectangle(
+        (cx-button_w//2, button_top, cx+button_w//2, button_top+button_h),
+        radius=round(13*scale), fill=(135, 91, 39), outline=(239, 205, 139),
+        width=max(1, round(2*scale))
+    )
+    draw.rounded_rectangle(
+        (cx-button_w//2+round(3*scale), button_top+round(3*scale),
+         cx+button_w//2-round(3*scale), button_top+button_h-round(3*scale)),
+        radius=round(10*scale), outline=(210, 171, 101), width=max(1, round(scale))
+    )
+    _center_text(draw, "SUBSCRIBE", cta_font,
+                 button_top + (button_h - cta_font.size)//2 - round(2*scale),
+                 (255, 248, 231), max(1, round(1.4*scale)))
+
+    footer_font = _font(round(12*scale), "sans")
+    _center_text(draw, "FOR MORE ANIME STORIES", footer_font,
+                 button_top + button_h + round(24*scale), (153, 151, 147),
+                 max(1, round(1.0*scale)))
+
     path.parent.mkdir(parents=True, exist_ok=True)
     image.save(path, format="PNG", optimize=True)
     return path
@@ -94,6 +192,8 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     if not source.is_file() or source.stat().st_size == 0:
         raise ValueError("Rendered source video is missing or empty.")
     width, height = SIZES[aspect]
+    workdir.mkdir(parents=True, exist_ok=True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     card = create_brand_end_card(workdir / ("untraced_end_card_" + aspect.replace(":", "x") + ".png"), aspect)
     outro = workdir / ("untraced_outro_" + aspect.replace(":", "x") + ".mp4")
     subprocess.run([
@@ -103,12 +203,26 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
         "-c:a", "aac", "-b:a", "128k", "-shortest", str(outro)
     ], check=True, capture_output=True, text=True)
+    # Normalize source audio to stereo; if the story has no audio stream, add silence
+    # rather than failing the entire render during concat.
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "stream=index", "-of", "csv=p=0", str(source)
+    ], check=True, capture_output=True, text=True)
+    has_audio = bool(probe.stdout.strip())
+    if has_audio:
+        source_audio = "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];"
+        inputs = ["-i", str(source), "-i", str(outro)]
+    else:
+        source_audio = "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=3600[a0];"
+        inputs = ["-i", str(source), "-i", str(outro)]
     subprocess.run([
-        "ffmpeg", "-hide_banner", "-y", "-i", str(source), "-i", str(outro),
+        "ffmpeg", "-hide_banner", "-y", *inputs,
         "-filter_complex",
         f"[0:v]scale={width}:{height},fps=30,format=yuv420p,setsar=1[v0];"
         "[1:v]fps=30,format=yuv420p,setsar=1[v1];"
-        "[0:a]aresample=48000[a0];[1:a]aresample=48000[a1];"
+        + source_audio +
+        "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];"
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
         "-crf", "24", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
