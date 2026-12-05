@@ -1,5 +1,5 @@
 name: UNTRACED Free D1 Render Queue
-# Trigger refresh: ensure the free D1 runner is activated from the default branch.
+# Manual recovery queue only. Normal production rendering is started immediately by the Master Agent via workflow_dispatch; no scheduled five-minute polling.
 
 on:
   push:
@@ -7,8 +7,6 @@ on:
       - ".github/workflows/untraced-free-d1-render-queue.yml"
       - "render-runner/**"
   workflow_dispatch:
-  schedule:
-    - cron: "*/5 * * * *"
 
 permissions:
   contents: read
