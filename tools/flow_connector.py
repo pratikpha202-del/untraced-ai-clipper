@@ -227,7 +227,6 @@ def run_scene_video(
     scene_id = f"scene-{scene_number:03d}"
     target_root = image_root.parent / "flow_videos"
     target_root.mkdir(parents=True, exist_ok=True)
-    target = target_root / f"{scene_id}.mp4"
     run_root = target_root / "_gflow_runs"
     run_root.mkdir(parents=True, exist_ok=True)
 
@@ -258,6 +257,7 @@ def run_scene_video(
             raise RuntimeError(f"{scene_id}: expected exactly one video, found {len(outputs)}.")
         if outputs[0].stat().st_size <= 0:
             raise RuntimeError(f"{scene_id}: Flow returned an empty video.")
+        target = target_root / f"{scene_id}{outputs[0].suffix.lower()}"
         shutil.copy2(outputs[0], target)
 
     object_key = f"projects/{project_id}/flow_videos/{target.name}"
@@ -276,6 +276,13 @@ def process_manifest(
     video_ratio: str = "16:9",
     max_video_scenes: int | None = None,
 ) -> dict:
+    if animate_scenes:
+        if int(video_duration) not in {4, 6, 8, 10}:
+            raise ValueError("Flow video duration must be 4, 6, 8, or 10 seconds.")
+        if video_ratio not in {"16:9", "9:16"}:
+            raise ValueError("Flow video ratio must be 16:9 or 9:16.")
+        if max_video_scenes is not None and max_video_scenes < 1:
+            raise ValueError("--max-video-scenes must be at least 1.")
     data = read_manifest(manifest_path)
     project_folder = manifest_path.parent
     image_root = project_folder / "flow_images"
@@ -349,8 +356,6 @@ def process_manifest(
             and not (scene.get("video_status") == "uploaded" and scene.get("video_key"))
         ]
         if max_video_scenes is not None:
-            if max_video_scenes < 1:
-                raise ValueError("--max-video-scenes must be at least 1.")
             video_pending = video_pending[:max_video_scenes]
         for scene in video_pending:
             try:
