@@ -48,7 +48,8 @@ test("Scene Agent can independently consume a saved Character Bible and reuse sc
   const project = {
     project_id: "generic-project",
     topic: "generic story",
-    files: { "scripts/narration.txt": "A short story begins. The friends walk home." },
+    voice: { duration_seconds: 14 },
+    files: { "scripts/narration.txt": "A short story begins. The friends walk home together. They discover a hidden garden and decide to explore it before the evening ends." },
     production: { character_bible: bible, scenes, scene_count: 2, target_scene_count: 2 }
   };
   const updated = await generateProductionPack(env, project, async () => {
