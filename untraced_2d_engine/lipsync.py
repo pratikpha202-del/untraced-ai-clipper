@@ -112,10 +112,10 @@ def phonemes_to_viseme_timeline(
             raise ValueError(f"phoneme event {index} has an invalid time interval")
         normalized.append((start, end, mapping[phoneme]))
     normalized.sort(key=lambda item: (item[0], item[1]))
-    timeline: list[dict[str, float | str]] = [{"time": 0.0, "state": silence_state}]
+    timeline: list[dict[str, float | str]] = []
     previous_end = 0.0
     current_state = silence_state
-    for start, end, state in normalized:
+    for index, (start, end, state) in enumerate(normalized):
         if start < previous_end - 1e-6:
             raise ValueError("phoneme events must not overlap")
         if start > previous_end + 1e-6 and current_state != silence_state:
@@ -124,15 +124,16 @@ def phonemes_to_viseme_timeline(
         if state != current_state:
             timeline.append({"time": start, "state": state})
             current_state = state
-        if end > previous_end:
-            previous_end = end
-        # A following event may start immediately; otherwise close the mouth at end.
-        if current_state != silence_state:
-            timeline.append({"time": end, "state": silence_state})
-            current_state = silence_state
-    compact: list[dict[str, float | str]] = []
-    for item in timeline:
-        if compact and compact[-1]["state"] == item["state"]:
-            continue
-        compact.append(item)
-    return compact
+        elif not timeline:
+            # A phoneme beginning at t=0 must replace, not follow, an initial silence key.
+            timeline.append({"time": start, "state": state})
+        previous_end = max(previous_end, end)
+        next_start = normalized[index + 1][0] if index + 1 < len(normalized) else None
+        # Keep the mouth pose across adjacent phonemes; close only across a real gap.
+        if next_start is None or next_start > end + 1e-6:
+            if current_state != silence_state:
+                timeline.append({"time": end, "state": silence_state})
+                current_state = silence_state
+    if not timeline:
+        timeline.append({"time": 0.0, "state": silence_state})
+    return timeline
