@@ -649,6 +649,36 @@ export async function generateApprovedImagesStage(env, update) {
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
+export async function handleRenderEvent(env, update) {
+  const event = update?.auto_render_event || {};
+  const projectId = String(event.project_id || "");
+  const eventType = String(event.event || "");
+  const eventId = String(event.event_id || "");
+  if (!projectId || !["completed", "failed"].includes(eventType) || !eventId) return { skipped: true, reason: "invalid render event" };
+  const project = await getProject(env, projectId);
+  if (!project || String(project.owner_user_id || "") !== String(event.user_id || "")) {
+    return { skipped: true, reason: "project owner mismatch" };
+  }
+  const now = new Date().toISOString();
+  project.render = {
+    ...(project.render || {}),
+    last_event: eventType,
+    last_event_id: eventId,
+    last_event_at: now,
+    ...(eventType === "completed" ? { event_completed_at: now } : { status: "failed", error: String(event.error || "Render runner reported a failure").slice(0, 500), failed_at: now })
+  };
+  await saveProject(env, project);
+  const chatId = Number(event.user_id);
+  const statusUpdate = {
+    callback_query: { from: { id: chatId }, message: { chat: { id: chatId } } }
+  };
+  const message = eventType === "completed"
+    ? "🟢 Master Agent received the render-completed callback. The MP4 preview is ready for your approval; the next stage remains approval-gated."
+    : "🔴 Master Agent received the render-failed callback. Reason: " + String(event.error || "Unknown render error").slice(0, 300);
+  await updateProductionProgress(env, statusUpdate, message, project);
+  return { processed: true, project_id: projectId, event: eventType };
+}
+
 export async function validateApprovedImagesQualityStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
