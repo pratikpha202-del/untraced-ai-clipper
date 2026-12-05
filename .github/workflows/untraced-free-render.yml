@@ -58,6 +58,9 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           python - <<'PY'
           import json
@@ -85,4 +88,32 @@ jobs:
               result = json.loads(response.read())
               if not result.get("ok"):
                   raise SystemExit("Telegram rejected the render failure notification.")
+
+          # Inform the Master Agent as an event; it must not wait for a scheduled poll.
+          worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+          render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+          if not render_token and os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET"):
+              import hashlib
+              render_token = hashlib.sha256(("UNTRACED_RENDER_UPLOAD_V1:" + os.environ["GOOGLE_OAUTH_CLIENT_SECRET"]).encode()).hexdigest()
+          project = payload.get("project") or {}
+          user_id = str(project.get("owner_user_id") or chat_id)
+          if worker and render_token:
+              event_payload = {
+                  "project_id": project.get("project_id"),
+                  "user_id": user_id,
+                  "event": "failed",
+                  "event_id": os.environ.get("GITHUB_RUN_ID", "failed-run"),
+                  "error": "GitHub Actions render failed. See " + os.environ.get("RUN_URL", "")
+              }
+              callback = urllib.request.Request(
+                  worker + "/internal/render-event",
+                  data=json.dumps(event_payload).encode(),
+                  headers={"Content-Type": "application/json", "Authorization": "Bearer " + render_token},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.urlopen(callback, timeout=30) as response:
+                      print("Master Agent render-failed callback:", response.status)
+              except Exception as exc:
+                  print("Master Agent render-failed callback unavailable:", exc)
           PY
