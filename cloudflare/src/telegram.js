@@ -1,12 +1,13 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
+import { reviewGeneratedImage } from "./image_quality.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
@@ -508,7 +509,7 @@ export async function generateApprovedImagesStage(env, update) {
   const { project, chatId } = context;
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  if (scenes.every((scene) => scene.image_file_id)) {
+  if (scenes.every((scene) => scene.drive_file_id || scene.image_file_id)) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
@@ -525,26 +526,14 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Processing in safe two-image checkpoints; no paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
-  let generated = scenes.filter((scene) => scene.image_file_id).length;
+  let generated = scenes.filter((scene) => scene.drive_file_id || scene.image_file_id).length;
 
   for (const scene of batch) {
-    const reservation = await env.DB.prepare(
-      "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
-    ).bind(usageDate, new Date().toISOString()).first();
-    if (!reservation) {
-      project.images.status = "paused_daily_free_limit";
-      project.images.generated = generated;
-      project.images.total = scenes.length;
-      project.status = "images_generating";
-      await saveProject(env, project);
-      await updateProductionProgress(env, update, `⏸️ Free daily image limit reached: ${generated}/${scenes.length} ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
-      return { status: project.status, generated, total: scenes.length, paused: true };
-    }
     const bible = project.production?.character_bible || {};
     const characters = (bible.characters || []).filter((character) =>
       (scene.characters || []).includes(character.id) || (scene.characters || []).includes(character.name)
     ).map((character) => [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", "));
-    const prompt = [
+    const basePrompt = [
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
       bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
       characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
@@ -554,31 +543,72 @@ export async function generateApprovedImagesStage(env, update) {
       (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
       "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
     ].filter(Boolean).join(" ").slice(0, 2048);
-    // Run FLUX in the dedicated Image Worker so its AI/subrequest budget is
-    // isolated from Telegram, D1 checkpoints and media uploads in this Worker.
-    const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt })
-    });
-    let result;
-    try { result = await imageResponse.json(); }
-    catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
-    if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
-      throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
+
+    let acceptedBytes = null;
+    let acceptedReview = null;
+    let prompt = basePrompt;
+    let attemptsUsed = 0;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      attemptsUsed = attempt;
+      const reservation = await env.DB.prepare(
+        "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
+      ).bind(usageDate, new Date().toISOString()).first();
+      if (!reservation) {
+        project.images.status = "paused_daily_free_limit";
+        project.images.generated = generated;
+        project.images.total = scenes.length;
+        project.status = "images_generating";
+        await saveProject(env, project);
+        await updateProductionProgress(env, update, `⏸️ Free daily image limit reached: ${generated}/${scenes.length} QC-approved images ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
+        return { status: project.status, generated, total: scenes.length, paused: true };
+      }
+
+      const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ prompt })
+      });
+      let result;
+      try { result = await imageResponse.json(); }
+      catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
+      if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
+        throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
+      }
+      const binary = atob(result.image);
+      const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      const review = await reviewGeneratedImage(env, imageBytes, scene, characters);
+      if (review.pass) {
+        acceptedBytes = imageBytes;
+        acceptedReview = review;
+        break;
+      }
+      scene.qc = { status: "rejected", attempt, issues: review.issues, confidence: review.confidence, checked_at: new Date().toISOString() };
+      await saveProject(env, project);
+      if (attempt === 3) {
+        throw new Error("Image QC rejected scene " + scene.scene + " after 3 attempts: " + review.issues.join("; "));
+      }
+      const correction = review.correction_prompt || review.issues.join("; ");
+      prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
+      await updateProductionProgress(env, update,
+        "🛠️ Image QC rejected scene " + scene.scene + " (attempt " + attempt + "/3): " + review.issues.join("; ") + ". Regenerating with targeted corrections.");
     }
-    const binary = atob(result.image);
-    const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-    const filename = "UNTRACED_" + project.project_id + "_scene_" + String(scene.scene).padStart(3, "0") + ".jpg";
-    const photo = await sendPhotoFile(env, chatId, imageBytes, filename, "UNTRACED | Scene " + scene.scene + "/" + scenes.length);
-    scene.image_file_id = photo.file_id;
-    scene.image_file_unique_id = photo.file_unique_id;
+    if (!acceptedBytes || !acceptedReview) throw new Error("Image QC did not approve scene " + scene.scene + ".");
+
+    const stored = await uploadPrivateDriveImage(env, String(project.owner_user_id), project.project_id, scene.scene, acceptedBytes);
+    scene.drive_file_id = stored.drive_file_id;
+    scene.drive_file_name = stored.drive_file_name;
     scene.image_status = "generated";
+    scene.qc = {
+      status: "passed", attempts: attemptsUsed, issues: [], confidence: acceptedReview.confidence,
+      checked_at: new Date().toISOString(), reviewer: "UNTRACED Image Quality Supervisor"
+    };
     generated += 1;
     project.images.generated = generated;
     project.images.total = scenes.length;
     project.images.status = "generating";
+    project.images.qc = { status: "in_progress", approved: generated, total: scenes.length };
     await saveProject(env, project);
+    await updateProductionProgress(env, update, "🟢 Scene " + scene.scene + "/" + scenes.length + " passed Image QC and was saved privately to Google Drive.");
   }
 
   const nextBatch = selectNextImageBatch(scenes, 1);
@@ -615,7 +645,7 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.completed_at = new Date().toISOString();
   project.status = "images_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images generated and saved in Telegram. Next blocker: cloud MP4 rendering and final video approval.`);
+  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive. Next stage: cloud MP4 rendering and final video approval.`);
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
@@ -773,7 +803,7 @@ async function handleMessage(env, update) {
     const error = project.last_production_error || project.production?.last_error;
     const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
     const scenes = project.production?.scenes || [];
-    const scenesWithFiles = scenes.filter((scene) => Boolean(scene.image_file_id || scene.drive_file_id || scene.storage?.file_id)).length;
+    const scenesWithFiles = scenes.filter((scene) => Boolean(scene.drive_file_id || scene.image_file_id || scene.storage?.file_id)).length;
     const hasNarrationFile = Boolean(project.voice?.file_id || project.voice?.drive_file_id || project.voice?.storage?.file_id);
     const [youtubeConnection, driveConnection] = await Promise.all([
       env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
