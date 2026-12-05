@@ -765,11 +765,13 @@ export async function dispatchApprovedRender(env, update) {
     return { status: project.status, runner: "github-actions-token-required", blocked: true };
   }
 
+  const renderRevision = Number(project.render?.revision || 1);
   const compactProject = {
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
+    render: { revision: renderRevision },
     production: {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
@@ -792,12 +794,13 @@ export async function dispatchApprovedRender(env, update) {
   project.status = "awaiting_video_approval";
   project.render = {
     status: "queued",
+    revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
     queued_at: new Date().toISOString(),
     variants: {
-      "9:16": { status: "pending" },
-      "16:9": { status: "pending" },
-      "4:5": { status: "pending" }
+      "9:16": { status: "pending", revision: renderRevision },
+      "16:9": { status: "pending", revision: renderRevision },
+      "4:5": { status: "private_only", revision: renderRevision }
     }
   };
   await saveProject(env, project);
