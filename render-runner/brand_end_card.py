@@ -100,7 +100,7 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", "-i", str(source), "-i", str(outro),
         "-filter_complex",
-        "[0:v]fps=30,format=yuv420p,setsar=1[v0];"
+        f"[0:v]scale={width}:{height},fps=30,format=yuv420p,setsar=1[v0];"
         "[1:v]fps=30,format=yuv420p,setsar=1[v1];"
         "[0:a]aresample=48000[a0];[1:a]aresample=48000[a1];"
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
