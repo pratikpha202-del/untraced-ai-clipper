@@ -224,14 +224,14 @@ export default {
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
     if (request.method === "GET" && url.pathname === "/render-scene-image") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
       if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503 });
       const projectId = String(url.searchParams.get("project_id") || "");
       const userId = String(url.searchParams.get("user_id") || "");
       const sceneNumber = Number(url.searchParams.get("scene"));
       const fileId = String(url.searchParams.get("file_id") || "");
-      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId) || !Number.isInteger(sceneNumber) || sceneNumber < 1 || !fileId) {
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId) || !Number.isInteger(sceneNumber) || sceneNumber < 1 || !fileId) {
         return Response.json({ error: "invalid_scene_asset_request" }, { status: 400 });
       }
       const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
