@@ -25,7 +25,7 @@ class VisualQualityTests(unittest.TestCase):
         self.assertNotEqual(first["y"], base["y"])
         self.assertNotEqual(first["scale"], base["scale"])
         with self.assertRaises(ValueError):
-            _apply_rig_idle_motion(base, {"idle_motion": {"y_amplitude": 5}}, 1.0)
+            _apply_rig_idle_motion(base, {"idle_motion": {"y_amplitude": 9}}, 1.0)
 
     def test_rigid_head_lock_clamps_motion_and_ignores_torso_breathing_scale(self):
         rig = [
