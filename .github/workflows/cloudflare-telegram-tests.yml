@@ -12,6 +12,10 @@ on:
       - "cloudflare/**"
       - ".github/workflows/cloudflare-telegram-tests.yml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   worker-tests:
     runs-on: ubuntu-latest
