@@ -78,3 +78,8 @@ The downloader now tries the `web_safari` client first and can use the BGUTIL pr
 ## Optional ComfyUI API animation backend
 
 A local ComfyUI API provider is available for pose-driven AI video workflows. It uses a user-exported API-format workflow, configured node IDs, a local ComfyUI input directory, and FFmpeg H.264 encoding. It is an optional backend; the existing local 2D renderer remains available. Setup, workflow requirements, limitations and verification boundaries are documented in [ComfyUI animation backend](docs/COMFYUI_ANIMATION_BACKEND.md). The adapter polls the ComfyUI history API and does not require a WebSocket client package.
+
+
+## Optional audio-driven talking scenes
+
+UNTRACED also includes an optional ComfyUI talking-scene adapter. It takes a character reference image plus a generated dialogue audio file, stages both in the ComfyUI input directory, and runs a configured EchoMimic/SadTalker-style API workflow. See [the setup and limitations guide](docs/COMFYUI_AUDIO_DRIVEN_TALKING_SCENES.md). The adapter does not assume `/upload/image` accepts audio; it requires a shared ComfyUI input directory. Actual anime-face lip-sync quality must be verified with a local GPU render.
