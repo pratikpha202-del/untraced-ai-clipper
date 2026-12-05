@@ -168,21 +168,13 @@ def process_manifest(
     profile: str = "default",
     max_scenes: int | None = None,
     gflow_command: str = "gflow",
-    *,
 ) -> dict:
-    if animate_scenes:
-        if int(video_duration) not in {4, 6, 8, 10}:
-            raise ValueError("Flow video duration must be 4, 6, 8, or 10 seconds.")
-        if video_ratio not in {"16:9", "9:16"}:
-            raise ValueError("Flow video ratio must be 16:9 or 9:16.")
-        if max_video_scenes is not None and max_video_scenes < 1:
-            raise ValueError("--max-video-scenes must be at least 1.")
+    """Generate and persist Flow scene stills only; video generation is not supported here."""
     data = read_manifest(manifest_path)
     project_folder = manifest_path.parent
     image_root = project_folder / "flow_images"
     image_root.mkdir(parents=True, exist_ok=True)
 
-    # Refuse to spend Flow quota if cloud storage is not ready.
     from services.storage import storage_configured
     if not storage_configured():
         raise RuntimeError(
@@ -199,12 +191,9 @@ def process_manifest(
             raise ValueError("--max-scenes must be at least 1.")
         pending = pending[:max_scenes]
 
-    # Validate the local Flow session before spending any generation quota.
     doctor = subprocess.run(
         [gflow_command, "doctor", "--profile", profile],
-        check=False,
-        capture_output=True,
-        text=True,
+        check=False, capture_output=True, text=True,
     )
     if doctor.returncode != 0:
         detail = (doctor.stderr or doctor.stdout or "Flow browser session is not ready").strip()
@@ -235,19 +224,14 @@ def process_manifest(
             scene["status"] = "failed"
             scene["error"] = f"{type(exc).__name__}: {exc}"
             failures.append({"scene": scene.get("scene"), "error": scene["error"]})
-        manifest_path.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     uploaded = sum(1 for scene in data["scenes"] if scene.get("status") == "uploaded")
     data["status"] = "images_uploaded" if uploaded == len(data["scenes"]) else "images_partial"
     data["cloud_manifest_key"] = f"projects/{data['project_id']}/flow_connector_manifest.json"
 
-    # Upload the status manifest last; Studio can use it as the completion signal.
     from services.storage import upload_file
-    manifest_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     upload_file(str(manifest_path), data["cloud_manifest_key"])
     return {
         "project_id": data["project_id"],
