@@ -734,18 +734,17 @@ export async function dispatchApprovedRender(env, update) {
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
   if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot attach final-video approval buttons.");
   if (!githubToken) {
-    // The scheduled GitHub Actions poller reads images_ready projects directly from D1.
-    // This avoids requiring a long-lived PAT in Cloudflare just to dispatch a free render.
     project.render = {
-      status: "queued",
-      runner: "GitHub Actions scheduled D1 queue (temporary fallback)",
-      queue_reason: "GITHUB_ACTIONS_TOKEN is missing from the Worker; add it to enable immediate event-driven workflow_dispatch. Scheduled queue remains temporary fallback.",
-      queued_at: new Date().toISOString()
+      status: "blocked",
+      runner: "GitHub Actions workflow_dispatch",
+      queue_reason: "GITHUB_ACTIONS_TOKEN is missing from the Cloudflare Worker. Add a fine-grained GitHub token with Actions: write, then send /produce to dispatch rendering immediately.",
+      blocked_at: new Date().toISOString()
     };
     await saveProject(env, project);
-    await updateProductionProgress(env, update, "☁️ All QC-approved scene images are ready. Event-driven rendering requires GITHUB_ACTIONS_TOKEN in the Worker; until configured, the scheduled queue is the fallback.");
-    return { status: project.status, runner: "github-actions-scheduled-queue", queued: true };
+    await updateProductionProgress(env, update, "🔴 Rendering is blocked: add the Cloudflare Worker secret GITHUB_ACTIONS_TOKEN with GitHub Actions: write permission. After it is configured, send /produce to start rendering immediately. No 5-minute poller is used.");
+    return { status: project.status, runner: "github-actions-token-required", blocked: true };
   }
+
   const compactProject = {
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
@@ -874,7 +873,7 @@ async function handleMessage(env, update) {
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
-    if (renderStatus === "queued" && !env.GITHUB_ACTIONS_TOKEN) blockers.push("Immediate event-driven render dispatch needs Worker secret GITHUB_ACTIONS_TOKEN (fine-grained GitHub token with Actions: write). The 5-minute queue is only a temporary fallback.");
+    if ((renderStatus === "queued" || renderStatus === "blocked") && !env.GITHUB_ACTIONS_TOKEN) blockers.push("Event-driven render dispatch needs Worker secret GITHUB_ACTIONS_TOKEN (fine-grained GitHub token with Actions: write).");
     const imageProgressStatus = project.images?.status || (Number(project.images?.generated || 0) < Number(project.images?.total || scenes.length) ? "generating" : (project.images ? "ready" : "not started"));
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
