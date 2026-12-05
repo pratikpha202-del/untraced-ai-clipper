@@ -21,7 +21,8 @@ test("full production plan is generic and preserves specialist dependency order"
   assert.deepEqual(plan[2].depends_on, ["character"]);
   assert.equal(plan[2].agent.id, "scene");
   assert.deepEqual(plan[3].depends_on, ["scene"]);
-  assert.deepEqual(plan[4].depends_on, ["images"]);
+  assert.deepEqual(plan[4].depends_on, ["flow"]);
+  assert.deepEqual(plan[5].depends_on, ["images"]);
 });
 
 test("resume plans omit completed upstream agents without breaking dependencies", () => {
