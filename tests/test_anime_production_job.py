@@ -32,7 +32,8 @@ def _fixture(root: Path):
     (root / "parts").mkdir()
     Image.new("RGB", (64, 64), "white").save(root / "backgrounds" / "campus.jpg")
     part = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
-    Image.new("RGBA", (12, 12), (255, 0, 0, 255)).save(root / "parts" / "head.png")
+    part.paste((255, 0, 0, 255), (0, 0, 12, 12))
+    part.save(root / "parts" / "head.png")
     plan = {
         "title": "Test episode",
         "aspect_ratio": "9:16",
