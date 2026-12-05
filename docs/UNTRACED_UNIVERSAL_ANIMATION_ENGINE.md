@@ -307,12 +307,10 @@ The selected character's mouth rig part must define artwork states matching the 
 Important boundary: this is a timed phoneme-to-viseme compiler and renderer integration, not a forced aligner. It does not infer phoneme timestamps from raw audio or generate them from Mithi TTS yet. A local forced-alignment backend must produce the timed phoneme events first. Audio-envelope open/closed lip-sync remains available as the fallback when only an audio file is supplied. Accurate Marathi/Hindi phoneme alignment and per-language viseme calibration remain unverified.
 
 
-## Flow still-image to cinematic scene production (implementation branch)
+## Zero-paid image-to-video architecture
 
-The local Flow connector now has an explicit, resumable image-to-video stage:
-- It uses each approved Flow still as the first frame via the documented `gflow video --start-frame` workflow.
-- A motion prompt is compiled from the scene's physical action, emotion, camera direction and continuity notes. It explicitly asks for character/wardrobe/style preservation and natural physical acting, not a camera-only slideshow.
-- Each scene video is generated into a fresh temporary directory, checked for exactly one non-empty video file, copied to a canonical scene filename and uploaded to the existing R2 project prefix.
-- Video checkpoints are stored separately from image checkpoints. Re-running skips scenes whose video upload is already recorded and retries only missing/failed clips.
-- The stage is opt-in with `--animate-scenes` because video generation consumes Google Flow credits. Default image-only behaviour remains unchanged. Default model is Omni Flash; duration and aspect ratio are configurable.
-- This is a working connector path, not proof of target quality: the first representative output still requires frame-by-frame review, identity/temporal QC and user acceptance. Flow model availability, credits and the local signed-in Chrome session remain prerequisites.
+- Google Flow is image-generation only. The Flow connector has no video command or video-credit option.
+- For motion generation, an optional ComfyUI adapter supports a user-operated ComfyUI instance with an already-installed open-source image-to-video workflow/model. It uses the ComfyUI API workflow JSON and the placeholders `__UNTRACED_IMAGE__`, `__UNTRACED_PROMPT__`, and `__UNTRACED_OUTPUT_PREFIX__`.
+- This adapter is self-hosted, not a free hosted inference service. It requires compatible GPU hardware, ComfyUI, model weights and a configured API workflow. No automatic download, billing, credits, hosted paid API or paid fallback is permitted.
+- The adapter is infrastructure only: a real representative clip still needs to be generated and reviewed for natural body movement, facial acting, identity consistency, temporal stability and camera direction. Do not claim cinematic quality until that QC passes.
+- The existing rig-based local renderer remains the preferred deterministic path when transparent character parts and a complete animation manifest are available.
