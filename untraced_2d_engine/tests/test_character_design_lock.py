@@ -34,6 +34,22 @@ class CharacterDesignLockTests(unittest.TestCase):
         self.assertEqual(CHARACTER_DESIGNS["pratu"]["palette"]["outfit"], [42, 76, 52])
         self.assertNotEqual(CHARACTER_DESIGNS["pratu"]["identity_anchors"]["eyes"], "changed")
 
+    def test_arya_and_shanaya_are_separate_reusable_locked_characters(self):
+        arya = get_character_design("arya")
+        shanaya = get_character_design("shanaya")
+        self.assertTrue(arya["identity_lock"])
+        self.assertTrue(shanaya["identity_lock"])
+        self.assertIn("black stud", arya["identity_anchors"]["distinctive_features"])
+        self.assertIn("long dark brown wavy hair", shanaya["identity_anchors"]["hair_silhouette"])
+        self.assertIn("college_bike_arrival", arya["scene_outfits"])
+        self.assertIn("late_night_split_screen_chat", arya["scene_outfits"])
+        self.assertIn("college_bike_arrival", shanaya["scene_outfits"])
+        self.assertIn("late_night_split_screen_chat", shanaya["scene_outfits"])
+        self.assertIn("Arya name badge", " ".join(arya["scene_outfits"]["college_bike_arrival"]["accessories"]))
+        self.assertIn("Shanaya name badge", " ".join(shanaya["scene_outfits"]["college_bike_arrival"]["accessories"]))
+        self.assertIn("hoodie", arya["scene_outfits"]["late_night_split_screen_chat"]["top"])
+        self.assertIn("lavender", shanaya["scene_outfits"]["late_night_split_screen_chat"]["top"])
+
     def test_unknown_character_fails_clearly(self):
         with self.assertRaises(ValueError):
             get_character_design("unknown")
