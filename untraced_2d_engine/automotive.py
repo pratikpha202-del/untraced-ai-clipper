@@ -56,7 +56,7 @@ def motorcycle_cornering_dynamics(
     lateral_acceleration = (speed * speed) / radius
     required_lean = math.degrees(math.atan2(lateral_acceleration, gravity))
     lean_relative_to_road = max(-55.0, min(55.0, required_lean - bank))
-    grip_factor = 1.0 - 0.38 * wet
+    grip_factor = 1.0 - 0.55 * wet
     grip_limit = gravity * grip_factor
     grip_ratio = lateral_acceleration / max(0.01, grip_limit)
     return {
