@@ -59,7 +59,7 @@ test("Scene Agent can independently consume a saved Character Bible and reuse sc
   assert.equal(updated.production.character_bible, bible);
   assert.equal(updated.production.scene_status, "ready");
   assert.equal(updated.production.scenes.length, 2);
-  assert.ok(env.writes.length >= 1);
+  assert.equal(env.writes.length, 0, "reusing saved scene prompts should not need a regeneration checkpoint write");
 });
 
 test("production pack rejects unsupported specialist stage names", async () => {
