@@ -2,6 +2,7 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
+import { downloadTelegramSceneImage } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -548,7 +549,33 @@ export async function generateApprovedImagesStage(env, update) {
     let acceptedReview = null;
     let prompt = basePrompt;
     let attemptsUsed = 0;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+
+    // Reuse a previously generated Telegram scene image as QC input before
+    // spending any image-generation quota. A passing original is migrated
+    // directly to private Drive; a rejected original becomes the correction
+    // baseline for bounded regeneration.
+    if (scene.image_file_id && !scene.drive_file_id) {
+      const sourceBytes = await downloadTelegramSceneImage(env, scene.image_file_id);
+      const sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
+      attemptsUsed = 1;
+      if (sourceReview.pass) {
+        acceptedBytes = sourceBytes;
+        acceptedReview = sourceReview;
+      } else {
+        scene.qc = {
+          status: "rejected", attempt: 1, issues: sourceReview.issues,
+          confidence: sourceReview.confidence, checked_at: new Date().toISOString(),
+          source: "existing_telegram_image"
+        };
+        await saveProject(env, project);
+        const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
+        prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
+        await updateProductionProgress(env, update,
+          "🛠️ Existing scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+      }
+    }
+
+    for (let attempt = attemptsUsed ? 2 : 1; !acceptedBytes && attempt <= 3; attempt += 1) {
       attemptsUsed = attempt;
       const reservation = await env.DB.prepare(
         "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"

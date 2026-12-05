@@ -6,6 +6,17 @@ function encodeBase64(bytes) {
   return btoa(binary);
 }
 
+export function detectImageMimeType(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) {
+    throw new Error("Image QC received an empty or truncated image.");
+  }
+  const starts = (...values) => values.every((value, index) => bytes[index] === value);
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return "image/webp";
+  throw new Error("Image QC supports PNG, JPEG and WEBP image bytes only.");
+}
+
 export function buildImageQualityPrompt(scene, characterDescriptions = []) {
   return [
     "Act as the dedicated UNTRACED Image Quality Control Supervisor.",
@@ -53,7 +64,7 @@ export async function reviewGeneratedImage(env, imageBytes, scene, characterDesc
       contents: [{
         parts: [
           { text: buildImageQualityPrompt(scene, characterDescriptions) },
-          { inlineData: { mimeType: "image/jpeg", data: encodeBase64(imageBytes) } }
+          { inlineData: { mimeType: detectImageMimeType(imageBytes), data: encodeBase64(imageBytes) } }
         ]
       }],
       generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: "application/json" }

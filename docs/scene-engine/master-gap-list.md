@@ -1,6 +1,6 @@
 # UNTRACED 2D Scene Engine — Master Gap List
 
-Last updated: 2026-12-05
+Last updated: 2026-12-05 (production blocker audit appended)
 
 ## Latest realism pass (PR branch `feat/realism-scene-rendering-v1`)
 - Implemented in branch: deterministic delayed-follow spring-lag is now enabled on the bedroom hero's head and both arms (0.07 s delay; bounded 2 px / 1.2°), with regression coverage. This is a bounded delayed-keyframe approximation, not a physical spring solver; jacket/hair mesh deformation remains open.
@@ -19,6 +19,46 @@ This is the cumulative implementation backlog. Research notes are not counted as
 - Pending verification: run the new tests in CI and inspect actual long-form and vertical rendered frames/video. The logo change is code-backed, not yet accepted as visually verified until those checks pass.
 
 - Latest visual enhancement: the end-card background now includes a locally generated cinematic illustration layer—soft gold bokeh, atmospheric light rays and subtle orbit arcs—behind the logo. It is deterministic and has no remote image dependency; visual review remains pending CI/artifact inspection.
+
+
+## Production project blocker audit — 2026-12-05
+
+### Active project: `20261205T075421Z-5-friend-12th-class-8a356529`
+
+Reported production snapshot (user-supplied; live D1 record was not independently queried):
+- Approved script, narration, narration source and 48/48 scene prompts are ready.
+- 48/48 scene image source files exist, but image QC is 0/48 and private Drive migration is incomplete.
+- Owned 2D render is correctly blocked because no complete `animation_project` / `animation_assets` rig manifest exists.
+- YouTube and private Google Drive connections are reported connected.
+- No production error was reported.
+
+### Implemented in branch `fix/reuse-existing-scene-images-for-qc` — pending CI
+
+- Added a bounded, validated Telegram source-image downloader. It resolves a Telegram `file_id`, checks the returned path, image MIME type and 15 MB private-Drive size limit, then downloads the existing image bytes.
+- Updated the Image Quality Supervisor stage to inspect an existing Telegram scene image before generating a replacement. If it passes, the exact original bytes are migrated to private Google Drive without spending image-generation quota. If it fails, its defect-specific correction prompt seeds the remaining bounded regeneration attempts; repeated failure remains escalated to manual review.
+- Added unit coverage for successful source retrieval, non-image rejection, oversize rejection and missing credentials.
+- Additional QC hardening in this branch: Gemini image payload MIME is detected from PNG/JPEG/WEBP byte signatures instead of incorrectly labeling every source as JPEG; unit tests cover all three formats and unsupported/truncated input.
+- This change does **not** mark any of the active project's 48 images as approved. The live project must run through the deployed Worker and Gemini vision review before its counters can change.
+
+### P0 — Active project completion blockers
+
+1. **Resume existing-image QC + private Drive migration.** Deploy the source-image reuse change, then resume the exact project. Expected path: source image → independent Gemini QC → private Drive upload → D1 checkpoint, one scene at a time. Preserve original source IDs and completed checkpoints. Do not regenerate an image that passes QC.
+2. **Generate real separated character-rig assets.** The current owned renderer validates pre-separated transparent character parts and scene backgrounds; it does not create them from a character bible or a composite scene image. Build a dedicated art/segmentation stage that outputs transparent, identity-locked head, torso, upper/lower arms, hands, upper/lower legs, feet, eye/mouth expression states and scene backgrounds, plus a manifest mapping every asset. Every generated part needs its own QC and character-identity comparison. Do not fake a rig by treating full scene images as sprites.
+3. **Compile the animation project from the approved story.** Generate and validate character IDs, scene action, timings, motion tracks, camera, transitions and asset references. Enforce complete rig coverage for every speaking/visible character before render dispatch.
+4. **Run the production render only after both gates pass.** Require 48/48 image QC + private Drive migration and a complete animation manifest/assets registry. Keep slideshow fallback disabled.
+5. **Independent final MP4 QC.** Inspect scene-level frames and motion continuity, identity drift, anatomy, flicker, camera/occlusion, audio presence and timing. Route failed scenes to targeted correction and rerender; require manual approval after bounded retries.
+
+### P1 — Production reliability and continuity
+
+- Add an idempotent project-resume command/event for QC and rig-generation checkpoints; no duplicate image generation or Drive uploads.
+- Expose per-scene state: source available, QC attempt/result, Drive object ID, rig parts complete, animation manifest state, render state and final video QC.
+- Keep long-form 16:9 and vertical 9:16 approvals independent; any revision invalidates both approvals and requires fresh previews.
+- Keep Telegram status as one edited progress message plus milestone notifications; never send private scene image assets to Telegram.
+- Verify connected YouTube/Drive tokens and permissions in the live environment; repository code and CI do not prove OAuth is currently usable.
+
+### Verification rule for this project
+
+The supplied 48/48 source-file count is not an image-QC pass. A scene counts as image-ready only after Gemini returns PASS and its approved bytes are stored in the user's private Drive. A scene counts as animation-ready only after all required transparent rig parts and its animation manifest validate. A final video counts as accepted only after independent MP4 review and the required user approvals.
 
 ## Reference framework
 
