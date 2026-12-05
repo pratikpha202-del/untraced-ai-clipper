@@ -4,6 +4,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 from tools.flow_connector import _video_files, compile_motion_prompt, run_scene_video
 
@@ -63,7 +64,7 @@ class FlowImageToVideoTests(unittest.TestCase):
                 "emotion": "quiet determination",
                 "camera": "gentle tracking shot",
             }
-            with unittest.mock.patch.dict(sys.modules, {"services.storage": storage}):
+            with mock.patch.dict(sys.modules, {"services.storage": storage}):
                 video_path, video_key = run_scene_video(
                     scene, "project-1", images, "default", run=fake_run,
                     flow_characters=["hero-reference"], flow_project="project-1",
