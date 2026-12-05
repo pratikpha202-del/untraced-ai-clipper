@@ -720,7 +720,7 @@ export async function dispatchApprovedRender(env, update) {
   const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
-    project.status = "animation_assets_required";
+    project.status = "images_ready";
     project.render = {
       status: "blocked",
       runner: "owned-2d-animation",
@@ -893,6 +893,8 @@ async function handleMessage(env, update) {
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
+    const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
+    if (scenes.length > 0 && !animationReady) blockers.push("Owned 2D animation manifest/character rig assets are missing; slideshow rendering is disabled.");
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
@@ -916,6 +918,7 @@ async function handleMessage(env, update) {
       statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
       statusColor(imageProgressStatus) + " Scene images: " + images,
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
+      statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
       statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
