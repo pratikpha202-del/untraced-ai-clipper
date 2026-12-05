@@ -187,7 +187,7 @@ class MontrealForcedAligner:
                 "phone_tier": self.phone_tier,
                 "phoneme_events": events,
                 "phoneme_count": len(events),
-                "textgrid_path": str(candidates[0]),
+                "textgrid_path": str(candidates[0]) if output_dir is not None else None,
                 "stdout": completed.stdout.strip(),
             }
             return result
