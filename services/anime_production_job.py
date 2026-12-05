@@ -123,6 +123,41 @@ def _probe_video(path: Path) -> dict[str, Any]:
     }
 
 
+def _mux_audio(video_path: Path, audio_file: str | Path, duration_seconds: float) -> None:
+    """Mux a supplied narration/music track into the rendered MP4 without re-encoding video."""
+    audio_path = Path(audio_file).expanduser().resolve()
+    if not audio_path.is_file():
+        raise AnimeProductionError(f"audio file not found: {audio_path}")
+    if audio_path == video_path.resolve():
+        raise AnimeProductionError("audio input cannot be the rendered video itself")
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise AnimeProductionError("ffmpeg is required to mux narration or music into the rendered MP4")
+
+    temporary_output = video_path.with_name(f".{video_path.stem}.audio-mux{video_path.suffix}")
+    try:
+        subprocess.run(
+            [
+                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(video_path), "-i", str(audio_path),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-af", "apad", "-t", f"{duration_seconds:.3f}",
+                "-movflags", "+faststart", str(temporary_output),
+            ],
+            check=True, capture_output=True, text=True,
+        )
+        if not temporary_output.is_file() or temporary_output.stat().st_size <= 0:
+            raise AnimeProductionError("ffmpeg completed but did not create an audio-muxed MP4")
+        temporary_output.replace(video_path)
+    except AnimeProductionError:
+        raise
+    except Exception as exc:
+        raise AnimeProductionError(f"could not mux supplied audio into MP4: {exc}") from exc
+    finally:
+        temporary_output.unlink(missing_ok=True)
+
+
 class AnimeProductionJob:
     """Single reusable entry point: preflight -> local render -> MP4 validation."""
 
@@ -137,6 +172,7 @@ class AnimeProductionJob:
         scene_backgrounds: dict[str, str],
         character_rigs: dict[str, dict[str, Any]],
         output_file: str | Path,
+        audio_file: str | Path | None = None,
         fps: int = 24,
     ) -> dict[str, Any]:
         if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 60:
@@ -153,6 +189,8 @@ class AnimeProductionJob:
             character_rigs=character_rigs,
         )
         target = Path(output_file).expanduser().resolve()
+        if audio_file is not None and not Path(audio_file).expanduser().is_file():
+            raise AnimeProductionError(f"audio file not found: {audio_file}")
         target.parent.mkdir(parents=True, exist_ok=True)
         render = self.provider.generate_from_scene_plan(
             checked,
@@ -165,6 +203,13 @@ class AnimeProductionJob:
         if not target.is_file() or target.stat().st_size <= 0:
             raise AnimeProductionError("local renderer reported completion but no MP4 was created")
         media = _probe_video(target)
+        audio_status = "not_provided"
+        if audio_file is not None:
+            _mux_audio(target, audio_file, media["duration_seconds"])
+            media = _probe_video(target)
+            if not media["has_audio"]:
+                raise AnimeProductionError("audio mux step completed but the final MP4 has no audio stream")
+            audio_status = "muxed"
         expected_duration = sum(float(scene["duration_seconds"]) for scene in checked["scenes"])
         tolerance = max(0.75, expected_duration * 0.03)
         if abs(media["duration_seconds"] - expected_duration) > tolerance:
@@ -182,10 +227,11 @@ class AnimeProductionJob:
             "file_size_bytes": target.stat().st_size,
             "assets": assets,
             "media": media,
+            "audio_status": audio_status,
             "render": render,
             "notes": [
                 "This validates the local MP4 container, video stream and duration.",
                 "Visual motion, character identity, lip-sync and audio quality still require independent review.",
-                "Audio is not synthesized by this local rig-render step.",
+                "Audio is not synthesized by this local rig-render step; supply audio_file to mux a narration or music track.",
             ],
         }
