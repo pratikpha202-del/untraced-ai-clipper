@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
+
+test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
+  const agents = listProductionAgents();
+  assert.equal(agents.length, 11);
+  assert.ok(agents.some((agent) => agent.id === "script"));
+  assert.ok(agents.some((agent) => agent.id === "character"));
+  assert.ok(agents.some((agent) => agent.id === "scene"));
+  assert.ok(agents.some((agent) => agent.id === "qa"));
+  assert.ok(agents.some((agent) => agent.id === "publish"));
+  assert.equal(AGENT_CATALOG.publish.responsibility.includes("explicit approval"), true);
+});
+
+test("full production plan is generic and preserves specialist dependency order", () => {
+  const plan = buildProductionAgentPlan("full");
+  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character_scene", "flow", "images", "render"]);
+  assert.deepEqual(plan[1].depends_on, ["voice"]);
+  assert.deepEqual(plan[2].depends_on, ["character_scene"]);
+  assert.deepEqual(plan[3].depends_on, ["flow"]);
+  assert.deepEqual(plan[4].depends_on, ["images"]);
+});
+
+test("resume plans omit completed upstream agents without breaking dependencies", () => {
+  const pack = buildProductionAgentPlan("pack");
+  assert.deepEqual(pack.map((task) => task.task_id), ["flow", "images", "render"]);
+  assert.deepEqual(pack[0].depends_on, []);
+  const images = buildProductionAgentPlan("images");
+  assert.deepEqual(images.map((task) => task.task_id), ["images", "render"]);
+  assert.deepEqual(images[0].depends_on, []);
+  assert.throws(() => buildProductionAgentPlan("unknown"), /Unknown production plan mode/);
+});
+
+test("Master Agent runs specialist handlers as separately checkpointed durable steps", async () => {
+  const plan = buildProductionAgentPlan("full");
+  const events = [];
+  const step = {
+    async do(name, options, handler) {
+      events.push(["step", name, options.timeout]);
+      return handler();
+    }
+  };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    events.push(["handler", task.task_id]);
+    return task.task_id + "-result";
+  }]));
+  const statuses = [];
+  const result = await runProductionAgentPlan({
+    plan, step, handlers,
+    onAgentStatus: async (event) => statuses.push(event.status + ":" + event.agent.id)
+  });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.completed, ["voice", "character_scene", "flow", "images", "render"]);
+  assert.equal(result.results.render, "render-result");
+  assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
+    ["agent-voice", "agent-character_scene", "agent-flow", "agent-images", "agent-render"]);
+  assert.equal(statuses.length, 10);
+});
+
+test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
+  const plan = buildProductionAgentPlan("full");
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "flow") throw new Error("manifest failure");
+    return task.task_id;
+  }]));
+  await assert.rejects(runProductionAgentPlan({ plan, step, handlers }), /manifest failure/);
+  assert.deepEqual(called, ["voice", "character_scene", "flow"]);
+});
+
+test("agent plan rejects missing handlers and invalid dependency order", async () => {
+  const plan = buildProductionAgentPlan("full");
+  await assert.rejects(
+    runProductionAgentPlan({ plan, step: { do: async (_, __, fn) => fn() }, handlers: {} }),
+    /No handler registered/
+  );
+  const reordered = [plan[1], plan[0]];
+  await assert.rejects(
+    runProductionAgentPlan({
+      plan: reordered,
+      step: { do: async (_, __, fn) => fn() },
+      handlers: { character_scene: async () => true, voice: async () => true }
+    }),
+    /unmet or out-of-order dependency/
+  );
+});
