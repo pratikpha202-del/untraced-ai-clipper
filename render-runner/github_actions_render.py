@@ -36,6 +36,26 @@ def _upload_private_drive_asset(video: Path, project_id: str, user_id: str, aspe
     return body
 
 
+def _download_private_drive_scene_image(project_id: str, user_id: str, scene_number: int, drive_file_id: str, target: Path) -> None:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Drive scene-image download is not configured.")
+    response = requests.get(
+        worker_url + "/render-scene-image",
+        headers={"Authorization": "Bearer " + token},
+        params={"project_id": project_id, "user_id": user_id, "scene": scene_number, "file_id": drive_file_id},
+        timeout=(30, 180),
+    )
+    if not response.ok or not response.content:
+        try:
+            detail = response.json().get("error", response.status_code)
+        except Exception:
+            detail = response.status_code
+        raise RuntimeError("Private Drive scene image download failed for scene " + str(scene_number) + ": " + str(detail))
+    target.write_bytes(response.content)
+
+
 def main() -> dict:
     raw = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
     if not raw:
@@ -70,7 +90,7 @@ def main() -> dict:
     if not use_owned_2d:
         if not scenes:
             raise SystemExit("Project is missing generated scene images.")
-        missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
+        missing = [str(item.get("scene")) for item in scenes if not (item.get("drive_file_id") or item.get("image_file_id"))]
         if missing:
             raise SystemExit("Missing Telegram image IDs for scenes: " + ", ".join(missing))
     with tempfile.TemporaryDirectory(prefix="untraced-gha-") as directory:
@@ -79,9 +99,16 @@ def main() -> dict:
         if not use_owned_2d:
             for index, scene in enumerate(scenes, 1):
                 target = root / f"scene_{index:04d}.jpg"
-                _telegram_file(token, scene["image_file_id"], target)
+                if scene.get("drive_file_id"):
+                    _download_private_drive_scene_image(
+                        str(project.get("project_id") or ""), user_id, int(scene.get("scene") or index),
+                        str(scene["drive_file_id"]), target
+                    )
+                else:
+                    # Backward compatibility for projects created before private Drive image storage.
+                    _telegram_file(token, scene["image_file_id"], target)
                 image_paths.append(str(target))
-                print(f"Downloaded scene {index}/{len(scenes)}", flush=True)
+                print(f"Downloaded private scene asset {index}/{len(scenes)}", flush=True)
         else:
             print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
