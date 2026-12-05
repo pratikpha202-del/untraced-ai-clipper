@@ -1071,16 +1071,13 @@ async function handleMessage(env, update) {
     // /produce must resume image generation when the approved project is already
     // past the production-pack stage. Re-creating the character/scene pack here
     // would reset the project and bypass the resumable Image Agent workflow.
-    if (project.status === "images_generating") {
+    if (["images_generating", "images_ready"].includes(project.status)) {
       const scenes = project.production?.scenes || [];
       const nextImage = selectNextImageBatch(scenes, 1)[0];
-      if (!nextImage) {
-        project.status = "images_ready";
-        project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
-        await saveProject(env, project);
-        await sendText(env, chatId, "All scene images are already saved. Image stage is complete; continue with /status.");
-        return;
-      }
+      // Even when all legacy images exist, resume through the Image Quality Supervisor.
+      // The stage will migrate/recreate unreviewed Telegram-only images into private Drive,
+      // then pass the QC gate before dispatching the renderer.
+
       const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
       if (!statusRef?.ref) {
         await sendText(env, chatId, "Project approval reference is missing. Saved images are preserved; manual recovery is required.");
@@ -1091,13 +1088,13 @@ async function handleMessage(env, update) {
         auto_approved_project: true,
         auto_image_resume: true
       };
-      const workflowId = "image-batch-" + project.project_id + "-" + Number(nextImage.scene);
+      const workflowId = nextImage ? ("image-batch-" + project.project_id + "-" + Number(nextImage.scene)) : ("produce-qc-render-" + project.project_id);
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
-        await sendText(env, chatId, "🔵 Image Agent resume queued. Existing scene images are preserved; continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.");
+        await sendText(env, chatId, nextImage ? ("🔵 Image QC / Drive migration queued. Continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.") : "🔵 Image QC and render continuation queued. The Master Agent will verify all saved scenes before rendering.");
       } catch (error) {
         if (/already exists|duplicate|workflow.*id/i.test(String(error?.message || error))) {
-          await sendText(env, chatId, "🔵 Image Agent continuation is already queued for scene " + nextImage.scene + ". Existing checkpoints are preserved; use /status.");
+          await sendText(env, chatId, nextImage ? ("🔵 Image QC continuation is already queued for scene " + nextImage.scene + ". Existing checkpoints are preserved; use /status.") : "🔵 Image QC and render continuation is already queued. Use /status.");
         } else {
           throw error;
         }
