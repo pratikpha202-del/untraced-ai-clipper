@@ -56,6 +56,29 @@ def _download_private_drive_scene_image(project_id: str, user_id: str, scene_num
     target.write_bytes(response.content)
 
 
+def _notify_master_render_event(event: str, project_id: str, user_id: str, error: str = "") -> None:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token or not project_id or not user_id:
+        print("Master Agent render callback skipped: Worker URL, token or project identity missing.", flush=True)
+        return
+    event_id = os.environ.get("GITHUB_RUN_ID") or str(int(__import__("time").time()))
+    try:
+        response = requests.post(
+            worker_url + "/internal/render-event",
+            headers={"Authorization": "Bearer " + token},
+            json={"project_id": project_id, "user_id": user_id, "event": event, "event_id": event_id, "error": error[:500]},
+            timeout=(15, 30),
+        )
+        if not response.ok:
+            print("Master Agent render callback failed: HTTP " + str(response.status_code), flush=True)
+        else:
+            print("Master Agent received render " + event + " event.", flush=True)
+    except Exception as exc:
+        # A notification failure must not invalidate a successfully rendered MP4.
+        print("Master Agent render callback unavailable: " + str(exc)[:250], flush=True)
+
+
 def main() -> dict:
     raw = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
     if not raw:
@@ -168,6 +191,7 @@ def main() -> dict:
                 "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
                 "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
             }
+        _notify_master_render_event("completed", str(project.get("project_id") or ""), user_id)
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
             "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
