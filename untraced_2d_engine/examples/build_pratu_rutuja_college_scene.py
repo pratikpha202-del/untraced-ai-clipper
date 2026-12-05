@@ -95,13 +95,22 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             draw.rectangle((x - 18, y, x + 18, 1130), fill=(93, 69, 48, 255))
             draw.ellipse((x-radius, y-radius, x+radius, y+radius), fill=(53, 103, 76, 235))
             draw.ellipse((x-radius*.72, y-radius*.8, x+radius*.55, y+radius*.35), fill=(74, 131, 91, 185))
-        # Campus road with perspective lane markings.
-        draw.polygon([(410, 1020), (670, 1020), (1080, 1920), (0, 1920)], fill=(67, 77, 82, 255))
-        draw.line((410, 1020, 0, 1920), fill=(216, 213, 194, 190), width=8)
-        draw.line((670, 1020, 1080, 1920), fill=(216, 213, 194, 190), width=8)
-        for y in (1190, 1390, 1630, 1840):
-            width = int((y - 1020) * .075)
-            draw.rounded_rectangle((540-width//2, y, 540+width//2, y+48), radius=10, fill=(239, 226, 183, 180))
+        # Side-travel road plane: the bike is authored in side profile and moves
+        # left-to-right, so the road perspective must recede to the right rather
+        # than point toward the camera (which made the bike look sideways on-road).
+        draw.polygon([(0, 1740), (1080, 1300), (1080, 1920), (0, 1920)], fill=(67, 77, 82, 255))
+        draw.line((0, 1740, 1080, 1300), fill=(216, 213, 194, 190), width=8)
+        draw.line((0, 1910, 1080, 1900), fill=(216, 213, 194, 110), width=5)
+        # Broken lane marks narrow toward the right-hand vanishing point.
+        for x in (120, 340, 560, 760, 920):
+            y = int(1740 - (440 * x / 1080))
+            mark_w = max(10, int(48 * (1 - x / 1250)))
+            draw.polygon([(x, y+115), (x+mark_w, y+111), (x+mark_w+8, y+125), (x+8, y+130)],
+                         fill=(239, 226, 183, 180))
+        # Pavement texture seams follow the same travel direction.
+        for x in (180, 430, 680, 900):
+            y = int(1740 - (440 * x / 1080))
+            draw.line((x, y+155, x+70, 1920), fill=(164, 169, 164, 24), width=2)
         if kind in ("college_arrival", "walk_to_cafe", "college_end"):
             # A compact roadside sign avoids reading as a bench behind the walking pair.
             draw.rounded_rectangle((805, 1055, 1035, 1135), radius=16,
