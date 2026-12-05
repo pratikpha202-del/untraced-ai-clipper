@@ -2,23 +2,19 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { downloadTelegramSceneImage } from "../src/telegram_image_source.js";
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
 test("downloads an existing Telegram scene image without regenerating it", async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), init });
-    if (String(url).endsWith("/getFile")) {
-      return new Response(JSON.stringify({ ok: true, result: { file_path: "photos/scene.png", file_size: 4 } }), {
-        status: 200, headers: { "content-type": "application/json" }
-      });
-    }
-    return new Response(new Uint8Array([137, 80, 78, 71]), {
-      status: 200, headers: { "content-type": "image/png" }
-    });
+    if (String(url).endsWith("/getFile")) return new Response(JSON.stringify({ ok: true, result: { file_path: "photos/scene.png", file_size: PNG_SIGNATURE.length } }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(new Uint8Array(PNG_SIGNATURE), { status: 200, headers: { "content-type": "image/png" } });
   };
   try {
     const bytes = await downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "telegram-file-id");
-    assert.deepEqual([...bytes], [137, 80, 78, 71]);
+    assert.deepEqual([...bytes], PNG_SIGNATURE);
     assert.equal(calls.length, 2);
     assert.match(calls[0].url, /getFile$/);
     assert.equal(JSON.parse(calls[0].init.body).file_id, "telegram-file-id");
@@ -26,22 +22,33 @@ test("downloads an existing Telegram scene image without regenerating it", async
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("rejects non-image Telegram source files", async () => {
+test("accepts valid image bytes when Telegram returns a generic binary content type", async () => {
+  const originalFetch = globalThis.fetch;
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+  globalThis.fetch = async (url) => String(url).endsWith("/getFile")
+    ? new Response(JSON.stringify({ ok: true, result: { file_path: "documents/scene.jpg", file_size: jpeg.length } }), { status: 200 })
+    : new Response(jpeg, { status: 200, headers: { "content-type": "application/octet-stream" } });
+  try {
+    const bytes = await downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "jpeg-file");
+    assert.deepEqual([...bytes], [...jpeg]);
+  } finally { globalThis.fetch = originalFetch; }
+});
+
+test("rejects non-image bytes even when the response claims image MIME", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => String(url).endsWith("/getFile")
-    ? new Response(JSON.stringify({ ok: true, result: { file_path: "docs/source.pdf", file_size: 4 } }), { status: 200 })
-    : new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { "content-type": "application/pdf" } });
+    ? new Response(JSON.stringify({ ok: true, result: { file_path: "docs/source.pdf", file_size: 8 } }), { status: 200 })
+    : new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]), { status: 200, headers: { "content-type": "image/png" } });
   try {
-    await assert.rejects(downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "file"), /not an image/);
+    await assert.rejects(downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "file"), /not a supported image/);
   } finally { globalThis.fetch = originalFetch; }
 });
 
 test("rejects Telegram files larger than the private Drive image limit", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, result: { file_path: "photos/large.png", file_size: 16 * 1024 * 1024 } }), { status: 200 });
-  try {
-    await assert.rejects(downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "large"), /15 MB/);
-  } finally { globalThis.fetch = originalFetch; }
+  try { await assert.rejects(downloadTelegramSceneImage({ TELEGRAM_BOT_TOKEN: "test-token" }, "large"), /15 MB/); }
+  finally { globalThis.fetch = originalFetch; }
 });
 
 test("requires a configured bot token and source file id", async () => {
