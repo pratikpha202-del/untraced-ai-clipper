@@ -205,6 +205,29 @@ export default {
       catch (error) { if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error; }
       return Response.json({ ok: true, queued: true, project_id: projectId, platforms: ["youtube_shorts", "youtube_long"] });
     }
+    if (request.method === "POST" && url.pathname === "/internal/render-event") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
+      if (!env.DB || !env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
+      let body; try { body = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
+      const projectId = String(body?.project_id || "");
+      const userId = String(body?.user_id || "");
+      const eventType = String(body?.event || "");
+      const eventId = String(body?.event_id || "");
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId) || !["completed", "failed"].includes(eventType) || !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
+        return Response.json({ error: "invalid_render_event" }, { status: 400 });
+      }
+      const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(projectId).first();
+      if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
+      const update = { auto_render_event: { project_id: projectId, user_id: userId, event: eventType, event_id: eventId, error: String(body?.error || "").slice(0, 500) } };
+      try {
+        await env.TELEGRAM_WORKFLOW.create({ id: "render-event-" + projectId + "-" + eventId, params: { update } });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error;
+      }
+      return Response.json({ ok: true, accepted: true, project_id: projectId, event: eventType });
+    }
     if (request.method === "POST" && url.pathname === "/internal/demo-asset") return handleDemoAssetUpload(request, env);
     if (request.method === "GET" && url.pathname === "/internal/demo-queue") {
       const supplied = request.headers.get("Authorization") || "";
