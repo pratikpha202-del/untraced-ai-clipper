@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch } from "../src/production.js";
 
 test("normalizes model scene-number drift using requested ordered batch positions", () => {
   const normalized = normalizeSceneBatch({
@@ -135,4 +135,19 @@ test("mapWithConcurrency waits for active workers and surfaces a batch error", a
     /batch failed/
   );
   assert.ok(finished >= 2 && finished <= 3, `expected active workers to settle without processing the entire queue; got ${finished}`);
+});
+
+
+test("selects only the next bounded set of missing images and preserves saved checkpoints", () => {
+  const scenes = [
+    { scene: 4, image_file_id: "saved-4" },
+    { scene: 3 },
+    { scene: 1, image_file_id: "saved-1" },
+    { scene: 2 },
+    { scene: 5 },
+    { scene: 6 }
+  ];
+  assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [2, 3]);
+  assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [2, 3, 5]);
+  assert.deepEqual(selectNextImageBatch(scenes, 2).filter((scene) => scene.image_file_id), []);
 });

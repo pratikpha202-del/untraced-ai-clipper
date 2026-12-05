@@ -1,7 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -504,23 +504,30 @@ export async function deliverApprovedFlowManifest(env, update) {
 export async function generateApprovedImagesStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!env.AI?.run) throw new Error("Cloudflare Workers AI binding is missing. Deployment must include the AI binding.");
+  if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   const { project, chatId } = context;
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
   if (scenes.every((scene) => scene.image_file_id)) {
     project.status = "images_ready";
+    project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
     return { skipped: true, images: scenes.length, status: project.status };
   }
+
+  // Keep each Workflow invocation deliberately small. A single Worker invocation
+  // previously generated all remaining images and exhausted Cloudflare's
+  // subrequest budget. Two images per invocation leave headroom for AI, Telegram
+  // uploads, D1 checkpoints and progress updates.
+  const batch = selectNextImageBatch(scenes, 2);
   project.status = "images_generating";
   project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.1 schnell", daily_free_limit: 100, status: "generating" };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Daily safety cap: 100 images; no paid fallback.");
+  await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Processing in safe two-image checkpoints; no paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => scene.image_file_id).length;
-  for (const scene of scenes) {
-    if (scene.image_file_id) continue;
+
+  for (const scene of batch) {
     const reservation = await env.DB.prepare(
       "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
     ).bind(usageDate, new Date().toISOString()).first();
@@ -547,9 +554,19 @@ export async function generateApprovedImagesStage(env, update) {
       (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
       "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
     ].filter(Boolean).join(" ").slice(0, 2048);
-    // FLUX.1 schnell Workers AI schema rejects `seed`; omit unsupported fields.
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
-    if (!result?.image || typeof result.image !== "string") throw new Error("FLUX image generation returned no image data for scene " + scene.scene + ".");
+    // Run FLUX in the dedicated Image Worker so its AI/subrequest budget is
+    // isolated from Telegram, D1 checkpoints and media uploads in this Worker.
+    const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt })
+    });
+    let result;
+    try { result = await imageResponse.json(); }
+    catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
+    if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
+      throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
+    }
     const binary = atob(result.image);
     const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     const filename = "UNTRACED_" + project.project_id + "_scene_" + String(scene.scene).padStart(3, "0") + ".jpg";
@@ -562,10 +579,36 @@ export async function generateApprovedImagesStage(env, update) {
     project.images.total = scenes.length;
     project.images.status = "generating";
     await saveProject(env, project);
-    if (generated === 1 || generated % 5 === 0 || generated === scenes.length) {
-      await updateProductionProgress(env, update, `🎨 Free AI images generated: ${generated}/${scenes.length}. Saved in Telegram; no paid image API used.`);
-    }
   }
+
+  const nextBatch = selectNextImageBatch(scenes, 1);
+  if (nextBatch.length) {
+    project.images.status = "generating";
+    project.images.generated = generated;
+    project.images.total = scenes.length;
+    await saveProject(env, project);
+    const nextScene = Number(nextBatch[0].scene);
+    const continuation = {
+      ...update,
+      auto_approved_project: true,
+      auto_image_resume: true
+    };
+    let queued = false;
+    try {
+      await env.TELEGRAM_WORKFLOW.create({
+        id: "image-batch-" + project.project_id + "-" + nextScene,
+        params: { update: continuation }
+      });
+      queued = true;
+    } catch (error) {
+      if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) queued = true;
+      else console.error("Could not queue next image batch", project.project_id, nextScene, error);
+    }
+    await updateProductionProgress(env, update,
+      `🎨 Image checkpoint saved: ${generated}/${scenes.length}. Next batch starts at scene ${nextScene}; ${queued ? "continuation queued automatically" : "scheduled recovery will retry automatically"}.`);
+    return { status: project.status, generated, total: scenes.length, queued, next_scene: nextScene };
+  }
+
   project.images.status = "ready";
   project.images.generated = scenes.length;
   project.images.total = scenes.length;
