@@ -2,13 +2,13 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
-import { downloadTelegramSceneImage, isUnsupportedTelegramImageError } from "./telegram_image_source.js";
+import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
@@ -555,36 +555,38 @@ export async function generateApprovedImagesStage(env, update) {
     let prompt = basePrompt;
     let attemptsUsed = 0;
 
-    // Reuse a previously generated Telegram scene image as QC input before
-    // spending any image-generation quota. A passing original is migrated
-    // directly to private Drive; a rejected original becomes the correction
-    // baseline for bounded regeneration.
-    if (scene.image_file_id && !scene.drive_file_id) {
+    // Prefer the durable private Drive source when present; otherwise reuse the
+    // Telegram checkpoint. Existing images are always QC'd before spending image quota.
+    const selectedSource = selectSceneImageSource(scene);
+    const sourceType = selectedSource?.type || null;
+    let acceptedFromDrive = false;
+    if (sourceType) {
       let sourceBytes = null;
       try {
-        sourceBytes = await downloadTelegramSceneImage(env, scene.image_file_id);
+        sourceBytes = sourceType === "private_google_drive"
+          ? await downloadPrivateDriveImage(env, String(project.owner_user_id), selectedSource.file_id)
+          : await downloadTelegramSceneImage(env, selectedSource.file_id);
       } catch (error) {
-        if (!isUnsupportedTelegramImageError(error)) throw error;
-        // A legacy Telegram file_id may point to a document or other non-image.
-        // Preserve the checkpoint, but do not send it to vision QC as an image.
-        // Regenerate this one scene through the normal bounded QC path instead.
-        scene.qc = {
-          status: "source_unusable", attempt: 0,
-          issues: ["Existing Telegram source is not a supported PNG, JPEG or WebP image."],
-          checked_at: new Date().toISOString(), source: "existing_telegram_file"
-        };
-        await saveProject(env, project);
-        await updateProductionProgress(env, update,
-          "🟠 Existing Telegram source for scene " + scene.scene + " is not an image; preserving its file ID and regenerating this scene through Image QC.");
+        if (sourceType === "telegram" && isUnsupportedTelegramImageError(error)) {
+          scene.qc = {
+            status: "source_unusable", attempt: 0,
+            issues: ["Existing Telegram source is not a supported PNG, JPEG or WebP image."],
+            checked_at: new Date().toISOString(), source: "existing_telegram_file"
+          };
+          await saveProject(env, project);
+          await updateProductionProgress(env, update,
+            "🟠 Existing Telegram source for scene " + scene.scene + " is not an image; preserving its file ID and regenerating this scene through Image QC.");
+        } else {
+          // Drive permission/network failures are not visual defects: fail closed and
+          // preserve the source instead of silently replacing it.
+          throw error;
+        }
       }
       if (sourceBytes) {
         let sourceReview;
         try {
           sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
-          // A provider timeout is not an image defect. Preserve the existing Telegram
-          // image checkpoint and let the stale-image supervisor retry QC later; never
-          // spend image-generation quota or replace a source image because vision is down.
           if (error?.retryable) {
             scene.qc = {
               status: "retry_pending",
@@ -593,32 +595,44 @@ export async function generateApprovedImagesStage(env, update) {
               last_error: String(error?.message || error).slice(0, 300),
               retry_after_supervisor: true,
               checked_at: new Date().toISOString(),
-              source: "existing_telegram_image"
+              source: sourceType
             };
             project.status = "images_generating";
             project.images = { ...(project.images || {}), status: "generating" };
             await saveProject(env, project);
             await updateProductionProgress(env, update,
-              "🟠 Image QC provider timed out for scene " + scene.scene + ". Original image preserved; no regeneration or paid fallback. Supervisor will retry QC.");
-            return { status: "pending_qc_retry", scene: scene.scene, source_preserved: true };
+              "🟠 Image QC provider timed out for scene " + scene.scene + ". Original " + (sourceType === "private_google_drive" ? "Drive" : "Telegram") + " image preserved; no regeneration or paid fallback. Supervisor will retry QC.");
+            return { status: "pending_qc_retry", scene: scene.scene, source_preserved: true, source: sourceType };
           }
-          throw error;
+          // An unreadable/non-image source is a source defect, not a vision outage.
+          // Regenerate only this scene, retaining the approved script and character lock.
+          if (/supports PNG, JPEG and WEBP|empty or truncated image/i.test(String(error?.message || error))) {
+            sourceReview = {
+              pass: false,
+              issues: ["Existing " + sourceType + " source is not a valid supported image: " + String(error?.message || error).slice(0, 180)],
+              correction_prompt: "Create a fresh, valid PNG, JPEG or WebP image for this exact scene. Follow the approved script and locked character design.",
+              confidence: 0
+            };
+          } else {
+            throw error;
+          }
         }
         attemptsUsed = 1;
         if (sourceReview.pass) {
           acceptedBytes = sourceBytes;
           acceptedReview = sourceReview;
+          acceptedFromDrive = sourceType === "private_google_drive";
         } else {
           scene.qc = {
             status: "rejected", attempt: 1, issues: sourceReview.issues,
             confidence: sourceReview.confidence, checked_at: new Date().toISOString(),
-            source: "existing_telegram_image"
+            source: sourceType
           };
           await saveProject(env, project);
           const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
           prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
           await updateProductionProgress(env, update,
-            "🛠️ Existing scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+            "🛠️ Existing " + (sourceType === "private_google_drive" ? "Drive" : "Telegram") + " scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
         }
       }
     }
@@ -671,7 +685,9 @@ export async function generateApprovedImagesStage(env, update) {
     }
     if (!acceptedBytes || !acceptedReview) throw new Error("Image QC did not approve scene " + scene.scene + ".");
 
-    const stored = await uploadPrivateDriveImage(env, String(project.owner_user_id), project.project_id, scene.scene, acceptedBytes);
+    const stored = acceptedFromDrive
+      ? { drive_file_id: scene.drive_file_id, drive_file_name: scene.drive_file_name }
+      : await uploadPrivateDriveImage(env, String(project.owner_user_id), project.project_id, scene.scene, acceptedBytes);
     scene.drive_file_id = stored.drive_file_id;
     scene.drive_file_name = stored.drive_file_name;
     scene.image_status = "generated";

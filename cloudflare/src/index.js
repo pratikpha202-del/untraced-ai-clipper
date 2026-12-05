@@ -146,11 +146,13 @@ export default {
         }
       }
     }
-    // Vision HTTP 524 is a provider timeout, not an image defect. Retry only
-    // projects explicitly checkpointed as retry_pending, using their original
-    // Telegram image_file_id. This short recovery path never regenerates images.
+    // Recover stale QC for images stored in either private Drive or Telegram.
+    // The scene worker prefers Drive, then Telegram; a provider timeout retries the
+    // same bytes, while an actual QC rejection enters bounded scene-only correction.
+    // Require a stale project checkpoint to avoid competing with a live workflow.
+    // Manual-review scenes are deliberately excluded from automatic retries.
     const pendingImageQcRetries = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' AND COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' AND json_extract(scene.value, '$.qc.status') = 'retry_pending' AND julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-2 minutes')) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes') AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '') AND COALESCE(json_extract(scene.value, '$.qc.status'), 'pending') IN ('pending', 'retry_pending', 'rejected', 'source_unusable') AND (json_extract(scene.value, '$.qc.checked_at') IS NULL OR julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-10 minutes'))) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of pendingImageQcRetries.results || []) {
       if (!row.ref) continue;
@@ -164,9 +166,8 @@ export default {
           data: "approve:" + row.ref
         }
       };
-      // A five-minute bucket deduplicates repeated scheduled ticks while allowing
-      // the same scene to be retried after a fresh retry_pending checkpoint.
-      const bucket = Math.floor(Date.now() / 300000);
+      // A 45-minute bucket deduplicates scheduled ticks and avoids overlapping retries.
+      const bucket = Math.floor(Date.now() / 2700000);
       try {
         await env.TELEGRAM_WORKFLOW.create({
           id: "resume-image-qc-" + row.project_id + "-" + bucket,
@@ -174,7 +175,7 @@ export default {
         });
       } catch (error) {
         if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
-          console.error("Could not resume transiently failed image QC", row.project_id, error);
+          console.error("Could not resume stale image QC", row.project_id, error);
         }
       }
     }
@@ -185,7 +186,7 @@ export default {
     // Supervisor; it never resets the production pack or generates replacement images
     // unless QC actually rejects a source image.
     const rejectedImageQc = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'video_rejected' AND json_extract(p.project_json, '$.script.status') = 'approved' AND COALESCE(json_extract(p.project_json, '$.render.feedback_request.status'), '') != 'awaiting_text' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' AND (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' OR COALESCE(json_extract(scene.value, '$.qc.status'), '') != 'passed')) AND julianday(p.updated_at) < julianday('now', '-5 minutes') ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'video_rejected' AND json_extract(p.project_json, '$.script.status') = 'approved' AND COALESCE(json_extract(p.project_json, '$.render.feedback_request.status'), '') != 'awaiting_text' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '') AND (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' OR COALESCE(json_extract(scene.value, '$.qc.status'), '') != 'passed')) AND julianday(p.updated_at) < julianday('now', '-5 minutes') ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of rejectedImageQc.results || []) {
       if (!row.ref) continue;

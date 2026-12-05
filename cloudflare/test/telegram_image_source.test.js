@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { downloadTelegramSceneImage, isUnsupportedTelegramImageError } from "../src/telegram_image_source.js";
+import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "../src/telegram_image_source.js";
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -59,4 +59,15 @@ test("classifies only explicit unsupported-image errors for safe regeneration", 
   assert.equal(isUnsupportedTelegramImageError(new Error("Telegram source file is not an image.")), true);
   assert.equal(isUnsupportedTelegramImageError(new Error("Telegram source file is not a supported image (PNG, JPEG or WebP).")), true);
   assert.equal(isUnsupportedTelegramImageError(new Error("Telegram source image download failed (HTTP 503).")), false);
+});
+
+
+test("prefers a private Drive image and falls back to Telegram only when Drive is absent", () => {
+  assert.deepEqual(selectSceneImageSource({ drive_file_id: "drive-file-123456789", image_file_id: "telegram-id" }), {
+    type: "private_google_drive", file_id: "drive-file-123456789"
+  });
+  assert.deepEqual(selectSceneImageSource({ image_file_id: "telegram-id" }), {
+    type: "telegram", file_id: "telegram-id"
+  });
+  assert.equal(selectSceneImageSource({}), null);
 });
