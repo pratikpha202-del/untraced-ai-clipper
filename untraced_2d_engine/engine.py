@@ -6,6 +6,8 @@ from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
 from .performance import PerformanceError, sample_performance_pose
+from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
+from .gait import GaitError, sample_gait
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -516,6 +518,149 @@ def _resolve_rig_transforms(
     return resolved
 
 
+def _apply_rig_ik(
+    rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
+    root_state: dict[str, float], chains: Any,
+) -> dict[str, Any]:
+    """Solve declared 2D limb chains and express joint positions in parent-local rig space."""
+    if chains is None:
+        return motions
+    try:
+        validated = validate_ik_chains(rig, chains)
+    except RigIKError as exc:
+        raise EngineError(str(exc)) from exc
+    if not validated:
+        return motions
+    solved_motions = {key: dict(value) for key, value in motions.items()}
+    base_transforms = _resolve_rig_transforms(rig, solved_motions, seconds, root_state)
+
+    def parent_local(point: tuple[float, float], parent: dict[str, float]) -> tuple[float, float]:
+        scale = parent["scale"]
+        if not math.isfinite(scale) or scale <= 0:
+            raise EngineError("IK parent scale must be finite and positive")
+        dx, dy = point[0] - parent["x"], point[1] - parent["y"]
+        angle = math.radians(parent["rotation"])
+        return ((math.cos(angle) * dx + math.sin(angle) * dy) / scale,
+                (-math.sin(angle) * dx + math.cos(angle) * dy) / scale)
+
+    for chain in validated:
+        root_id, upper_id, lower_id = (str(chain[k]) for k in ("root_part", "upper_part", "lower_part"))
+        root = base_transforms[root_id]
+        target_spec = chain["target"]
+        target_motion = {
+            "x": float(target_spec["x"]), "y": float(target_spec["y"]),
+            "keyframes": target_spec.get("keyframes") or [],
+            "easing": target_spec.get("easing", "smoothstep"),
+        }
+        target_state = _motion(target_motion, seconds)
+        target_x, target_y = target_state["x"], target_state["y"]
+        if target_spec.get("space", "world") == "root_local":
+            angle = math.radians(root["rotation"])
+            target_x, target_y = (
+                root["x"] + root["scale"] * (math.cos(angle) * target_x - math.sin(angle) * target_y),
+                root["y"] + root["scale"] * (math.sin(angle) * target_x + math.cos(angle) * target_y),
+            )
+        upper_length = _num(chain["upper_length"], "IK upper_length", 0.000001) * root["scale"]
+        lower_length = _num(chain["lower_length"], "IK lower_length", 0.000001) * root["scale"]
+        try:
+            result, mapped = solve_rig_ik_chain(
+                (root["x"], root["y"]), (target_x, target_y),
+                upper_length, lower_length, root["rotation"],
+                float(chain.get("upper_bind_angle", 0)),
+                float(chain.get("lower_bind_angle", 0)),
+                int(chain.get("bend_direction", 1)),
+            )
+        except (RigIKError, ValueError, TypeError) as exc:
+            raise EngineError(f"IK chain {chain['id']}: {exc}") from exc
+
+        upper_local_xy = parent_local((result.joint.x, result.joint.y), root)
+        upper_motion = solved_motions.setdefault(upper_id, {})
+        upper_motion.update({"x": upper_local_xy[0], "y": upper_local_xy[1],
+                             "rotation": mapped["upper_rotation"]})
+        upper_transform = dict(base_transforms[upper_id])
+        upper_transform.update({"x": result.joint.x, "y": result.joint.y,
+                                "rotation": mapped["upper_world_rotation"]})
+        lower_local_xy = parent_local((result.target.x, result.target.y), upper_transform)
+        lower_motion = solved_motions.setdefault(lower_id, {})
+        lower_motion.update({"x": lower_local_xy[0], "y": lower_local_xy[1],
+                             "rotation": mapped["lower_rotation"]})
+    return solved_motions
+
+
+
+
+def _apply_gait_to_rig(
+    sprite: dict[str, Any],
+    seconds: float,
+    root_state: dict[str, float],
+    motions: dict[str, Any],
+    chains: Any,
+) -> tuple[dict[str, float], dict[str, Any], Any]:
+    """Apply opt-in gait targets to an authored rig without changing legacy scenes.
+
+    Gait is deliberately explicit: callers provide world ground height, root
+    speed, and the two foot IK chain IDs. The authored rig must contain those
+    chains. No anatomy or foot locations are inferred from artwork.
+    """
+    spec = sprite.get("gait")
+    if spec is None:
+        return root_state, motions, chains
+    if not isinstance(spec, dict):
+        raise EngineError("gait must be an object")
+    required = ("speed", "ground_y", "left_foot_chain", "right_foot_chain")
+    missing = [key for key in required if key not in spec]
+    if missing:
+        raise EngineError(f"gait is missing required fields: {', '.join(missing)}")
+    if not isinstance(chains, list):
+        raise EngineError("gait requires character ik_chains")
+    chain_ids = {str(item.get("id")) for item in chains if isinstance(item, dict)}
+    left_id, right_id = str(spec["left_foot_chain"]), str(spec["right_foot_chain"])
+    if left_id == right_id or left_id not in chain_ids or right_id not in chain_ids:
+        raise EngineError("gait foot chain IDs must reference two distinct character ik_chains")
+    try:
+        pose = sample_gait(
+            seconds,
+            root_x=root_state["x"],
+            ground_y=spec["ground_y"],
+            speed=spec["speed"],
+            period=spec.get("period", 1.0),
+            stride_length=spec.get("stride_length", 48.0),
+            foot_lift=spec.get("foot_lift", 18.0),
+            stance_fraction=spec.get("stance_fraction", 0.6),
+            pelvis_bob=spec.get("pelvis_bob", 4.0),
+            arm_swing=spec.get("arm_swing", 18.0),
+        )
+    except GaitError as exc:
+        raise EngineError(f"invalid gait configuration: {exc}") from exc
+
+    updated_root = dict(root_state)
+    updated_root["y"] += float(pose["pelvis_y_offset"])
+    updated_motions = {key: dict(value) for key, value in motions.items()}
+    for field, pose_key in (("left_arm_part", "left_arm_rotation"),
+                            ("right_arm_part", "right_arm_rotation")):
+        part_id = spec.get(field)
+        if part_id is None:
+            continue
+        part_id = str(part_id)
+        part_motion = updated_motions.setdefault(part_id, {})
+        if part_motion.get("keyframes") and any("rotation" in frame for frame in part_motion["keyframes"]):
+            raise EngineError(f"gait arm part {part_id} cannot also animate rotation keyframes")
+        part_motion["rotation"] = _num(part_motion.get("rotation", 0), f"{part_id} rotation") + float(pose[pose_key])
+
+    updated_chains = [dict(chain) for chain in chains]
+    for chain in updated_chains:
+        chain_id = str(chain.get("id", ""))
+        if chain_id == left_id:
+            foot = pose["left_leg"]
+        elif chain_id == right_id:
+            foot = pose["right_leg"]
+        else:
+            continue
+        chain["target"] = {"space": "world", "x": foot["foot_x"], "y": foot["foot_y"]}
+    return updated_root, updated_motions, updated_chains
+
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -532,6 +677,9 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         motions = sprite.get("part_motion") or {}
         if not isinstance(motions, dict):
             raise EngineError("part_motion must be an object keyed by rig part id")
+        root_state, motions, ik_chains = _apply_gait_to_rig(
+            sprite, seconds, root_state, motions, character.get("ik_chains")
+        )
         seen: set[str] = set()
         for part in rig:
             part_id = str(part.get("id", ""))
@@ -550,6 +698,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
                 performance_offsets = sample_performance_pose(performance, rig, seconds)
             except PerformanceError as exc:
                 raise EngineError(str(exc)) from exc
+        motions = _apply_rig_ik(rig, motions, seconds, root_state, ik_chains)
         transforms = _resolve_rig_transforms(
             rig, motions, seconds, root_state, performance_offsets
         )
