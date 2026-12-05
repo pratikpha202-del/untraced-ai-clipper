@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildImageQualityPrompt, parseImageQualityReview, detectImageMimeType } from "../src/image_quality.js";
+import { buildImageQualityPrompt, parseImageQualityReview, detectImageMimeType, reviewGeneratedImage, isRetryableVisionStatus } from "../src/image_quality.js";
 
 test("image QC prompt checks anatomy, identity, colour and scene accuracy", () => {
   const prompt = buildImageQualityPrompt({ scene: 3, image_prompt: "Two friends in a classroom" }, ["A: blue shirt"]);
@@ -38,4 +38,53 @@ test("image QC detects PNG, JPEG and WEBP bytes instead of mislabeling every ima
   assert.equal(detectImageMimeType(new Uint8Array([0xff,0xd8,0xff,0,0,0,0,0,0,0,0,0])), "image/jpeg");
   assert.equal(detectImageMimeType(new Uint8Array([0x52,0x49,0x46,0x46,0,0,0,0,0x57,0x45,0x42,0x50])), "image/webp");
   assert.throws(() => detectImageMimeType(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12])), /supports PNG, JPEG and WEBP/);
+});
+
+
+test("HTTP 524 is treated as a retryable vision provider failure", () => {
+  assert.equal(isRetryableVisionStatus(524), true);
+  assert.equal(isRetryableVisionStatus(400), false);
+});
+
+test("vision QC retries HTTP 524 and succeeds without changing image bytes", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    if (calls === 1) return Response.json({ error: { message: "upstream timeout" } }, { status: 524 });
+    return Response.json({ candidates: [{ content: { parts: [{ text: '{"pass":true,"issues":[],"correction_prompt":"","confidence":0.96}' }] } }] });
+  };
+  try {
+    const bytes = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
+    const result = await reviewGeneratedImage(
+      { GOOGLE_API_KEY: "test-key" }, bytes, { scene: 1, image_prompt: "test scene" }, [],
+      { maxAttempts: 3, baseDelayMs: 0, timeoutMs: 10000 }
+    );
+    assert.equal(result.pass, true);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("vision QC stops after bounded 524 retries and exposes retryable state", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return Response.json({ error: { message: "upstream timeout" } }, { status: 524 });
+  };
+  try {
+    const bytes = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
+    await assert.rejects(
+      reviewGeneratedImage(
+        { GOOGLE_API_KEY: "test-key" }, bytes, { scene: 1, image_prompt: "test scene" }, [],
+        { maxAttempts: 3, baseDelayMs: 0, timeoutMs: 10000 }
+      ),
+      (error) => error.httpStatus === 524 && error.retryable === true && error.attempts === 3
+    );
+    assert.equal(calls, 3);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
