@@ -54,3 +54,26 @@ Set `audio_file` as well as `dialogue` to mix a supplied narration/music/ambienc
 5. Probe the final MP4 and require an audio stream when audio was requested.
 
 No hosted TTS service is called by this runner. Model weights and dependencies must be installed separately; the Mithi adapter does not download weights automatically. This integration does not implement phoneme/viseme lip-sync. Character mouth animation remains a separate stage, and final speech/visual quality still requires human review.
+
+
+## Forced phoneme alignment
+
+The timed viseme renderer can consume phone intervals. To obtain intervals from an audio file and its exact transcript, the repository includes an optional Montreal Forced Aligner adapter:
+
+```python
+from services.forced_alignment import MontrealForcedAligner
+
+aligner = MontrealForcedAligner(
+    acoustic_model="models/mr_acoustic_model.zip",
+    dictionary="models/mr_dictionary.dict",
+    phone_tier="phones",
+)
+aligned = aligner.align("exports/pratu_line.wav", "कसा आहेस?")
+phoneme_events = aligned["phoneme_events"]
+```
+
+The adapter runs the locally installed `mfa align_one` command, reads the Praat long-format TextGrid, selects the configured phone interval tier, and returns `{start, end, phoneme}` events. Pass these to the 2D renderer's `audio_lipsync.phoneme_events` input with a project-specific `phoneme_map`.
+
+**Model limitation:** this is an adapter, not a bundled Marathi/Hindi acoustic model. Users must supply compatible acoustic models and pronunciation dictionaries for the target language and dialect. MFA language/tokenization support alone does not prove that a suitable pretrained acoustic model exists. If no compatible model is installed, the adapter fails clearly rather than fabricating phoneme timings. Phone labels are preserved; phone-to-viseme mapping remains explicit.
+
+No MFA model is downloaded automatically. Marathi/Hindi model accuracy and perceptual lip-sync remain unverified until compatible models are installed and a real listening/render test is completed.
