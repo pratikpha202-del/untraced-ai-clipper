@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from services.video_renderer import render_slideshow
 from animation_assets import safe_asset_destination
+from brand_end_card import append_brand_end_card
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 
@@ -185,6 +186,9 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                 render_slideshow(image_paths, str(audio), str(output), aspect=payload.aspect)
                 render_mode = "legacy_slideshow"
                 scene_count = len(scenes)
+            branded_output = root / "UNTRACED_branded_final.mp4"
+            append_brand_end_card(output, branded_output, payload.aspect, root)
+            output = branded_output
             result = _send_video(token, payload.chat_id, output, project, payload.callback_ref, payload.aspect)
             return {
                 "ok": True,
