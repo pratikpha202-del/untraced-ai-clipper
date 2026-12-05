@@ -143,10 +143,10 @@ Routing order:
 4. Never purchase credits, enable paid billing, or submit a chargeable generation
    request without the user's explicit approval.
 
-Paid provider adapters (including hosted Veo/Gemini Omni paths) may remain as
-optional experiments or future opt-in integrations, but must be disabled by
-default and must never be required for the standard workflow. No automatic
-paid fallback is allowed.
+Paid provider adapters (including hosted Veo/Gemini Omni paths) are not part
+of the UNTRACED production workflow and must never be invoked. Do not add an
+opt-in switch, billing activation, paid credit use or automatic paid fallback.
+If no free/local route is available, stop with a clear setup limitation.
 
 The owned engine roadmap must therefore prioritize open-source/local models,
 reusable character assets, procedural animation, scene compositing, motion
