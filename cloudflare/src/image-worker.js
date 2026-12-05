@@ -24,7 +24,7 @@ export async function handleImageWorkerRequest(request, env) {
     return Response.json({ image: result.image });
   } catch (error) {
     const detail = String(error?.message || error || "");
-    if (/used up (?:your )?daily free allocation|daily free allocation of 10,000|neuron(?:s)?[^\\n]{0,80}(?:limit|exhaust)|error\\s*4006/i.test(detail)) {
+    if (/used up.*daily free allocation|daily free allocation of 10,000|error\s*4006/i.test(detail)) {
       console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", detail.slice(0, 300));
       return Response.json({
         error: "workers_ai_daily_neuron_limit",
