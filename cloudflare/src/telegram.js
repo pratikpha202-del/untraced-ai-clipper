@@ -1096,6 +1096,25 @@ async function handleMessage(env, update) {
     ]);
     const missingSceneFiles = Math.max(0, scenes.length - scenesWithFiles);
     const qcPending = Math.max(0, scenes.length - scenesQcPassed);
+    const qcCounts = scenes.reduce((counts, scene) => {
+      const status = String(scene.qc?.status || "pending").toLowerCase();
+      counts[status] = (counts[status] || 0) + 1;
+      return counts;
+    }, {});
+    const qcNeedsAttention = scenes
+      .filter((scene) => ["rejected", "retry_pending", "manual_review", "source_unusable"].includes(String(scene.qc?.status || "").toLowerCase()))
+      .sort((a, b) => Number(a.scene) - Number(b.scene))
+      .slice(0, 6)
+      .map((scene) => {
+        const qc = scene.qc || {};
+        const issues = Array.isArray(qc.issues) ? qc.issues.slice(0, 3).join("; ") : String(qc.issues || "");
+        const correction = String(qc.correction_prompt || "").slice(0, 260);
+        const attempt = Number(qc.attempts || qc.attempt || 0);
+        return "Scene " + scene.scene + " — " + String(qc.status || "pending") +
+          (attempt ? " (attempt " + attempt + "/3)" : "") +
+          (issues ? "\\n  Defects: " + issues : "") +
+          (correction ? "\\n  Fix requested: " + correction : "");
+      });
     const blockers = [];
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
@@ -1130,6 +1149,8 @@ async function handleMessage(env, update) {
           ? "🟠 Cloudflare Workers AI Neurons: previous daily limit reached; testing availability after reset. If still exhausted, generation pauses again."
           : "ℹ️ Cloudflare Workers AI Neurons: no exhaustion error reported (live remaining balance is not exposed to this bot).",
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
+      "QC detail: pending " + Number(qcCounts.pending || 0) + ", rejected " + Number(qcCounts.rejected || 0) + ", retry pending " + Number(qcCounts.retry_pending || 0) + ", manual review " + Number(qcCounts.manual_review || 0) + ", source unusable " + Number(qcCounts.source_unusable || 0) + ".",
+      ...(qcNeedsAttention.length ? ["QC corrections needed:\\n" + qcNeedsAttention.join("\\n")] : []),
       statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
