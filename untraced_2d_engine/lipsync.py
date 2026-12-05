@@ -80,9 +80,9 @@ def phonemes_to_viseme_timeline(
 ) -> list[dict[str, float | str]]:
     """Compile timed phoneme intervals (e.g. from a forced aligner) to rig viseme states.
 
-    Events use seconds and ARPAbet labels: {start, end, phoneme}. This function
-    does not perform speech recognition or forced alignment; it deterministically
-    converts already-timed phonemes into mouth-state keyframes.
+    Events use seconds and phone labels. This function does not perform speech
+    recognition or forced alignment; it deterministically converts already-
+    timed phone intervals into mouth-state keyframes.
     """
     duration = float(duration_seconds)
     if not math.isfinite(duration) or duration <= 0:
@@ -112,24 +112,32 @@ def phonemes_to_viseme_timeline(
             raise ValueError(f"phoneme event {index} has an invalid time interval")
         normalized.append((start, end, mapping[phoneme]))
     normalized.sort(key=lambda item: (item[0], item[1]))
-    timeline: list[dict[str, float | str]] = [{"time": 0.0, "state": silence_state}]
+
+    if not normalized:
+        return [{"time": 0.0, "state": silence_state}]
+
+    timeline: list[dict[str, float | str]] = []
     previous_end = 0.0
     current_state = silence_state
+    if normalized[0][0] > 1e-6:
+        timeline.append({"time": 0.0, "state": silence_state})
+
     for start, end, state in normalized:
         if start < previous_end - 1e-6:
             raise ValueError("phoneme events must not overlap")
+        # Close the previous mouth pose only when there is a real gap. Adjacent
+        # phones must transition directly so speech does not flicker closed.
         if start > previous_end + 1e-6 and current_state != silence_state:
             timeline.append({"time": previous_end, "state": silence_state})
             current_state = silence_state
         if state != current_state:
             timeline.append({"time": start, "state": state})
             current_state = state
-        if end > previous_end:
-            previous_end = end
-        # A following event may start immediately; otherwise close the mouth at end.
-        if current_state != silence_state:
-            timeline.append({"time": end, "state": silence_state})
-            current_state = silence_state
+        previous_end = max(previous_end, end)
+
+    if current_state != silence_state:
+        timeline.append({"time": previous_end, "state": silence_state})
+
     compact: list[dict[str, float | str]] = []
     for item in timeline:
         if compact and compact[-1]["state"] == item["state"]:
