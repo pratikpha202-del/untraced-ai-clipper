@@ -99,6 +99,37 @@ class HybridAnimeSceneProvider:
             raise HybridSceneRoutingError(
                 "talking-scene routing requires the synthesized dialogue-only audio timeline"
             )
+
+        # Preflight every opted-in scene before rendering any clip. A bad route
+        # must not leave a partially rendered episode behind.
+        preflight_start = 0.0
+        for scene in scenes:
+            scene_id = str(scene["id"])
+            duration = float(scene["duration_seconds"])
+            if scene_id in self.talking_scene_config:
+                config = self.talking_scene_config[scene_id]
+                if not isinstance(config, dict):
+                    raise HybridSceneRoutingError(f"{scene_id} talking-scene config must be an object")
+                character_ids = scene.get("character_ids") or []
+                if len(character_ids) != 1:
+                    raise HybridSceneRoutingError(
+                        f"{scene_id} talking close-up must contain exactly one character"
+                    )
+                character_id = character_ids[0]
+                scene_lines = [
+                    line for line in self.dialogue
+                    if preflight_start <= float(line.get("start_seconds", 0)) < preflight_start + duration
+                ]
+                if not scene_lines:
+                    raise HybridSceneRoutingError(f"{scene_id} has no dialogue")
+                if any(str(line.get("character_id", "")) != character_id for line in scene_lines):
+                    raise HybridSceneRoutingError(
+                        f"{scene_id} contains dialogue from a character other than {character_id}; "
+                        "a single-reference talking shot cannot lip-sync multiple speakers"
+                    )
+                _safe_asset(root, config.get("reference_image"), f"{scene_id} character reference image")
+            preflight_start += duration
+
         ffmpeg = shutil.which("ffmpeg")
         if ffmpeg is None:
             raise HybridSceneRoutingError("ffmpeg is required to assemble hybrid scene clips")
