@@ -661,6 +661,24 @@ export async function generateApprovedImagesStage(env, update) {
       try { result = await imageResponse.json(); }
       catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
       if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
+        if (imageResponse.status === 429 && result?.error === "workers_ai_daily_neuron_limit") {
+          const detectedAt = new Date().toISOString();
+          project.images.status = "paused_daily_neuron_limit";
+          project.images.generated = generated;
+          project.images.total = scenes.length;
+          project.images.neuron_quota = {
+            status: "exhausted",
+            provider: "Cloudflare Workers AI",
+            limit_neurons_per_day: Number(result?.quota?.limit_neurons_per_day) || 10000,
+            reset_policy: String(result?.quota?.reset_policy || "Cloudflare daily free allocation reset"),
+            detected_at: detectedAt
+          };
+          project.status = "images_generating";
+          await saveProject(env, project);
+          await updateProductionProgress(env, update,
+            "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + scenes.length + " QC-approved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
+          return { status: project.status, generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit" };
+        }
         throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
       }
       const binary = atob(result.image);
@@ -1099,6 +1117,9 @@ async function handleMessage(env, update) {
       statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
       statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
       statusColor(imageProgressStatus) + " Scene images: " + images,
+      (project.images?.neuron_quota?.status === "exhausted" || imageProgressStatus === "paused_daily_neuron_limit")
+        ? "⏸️ Cloudflare Workers AI Neurons: DAILY FREE LIMIT REACHED (" + Number(project.images?.neuron_quota?.limit_neurons_per_day || 10000).toLocaleString("en-US") + "/day). Generation paused; no paid fallback. Retry scheduled after daily reset."
+        : "🟢 Cloudflare Workers AI Neurons: no daily-limit error reported (live remaining balance is not available to this bot).",
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
       statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
