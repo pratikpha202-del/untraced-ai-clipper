@@ -146,6 +146,41 @@ export default {
         }
       }
     }
+    // Resume rejected outputs whose source images still have pending QC/Drive migration.
+    // A rejected render may leave the project in video_rejected even though the image
+    // stage never completed. Do not steal a pending user revision-feedback conversation.
+    // The workflow reuses the existing image_file_id checkpoints and the Image Quality
+    // Supervisor; it never resets the production pack or generates replacement images
+    // unless QC actually rejects a source image.
+    const rejectedImageQc = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'video_rejected' AND json_extract(p.project_json, '$.script.status') = 'approved' AND COALESCE(json_extract(p.project_json, '$.render.feedback_request.status'), '') != 'awaiting_text' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' AND (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' OR COALESCE(json_extract(scene.value, '$.qc.status'), '') != 'passed')) AND julianday(p.updated_at) < julianday('now', '-5 minutes') ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of rejectedImageQc.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_image_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      // One deterministic workflow per 45-minute window prevents overlapping cron ticks
+      // from enqueueing duplicate QC runs for the same rejected project.
+      const bucket = Math.floor(Date.now() / 2700000);
+      try {
+        await env.TELEGRAM_WORKFLOW.create({
+          id: "resume-rejected-image-qc-" + row.project_id + "-" + bucket,
+          params: { update }
+        });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("Could not resume rejected project's pending image QC", row.project_id, error);
+        }
+      }
+    }
     // Repair legacy images_ready projects whose narration was sent to Telegram
     // without persisting the Telegram audio file_id required by the free render runner.
     const missingVoiceFiles = await env.DB.prepare(
