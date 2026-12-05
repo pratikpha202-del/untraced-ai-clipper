@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 from services.video_renderer import render_slideshow
 from animation_assets import safe_asset_destination
+from brand_end_card import append_brand_end_card
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 
@@ -31,6 +32,8 @@ class RenderRequest(BaseModel):
     animation_project: dict[str, Any] | None = None
     # Relative asset path -> Telegram file_id (transparent rig parts/backgrounds).
     animation_assets: dict[str, str] | None = None
+    # Legacy still-image slideshow is disabled unless explicitly enabled for a test/demo.
+    allow_legacy_slideshow: bool = False
 
 
 def _authorized(value: str | None) -> bool:
@@ -106,9 +109,10 @@ def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str, 
     variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
     if not variant_code:
         raise ValueError(f"Unsupported preview aspect: {aspect}")
+    revision = int((project.get("render") or {}).get("revision") or 1)
     keyboard = {"inline_keyboard": [[
-        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}"},
-        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}"},
+        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}:{revision}"},
+        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}:{revision}"},
     ]]}
     with video.open("rb") as stream:
         response = requests.post(
@@ -150,8 +154,10 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     animation_requested = payload.animation_project is not None or payload.animation_assets is not None
     scenes = sorted(project.get("production", {}).get("scenes", []), key=lambda x: int(x.get("scene", 0)))
     if not animation_requested:
+        if not payload.allow_legacy_slideshow:
+            raise HTTPException(status_code=422, detail="Owned 2D animation manifest is missing. Still-image slideshow fallback is disabled.")
         if not scenes:
-            raise HTTPException(status_code=422, detail="Project requires scene image file IDs and narration, or an explicit animation_project.")
+            raise HTTPException(status_code=422, detail="Explicit legacy slideshow mode requires scene images and narration.")
         missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
@@ -164,7 +170,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
             root = Path(tmp)
             if animation_requested:
                 output = _render_owned_2d(
-                    token, payload.animation_project, payload.animation_assets,
+                    token, payload.animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
                 )
                 render_mode = "owned_2d_animation"
@@ -180,6 +186,9 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                 render_slideshow(image_paths, str(audio), str(output), aspect=payload.aspect)
                 render_mode = "legacy_slideshow"
                 scene_count = len(scenes)
+            branded_output = root / "UNTRACED_branded_final.mp4"
+            append_brand_end_card(output, branded_output, payload.aspect, root)
+            output = branded_output
             result = _send_video(token, payload.chat_id, output, project, payload.callback_ref, payload.aspect)
             return {
                 "ok": True,

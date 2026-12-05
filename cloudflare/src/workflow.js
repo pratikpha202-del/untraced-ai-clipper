@@ -1,12 +1,13 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
     const update = event.payload?.update;
     if (!update) return { skipped: true };
+    if (update.auto_render_event) return handleRenderEvent(this.env, update);
     const chatId = Number(update.message?.chat?.id || update.callback_query?.message?.chat?.id || update.callback_query?.from?.id || 0);
     let currentStage = "Telegram update";
     try {
@@ -19,6 +20,14 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       });
       if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
+      }
+      if (update.auto_video_revision) {
+        currentStage = "Re-rendering both revised video deliverables";
+        await step.do("render-both-video-revision-outputs", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "90 minutes"
+        }, async () => dispatchApprovedRender(this.env, update));
+        return { processed: true, video_revision: true };
       }
       const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
       const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : "full";
@@ -44,6 +53,10 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           images: async () => {
             currentStage = "AI scene image generation (Image Agent)";
             return generateApprovedImagesStage(this.env, update);
+          },
+          image_qc: async () => {
+            currentStage = "Scene image inspection and correction (Image Quality Supervisor)";
+            return validateApprovedImagesQualityStage(this.env, update);
           },
           render: async () => {
             currentStage = "Video assembly and rendering (Editor Agent)";

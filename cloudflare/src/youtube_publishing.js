@@ -90,6 +90,43 @@ async function getDriveAccessToken(env, userId) {
   await env.DB.prepare("UPDATE google_drive_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?").bind(ciphertext, new Date().toISOString(), String(userId)).run();
   return token.access_token;
 }
+
+export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumber, imageBytes) {
+  if (!(imageBytes instanceof Uint8Array) || !imageBytes.byteLength) throw new Error("Scene image bytes are empty.");
+  if (imageBytes.byteLength > 15 * 1024 * 1024) throw new Error("Scene image exceeds the 15 MB private Drive limit.");
+  const accessToken = await getDriveAccessToken(env, userId);
+  const folderId = await findOrCreatePrivateFolder(accessToken);
+  const safeProject = String(projectId).replace(/[^A-Za-z0-9_-]/g, "_");
+  const filename = "UNTRACED_" + safeProject + "_scene_" + String(sceneNumber).padStart(3, "0") + ".jpg";
+  const metadata = {
+    name: filename, mimeType: "image/jpeg", parents: [folderId],
+    appProperties: { untraced_project_id: String(projectId), untraced_scene: String(sceneNumber), untraced_asset_type: "scene_image" }
+  };
+  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+    method: "POST",
+    headers: { authorization: "Bearer " + accessToken, "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "image/jpeg", "x-upload-content-length": String(imageBytes.byteLength) },
+    body: JSON.stringify(metadata)
+  });
+  if (!init.ok) throw new Error("Private Drive image upload initialization failed: " + (await init.text()).slice(0, 250));
+  const uploadUrl = init.headers.get("location");
+  if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) throw new Error("Google Drive returned an invalid image upload URL.");
+  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: imageBytes });
+  const saved = await uploaded.json().catch(() => ({}));
+  if (!uploaded.ok || !saved.id) throw new Error("Private Drive image upload failed: " + String(saved.error?.message || uploaded.status));
+  return { drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private" };
+}
+
+export async function downloadPrivateDriveImage(env, userId, fileId) {
+  if (!/^[A-Za-z0-9_-]{10,}$/.test(String(fileId || ""))) throw new Error("Private Drive scene image ID is invalid.");
+  const accessToken = await getDriveAccessToken(env, userId);
+  const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media", {
+    headers: { authorization: "Bearer " + accessToken }
+  });
+  if (!response.ok) throw new Error("Private Drive scene image download failed (HTTP " + response.status + ").");
+  const bytes = await response.arrayBuffer();
+  if (!bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) throw new Error("Private Drive scene image is empty or exceeds the download limit.");
+  return new Uint8Array(bytes);
+}
 export async function handleGoogleDriveOAuthCallback(request, env) {
   const url = new URL(request.url); const state = url.searchParams.get("state") || ""; let userId = null;
   if (state && state.length <= 200) {

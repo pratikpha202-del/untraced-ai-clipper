@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from app import _send_video, _telegram_file, _render_owned_2d
+from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
@@ -34,6 +35,52 @@ def _upload_private_drive_asset(video: Path, project_id: str, user_id: str, aspe
     if not response.ok or not body.get("ok") or not body.get("drive_file_id"):
         raise RuntimeError("Private Google Drive upload failed: " + str(body.get("error") or response.status_code))
     return body
+
+
+def _download_private_drive_scene_image(project_id: str, user_id: str, scene_number: int, drive_file_id: str, target: Path) -> None:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Drive scene-image download is not configured.")
+    response = requests.get(
+        worker_url + "/render-scene-image",
+        headers={"Authorization": "Bearer " + token},
+        params={"project_id": project_id, "user_id": user_id, "scene": scene_number, "file_id": drive_file_id},
+        timeout=(30, 180),
+    )
+    if not response.ok or not response.content:
+        try:
+            detail = response.json().get("error", response.status_code)
+        except Exception:
+            detail = response.status_code
+        raise RuntimeError("Private Drive scene image download failed for scene " + str(scene_number) + ": " + str(detail))
+    target.write_bytes(response.content)
+
+
+def _notify_master_render_event(event: str, project_id: str, user_id: str, error: str = "") -> None:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token or not project_id or not user_id:
+        print("Master Agent render callback skipped: Worker URL, token or project identity missing.", flush=True)
+        return
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        print("Master Agent callback is reserved for event-driven workflow_dispatch renders.", flush=True)
+        return
+    event_id = os.environ.get("GITHUB_RUN_ID") or str(int(__import__("time").time()))
+    try:
+        response = requests.post(
+            worker_url + "/internal/render-event",
+            headers={"Authorization": "Bearer " + token},
+            json={"project_id": project_id, "user_id": user_id, "event": event, "event_id": event_id, "error": error[:500]},
+            timeout=(15, 30),
+        )
+        if not response.ok:
+            print("Master Agent render callback failed: HTTP " + str(response.status_code), flush=True)
+        else:
+            print("Master Agent received render " + event + " event.", flush=True)
+    except Exception as exc:
+        # A notification failure must not invalidate a successfully rendered MP4.
+        print("Master Agent render callback unavailable: " + str(exc)[:250], flush=True)
 
 
 def main() -> dict:
@@ -70,7 +117,7 @@ def main() -> dict:
     if not use_owned_2d:
         if not scenes:
             raise SystemExit("Project is missing generated scene images.")
-        missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
+        missing = [str(item.get("scene")) for item in scenes if not (item.get("drive_file_id") or item.get("image_file_id"))]
         if missing:
             raise SystemExit("Missing Telegram image IDs for scenes: " + ", ".join(missing))
     with tempfile.TemporaryDirectory(prefix="untraced-gha-") as directory:
@@ -79,9 +126,16 @@ def main() -> dict:
         if not use_owned_2d:
             for index, scene in enumerate(scenes, 1):
                 target = root / f"scene_{index:04d}.jpg"
-                _telegram_file(token, scene["image_file_id"], target)
+                if scene.get("drive_file_id"):
+                    _download_private_drive_scene_image(
+                        str(project.get("project_id") or ""), user_id, int(scene.get("scene") or index),
+                        str(scene["drive_file_id"]), target
+                    )
+                else:
+                    # Backward compatibility for projects created before private Drive image storage.
+                    _telegram_file(token, scene["image_file_id"], target)
                 image_paths.append(str(target))
-                print(f"Downloaded scene {index}/{len(scenes)}", flush=True)
+                print(f"Downloaded private scene asset {index}/{len(scenes)}", flush=True)
         else:
             print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
@@ -98,12 +152,16 @@ def main() -> dict:
             # Keep each Telegram preview below the Bot API's 50 MB cloud limit.
             width = 1280 if aspect == "16:9" else 720
             height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
+            scaled = root / f"scaled_{aspect.replace(':', 'x')}.mp4"
             subprocess.run([
                 "ffmpeg", "-hide_banner", "-y", "-i", str(source),
                 "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(final)
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
             ], check=True, capture_output=True, text=True)
+            # Every deliverable ends with the same UNTRACED brand identity,
+            # composed safely for its own aspect ratio.
+            append_brand_end_card(scaled, final, aspect, root)
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
@@ -113,18 +171,20 @@ def main() -> dict:
                 "size_mb": round(size_mb, 2),
                 "drive_file_id": drive_asset["drive_file_id"],
             }
-            # Only the vertical Reel preview is sent to Telegram. Long-form and
-            # alternate-ratio assets stay private in Drive for the approved package.
-            if aspect == "9:16" and not repair_only:
+            # The two user-facing deliverables are independently reviewed:
+            # vertical short (9:16) and horizontal YouTube long (16:9).
+            # 4:5 remains a private Drive derivative and is not an approval gate.
+            if aspect in {"9:16", "16:9"} and not repair_only:
                 result = _send_video(token, chat_id, final, project, callback_ref, aspect)
                 video = result.get("video") or {}
                 file_id = str(video.get("file_id") or "")
                 if not file_id:
-                    raise RuntimeError("Telegram did not return a Reel preview video file ID.")
+                    raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
                 variant.update({
                     "telegram_video_file_id": file_id,
                     "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
                     "telegram_message_id": result.get("message_id"),
+                    "revision": int((project.get("render") or {}).get("revision") or 1),
                 })
             variants.append(variant)
         if repair_only:
@@ -141,6 +201,7 @@ def main() -> dict:
                 "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
                 "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
             }
+        _notify_master_render_event("completed", str(project.get("project_id") or ""), user_id)
         print(json.dumps({
             "ok": True, "project_id": project.get("project_id"),
             "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),

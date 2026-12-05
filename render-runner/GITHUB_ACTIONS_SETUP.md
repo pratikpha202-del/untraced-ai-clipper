@@ -28,3 +28,21 @@ The job rejects outputs above 49 MB because the Telegram cloud Bot API upload li
 - This is a slideshow renderer using generated scene stills and narration, not full-motion animation.
 - The existing Docker runner is retained as a fallback; this workflow does not delete or replace it.
 - YouTube and Instagram auto-publishing are not enabled by this rendering change. Final video approval remains a separate step.
+
+
+## Immediate event-driven rendering from the Cloudflare Worker
+
+The Telegram Worker can start the dedicated `untraced-free-render.yml` workflow immediately with GitHub's `workflow_dispatch` API. Configure the Worker secret `GITHUB_ACTIONS_TOKEN` with a fine-grained GitHub personal access token scoped to this repository and **Actions: write** permission. Keep the token in Cloudflare Worker secrets only; never commit it to the repository or send it through Telegram.
+
+Add it as a GitHub repository Actions secret:
+
+1. Open repository **Settings → Secrets and variables → Actions**.
+2. Select **New repository secret**.
+3. Name it `GITHUB_ACTIONS_TOKEN`.
+4. Paste a fine-grained token limited to this repository with **Actions: write** permission.
+
+The existing Cloudflare deployment workflow automatically copies this repository secret into the Worker as a Cloudflare secret on the next deployment. Never paste the token into Telegram, source code or a chat. The Worker will then dispatch the render workflow as soon as the Production Pack, images and Image QC gate are ready. The five-minute schedule has been removed. The D1 queue workflow remains manual-only for recovery; normal production rendering is event-dispatched by the Master Agent. If the secret is absent, `/status` reports a render blocker rather than waiting silently. Render completion/failure callbacks are sent to the Worker and routed to the Master Agent.
+
+## Private scene image storage and QC
+
+New scene images are reviewed with the Gemini vision model before acceptance, then uploaded into the private `UNTRACED_PRIVATE_STORAGE` Drive folder. Failed reviews trigger up to two targeted regenerations (three attempts total). Rendering downloads scene images from Drive through the authenticated Worker endpoint. The D1 render queue refuses projects unless every scene has a private Drive asset and a passed QC result. Legacy Telegram-only scene images are treated as unreviewed and are regenerated/migrated when `/produce` resumes.

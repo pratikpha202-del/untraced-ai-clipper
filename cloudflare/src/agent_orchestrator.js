@@ -15,7 +15,8 @@ export const AGENT_CATALOG = Object.freeze({
   animation: { id: "animation", name: "Animation Agent", responsibility: "Motion, camera movement and character animation" },
   audio: { id: "audio", name: "Audio Agent", responsibility: "Music, sound effects and audio mix" },
   editor: { id: "editor", name: "Editor Agent", responsibility: "Assemble scenes, transitions, subtitles and export" },
-  qa: { id: "qa", name: "Quality Agent", responsibility: "Continuity, audio, visual and export quality gates" },
+  qa: { id: "qa", name: "Quality Agent", responsibility: "Continuity, audio and final export quality gates" },
+  image_qc: { id: "image_qc", name: "Image Quality Supervisor", responsibility: "Inspect every generated frame for anatomy, character identity, colour and scene accuracy; request corrections and approve only clean assets" },
   publish: { id: "publish", name: "Publishing Agent", responsibility: "Prepare and publish only after explicit approval" }
 });
 
@@ -25,13 +26,14 @@ const TASKS = Object.freeze({
   scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   flow: { agent: "flow", dependsOn: ["scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
-  render: { agent: "editor", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
+  image_qc: { agent: "image_qc", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
+  render: { agent: "editor", dependsOn: ["image_qc"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
 });
 
 const MODES = Object.freeze({
-  full: ["voice", "character", "scene", "flow", "images", "render"],
-  pack: ["flow", "images", "render"],
-  images: ["images", "render"]
+  full: ["voice", "character", "scene", "flow", "images", "image_qc", "render"],
+  pack: ["flow", "images", "image_qc", "render"],
+  images: ["images", "image_qc", "render"]
 });
 
 export function listProductionAgents() {

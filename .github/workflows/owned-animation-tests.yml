@@ -15,6 +15,14 @@ on:
       - "tests/test_engine_lipsync.py"
       - "tests/test_engine_render_contracts.py"
       - "untraced_2d_engine/**"
+      - "render-runner/render_mode.py"
+      - "render-runner/app.py"
+      - "render-runner/brand_end_card.py"
+      - "render-runner/tests/test_brand_end_card.py"
+      - "render-runner/tests/**"
+      - "cloudflare/src/production.js"
+      - "cloudflare/src/production-dialogue.test.js"
+      - ".github/workflows/dialogue-soundscape-tests.yml"
       - ".github/workflows/owned-animation-tests.yml"
   push:
     branches: [main]
@@ -38,6 +46,12 @@ jobs:
           python-version: "3.11"
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13"
+      - name: Test character dialogue and scene soundscape contracts
+        working-directory: cloudflare
+        run: node --test src/production-dialogue.test.js
+      - name: Test UNTRACED brand end-card layouts
+        working-directory: render-runner
+        run: python -m unittest discover -s tests -p "test_brand_end_card.py" -v
       - name: Test script-to-rig animation compilation
         run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
       - name: Test script animation plan validation
@@ -80,6 +94,27 @@ jobs:
         run: python untraced_2d_engine/examples/build_anatomical_sample.py /tmp/untraced-anatomy-sample 24
       - name: Build rainy-night motorcycle image-less sample
         run: python untraced_2d_engine/examples/build_weather_motorcycle_sample.py /tmp/untraced-rainy-motorcycle 24
+      - name: Build articulated character animation sample
+        run: python untraced_2d_engine/examples/build_owned_sample.py /tmp/untraced-owned-animation 24
+      - name: Verify articulated animation MP4 format and motion duration
+        run: |
+          VIDEO=/tmp/untraced-owned-animation/untraced-owned-animation-sample.mp4
+          test -s "$VIDEO"
+          ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate -show_entries format=duration -of json "$VIDEO"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=width -of csv=p=0 "$VIDEO")" = "1080"
+          test "$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$VIDEO")" = "1920"
+          DURATION="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$VIDEO")"
+          awk -v d="$DURATION" 'BEGIN { exit !(d > 5.8 && d < 6.2) }'
+      - name: Upload articulated animation sample MP4 and frame previews
+        uses: actions/upload-artifact@v4
+        with:
+          name: untraced-owned-articulated-animation-sample
+          path: |
+            /tmp/untraced-owned-animation/untraced-owned-animation-sample.mp4
+            /tmp/untraced-owned-animation/frames/frame_000000.png
+            /tmp/untraced-owned-animation/frames/frame_000072.png
+            /tmp/untraced-owned-animation/frames/frame_000143.png
+          if-no-files-found: error
       - name: Upload rainy motorcycle MP4 and frame preview
         uses: actions/upload-artifact@v4
         with:

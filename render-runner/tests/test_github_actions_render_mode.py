@@ -1,4 +1,4 @@
-"""Regression tests for the GitHub Actions render-mode safety gate."""
+"""Regression tests for the production render-mode safety gate."""
 import unittest
 from pathlib import Path
 import sys
@@ -10,25 +10,49 @@ from render_mode import resolve_render_mode
 
 
 class RenderModeTests(unittest.TestCase):
+    def test_missing_animation_manifest_refuses_slideshow_by_default(self):
+        with self.assertRaisesRegex(ValueError, "slideshow is disabled"):
+            resolve_render_mode({"scenes": [{"scene": 1}]})
+
     def test_animation_required_without_manifest_fails_closed(self):
-        with self.assertRaisesRegex(ValueError, "Refusing slideshow fallback"):
+        with self.assertRaisesRegex(ValueError, "slideshow is disabled"):
             resolve_render_mode({"animation_required": True})
 
-    def test_complete_animation_manifest_selects_owned_renderer(self):
+    def test_complete_rig_manifest_selects_owned_renderer(self):
         self.assertEqual(
             resolve_render_mode({
                 "animation_required": True,
                 "animation_project": {"scenes": [{"duration": 7, "sprites": []}]},
-                "animation_assets": {"bg.png": "telegram-file-id"},
+                "animation_assets": {"bg.png": "asset-file-id"},
             }),
             "owned_2d_animation",
         )
 
-    def test_legacy_projects_keep_existing_slideshow_path(self):
-        self.assertEqual(resolve_render_mode({"scenes": [{"scene": 1}]}), "legacy_slideshow")
+    def test_image_less_animation_manifest_selects_owned_renderer(self):
+        self.assertEqual(
+            resolve_render_mode({
+                "animation_required": True,
+                "animation_project": {"image_less_mode": True, "scenes": [{"duration": 6}]},
+                "animation_assets": {},
+            }),
+            "owned_2d_animation",
+        )
 
-    def test_partial_manifest_fails_closed_when_animation_required(self):
-        with self.assertRaisesRegex(ValueError, "Refusing slideshow fallback"):
+    def test_image_less_manifest_rejects_external_assets(self):
+        with self.assertRaisesRegex(ValueError, "must not include external rig assets"):
+            resolve_render_mode({
+                "animation_project": {"image_less_mode": True, "scenes": [{"duration": 6}]},
+                "animation_assets": {"hero.png": "file-id"},
+            })
+
+    def test_legacy_slideshow_requires_explicit_opt_in(self):
+        self.assertEqual(
+            resolve_render_mode({"scenes": [{"scene": 1}]}, allow_legacy_slideshow=True),
+            "legacy_slideshow",
+        )
+
+    def test_partial_animation_manifest_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, "slideshow is disabled"):
             resolve_render_mode({
                 "animation_required": True,
                 "animation_project": {"scenes": []},
