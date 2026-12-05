@@ -314,3 +314,15 @@ Important boundary: this is a timed phoneme-to-viseme compiler and renderer inte
 - This adapter is self-hosted, not a free hosted inference service. It requires compatible GPU hardware, ComfyUI, model weights and a configured API workflow. No automatic download, billing, credits, hosted paid API or paid fallback is permitted.
 - The adapter is infrastructure only: a real representative clip still needs to be generated and reviewed for natural body movement, facial acting, identity consistency, temporal stability and camera direction. Do not claim cinematic quality until that QC passes.
 - The existing rig-based local renderer remains the preferred deterministic path when transparent character parts and a complete animation manifest are available.
+
+
+## Six-preset mood-aware anime style director
+
+`services/anime_style_director.py` provides six reusable visual presets: Modern
+Cinematic, 90s Retro, Painterly/Nature, Manga Sketch, Bold Action and Lo-Fi.
+It can infer a preset from scene mood/action or honor an explicit project choice.
+The script compiler locks one selected style across all shots in an episode and
+uses the character bible to carry approved face, hair, body and costume details
+into each image prompt. Each scene receives a separate image prompt and motion
+prompt. This is prompt compilation, not a claim that a prompt alone generates
+motion; motion must be executed by the configured free/local animation backend.
