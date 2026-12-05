@@ -31,6 +31,31 @@ function extractJsonObject(source) {
   return null;
 }
 
+export async function mapWithConcurrency(items, concurrency, mapper) {
+  const values = Array.from(items || []);
+  if (!values.length) return [];
+  const limit = Math.max(1, Math.min(values.length, Math.floor(Number(concurrency) || 1)));
+  const results = new Array(values.length);
+  let cursor = 0;
+  let firstError = null;
+
+  const worker = async () => {
+    while (!firstError) {
+      const index = cursor++;
+      if (index >= values.length) return;
+      try {
+        results[index] = await mapper(values[index], index);
+      } catch (error) {
+        firstError = error;
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: limit }, () => worker()));
+  if (firstError) throw firstError;
+  return results;
+}
+
 export function parseJson(text, label) {
   const candidate = extractJsonObject(text);
   if (!candidate) throw new Error("AI returned invalid " + label + " JSON.");
@@ -147,22 +172,34 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     await persistProgress();
   }
 
-  const batchSize = 2;
+  // Six scenes per request reduces provider round-trips; two workers keep
+  // throughput bounded and avoid exhausting Gemini/Groq rate limits.
+  const batchSize = 6;
+  const batchConcurrency = 2;
+  const batches = [];
   let next = 1;
   while (next <= targetSceneCount) {
     if (scenesByNumber.has(next)) { next += 1; continue; }
     const batchStart = next;
     let batchEnd = Math.min(targetSceneCount, batchStart + batchSize - 1);
-    while (batchEnd > batchStart && scenesByNumber.has(batchEnd)) batchEnd -= 1;
+    for (let sceneNo = batchStart + 1; sceneNo <= batchEnd; sceneNo += 1) {
+      if (scenesByNumber.has(sceneNo)) { batchEnd = sceneNo - 1; break; }
+    }
+    batches.push({ start: batchStart, end: batchEnd });
+    next = batchEnd + 1;
+  }
+
+  // Serialize D1 checkpoint writes. Parallel workers only generate in memory;
+  // each completed batch is merged into the shared map and persisted atomically
+  // before its worker reports completion.
+  let checkpointQueue = Promise.resolve();
+  await mapWithConcurrency(batches, batchConcurrency, async ({ start: batchStart, end: batchEnd }) => {
     let parsed = null;
     let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
       try {
-        // Keep provider failures inside the retry boundary too. Previously the
-        // request itself ran before this try block, so failed_generation /
-        // malformed provider responses escaped without using the 3 repair attempts.
         const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
@@ -175,7 +212,7 @@ ${JSON.stringify(characterBible)}
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
-          { maxOutputTokens: 2200, jsonMode: true }
+          { maxOutputTokens: 4600, jsonMode: true }
         );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
         if (!Array.isArray(candidate.scenes) || candidate.scenes.length !== batchEnd - batchStart + 1) {
@@ -197,18 +234,23 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     if (!parsed) {
       throw new Error(`Scene batch ${batchStart}-${batchEnd} failed JSON/validation after 3 attempts: ${lastBatchError?.message || "unknown response error"}. Saved scenes are preserved; send /produce to retry.`);
     }
-    for (let i = 0; i < parsed.scenes.length; i += 1) {
-      const scene = parsed.scenes[i];
-      const expected = batchStart + i;
-      if (Number(scene.scene) !== expected || !scene.image_prompt || !scene.narration_beat) {
-        throw new Error(`Scene ${expected} is missing a valid prompt. Retry /produce to continue from saved progress.`);
+
+    checkpointQueue = checkpointQueue.then(async () => {
+      for (let i = 0; i < parsed.scenes.length; i += 1) {
+        const scene = parsed.scenes[i];
+        const expected = batchStart + i;
+        scenesByNumber.set(expected, {
+          ...scene,
+          filename: `scene_${String(expected).padStart(3, "0")}.png`,
+          status: "prompt_ready"
+        });
       }
-      scenesByNumber.set(expected, { ...scene, filename: `scene_${String(expected).padStart(3, "0")}.png`, status: "prompt_ready" });
-    }
-    await persistProgress();
-    await onProgress(`Visual prompts ready: ${scenesByNumber.size}/${targetSceneCount}.`);
-    next = batchEnd + 1;
-  }
+      await persistProgress();
+      await onProgress(`Visual prompts ready: ${scenesByNumber.size}/${targetSceneCount} (parallel batch ${batchStart}-${batchEnd} saved).`);
+    });
+    await checkpointQueue;
+  });
+  await checkpointQueue;
   project.production = {
     character_bible: characterBible,
     scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
