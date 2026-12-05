@@ -416,7 +416,7 @@ def main() -> int:
             max_video_scenes=args.max_video_scenes,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 1 if result["failures"] else 0
+        return 1 if result["failures"] or result["video_failures"] else 0
     except Exception as exc:
         print(f"Flow connector failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
