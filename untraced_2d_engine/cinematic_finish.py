@@ -94,14 +94,18 @@ def finish_college_plate(image: Image.Image, kind: str) -> Image.Image:
     base = _bloom(base, kind)
 
     # Restrained edge falloff helps separate the center action without crushing blacks.
-    vignette = Image.new("L", base.size, 255)
+    # Compute the smooth radial mask at quarter resolution, then upscale.
+    # This avoids millions of Python-level pixel operations per background plate.
+    mask_size = (base.width // 4, base.height // 4)
+    vignette = Image.new("L", mask_size, 255)
     pixels = vignette.load()
-    for y in range(base.height):
-        ny = (y - base.height / 2) / (base.height / 2)
-        for x in range(base.width):
-            nx = (x - base.width / 2) / (base.width / 2)
+    for y in range(mask_size[1]):
+        ny = (y - mask_size[1] / 2) / (mask_size[1] / 2)
+        for x in range(mask_size[0]):
+            nx = (x - mask_size[0] / 2) / (mask_size[0] / 2)
             distance = min(1.0, math.sqrt(nx * nx * 0.72 + ny * ny * 0.48))
             pixels[x, y] = round(255 - 34 * distance ** 2)
+    vignette = vignette.resize(base.size, Image.Resampling.BICUBIC)
     shade = Image.new("RGBA", base.size, (12, 18, 29, 0))
     shade.putalpha(ImageChops.invert(vignette).point(lambda value: round(value * 0.48)))
     base = Image.alpha_composite(base, shade)
