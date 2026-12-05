@@ -137,6 +137,7 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 
 - Implemented on branch `fix/resume-rejected-project-image-qc`: the scheduled supervisor now detects stale `video_rejected` projects whose approved script and saved scene images remain pending Image QC and/or private Drive migration.
 - Recovery queues the existing `auto_image_resume` workflow, which reuses saved Telegram image IDs and checkpoints; it does not rebuild the character/scene pack or regenerate images that pass QC.
+- Updated `/produce` to accept this recoverable `video_rejected` state, and updated the approved-project context gate to permit it only for an explicit `auto_image_resume` workflow; ordinary approval callbacks still cannot resume a rejected project.
 - Safety guard: projects awaiting explicit user revision feedback (`render.feedback_request.status = awaiting_text`) are excluded so automatic QC recovery cannot consume or overwrite the user's correction message.
 - Duplicate guard: deterministic 45-minute workflow IDs prevent overlapping scheduled ticks from queueing the same recovery more than once per window.
 - Status: code added; CI and deployed runtime behavior still require verification. This does not prove the active project's QC has started or passed.
