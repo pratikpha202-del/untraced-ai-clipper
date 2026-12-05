@@ -23,7 +23,7 @@ test("Scene Agent refuses to run without a persisted Character Bible", async () 
   const project = {
     project_id: "generic-project",
     topic: "generic story",
-    files: { "scripts/narration.txt": "A short story begins. The friends walk home." },
+    files: { "scripts/narration.txt": "A short story begins. The friends walk home together. They discover a hidden garden and decide to explore it before the evening ends." },
     production: { scenes: [] }
   };
   await assert.rejects(
@@ -42,8 +42,8 @@ test("Scene Agent can independently consume a saved Character Bible and reuse sc
     locations: []
   };
   const scenes = [
-    { scene: 1, narration_beat: "A short story begins.", image_prompt: "Asha opens the door." },
-    { scene: 2, narration_beat: "The friends walk home.", image_prompt: "Friends walk home." }
+    { scene: 1, narration_beat: "A short story begins. The friends walk home together.", image_prompt: "Asha opens the door." },
+    { scene: 2, narration_beat: "They discover a hidden garden and decide to explore it before the evening ends.", image_prompt: "Friends explore a hidden garden." }
   ];
   const project = {
     project_id: "generic-project",
