@@ -2,7 +2,7 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
-import { downloadTelegramSceneImage } from "./telegram_image_source.js";
+import { downloadTelegramSceneImage, isUnsupportedTelegramImageError } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -560,23 +560,41 @@ export async function generateApprovedImagesStage(env, update) {
     // directly to private Drive; a rejected original becomes the correction
     // baseline for bounded regeneration.
     if (scene.image_file_id && !scene.drive_file_id) {
-      const sourceBytes = await downloadTelegramSceneImage(env, scene.image_file_id);
-      const sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
-      attemptsUsed = 1;
-      if (sourceReview.pass) {
-        acceptedBytes = sourceBytes;
-        acceptedReview = sourceReview;
-      } else {
+      let sourceBytes = null;
+      try {
+        sourceBytes = await downloadTelegramSceneImage(env, scene.image_file_id);
+      } catch (error) {
+        if (!isUnsupportedTelegramImageError(error)) throw error;
+        // A legacy Telegram file_id may point to a document or other non-image.
+        // Preserve the checkpoint, but do not send it to vision QC as an image.
+        // Regenerate this one scene through the normal bounded QC path instead.
         scene.qc = {
-          status: "rejected", attempt: 1, issues: sourceReview.issues,
-          confidence: sourceReview.confidence, checked_at: new Date().toISOString(),
-          source: "existing_telegram_image"
+          status: "source_unusable", attempt: 0,
+          issues: ["Existing Telegram source is not a supported PNG, JPEG or WebP image."],
+          checked_at: new Date().toISOString(), source: "existing_telegram_file"
         };
         await saveProject(env, project);
-        const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
-        prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
         await updateProductionProgress(env, update,
-          "🛠️ Existing scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+          "🟠 Existing Telegram source for scene " + scene.scene + " is not an image; preserving its file ID and regenerating this scene through Image QC.");
+      }
+      if (sourceBytes) {
+        const sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
+        attemptsUsed = 1;
+        if (sourceReview.pass) {
+          acceptedBytes = sourceBytes;
+          acceptedReview = sourceReview;
+        } else {
+          scene.qc = {
+            status: "rejected", attempt: 1, issues: sourceReview.issues,
+            confidence: sourceReview.confidence, checked_at: new Date().toISOString(),
+            source: "existing_telegram_image"
+          };
+          await saveProject(env, project);
+          const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
+          prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
+          await updateProductionProgress(env, update,
+            "🛠️ Existing scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+        }
       }
     }
 

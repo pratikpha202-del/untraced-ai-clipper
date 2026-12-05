@@ -146,3 +146,13 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - Runtime limitation: the active project's D1 state and Telegram workflow queue are not directly readable from this GitHub integration. Therefore the reported project (48/48 source images, 0/48 QC) is **not yet verified as resumed**, and no image is counted as QC-passed or Drive-migrated without live project evidence.
 - Remaining P0: verify live QC/Drive migration for the active project; author genuine separated transparent character rig assets; compile and validate the animation project manifest; only then enable final render and independent MP4 QC.
 - The 45-minute scheduled recovery is deployed; actual enqueue/processing for the named project remains runtime-unverified.
+
+
+## Telegram source-image MIME correction — 2026-12-05
+
+- Root-cause candidate from the active project's reported error: the Telegram source downloader rejected a file solely because the HTTP response header was not `image/*`. Telegram/CDN responses can label valid binary image bytes as `application/octet-stream`; header-only validation therefore creates false non-image failures.
+- Fix on branch `fix/telegram-image-content-sniffing`: identify PNG/JPEG/WebP from file signatures and accept valid image bytes regardless of a generic response content type. Reject unsupported/non-image bytes even when the HTTP header claims `image/*`.
+- Added regression tests for generic binary content type with valid JPEG bytes, misleading image MIME with PDF bytes, and explicit classification of legacy non-image errors.
+- The Image Agent now treats a confirmed non-image legacy Telegram file as an unusable source checkpoint and regenerates only that scene through the existing bounded QC path; network, auth and download errors still fail closed rather than silently triggering regeneration.
+- This code change does not itself resume the active D1 workflow or prove any of the 48 images passed QC. After merge/deploy, resume the exact project with `/produce` (or allow its queued image workflow to retry), then verify per-scene QC and private Drive checkpoints.
+- Separate remaining P0: real transparent character-rig authoring, animation manifest compilation, render and independent MP4 QC remain blocked and are not solved by this MIME fix.
