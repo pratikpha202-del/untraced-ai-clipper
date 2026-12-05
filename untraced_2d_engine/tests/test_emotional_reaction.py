@@ -50,8 +50,22 @@ class EmotionalReactionTests(unittest.TestCase):
         sprite = scene["sprites"][0]
         self.assertEqual(sprite["part_states"]["mouth"], [{"time": 0, "state": "closed"}])
         eyes = sprite["part_states"]["eyes"]
-        self.assertEqual(eyes[2]["state"], "closed")
-        self.assertGreaterEqual(eyes[3]["time"] - eyes[2]["time"], 1.5)
+        self.assertEqual(
+            [item["state"] for item in eyes[1:6]],
+            ["open", "blink_25", "half", "blink_75", "closed"],
+        )
+        frame_cushion = 2 / project["fps"]
+        for left, right in zip(eyes[1:5], eyes[2:6]):
+            self.assertGreaterEqual(right["time"] - left["time"], frame_cushion)
+        self.assertGreaterEqual(eyes[6]["time"] - eyes[5]["time"], 1.5)
+        self.assertEqual(
+            [item["state"] for item in eyes[6:]],
+            ["closed", "blink_75", "half", "blink_25", "open"],
+        )
+        head = next(part for part in project["characters"]["hero_rig_v1"]["rig"] if part["id"] == "head")
+        torso = next(part for part in project["characters"]["hero_rig_v1"]["rig"] if part["id"] == "torso")
+        self.assertTrue(head["constraints"]["rigid_head"])
+        self.assertGreater(torso["idle_motion"]["scale_amplitude"], 0)
         self.assertGreater(scene["camera"]["keyframes"][-1]["zoom"], 1.0)
 
 
