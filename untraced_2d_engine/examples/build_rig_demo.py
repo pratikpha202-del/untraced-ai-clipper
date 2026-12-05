@@ -91,7 +91,8 @@ def paint_head(d):
     d.arc((128, 119, 145, 160), 270, 90, fill=(126, 76, 72, 255), width=2)
     d.arc((215, 119, 232, 160), 90, 270, fill=(126, 76, 72, 255), width=2)
     # Keep a complete neutral face underneath the independently animated eye/mouth overlays.
-    d.line([(178, 157),(174, 183),(181, 185)], fill=(161, 103, 91, 220), width=2)
+    # Soft, off-center nose shading avoids a hard vertical facial seam.
+    d.arc((173, 169, 188, 184), 205, 285, fill=(161, 103, 91, 105), width=1)
     d.arc((151, 181, 169, 193), 195, 330, fill=(235, 173, 147, 170), width=2)
     d.arc((191, 181, 209, 193), 210, 345, fill=(235, 173, 147, 170), width=2)
 
@@ -175,6 +176,15 @@ def paint_eyes_half_closed(d):
     d.line([(193,130),(208,128),(222,132)], fill=INK, width=4)
 
 
+def paint_eyes_blink(d, cover_fraction: float):
+    # Draw the open eyes, then progressively lower the upper lid as an in-between.
+    paint_eyes_open(d)
+    cover_y = 126 + round(29 * cover_fraction)
+    for x in (151, 201):
+        d.rectangle((x - 14, 126, x + 14, cover_y), fill=SKIN)
+        d.line((x - 12, cover_y, x + 12, cover_y), fill=INK, width=3)
+
+
 def paint_eyes_closed(d):
     d.arc((139,125,170,146),10,170,fill=INK,width=5)
     d.arc((190,125,222,146),10,170,fill=INK,width=5)
@@ -193,11 +203,13 @@ def main():
     head = save_layer("head", paint_head)
     eyes = save_layer("eyes_open", paint_eyes_open)
     eyes_closed = save_layer("eyes_closed", paint_eyes_closed)
+    eyes_blink_25 = save_layer("eyes_blink_25", lambda d: paint_eyes_blink(d, 0.25))
     eyes_half = save_layer("eyes_half", paint_eyes_half_closed)
+    eyes_blink_75 = save_layer("eyes_blink_75", lambda d: paint_eyes_blink(d, 0.75))
     mouth = save_layer("mouth_closed", paint_mouth_closed)
     mouth_open = save_layer("mouth_open", paint_mouth_open)
     eyes["id"] = "eyes"
-    eyes["states"] = {"open": eyes["asset"], "half": eyes_half["asset"], "closed": eyes_closed["asset"]}
+    eyes["states"] = {"open": eyes["asset"], "blink_25": eyes_blink_25["asset"], "half": eyes_half["asset"], "blink_75": eyes_blink_75["asset"], "closed": eyes_closed["asset"]}
     mouth["id"] = "mouth"
     mouth["states"] = {"closed": mouth["asset"], "open": mouth_open["asset"]}
     parts = [
