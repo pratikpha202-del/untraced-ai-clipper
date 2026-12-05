@@ -422,24 +422,53 @@ async function approvedProjectContext(env, update) {
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
   if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
-  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
+  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
-export async function generateApprovedProductionStage(env, update) {
+export async function generateApprovedCharacterStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
-  if (["production_pack_ready", "flow_assets_pending"].includes(project.status)) return { skipped: true, scenes: project.production?.scenes?.length || 0 };
+  if (project.production?.character_bible?.characters?.length) {
+    return { skipped: true, status: project.status, reason: "saved character bible reused" };
+  }
   project.status = "production_pack_generating";
-  project.production = { ...(project.production || {}), status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
+  project.production = { ...(project.production || {}), status: "character_generating", character_status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "⏳ Script approved — preparing characters and visual scenes…");
-  const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🖼️ " + message));
+  await updateProductionProgress(env, update, "🧑‍🎨 Character Agent: locking character identities and visual style…");
+  const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🧑‍🎨 " + message), { stage: "character" });
+  await saveProject(env, updated);
+  return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
+}
+
+export async function generateApprovedSceneStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project } = context;
+  const existing = project.production?.scenes || [];
+  const target = Number(project.production?.target_scene_count || 0);
+  if (project.production?.scene_status === "ready" && existing.length >= target && target > 0) {
+    return { skipped: true, scenes: existing.length, reason: "saved scene prompts reused" };
+  }
+  if (!project.production?.character_bible?.characters?.length) {
+    throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
+  }
+  project.status = "scene_generating";
+  project.production = { ...(project.production || {}), status: "scene_generating", scene_status: "generating" };
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, "🎬 Scene Agent: building shot-by-shot prompts from the locked Character Bible…");
+  const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🎬 " + message), { stage: "scenes" });
   await saveProject(env, updated);
   const count = updated.production?.scenes?.length || 0;
-  await updateProductionProgress(env, update, `✅ Visual prompts ready: ${count}/${count}.\n🎙️ Starting narration audio preparation…`);
+  await updateProductionProgress(env, update, `✅ Scene Agent saved prompts: ${count}/${updated.production?.target_scene_count || count}.`);
   return { scenes: count, status: updated.status };
+}
+
+export async function generateApprovedProductionStage(env, update) {
+  const character = await generateApprovedCharacterStage(env, update);
+  const scene = await generateApprovedSceneStage(env, update);
+  return { character, scene, scenes: scene.scenes || 0, status: scene.status || character.status };
 }
 
 export async function generateApprovedVoiceStage(env, update) {
