@@ -43,3 +43,11 @@ test("recognizes HTTP 429 text with optional whitespace", () => {
     assert.equal(result.category, "rate_limited", message);
   }
 });
+
+
+test("classifies HTTP 524 vision gateway timeouts as transient provider failures", () => {
+  const result = classifyProductionError(new Error("Image QC vision request failed (HTTP 524): provider error"));
+  assert.equal(result.category, "transient_provider");
+  assert.equal(result.recoverable, true);
+  assert.equal(result.action, "bounded_retry");
+});
