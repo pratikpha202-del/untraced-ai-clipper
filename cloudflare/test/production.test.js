@@ -140,9 +140,9 @@ test("mapWithConcurrency waits for active workers and surfaces a batch error", a
 
 test("selects only the next bounded set of missing images and preserves saved checkpoints", () => {
   const scenes = [
-    { scene: 4, image_file_id: "saved-4" },
+    { scene: 4, drive_file_id: "drive-4", qc: { status: "passed" } },
     { scene: 3 },
-    { scene: 1, image_file_id: "saved-1" },
+    { scene: 1, drive_file_id: "drive-1", qc: { status: "passed" } },
     { scene: 2 },
     { scene: 5 },
     { scene: 6 }
@@ -150,5 +150,15 @@ test("selects only the next bounded set of missing images and preserves saved ch
   assert.deepEqual(selectNextImageBatch(scenes, 1).map((scene) => scene.scene), [2]);
   assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [2, 3]);
   assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [2, 3, 5]);
-  assert.deepEqual(selectNextImageBatch(scenes, 2).filter((scene) => scene.image_file_id), []);
+  assert.deepEqual(selectNextImageBatch(scenes, 2).filter((scene) => scene.drive_file_id && scene.qc?.status === "passed"), []);
+});
+
+
+test("requeues legacy Telegram-only images for private Drive migration and QC", () => {
+  const scenes = [
+    { scene: 1, image_file_id: "legacy-telegram-file" },
+    { scene: 2, drive_file_id: "private-drive-file", qc: { status: "passed" } },
+    { scene: 3, drive_file_id: "unreviewed-drive-file", qc: { status: "rejected" } }
+  ];
+  assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [1, 3]);
 });
