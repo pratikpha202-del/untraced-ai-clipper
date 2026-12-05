@@ -31,6 +31,8 @@ class RenderRequest(BaseModel):
     animation_project: dict[str, Any] | None = None
     # Relative asset path -> Telegram file_id (transparent rig parts/backgrounds).
     animation_assets: dict[str, str] | None = None
+    # Legacy still-image slideshow is disabled unless explicitly enabled for a test/demo.
+    allow_legacy_slideshow: bool = False
 
 
 def _authorized(value: str | None) -> bool:
@@ -150,8 +152,10 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     animation_requested = payload.animation_project is not None or payload.animation_assets is not None
     scenes = sorted(project.get("production", {}).get("scenes", []), key=lambda x: int(x.get("scene", 0)))
     if not animation_requested:
+        if not payload.allow_legacy_slideshow:
+            raise HTTPException(status_code=422, detail="Owned 2D animation manifest is missing. Still-image slideshow fallback is disabled.")
         if not scenes:
-            raise HTTPException(status_code=422, detail="Project requires scene image file IDs and narration, or an explicit animation_project.")
+            raise HTTPException(status_code=422, detail="Explicit legacy slideshow mode requires scene images and narration.")
         missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
@@ -164,7 +168,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
             root = Path(tmp)
             if animation_requested:
                 output = _render_owned_2d(
-                    token, payload.animation_project, payload.animation_assets,
+                    token, payload.animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
                 )
                 render_mode = "owned_2d_animation"
