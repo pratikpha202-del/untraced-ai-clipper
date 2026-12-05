@@ -15,7 +15,7 @@ class AnimeStyleDirectorTests(unittest.TestCase):
         self.assertEqual(choose_style({"action": "fight and chase"}), "bold_action")
         self.assertEqual(choose_style({"setting": "rainy night with neon"}), "lofi")
         self.assertEqual(choose_style({"action": "childhood memory flashback"}), "retro_90s")
-        self.assertEqual(choose_style({"setting": "quiet forest and leaves"}), "painterly")
+        self.assertEqual(choose_style({"setting": "lush forest and leaves"}), "painterly")
         self.assertEqual(choose_style({"action": "pencil manga sketch"}), "manga_sketch")
 
     def test_explicit_style_overrides_scene_mood(self):
