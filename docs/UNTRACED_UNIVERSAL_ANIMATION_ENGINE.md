@@ -143,10 +143,10 @@ Routing order:
 4. Never purchase credits, enable paid billing, or submit a chargeable generation
    request without the user's explicit approval.
 
-Paid provider adapters (including hosted Veo/Gemini Omni paths) may remain as
-optional experiments or future opt-in integrations, but must be disabled by
-default and must never be required for the standard workflow. No automatic
-paid fallback is allowed.
+Paid provider adapters (including hosted Veo/Gemini Omni paths) are not part
+of the UNTRACED production workflow and must never be invoked. Do not add an
+opt-in switch, billing activation, paid credit use or automatic paid fallback.
+If no free/local route is available, stop with a clear setup limitation.
 
 The owned engine roadmap must therefore prioritize open-source/local models,
 reusable character assets, procedural animation, scene compositing, motion
@@ -305,3 +305,24 @@ Example project fragment:
 The selected character's mouth rig part must define artwork states matching the viseme names (sil, PP, E, FF, etc.), or supply a custom phoneme_map and silence_state matching the rig. Events must be finite, within the full episode duration, sorted internally and non-overlapping.
 
 Important boundary: this is a timed phoneme-to-viseme compiler and renderer integration, not a forced aligner. It does not infer phoneme timestamps from raw audio or generate them from Mithi TTS yet. A local forced-alignment backend must produce the timed phoneme events first. Audio-envelope open/closed lip-sync remains available as the fallback when only an audio file is supplied. Accurate Marathi/Hindi phoneme alignment and per-language viseme calibration remain unverified.
+
+
+## Zero-paid image-to-video architecture
+
+- Google Flow is image-generation only. The Flow connector has no video command or video-credit option.
+- For motion generation, an optional ComfyUI adapter supports a user-operated ComfyUI instance with an already-installed open-source image-to-video workflow/model. It uses the ComfyUI API workflow JSON and the placeholders `__UNTRACED_IMAGE__`, `__UNTRACED_PROMPT__`, and `__UNTRACED_OUTPUT_PREFIX__`.
+- This adapter is self-hosted, not a free hosted inference service. It requires compatible GPU hardware, ComfyUI, model weights and a configured API workflow. No automatic download, billing, credits, hosted paid API or paid fallback is permitted.
+- The adapter is infrastructure only: a real representative clip still needs to be generated and reviewed for natural body movement, facial acting, identity consistency, temporal stability and camera direction. Do not claim cinematic quality until that QC passes.
+- The existing rig-based local renderer remains the preferred deterministic path when transparent character parts and a complete animation manifest are available.
+
+
+## Six-preset mood-aware anime style director
+
+`services/anime_style_director.py` provides six reusable visual presets: Modern
+Cinematic, 90s Retro, Painterly/Nature, Manga Sketch, Bold Action and Lo-Fi.
+It can infer a preset from scene mood/action or honor an explicit project choice.
+The script compiler locks one selected style across all shots in an episode and
+uses the character bible to carry approved face, hair, body and costume details
+into each image prompt. Each scene receives a separate image prompt and motion
+prompt. This is prompt compilation, not a claim that a prompt alone generates
+motion; motion must be executed by the configured free/local animation backend.

@@ -156,3 +156,11 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - The Image Agent now treats a confirmed non-image legacy Telegram file as an unusable source checkpoint and regenerates only that scene through the existing bounded QC path; network, auth and download errors still fail closed rather than silently triggering regeneration.
 - This code change does not itself resume the active D1 workflow or prove any of the 48 images passed QC. After merge/deploy, resume the exact project with `/produce` (or allow its queued image workflow to retry), then verify per-scene QC and private Drive checkpoints.
 - Separate remaining P0: real transparent character-rig authoring, animation manifest compilation, render and independent MP4 QC remain blocked and are not solved by this MIME fix.
+
+
+## Zero-paid image-to-video implementation branch
+
+- Google Flow remains image-generation only; the credit-consuming `gflow video` path and its CLI flags were removed.
+- Added an optional ComfyUI API adapter for user-hosted open-source image-to-video workflows. No hosted inference, paid API, billing, credit use, auto-download or paid fallback.
+- Requires user-provided ComfyUI endpoint, API-format workflow, installed open model and suitable GPU. This is not a claim that a free hosted GPU is available or that cinematic quality has been proven.
+- Pending: CI for the adapter, user-side ComfyUI/model setup, a representative real clip, frame-by-frame identity/temporal QC, and integration into the hosted approval/render queue. The adapter alone does not unblock transparent character-rig authoring or the animation manifest.

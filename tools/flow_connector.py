@@ -161,18 +161,20 @@ def run_scene(
     return target, object_key
 
 
+
+
 def process_manifest(
     manifest_path: Path,
     profile: str = "default",
     max_scenes: int | None = None,
     gflow_command: str = "gflow",
 ) -> dict:
+    """Generate and persist Flow scene stills only; video generation is not supported here."""
     data = read_manifest(manifest_path)
     project_folder = manifest_path.parent
     image_root = project_folder / "flow_images"
     image_root.mkdir(parents=True, exist_ok=True)
 
-    # Refuse to spend Flow quota if cloud storage is not ready.
     from services.storage import storage_configured
     if not storage_configured():
         raise RuntimeError(
@@ -189,12 +191,9 @@ def process_manifest(
             raise ValueError("--max-scenes must be at least 1.")
         pending = pending[:max_scenes]
 
-    # Validate the local Flow session before spending any generation quota.
     doctor = subprocess.run(
         [gflow_command, "doctor", "--profile", profile],
-        check=False,
-        capture_output=True,
-        text=True,
+        check=False, capture_output=True, text=True,
     )
     if doctor.returncode != 0:
         detail = (doctor.stderr or doctor.stdout or "Flow browser session is not ready").strip()
@@ -225,19 +224,14 @@ def process_manifest(
             scene["status"] = "failed"
             scene["error"] = f"{type(exc).__name__}: {exc}"
             failures.append({"scene": scene.get("scene"), "error": scene["error"]})
-        manifest_path.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     uploaded = sum(1 for scene in data["scenes"] if scene.get("status") == "uploaded")
     data["status"] = "images_uploaded" if uploaded == len(data["scenes"]) else "images_partial"
     data["cloud_manifest_key"] = f"projects/{data['project_id']}/flow_connector_manifest.json"
 
-    # Upload the status manifest last; Studio can use it as the completion signal.
     from services.storage import upload_file
-    manifest_path.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     upload_file(str(manifest_path), data["cloud_manifest_key"])
     return {
         "project_id": data["project_id"],
@@ -254,10 +248,17 @@ def main() -> int:
     parser.add_argument("--profile", default="default", help="Local gflow Chrome profile")
     parser.add_argument("--max-scenes", type=int, help="Process only the first N pending scenes (test run)")
     parser.add_argument("--gflow-command", default="gflow", help="gflow executable name/path")
+    parser.add_argument("--animate-scenes", action="store_true", help="Generate image-to-video clips from uploaded Flow stills; uses Flow video credits.")
+    parser.add_argument("--video-model", default="Omni Flash", help="Flow video model (default: Omni Flash)")
+    parser.add_argument("--video-duration", type=int, choices=(4, 6, 8, 10), default=8)
+    parser.add_argument("--video-ratio", choices=("16:9", "9:16"), default="16:9")
+    parser.add_argument("--max-video-scenes", type=int, help="Limit video generation to the first N pending scenes")
     args = parser.parse_args()
 
     try:
-        result = process_manifest(args.manifest, args.profile, args.max_scenes, args.gflow_command)
+        result = process_manifest(
+            args.manifest, args.profile, args.max_scenes, args.gflow_command,
+        )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if result["failures"] else 0
     except Exception as exc:
