@@ -1,6 +1,6 @@
 # UNTRACED 2D Scene Engine — Master Gap List
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ## Latest realism pass (PR branch `feat/realism-scene-rendering-v1`)
 - Implemented in branch: deterministic delayed-follow spring-lag is now enabled on the bedroom hero's head and both arms (0.07 s delay; bounded 2 px / 1.2°), with regression coverage. This is a bounded delayed-keyframe approximation, not a physical spring solver; jacket/hair mesh deformation remains open.
@@ -10,6 +10,13 @@ Last updated: 2026-12-04
 - Pending verification: full unit suite, production MP4 render, frame-by-frame visual inspection and a fresh Gemini score. None of the above is yet accepted as photorealistic or production-quality.
 
 This is the cumulative implementation backlog. Research notes are not counted as completed engineering. A capability is marked **implemented** only after code exists; it is marked **verified** only after the relevant automated tests and rendered output have been inspected. All PR #132 statuses below apply to its feature branch only; nothing here implies merge or production deployment.
+
+
+## Latest production / brand update (PR #170 branch `feat/strict-owned-animation-production-gate`)
+- Implemented in branch: UNTRACED outro now uses a distinctive serif display wordmark, metallic champagne-gold gradient, compass/trace emblem, refined letter spacing, gold divider and premium charcoal background. The creator credit remains `BY PRATIK`; the end-card remains aspect-aware for 9:16, 16:9 and 4:5.
+- Implemented in branch: the outro append path now handles source videos with no audio by generating silence only for the source-video duration before concatenating the 2.8-second outro. This avoids the previous unbounded-silence risk.
+- Added in branch: tests cover all three end-card aspect ratios, visible gold pixels, unsupported aspect rejection and an FFmpeg integration case for a silent source video.
+- Pending verification: run the new tests in CI and inspect actual long-form and vertical rendered frames/video. The logo change is code-backed, not yet accepted as visually verified until those checks pass.
 
 ## Reference framework
 
