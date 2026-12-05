@@ -82,6 +82,68 @@ CHARACTER_DESIGNS: dict[str, dict[str, Any]] = {
     },
 }
 
+,
+
+    "arya": {
+        "display_name": "Arya", "identity_lock": True,
+        "age_appearance": "young adult Indian man, early 20s",
+        "description": "young Indian man, warm brown skin, messy voluminous dark brown-black hair, thick eyebrows, warm brown eyes, small black stud earring, gentle confident smile",
+        "face": "youthful soft-angular face, thick eyebrows, warm brown eyes and gentle confident smile",
+        "identity_anchors": {
+            "face_shape": "youthful soft-angular face with gently defined jaw",
+            "eyes": "warm brown expressive eyes with stable size and spacing",
+            "eyebrows": "thick dark natural eyebrows",
+            "nose_and_mouth": "natural nose and gentle confident smile",
+            "skin_tone": "warm brown Indian skin tone, stable across lighting",
+            "hair_silhouette": "messy voluminous dark brown-black hair, textured lifted crown",
+            "build_and_proportions": "young adult masculine build with stable shoulder width and natural head-to-body ratio",
+            "distinctive_features": "small black stud earring",
+        },
+        "hair": "messy voluminous dark brown-black hair",
+        "skin_description": "warm brown Indian skin",
+        "outfit": {
+            "outer": "crisp white button-up college uniform shirt with sleeves rolled up",
+            "trousers": "dark college trousers",
+            "accessories": ["rectangular Arya name badge on left chest", "black analog wristwatch on left wrist", "black backpack straps", "small black stud earring"],
+        },
+        "scene_outfits": {
+            "college_bike_arrival": {"shirt": "crisp white button-up college uniform shirt, sleeves rolled up", "trousers": "dark trousers", "accessories": ["Arya name badge on left chest", "black analog wristwatch on left wrist", "black backpack straps", "small black stud earring"]},
+            "late_night_split_screen_chat": {"top": "dark navy/charcoal hoodie, hood down", "accessories": ["no college name badge; no backpack"]},
+        },
+        "palette": {"skin": [183, 126, 96], "skin_shadow": [139, 91, 72], "skin_highlight": [218, 159, 126], "hair": [31, 25, 24], "outfit": [238, 239, 235], "outfit_trim": [205, 210, 210], "outfit_shadow": [43, 48, 58], "scarf": [43, 48, 58]},
+        "pose_language": "confident natural riding posture; gentle affectionate look back toward Shanaya",
+        "negative_constraints": ["no hairstyle redesign", "no removal of black stud earring", "no face or eye redesign", "no random outfit mixing between scenes"],
+    },
+    "shanaya": {
+        "display_name": "Shanaya", "identity_lock": True,
+        "age_appearance": "young adult Indian woman, early 20s",
+        "description": "young Indian woman, warm brown skin, long flowing wavy dark brown hair, large expressive brown eyes, rosy cheeks and bright joyful smile",
+        "face": "youthful soft face, large expressive brown eyes, rosy cheeks and bright joyful smile",
+        "identity_anchors": {
+            "face_shape": "soft youthful oval face with gentle cheeks",
+            "eyes": "large expressive warm brown eyes with stable shape and spacing",
+            "eyebrows": "natural softly defined dark eyebrows",
+            "nose_and_mouth": "delicate natural nose and bright joyful smile",
+            "skin_tone": "warm brown Indian skin tone with rosy cheek color, stable across lighting",
+            "hair_silhouette": "long dark brown wavy hair with consistent length and natural volume; may be half-tied for the night-chat scene",
+            "build_and_proportions": "young adult feminine build with stable shoulder and hip proportions",
+            "distinctive_features": "small black bindi in night-chat scene; gold butterfly earrings in college scene; silver dangle earrings in night-chat scene",
+        },
+        "hair": "long flowing wavy dark brown hair",
+        "skin_description": "warm brown Indian skin with rosy cheeks",
+        "outfit": {
+            "outer": "crisp white button-up college uniform shirt with sleeves rolled up",
+            "trousers": "dark college trousers",
+            "accessories": ["rectangular Shanaya name badge on left chest", "small gold butterfly dangle earrings", "gold wristwatch on left wrist", "black backpack"],
+        },
+        "scene_outfits": {
+            "college_bike_arrival": {"shirt": "crisp white button-up college uniform shirt, sleeves rolled up", "trousers": "dark trousers", "accessories": ["Shanaya name badge on left chest", "small gold butterfly dangle earrings", "gold wristwatch on left wrist", "black backpack"]},
+            "late_night_split_screen_chat": {"top": "light lavender/lilac traditional kurta with subtle floral embroidery", "hair": "long dark hair half-tied with loose face-framing strands", "accessories": ["small black bindi", "silver jhumka/dangle earrings"]},
+        },
+        "palette": {"skin": [183, 126, 96], "skin_shadow": [139, 91, 72], "skin_highlight": [218, 159, 126], "hair": [54, 34, 29], "outfit": [238, 239, 235], "outfit_trim": [212, 214, 210], "outfit_shadow": [77, 67, 91], "scarf": [77, 67, 91]},
+        "pose_language": "natural pillion riding posture; joyful smile toward Arya; relaxed phone-chat posture in night scenes",
+        "negative_constraints": ["no hairstyle redesign beyond specified scene styling", "no face or eye redesign", "no random outfit mixing between scenes"],
+    },
 
 def get_character_design(character_id: str) -> dict[str, Any]:
     """Return an isolated copy so scene compilation cannot mutate the master identity."""
