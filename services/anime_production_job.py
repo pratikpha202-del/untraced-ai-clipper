@@ -9,8 +9,11 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
+
+from services.dialogue_audio import DialogueAudioPipeline
 
 from services.local_2d_video_provider import Local2DVideoProvider
 
@@ -173,6 +176,9 @@ class AnimeProductionJob:
         character_rigs: dict[str, dict[str, Any]],
         output_file: str | Path,
         audio_file: str | Path | None = None,
+        dialogue: list[dict[str, Any]] | None = None,
+        voice_profiles: dict[str, Any] | None = None,
+        synthesizer: Callable[[str, str, str, Path], Any] | None = None,
         fps: int = 24,
     ) -> dict[str, Any]:
         if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 60:
@@ -191,32 +197,99 @@ class AnimeProductionJob:
         target = Path(output_file).expanduser().resolve()
         if audio_file is not None and not Path(audio_file).expanduser().is_file():
             raise AnimeProductionError(f"audio file not found: {audio_file}")
+        if dialogue is not None:
+            if not isinstance(dialogue, list) or not dialogue:
+                raise AnimeProductionError("dialogue must be a non-empty list when supplied")
+            if not isinstance(voice_profiles, dict):
+                raise AnimeProductionError("voice_profiles is required when dialogue is supplied")
+            if not callable(synthesizer):
+                raise AnimeProductionError("a local synthesizer callable is required when dialogue is supplied")
+
         target.parent.mkdir(parents=True, exist_ok=True)
-        render = self.provider.generate_from_scene_plan(
-            checked,
-            assets_dir=str(Path(assets_dir).expanduser().resolve()),
-            scene_backgrounds=scene_backgrounds,
-            character_rigs=character_rigs,
-            output_file=str(target),
-            fps=fps,
-        )
-        if not target.is_file() or target.stat().st_size <= 0:
-            raise AnimeProductionError("local renderer reported completion but no MP4 was created")
-        media = _probe_video(target)
-        audio_status = "not_provided"
-        if audio_file is not None:
-            _mux_audio(target, audio_file, media["duration_seconds"])
-            media = _probe_video(target)
-            if not media["has_audio"]:
-                raise AnimeProductionError("audio mux step completed but the final MP4 has no audio stream")
-            audio_status = "muxed"
         expected_duration = sum(float(scene["duration_seconds"]) for scene in checked["scenes"])
+        audio_status = "not_provided"
+        dialogue_manifest = None
+        with tempfile.TemporaryDirectory(prefix="untraced-audio-", dir=target.parent) as temp_dir:
+            audio_to_mux = Path(audio_file).expanduser().resolve() if audio_file is not None else None
+            if dialogue is not None:
+                dialogue_path = Path(temp_dir) / "dialogue_timeline.wav"
+                try:
+                    dialogue_manifest = DialogueAudioPipeline(synthesizer).render(
+                        dialogue,
+                        voice_profiles=voice_profiles or {},
+                        output_file=dialogue_path,
+                        duration_seconds=expected_duration,
+                    )
+                except Exception as exc:
+                    raise AnimeProductionError(f"dialogue audio generation failed: {exc}") from exc
+                audio_to_mux = dialogue_path
+                audio_status = "dialogue_rendered"
+
+                if audio_file is not None:
+                    combined_path = Path(temp_dir) / "dialogue_plus_backing.wav"
+                    ffmpeg = shutil.which("ffmpeg")
+                    if ffmpeg is None:
+                        raise AnimeProductionError("ffmpeg is required to mix dialogue with the supplied backing audio")
+                    try:
+                        subprocess.run(
+                            [
+                                ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                                "-i", str(dialogue_path), "-i", str(audio_file),
+                                "-filter_complex",
+                                "[0:a]aresample=24000,volume=1.0[d];"
+                                "[1:a]aresample=24000,volume=0.22,apad,atrim=duration="
+                                f"{expected_duration:.6f}[b];"
+                                "[d][b]amix=inputs=2:duration=longest:normalize=0,"
+                                f"apad,atrim=duration={expected_duration:.6f}[mix]",
+                                "-map", "[mix]", "-ar", "24000", "-ac", "1",
+                                "-c:a", "pcm_s16le", str(combined_path),
+                            ],
+                            check=True, capture_output=True, text=True,
+                        )
+                    except Exception as exc:
+                        raise AnimeProductionError(f"could not mix dialogue and backing audio: {exc}") from exc
+                    if not combined_path.is_file() or combined_path.stat().st_size <= 44:
+                        raise AnimeProductionError("FFmpeg did not create the dialogue/backing mix")
+                    audio_to_mux = combined_path
+                    audio_status = "dialogue_and_backing_mixed"
+            elif audio_file is not None:
+                audio_status = "supplied_audio"
+
+            render = self.provider.generate_from_scene_plan(
+                checked,
+                assets_dir=str(Path(assets_dir).expanduser().resolve()),
+                scene_backgrounds=scene_backgrounds,
+                character_rigs=character_rigs,
+                output_file=str(target),
+                fps=fps,
+            )
+            if not target.is_file() or target.stat().st_size <= 0:
+                raise AnimeProductionError("local renderer reported completion but no MP4 was created")
+            media = _probe_video(target)
+            if audio_to_mux is not None:
+                _mux_audio(target, audio_to_mux, media["duration_seconds"])
+                media = _probe_video(target)
+                if not media["has_audio"]:
+                    raise AnimeProductionError("audio mux step completed but the final MP4 has no audio stream")
+                if dialogue is None:
+                    audio_status = "muxed"
+                else:
+                    audio_status += "_muxed"
+
         tolerance = max(0.75, expected_duration * 0.03)
         if abs(media["duration_seconds"] - expected_duration) > tolerance:
             raise AnimeProductionError(
                 f"render duration mismatch: expected about {expected_duration:.2f}s, "
                 f"got {media['duration_seconds']:.2f}s"
             )
+        notes = [
+            "This validates the local MP4 container, video stream and duration.",
+            "Visual motion, character identity, lip-sync and audio quality still require independent review.",
+            "Dialogue audio is synthesized by the injected local TTS backend; no hosted TTS service is called by this runner.",
+            "Accurate phoneme/viseme lip-sync remains a separate stage.",
+        ]
+        if dialogue is None and audio_file is None:
+            notes.append("No audio was supplied; the rendered MP4 is silent.")
         return {
             "status": "rendered_video",
             "quality_review": "required",
@@ -228,10 +301,7 @@ class AnimeProductionJob:
             "assets": assets,
             "media": media,
             "audio_status": audio_status,
+            "dialogue": dialogue_manifest,
             "render": render,
-            "notes": [
-                "This validates the local MP4 container, video stream and duration.",
-                "Visual motion, character identity, lip-sync and audio quality still require independent review.",
-                "Audio is not synthesized by this local rig-render step; supply audio_file to mux a narration or music track.",
-            ],
+            "notes": notes,
         }
