@@ -720,7 +720,8 @@ export async function dispatchApprovedRender(env, update) {
     production: {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
-        image_file_id: scene.image_file_id
+        drive_file_id: scene.drive_file_id || null,
+        image_file_id: scene.image_file_id || null
       }))
     }
   };
@@ -824,6 +825,7 @@ async function handleMessage(env, update) {
     const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
     const scenes = project.production?.scenes || [];
     const scenesWithFiles = scenes.filter((scene) => Boolean(scene.drive_file_id || scene.image_file_id || scene.storage?.file_id)).length;
+    const scenesQcPassed = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
     const hasNarrationFile = Boolean(project.voice?.file_id || project.voice?.drive_file_id || project.voice?.storage?.file_id);
     const [youtubeConnection, driveConnection] = await Promise.all([
       env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
@@ -862,7 +864,7 @@ async function handleMessage(env, update) {
       "LEGEND: 🟢 COMPLETED  🟠 WORKING / PENDING  🔴 ERROR / BLOCKED  ⚪ NOT STARTED"
     ];
     if (blockers.length) lines.push("🔴 RENDER BLOCKERS\n- " + blockers.join("\n- "));
-    else if (renderStatus === "queued") lines.push("🟠 Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
+    else if (renderStatus === "queued") lines.push("🟠 Queue: " + String(project.render?.queue_reason || "waiting for render dispatch") + ".");
     if (error) lines.push("🔴 LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
     else lines.push("🟢 Last production error: none");
     await sendText(env, chatId, lines.join("\n"));
