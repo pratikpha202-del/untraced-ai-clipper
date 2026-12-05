@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
+from untraced_2d_engine.cinematic_finish import finish_college_plate
 
 FPS = 60
 RENDER_FPS = 60  # Native 60 fps; every output frame is rendered by the owned engine.
@@ -152,6 +153,7 @@ def build_college_background(kind: str, output_dir: Path) -> str:
             draw.rounded_rectangle((x, 760, x+58, 835), radius=9, fill=(239, 229, 210, 255), outline=(90, 66, 50, 255), width=3)
             draw.arc((x+42, 775, x+80, 820), 270, 90, fill=(239, 229, 210, 255), width=7)
             draw.ellipse((x+8, 765, x+50, 777), fill=(92, 57, 39, 255))
+    image = finish_college_plate(image, kind)
     path = output_dir / f"{kind}_background.png"
     image.save(path, optimize=True)
     return path.relative_to(output_dir.parents[1]).as_posix()
