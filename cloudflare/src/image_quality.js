@@ -1,0 +1,66 @@
+const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
+
+function encodeBase64(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+
+export function buildImageQualityPrompt(scene, characterDescriptions = []) {
+  return [
+    "Act as the dedicated UNTRACED Image Quality Control Supervisor.",
+    "Inspect the supplied image against the scene brief and locked character descriptions.",
+    "Check: correct character identity and count; no character/object mixing; face/hair/outfit identity; colour consistency; scene/action/location accuracy; human anatomy; exactly plausible limbs and hands; no extra or missing arms, legs, hands, fingers or body parts; no merged, detached, floating, duplicated or misplaced body parts; natural proportions and pose; no unintended text, watermark or collage.",
+    "Be conservative: if a visible anatomy/identity defect is uncertain, mark pass=false and explain it. Do not approve merely because the image is attractive.",
+    "Return ONLY JSON with keys: pass (boolean), issues (array of short strings), correction_prompt (string with targeted instructions; empty when pass=true), confidence (number 0..1).",
+    "Scene " + String(scene?.scene ?? "") + ": " + String(scene?.image_prompt || scene?.prompt || ""),
+    "Location: " + String(scene?.location || ""),
+    "Locked character references: " + characterDescriptions.join(" | ")
+  ].join("\n").slice(0, 7000);
+}
+
+export function parseImageQualityReview(value) {
+  let text = String(value || "").trim();
+  text = text.replace(/^\`\`\`(?:json)?\s*/i, "").replace(/\s*\`\`\`$/, "");
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("Image QC returned invalid JSON.");
+  const parsed = JSON.parse(text.slice(start, end + 1));
+  if (typeof parsed.pass !== "boolean") throw new Error("Image QC response is missing a boolean pass value.");
+  const issues = Array.isArray(parsed.issues) ? parsed.issues.map((item) => String(item).slice(0, 240)).slice(0, 12) : [];
+  const correctionPrompt = String(parsed.correction_prompt || "").slice(0, 1200);
+  const confidence = Number(parsed.confidence);
+  return {
+    pass: parsed.pass && issues.length === 0,
+    issues,
+    correction_prompt: correctionPrompt,
+    confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0
+  };
+}
+
+export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = []) {
+  if (!env.GOOGLE_API_KEY) {
+    throw new Error("Image QC is fail-closed: GOOGLE_API_KEY is required for visual inspection.");
+  }
+  const model = String(env.GEMINI_VISION_MODEL || env.GEMINI_TEXT_MODEL || "gemini-3.8-flash");
+  const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
+  url.searchParams.set("key", env.GOOGLE_API_KEY);
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      contents: [{
+        parts: [
+          { text: buildImageQualityPrompt(scene, characterDescriptions) },
+          { inlineData: { mimeType: "image/jpeg", data: encodeBase64(imageBytes) } }
+        ]
+      }],
+      generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: "application/json" }
+    })
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("Image QC vision request failed (HTTP " + response.status + "): " + String(body?.error?.message || "provider error").slice(0, 250));
+  const output = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
+  if (!output) throw new Error("Image QC vision model returned an empty response.");
+  return parseImageQualityReview(output);
+}
