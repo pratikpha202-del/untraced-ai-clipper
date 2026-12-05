@@ -50,7 +50,13 @@ def create_brand_end_card(path: Path, aspect: str) -> Path:
     brand_y = center_y - round(100 * scale)
     draw.text((center_x - (bounds[2] - bounds[0]) // 2, brand_y), brand,
               font=brand_font, fill=(239, 215, 170), stroke_width=0)
-    line_y = brand_y + round(105 * scale)
+    byline = "BY PRATIK"
+    byline_font = font(17, True)
+    byline_box = draw.textbbox((0, 0), byline, font=byline_font)
+    byline_y = brand_y + round(78 * scale)
+    draw.text((center_x - (byline_box[2] - byline_box[0]) // 2, byline_y),
+              byline, font=byline_font, fill=(190, 190, 194))
+    line_y = brand_y + round(125 * scale)
     line_width = round(150 * scale)
     draw.rounded_rectangle((center_x - line_width // 2, line_y,
                             center_x + line_width // 2, line_y + max(2, round(3 * scale))),
