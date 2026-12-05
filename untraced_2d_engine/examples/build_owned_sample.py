@@ -56,7 +56,7 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
             "rig": rig,
         }
     }
-    def sprite(part_motion=None, part_states=None, keyframes=None):
+    def sprite(part_motion=None, part_states=None, keyframes=None, performance=None):
         value = {
             "id": "hero",
             "character_id": "hero_v1",
@@ -70,6 +70,8 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
             value["part_states"] = part_states
         if keyframes:
             value["keyframes"] = keyframes
+        if performance:
+            value["performance"] = performance
         return value
 
     project = {
@@ -98,6 +100,7 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
                 "effects": {"rain": {"count": 110, "speed": 300, "opacity": 70, "seed": 21}},
                 "camera": {"parallax_pixels": 8},
                 "sprites": [sprite(
+                    performance={"action": "wave", "intensity": 0.85, "speed": 1.0},
                     part_motion={
                         "right_arm": {"keyframes": [
                             {"time": 0, "rotation": 0, "x": 113, "y": 63},
@@ -119,6 +122,8 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
                             "glow": [{"x": 810, "y": 470, "radius": 110, "period": 2.4, "opacity": 65}]},
                 "camera": {"parallax_pixels": 10},
                 "sprites": [sprite(
+                    performance={"action": "walk", "intensity": 0.9, "speed": 1.0},
+                    keyframes=[{"time": 0, "x": 490}, {"time": 2, "x": 590}],
                     part_motion={
                         "left_leg": {"keyframes": [{"time": 0, "rotation": 0}, {"time": 0.5, "rotation": 18}, {"time": 1, "rotation": 0}, {"time": 1.5, "rotation": -12}, {"time": 2, "rotation": 0}]},
                         "right_leg": {"keyframes": [{"time": 0, "rotation": 0}, {"time": 0.5, "rotation": -18}, {"time": 1, "rotation": 0}, {"time": 1.5, "rotation": 12}, {"time": 2, "rotation": 0}]},
