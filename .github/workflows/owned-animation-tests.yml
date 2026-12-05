@@ -3,7 +3,9 @@ name: UNTRACED Owned Animation Director Tests
 on:
   pull_request:
     paths:
-      - "services/anime_style_director.py"\n      - "tests/test_anime_style_director.py"\n      - "services/procedural_scene_director.py"
+      - "services/anime_style_director.py"
+      - "tests/test_anime_style_director.py"
+      - "services/procedural_scene_director.py"
       - "tools/flow_connector.py"
       - "tests/test_flow_image_to_video.py"
       - "services/comfyui_video_provider.py"
@@ -64,7 +66,9 @@ jobs:
         run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
       - name: Test script animation plan validation
         run: python -m unittest discover -s tests -p "test_animation_pipeline.py" -v
-      - name: Test six-preset mood-aware anime style director\n        run: python -m unittest discover -s tests -p "test_anime_style_director.py" -v\n      - name: Test Flow image-only boundary
+      - name: Test six-preset mood-aware anime style director
+        run: python -m unittest discover -s tests -p "test_anime_style_director.py" -v
+      - name: Test Flow image-only boundary
         run: python -m unittest discover -s tests -p "test_flow_image_to_video.py" -v
       - name: Test zero-paid ComfyUI video provider
         run: python -m unittest discover -s tests -p "test_comfyui_video_provider.py" -v
