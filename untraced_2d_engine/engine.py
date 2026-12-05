@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline
+from .performance import PerformanceError, sample_performance_pose
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -436,6 +437,7 @@ def _apply_scene_light_sources(
 def _resolve_rig_transforms(
     rig: list[dict[str, Any]], motions: dict[str, Any], seconds: float,
     root_state: dict[str, float],
+    performance_offsets: dict[str, dict[str, float]] | None = None,
 ) -> dict[str, dict[str, float]]:
     """Resolve parent-child transforms with optional rigid-head locks and bounded idle motion."""
     parts = {str(part["id"]): part for part in rig}
@@ -446,6 +448,12 @@ def _resolve_rig_transforms(
         state = _motion(animated, seconds)
         state = _apply_rig_idle_motion(state, part, seconds)
         state = _apply_spring_lag(state, animated, seconds)
+        # Performance offsets are local joint motion, so child limbs inherit
+        # parent rotation and translation through the existing hierarchy.
+        offset = (performance_offsets or {}).get(part_id, {})
+        for key in ("x", "y", "rotation"):
+            if key in offset:
+                state[key] += _num(offset[key], f"performance {part_id}.{key}")
         constraints = part.get("constraints") or {}
         if not isinstance(constraints, dict):
             raise EngineError(f"rig constraints for {part_id} must be an object")
@@ -535,7 +543,16 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         unknown = set(motions) - seen
         if unknown:
             raise EngineError(f"unknown rig part motion ids: {', '.join(sorted(unknown))}")
-        transforms = _resolve_rig_transforms(rig, motions, seconds, root_state)
+        performance = sprite.get("performance")
+        performance_offsets = None
+        if performance is not None:
+            try:
+                performance_offsets = sample_performance_pose(performance, rig, seconds)
+            except PerformanceError as exc:
+                raise EngineError(str(exc)) from exc
+        transforms = _resolve_rig_transforms(
+            rig, motions, seconds, root_state, performance_offsets
+        )
         character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         for part in rig:
             part_id = str(part["id"]); state = transforms[part_id]

@@ -45,7 +45,7 @@ class ScriptCompilerTests(unittest.TestCase):
         self.assertTrue(scene["subtitle"])
         self.assertEqual(scene["acting"]["mood"], "concerned")
         self.assertEqual(scene["wardrobe"]["variant"], "approved-cafe-outfit")
-        self.assertEqual(result["script_metadata"]["compiler"], "untraced-script-plan-v2")
+        self.assertEqual(result["script_metadata"]["compiler"], "untraced-script-plan-v3-character-lock")
 
     def test_rejects_duplicate_scene_ids(self):
         plan = {"title": "bad", "scenes": [
