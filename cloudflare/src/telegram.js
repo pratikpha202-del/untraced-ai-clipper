@@ -662,11 +662,14 @@ export async function handleRenderEvent(env, update) {
   const now = new Date().toISOString();
   project.render = {
     ...(project.render || {}),
+    status: eventType === "completed" ? "delivered_for_approval" : "failed",
     last_event: eventType,
     last_event_id: eventId,
     last_event_at: now,
-    ...(eventType === "completed" ? { event_completed_at: now } : { status: "failed", error: String(event.error || "Render runner reported a failure").slice(0, 500), failed_at: now })
+    ...(eventType === "completed" ? { event_completed_at: now } : { error: String(event.error || "Render runner reported a failure").slice(0, 500), failed_at: now })
   };
+  if (eventType === "completed") project.status = "awaiting_video_approval";
+  else project.status = "images_ready";
   await saveProject(env, project);
   const chatId = Number(event.user_id);
   const statusUpdate = {
