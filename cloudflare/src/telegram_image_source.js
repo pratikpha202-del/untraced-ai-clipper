@@ -5,6 +5,13 @@ export function isUnsupportedTelegramImageError(error) {
   return /not a supported image|not an image/i.test(String(error?.message || error || ""));
 }
 
+// Prefer the durable private Drive copy; fall back to the original Telegram checkpoint.
+export function selectSceneImageSource(scene) {
+  if (scene?.drive_file_id) return { type: "private_google_drive", file_id: String(scene.drive_file_id) };
+  if (scene?.image_file_id) return { type: "telegram", file_id: String(scene.image_file_id) };
+  return null;
+}
+
 function detectImageMime(bytes) {
   if (bytes.length >= 8 &&
       bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
