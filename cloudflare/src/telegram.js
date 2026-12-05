@@ -786,6 +786,7 @@ async function handleMessage(env, update) {
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
+    const imageProgressStatus = project.images?.status || (Number(project.images?.generated || 0) < Number(project.images?.total || scenes.length) ? "generating" : (project.images ? "ready" : "not started"));
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
       if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
@@ -795,14 +796,14 @@ async function handleMessage(env, update) {
     };
     const lines = [
       "UNTRACED PROJECT STATUS",
-      "🟠 Project: " + project.project_id,
+      "Project: " + project.project_id,
       statusColor(project.status) + " Current status: " + project.status,
       statusColor(project.script?.status) + " Script: " + (project.script?.status || "not created"),
       statusColor(project.voice?.status) + " Narration: " + (project.voice?.status || "not started"),
       statusColor(hasNarrationFile ? "available" : "missing") + " Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
       statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
       statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
-      statusColor(images) + " Scene images: " + images,
+      statusColor(imageProgressStatus) + " Scene images: " + images,
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
       statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
