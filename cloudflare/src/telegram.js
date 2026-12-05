@@ -417,7 +417,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
 
 async function approvedProjectContext(env, update) {
   const callback = update?.callback_query;
-  const [action, ref, variant] = String(callback?.data || "").split(":");
+  const [action, ref, variant, revisionToken] = String(callback?.data || "").split(":");
   if (action !== "approve" || !ref) return null;
   const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
   if (!row?.project_id) return null;
@@ -1434,50 +1434,65 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {
-    const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
-    if (!aspect) { await answerCallback(env, callbackId, "Unknown video format."); return; }
-    if (aspect !== "9:16") {
-      await answerCallback(env, callbackId, "Only the 9:16 Reel preview is sent for approval. Other formats stay private in Drive.");
+    const aspect = ({ "916": "9:16", "169": "16:9" })[variant];
+    if (!aspect) { await answerCallback(env, callbackId, "Only the Long 16:9 and Short 9:16 videos require approval."); return; }
+    if (project.status !== "awaiting_video_approval") {
+      await answerCallback(env, callbackId, "This video revision is no longer awaiting review.");
       return;
     }
-    if (project.status !== "awaiting_video_approval") {
-      await answerCallback(env, callbackId, "This Reel preview is no longer awaiting review.");
+    const revision = Number(revisionToken || 0);
+    const activeRevision = Number(project.render?.revision || 1);
+    if (!revision || revision !== activeRevision) {
+      await answerCallback(env, callbackId, "This is an older video revision. Its approval is invalid.");
       return;
     }
     project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
-    const current = project.render.variants["9:16"] || {};
-    if (current.status === "approved" || current.status === "rejected") {
-      await answerCallback(env, callbackId, "The Reel preview was already reviewed.");
+    const current = project.render.variants[aspect] || {};
+    if (Number(current.revision || activeRevision) !== activeRevision ||
+        current.status === "approved" || current.status === "rejected") {
+      await answerCallback(env, callbackId, "This video revision was already reviewed or replaced.");
       return;
     }
     if (action === "variant_approve") {
       const approvedAt = new Date().toISOString();
-      project.render.variants["9:16"] = { ...current, status: "approved", approved_at: approvedAt, telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
-      for (const key of ["16:9", "4:5"]) {
-        const variant = project.render.variants[key] || {};
-        project.render.variants[key] = { ...variant, status: "approved_with_reel_preview", approval_source: "9:16_reel_preview", approved_at: approvedAt };
+      project.render.variants[aspect] = {
+        ...current, revision: activeRevision, status: "approved", approved_at: approvedAt,
+        telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""),
+        telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""),
+        telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0)
+      };
+      const shortApproved = project.render.variants["9:16"]?.status === "approved" &&
+        Number(project.render.variants["9:16"]?.revision || 0) === activeRevision;
+      const longApproved = project.render.variants["16:9"]?.status === "approved" &&
+        Number(project.render.variants["16:9"]?.revision || 0) === activeRevision;
+      if (shortApproved && longApproved) {
+        project.status = "video_approved";
+        project.render.status = "approved";
+        project.render.approval_scope = "two_video_outputs";
+        project.render.approved_at = approvedAt;
       }
-      project.status = "video_approved";
-      project.render.status = "approved";
-      project.render.approval_scope = "entire_package";
-      project.render.approved_at = approvedAt;
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Reel preview approved. Entire package approved.");
-      await sendText(env, chatId, "✅ Reel preview approved. The entire package is approved: YouTube Shorts + Long, Instagram Reels, Facebook Reels + Long. Other formats remain private in Drive; no extra previews or metadata approvals are needed.");
+      await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
+      await sendText(env, chatId, shortApproved && longApproved
+        ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
+        : "✅ " + (aspect === "9:16" ? "Short/Reel" : "YouTube Long") + " approved. The other video still needs its own approval. No publishing until both approvals match revision " + activeRevision + ".");
     } else {
       const rejectedAt = new Date().toISOString();
-      project.render.variants["9:16"] = { ...current, status: "rejected", rejected_at: rejectedAt };
+      project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: rejectedAt };
       project.status = "video_rejected";
-      project.render.status = "needs_revision";
-      project.render.regeneration = {
-        status: "queued",
+      project.render.status = "awaiting_revision_feedback";
+      project.render.feedback_request = {
+        status: "awaiting_text",
+        aspect,
+        revision: activeRevision,
         requested_at: rejectedAt,
-        attempt: Number(project.render.regeneration?.attempt || 0) + 1,
-        reason: "reel_preview_rejected",
+        telegram_message_id: Number(callback?.message?.message_id || 0)
       };
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Reel preview rejected. Regeneration queued; nothing will be published.");
-      await sendText(env, chatId, "❌ Reel preview rejected. Nothing will be published.\n🔄 Regeneration starting… Your existing approved script, narration and scene assets will be reused to render a fresh preview. I’ll send one new 9:16 preview when it is ready.");
+      await answerCallback(env, callbackId, "Video rejected. Please send the correction reason.");
+      await sendText(env, chatId,
+        "❌ " + aspect + " video rejected. Both videos from revision " + activeRevision + " will need to be rebuilt.\n\nPlease reply with the changes you want (scene, character action, visuals, audio, timing, camera, etc.). Gemini will convert your feedback into a correction plan before the new pair is rendered.",
+        { force_reply: true, input_field_placeholder: "Describe what should change in both videos" });
     }
     return;
   }
