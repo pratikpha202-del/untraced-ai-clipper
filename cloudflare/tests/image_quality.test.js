@@ -27,3 +27,8 @@ test("image QC parser rejects malformed or ambiguous results", () => {
   assert.throws(() => parseImageQualityReview("not json"), /invalid JSON/i);
   assert.throws(() => parseImageQualityReview('{"issues":[]}'), /boolean pass/i);
 });
+
+test("image QC rejects low-confidence approvals", () => {
+  const result = parseImageQualityReview('{"pass":true,"issues":[],"correction_prompt":"","confidence":0.42}');
+  assert.equal(result.pass, false);
+});
