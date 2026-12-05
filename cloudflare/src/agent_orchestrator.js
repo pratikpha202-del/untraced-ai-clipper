@@ -21,14 +21,15 @@ export const AGENT_CATALOG = Object.freeze({
 
 const TASKS = Object.freeze({
   voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  character_scene: { agent: "character", dependsOn: ["voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  flow: { agent: "flow", dependsOn: ["character_scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  character: { agent: "character", dependsOn: ["voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  flow: { agent: "flow", dependsOn: ["scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
   render: { agent: "editor", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
 });
 
 const MODES = Object.freeze({
-  full: ["voice", "character_scene", "flow", "images", "render"],
+  full: ["voice", "character", "scene", "flow", "images", "render"],
   pack: ["flow", "images", "render"],
   images: ["images", "render"]
 });
