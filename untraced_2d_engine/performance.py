@@ -19,14 +19,14 @@ _ACTIONS = {"idle", "walk", "run", "talk", "wave", "turn"}
 _ALIASES = {
     "head": {"head", "neck_head"},
     "torso": {"torso", "body", "chest", "spine"},
-    "left_upper_arm": {"left_upper_arm", "upper_arm_left", "arm_upper_l", "l_upper_arm"},
-    "right_upper_arm": {"right_upper_arm", "upper_arm_right", "arm_upper_r", "r_upper_arm"},
+    "left_upper_arm": {"left_upper_arm", "upper_arm_left", "arm_upper_l", "l_upper_arm", "left_arm"},
+    "right_upper_arm": {"right_upper_arm", "upper_arm_right", "arm_upper_r", "r_upper_arm", "right_arm"},
     "left_forearm": {"left_forearm", "forearm_left", "lower_arm_l", "l_forearm"},
     "right_forearm": {"right_forearm", "forearm_right", "lower_arm_r", "r_forearm"},
     "left_hand": {"left_hand", "hand_left", "hand_l", "l_hand"},
     "right_hand": {"right_hand", "hand_right", "hand_r", "r_hand"},
-    "left_thigh": {"left_thigh", "thigh_left", "upper_leg_l", "l_thigh"},
-    "right_thigh": {"right_thigh", "thigh_right", "upper_leg_r", "r_thigh"},
+    "left_thigh": {"left_thigh", "thigh_left", "upper_leg_l", "l_thigh", "left_leg"},
+    "right_thigh": {"right_thigh", "thigh_right", "upper_leg_r", "r_thigh", "right_leg"},
     "left_shin": {"left_shin", "shin_left", "lower_leg_l", "l_shin"},
     "right_shin": {"right_shin", "shin_right", "lower_leg_r", "r_shin"},
 }
