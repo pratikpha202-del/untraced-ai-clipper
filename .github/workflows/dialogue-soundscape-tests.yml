@@ -1,0 +1,29 @@
+name: UNTRACED Dialogue and Soundscape Plan Tests
+
+on:
+  pull_request:
+    paths:
+      - "cloudflare/src/production.js"
+      - "cloudflare/src/production-dialogue.test.js"
+      - ".github/workflows/dialogue-soundscape-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/src/production.js"
+      - "cloudflare/src/production-dialogue.test.js"
+      - ".github/workflows/dialogue-soundscape-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  dialogue-soundscape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate scene dialogue and soundscape contracts
+        working-directory: cloudflare
+        run: node --test src/production-dialogue.test.js

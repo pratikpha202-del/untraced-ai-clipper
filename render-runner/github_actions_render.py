@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from app import _send_video, _telegram_file, _render_owned_2d
+from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
@@ -151,12 +152,16 @@ def main() -> dict:
             # Keep each Telegram preview below the Bot API's 50 MB cloud limit.
             width = 1280 if aspect == "16:9" else 720
             height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
+            scaled = root / f"scaled_{aspect.replace(':', 'x')}.mp4"
             subprocess.run([
                 "ffmpeg", "-hide_banner", "-y", "-i", str(source),
                 "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(final)
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
             ], check=True, capture_output=True, text=True)
+            # Every deliverable ends with the same UNTRACED brand identity,
+            # composed safely for its own aspect ratio.
+            append_brand_end_card(scaled, final, aspect, root)
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
@@ -166,18 +171,20 @@ def main() -> dict:
                 "size_mb": round(size_mb, 2),
                 "drive_file_id": drive_asset["drive_file_id"],
             }
-            # Only the vertical Reel preview is sent to Telegram. Long-form and
-            # alternate-ratio assets stay private in Drive for the approved package.
-            if aspect == "9:16" and not repair_only:
+            # The two user-facing deliverables are independently reviewed:
+            # vertical short (9:16) and horizontal YouTube long (16:9).
+            # 4:5 remains a private Drive derivative and is not an approval gate.
+            if aspect in {"9:16", "16:9"} and not repair_only:
                 result = _send_video(token, chat_id, final, project, callback_ref, aspect)
                 video = result.get("video") or {}
                 file_id = str(video.get("file_id") or "")
                 if not file_id:
-                    raise RuntimeError("Telegram did not return a Reel preview video file ID.")
+                    raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
                 variant.update({
                     "telegram_video_file_id": file_id,
                     "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
                     "telegram_message_id": result.get("message_id"),
+                    "revision": int((project.get("render") or {}).get("revision") or 1),
                 })
             variants.append(variant)
         if repair_only:

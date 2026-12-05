@@ -417,7 +417,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
 
 async function approvedProjectContext(env, update) {
   const callback = update?.callback_query;
-  const [action, ref, variant] = String(callback?.data || "").split(":");
+  const [action, ref, variant, revisionToken] = String(callback?.data || "").split(":");
   if (action !== "approve" || !ref) return null;
   const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
   if (!row?.project_id) return null;
@@ -714,6 +714,24 @@ export async function dispatchApprovedRender(env, update) {
     const resumed = await generateApprovedImagesStage(env, update);
     return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
   }
+  const animationProject = project.production?.animation_project;
+  const animationAssets = project.production?.animation_assets;
+  const hasAnimationScenes = Array.isArray(animationProject?.scenes) && animationProject.scenes.length > 0;
+  const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
+  const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
+  if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
+    project.status = "images_ready";
+    project.render = {
+      status: "blocked",
+      runner: "owned-2d-animation",
+      queue_reason: "The production pack has scene images but no complete animation_project/animation_assets manifest. Still-image slideshow fallback is disabled.",
+      blocked_at: new Date().toISOString()
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update,
+      "🔴 Animation render blocked safely: scene images are ready, but the automatic 2D animation project and character-rig assets are not ready. I will not send another slideshow as an anime film.");
+    return { status: project.status, blocked: true, reason: "owned_2d_animation_manifest_missing" };
+  }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   if (!youtubeConnection || !driveConnection) {
@@ -747,17 +765,22 @@ export async function dispatchApprovedRender(env, update) {
     return { status: project.status, runner: "github-actions-token-required", blocked: true };
   }
 
+  const renderRevision = Number(project.render?.revision || 1);
   const compactProject = {
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
+    render: { revision: renderRevision },
     production: {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
         drive_file_id: scene.drive_file_id || null,
         image_file_id: scene.image_file_id || null
-      }))
+      })),
+      animation_required: true,
+      animation_project: animationProject,
+      animation_assets: animationAssets || {}
     }
   };
   const payload = {
@@ -771,12 +794,13 @@ export async function dispatchApprovedRender(env, update) {
   project.status = "awaiting_video_approval";
   project.render = {
     status: "queued",
+    revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
     queued_at: new Date().toISOString(),
     variants: {
-      "9:16": { status: "pending" },
-      "16:9": { status: "pending" },
-      "4:5": { status: "pending" }
+      "9:16": { status: "pending", revision: renderRevision },
+      "16:9": { status: "pending", revision: renderRevision },
+      "4:5": { status: "private_only", revision: renderRevision }
     }
   };
   await saveProject(env, project);
@@ -808,6 +832,93 @@ export async function dispatchApprovedRender(env, update) {
   return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
+async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
+  const projectId = await getLatestProject(env, userId);
+  const project = projectId ? await getProject(env, projectId) : null;
+  const request = project?.render?.feedback_request;
+  if (!project || project.status !== "video_rejected" || request?.status !== "awaiting_text") return false;
+  const feedback = String(text || "").trim();
+  if (!feedback || feedback.startsWith("/") || feedback.length < 3) return false;
+  request.status = "analyzing";
+  request.feedback = feedback.slice(0, 5000);
+  request.received_at = new Date().toISOString();
+  await saveProject(env, project);
+  await sendText(env, chatId, "🧠 Gemini is analyzing your rejection feedback and preparing scene-specific corrections…");
+  try {
+    const planResult = await generateWithFallback(env,
+      "You are the UNTRACED Video Revision Analyst. Convert the user's rejection feedback into a precise correction plan for BOTH the 16:9 long video and 9:16 short video. Do not invent new story events. Return JSON only: {\"summary\":\"...\",\"scene_changes\":[{\"scene_id\":\"...\",\"visual_change\":\"...\",\"action_change\":\"...\",\"camera_change\":\"...\",\"timing_change\":\"...\"}],\"audio_changes\":[{\"scene_id\":\"...\",\"narration_or_dialogue\":\"...\",\"sync_change\":\"...\",\"music_sfx_change\":\"...\"}],\"global_checks\":[\"...\"]}. USER FEEDBACK:\n" + feedback +
+      "\nAPPROVED STORY TOPIC: " + project.topic +
+      "\nAPPROVED SCRIPT EXCERPT:\n" + String(project.script?.script || project.script?.content || "").slice(0, 7000),
+      { jsonMode: true, maxOutputTokens: 2600 }
+    );
+    const plan = parseJson(planResult.text, "video revision plan");
+    if (!plan || typeof plan.summary !== "string" || !Array.isArray(plan.scene_changes) ||
+        !Array.isArray(plan.audio_changes) || !Array.isArray(plan.global_checks)) {
+      throw new Error("Gemini returned an incomplete video revision plan.");
+    }
+    project.render.revision_feedback = { ...request, status: "plan_ready", plan, provider: planResult.provider };
+    if (!project.production?.animation_project?.scenes?.length) {
+      project.render.status = "revision_blocked";
+      project.render.feedback_request = { ...request, status: "saved_animation_manifest_missing" };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project still has no structured animation_project/character-rig manifest. I saved your feedback and plan; I will not claim both videos were rebuilt. The animation-manifest generation stage must be completed first.\n\nPlan: " + plan.summary);
+      return true;
+    }
+    const animation = project.production.animation_project;
+    const revisedResult = await generateWithFallback(env,
+      "You are the UNTRACED 2D Animation Director. Apply this correction plan to the supplied animation project. Return the COMPLETE revised JSON animation project only. Preserve the exact character IDs, character identity definitions, rig part IDs, asset paths, scene order, and total scene count. Change only scene visual descriptions, actions, sprite performance/keyframes, camera, transition and timing fields that the feedback requires. Do not alter unrelated scenes. Keep valid positive durations and valid JSON.\nCORRECTION PLAN:\n" + JSON.stringify(plan) +
+      "\nCURRENT ANIMATION PROJECT:\n" + JSON.stringify(animation),
+      { jsonMode: true, maxOutputTokens: 9000 }
+    );
+    const revised = parseJson(revisedResult.text, "revised animation project");
+    if (!revised || !Array.isArray(revised.scenes) || revised.scenes.length !== animation.scenes.length ||
+        JSON.stringify(Object.keys(revised.characters || {}).sort()) !== JSON.stringify(Object.keys(animation.characters || {}).sort())) {
+      throw new Error("Revised animation project failed character/scene continuity validation.");
+    }
+    project.production.animation_project = revised;
+    const nextRevision = Number(project.render.revision || 1) + 1;
+    project.render.revision = nextRevision;
+    project.render.status = "queued";
+    project.render.feedback_request = null;
+    project.render.regeneration = {
+      status: "queued",
+      revision: nextRevision,
+      requested_at: new Date().toISOString(),
+      reason: "gemini_feedback_revision",
+      correction_summary: plan.summary,
+      both_outputs_required: true
+    };
+    project.render.variants = {
+      "9:16": { status: "pending", revision: nextRevision },
+      "16:9": { status: "pending", revision: nextRevision },
+      "4:5": { status: "private_only", revision: nextRevision }
+    };
+    project.status = "images_ready";
+    await saveProject(env, project);
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot queue the new revision.");
+    const revisionUpdate = {
+      auto_approved_project: true,
+      auto_video_revision: true,
+      callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref }
+    };
+    await env.TELEGRAM_WORKFLOW.create({
+      id: "video-revision-" + project.project_id + "-" + nextRevision,
+      params: { update: revisionUpdate }
+    });
+    await sendText(env, chatId,
+      "✅ Gemini correction plan applied. Both videos are being rebuilt as revision " + nextRevision +
+      " (Long 16:9 + Short 9:16). Previous approvals are invalidated. You must approve each new video separately.\n\n" + plan.summary);
+  } catch (error) {
+    project.render.feedback_request = { ...request, status: "failed", error: String(error?.message || error).slice(0, 500) };
+    project.render.status = "revision_failed";
+    await saveProject(env, project);
+    await sendText(env, chatId, "Video revision could not be completed: " + String(error?.message || error).slice(0, 450) + ". Your rejection feedback is saved; nothing will be published.");
+  }
+  return true;
+}
+
 async function handleMessage(env, update) {
   const message = update.message;
   const chat = message?.chat || {};
@@ -821,6 +932,7 @@ async function handleMessage(env, update) {
   const admin = isAdmin(env, userId);
 
   if (admin && await handleAdminAccessCommand(env, chatId, text, command)) return;
+  if (await handleVideoRevisionFeedbackText(env, chatId, userId, text)) return;
 
   if (!admin) {
     const access = await ensureUserAccess(env, userId);
@@ -872,6 +984,8 @@ async function handleMessage(env, update) {
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
+    const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
+    if (scenes.length > 0 && !animationReady) blockers.push("Owned 2D animation manifest/character rig assets are missing; slideshow rendering is disabled.");
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
@@ -895,6 +1009,7 @@ async function handleMessage(env, update) {
       statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
       statusColor(imageProgressStatus) + " Scene images: " + images,
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
+      statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
       statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
@@ -1280,7 +1395,7 @@ async function handleCallback(env, callback) {
   }
   const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
   if (handled) return;
-  const [action, ref, variant] = String(callback?.data || "").split(":");
+  const [action, ref, variant, revisionToken] = String(callback?.data || "").split(":");
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
   const projectId = refRow?.project_id || null;
   if (!projectId) { await answerCallback(env, callbackId, "Project reference not found. Send the story request again."); return; }
@@ -1410,50 +1525,65 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {
-    const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
-    if (!aspect) { await answerCallback(env, callbackId, "Unknown video format."); return; }
-    if (aspect !== "9:16") {
-      await answerCallback(env, callbackId, "Only the 9:16 Reel preview is sent for approval. Other formats stay private in Drive.");
+    const aspect = ({ "916": "9:16", "169": "16:9" })[variant];
+    if (!aspect) { await answerCallback(env, callbackId, "Only the Long 16:9 and Short 9:16 videos require approval."); return; }
+    if (project.status !== "awaiting_video_approval") {
+      await answerCallback(env, callbackId, "This video revision is no longer awaiting review.");
       return;
     }
-    if (project.status !== "awaiting_video_approval") {
-      await answerCallback(env, callbackId, "This Reel preview is no longer awaiting review.");
+    const revision = Number(revisionToken || 0);
+    const activeRevision = Number(project.render?.revision || 1);
+    if (!revision || revision !== activeRevision) {
+      await answerCallback(env, callbackId, "This is an older video revision. Its approval is invalid.");
       return;
     }
     project.render = { ...(project.render || {}), variants: { ...(project.render?.variants || {}) } };
-    const current = project.render.variants["9:16"] || {};
-    if (current.status === "approved" || current.status === "rejected") {
-      await answerCallback(env, callbackId, "The Reel preview was already reviewed.");
+    const current = project.render.variants[aspect] || {};
+    if (Number(current.revision || activeRevision) !== activeRevision ||
+        current.status === "approved" || current.status === "rejected") {
+      await answerCallback(env, callbackId, "This video revision was already reviewed or replaced.");
       return;
     }
     if (action === "variant_approve") {
       const approvedAt = new Date().toISOString();
-      project.render.variants["9:16"] = { ...current, status: "approved", approved_at: approvedAt, telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""), telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""), telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0) };
-      for (const key of ["16:9", "4:5"]) {
-        const variant = project.render.variants[key] || {};
-        project.render.variants[key] = { ...variant, status: "approved_with_reel_preview", approval_source: "9:16_reel_preview", approved_at: approvedAt };
+      project.render.variants[aspect] = {
+        ...current, revision: activeRevision, status: "approved", approved_at: approvedAt,
+        telegram_video_file_id: String(callback?.message?.video?.file_id || current.telegram_video_file_id || ""),
+        telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""),
+        telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0)
+      };
+      const shortApproved = project.render.variants["9:16"]?.status === "approved" &&
+        Number(project.render.variants["9:16"]?.revision || 0) === activeRevision;
+      const longApproved = project.render.variants["16:9"]?.status === "approved" &&
+        Number(project.render.variants["16:9"]?.revision || 0) === activeRevision;
+      if (shortApproved && longApproved) {
+        project.status = "video_approved";
+        project.render.status = "approved";
+        project.render.approval_scope = "two_video_outputs";
+        project.render.approved_at = approvedAt;
       }
-      project.status = "video_approved";
-      project.render.status = "approved";
-      project.render.approval_scope = "entire_package";
-      project.render.approved_at = approvedAt;
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Reel preview approved. Entire package approved.");
-      await sendText(env, chatId, "✅ Reel preview approved. The entire package is approved: YouTube Shorts + Long, Instagram Reels, Facebook Reels + Long. Other formats remain private in Drive; no extra previews or metadata approvals are needed.");
+      await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
+      await sendText(env, chatId, shortApproved && longApproved
+        ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
+        : "✅ " + (aspect === "9:16" ? "Short/Reel" : "YouTube Long") + " approved. The other video still needs its own approval. No publishing until both approvals match revision " + activeRevision + ".");
     } else {
       const rejectedAt = new Date().toISOString();
-      project.render.variants["9:16"] = { ...current, status: "rejected", rejected_at: rejectedAt };
+      project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: rejectedAt };
       project.status = "video_rejected";
-      project.render.status = "needs_revision";
-      project.render.regeneration = {
-        status: "queued",
+      project.render.status = "awaiting_revision_feedback";
+      project.render.feedback_request = {
+        status: "awaiting_text",
+        aspect,
+        revision: activeRevision,
         requested_at: rejectedAt,
-        attempt: Number(project.render.regeneration?.attempt || 0) + 1,
-        reason: "reel_preview_rejected",
+        telegram_message_id: Number(callback?.message?.message_id || 0)
       };
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Reel preview rejected. Regeneration queued; nothing will be published.");
-      await sendText(env, chatId, "❌ Reel preview rejected. Nothing will be published.\n🔄 Regeneration starting… Your existing approved script, narration and scene assets will be reused to render a fresh preview. I’ll send one new 9:16 preview when it is ready.");
+      await answerCallback(env, callbackId, "Video rejected. Please send the correction reason.");
+      await sendText(env, chatId,
+        "❌ " + aspect + " video rejected. Both videos from revision " + activeRevision + " will need to be rebuilt.\n\nPlease reply with the changes you want (scene, character action, visuals, audio, timing, camera, etc.). Gemini will convert your feedback into a correction plan before the new pair is rendered.",
+        { force_reply: true, input_field_placeholder: "Describe what should change in both videos" });
     }
     return;
   }

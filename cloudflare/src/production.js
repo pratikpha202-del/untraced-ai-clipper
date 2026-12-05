@@ -130,8 +130,43 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
       : scriptExcerptForScenes(script, expected, expected, totalScenes);
+    const dialogues = Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
+      if (!line || typeof line !== "object" || Array.isArray(line) ||
+          typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
+          typeof line.text !== "string" || !line.text.trim()) {
+        throw new Error("Scene " + expected + " dialogue " + (lineIndex + 1) + " needs a speaker_id and non-empty text.");
+      }
+      return {
+        speaker_id: line.speaker_id.trim(),
+        speaker_name: String(line.speaker_name || line.speaker_id).trim(),
+        text: line.text.trim(),
+        emotion: String(line.emotion || "neutral").slice(0, 40),
+        delivery: String(line.delivery || "natural conversational delivery").slice(0, 160),
+        lip_sync_required: line.lip_sync_required !== false
+      };
+    }) : [];
+    const soundscape = scene.soundscape && typeof scene.soundscape === "object"
+      ? {
+          ambience: String(scene.soundscape.ambience || "natural scene ambience").slice(0, 240),
+          sound_effects: Array.isArray(scene.soundscape.sound_effects)
+            ? scene.soundscape.sound_effects.filter((cue) => cue && typeof cue.cue === "string")
+              .map((cue) => ({ cue: cue.cue.slice(0, 180), timing: String(cue.timing || "scene appropriate").slice(0, 100), intensity: ["subtle", "medium", "strong"].includes(cue.intensity) ? cue.intensity : "subtle" }))
+            : [],
+          music_mood: String(scene.soundscape.music_mood || "none").slice(0, 160),
+          music_start: String(scene.soundscape.music_start || "none").slice(0, 80),
+          music_end: String(scene.soundscape.music_end || "none").slice(0, 80),
+          silence_beats: Array.isArray(scene.soundscape.silence_beats) ? scene.soundscape.silence_beats.map((beat) => String(beat).slice(0, 100)) : []
+        }
+      : { ambience: "natural scene ambience", sound_effects: [], music_mood: "none", music_start: "none", music_end: "none", silence_beats: [] };
     // Array position is authoritative: models sometimes repeat or drift scene numbers.
-    return { ...scene, scene: expected, narration_beat: narrationBeat };
+    return {
+      ...scene,
+      scene: expected,
+      narration_beat: narrationBeat,
+      narration_required: scene.narration_required !== false,
+      dialogues,
+      soundscape
+    };
   });
   return { scenes };
 }
@@ -179,8 +214,8 @@ APPROVED SCRIPT:
 ${script}
 
 Return exactly one valid JSON object matching this schema:
-{"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string"}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
-Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. Lock each character's exact face shape, eye design, iris color, hairstyle silhouette, hair color, skin tone, body proportions, age appearance, costume colors, fabric details, accessories and signature silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, controlled cel shading, soft painted gradients, detailed fabric and hair highlights, rich illustrated environments, atmospheric perspective, layered foreground/midground/background and cinematic color grading. Avoid flat vector art, geometric cutout puppets, clip-art, chibi proportions, plastic 3D, photorealism, unfinished art, inconsistent designs and text.
+{"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string","voice_profile":{"voice_id":"VOICE_CHAR_01","perceived_gender":"masculine|feminine|androgynous","age_quality":"...","pitch":"low|mid|high","timbre":"...","accent":"...","speaking_style":"...","emotion_range":["..."],"gemini_voice_name":"Kore"}}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
+Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. For every character, create a distinct, consistent voice_profile: derive perceived gender and age quality only from the approved story/canon (never from a name alone); specify pitch, timbre, accent, speaking style, emotional range and one supported Gemini prebuilt voice name. Main characters must sound recognizably different from each other; narrator voice must remain separate from all character voices. Voice identity must remain locked across every scene and future episode. Lock each character's exact face shape, eye design, iris color, hairstyle silhouette, hair color, skin tone, body proportions, age appearance, costume colors, fabric details, accessories and signature silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, controlled cel shading, soft painted gradients, detailed fabric and hair highlights, rich illustrated environments, atmospheric perspective, layered foreground/midground/background and cinematic color grading. Avoid flat vector art, geometric cutout puppets, clip-art, chibi proportions, plastic 3D, photorealism, unfinished art, inconsistent designs and text.
 Output rules: JSON only; use double quotes for every key and string; no markdown; no comments; no trailing commas; no NaN or undefined; escape any quotation marks inside string values.${retryInstruction}`,
           { maxOutputTokens: 1800, jsonMode: true }
         );
@@ -251,8 +286,8 @@ LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
 
 Return ONLY one compact JSON object, with no markdown or explanation:
-{"scenes":[{"scene":${batchStart},"narration_beat":"exact contiguous narration words from the supplied excerpt represented by this scene; copy verbatim, do not paraphrase","characters":["CHAR_01"],"location":"LOC_01","image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
-Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
+{"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":["CHAR_01"],"location":"LOC_01","dialogues":[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}],"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
+Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
           { maxOutputTokens: 4600, jsonMode: true }
         );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
@@ -417,6 +452,9 @@ export function buildFlowManifest(project) {
       negative_prompt: [bible.global_negative_prompt, scene.negative_prompt].filter(Boolean).join(", "),
       characters: Array.isArray(scene.characters) ? scene.characters : [],
       narration_beat: String(scene.narration_beat || ""),
+      narration_required: scene.narration_required !== false,
+      dialogues: Array.isArray(scene.dialogues) ? scene.dialogues : [],
+      soundscape: scene.soundscape || { ambience: "natural scene ambience", sound_effects: [], music_mood: "none", silence_beats: [] },
       status: "pending",
     }));
   if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
