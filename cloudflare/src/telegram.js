@@ -578,7 +578,32 @@ export async function generateApprovedImagesStage(env, update) {
           "🟠 Existing Telegram source for scene " + scene.scene + " is not an image; preserving its file ID and regenerating this scene through Image QC.");
       }
       if (sourceBytes) {
-        const sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
+        let sourceReview;
+        try {
+          sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
+        } catch (error) {
+          // A provider timeout is not an image defect. Preserve the existing Telegram
+          // image checkpoint and let the stale-image supervisor retry QC later; never
+          // spend image-generation quota or replace a source image because vision is down.
+          if (error?.retryable) {
+            scene.qc = {
+              status: "retry_pending",
+              attempt: Number(scene.qc?.attempt || 0),
+              issues: ["Temporary vision provider failure; original image preserved for QC retry."],
+              last_error: String(error?.message || error).slice(0, 300),
+              retry_after_supervisor: true,
+              checked_at: new Date().toISOString(),
+              source: "existing_telegram_image"
+            };
+            project.status = "images_generating";
+            project.images = { ...(project.images || {}), status: "generating" };
+            await saveProject(env, project);
+            await updateProductionProgress(env, update,
+              "🟠 Image QC provider timed out for scene " + scene.scene + ". Original image preserved; no regeneration or paid fallback. Supervisor will retry QC.");
+            return { status: "pending_qc_retry", scene: scene.scene, source_preserved: true };
+          }
+          throw error;
+        }
         attemptsUsed = 1;
         if (sourceReview.pass) {
           acceptedBytes = sourceBytes;
