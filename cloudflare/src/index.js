@@ -2,7 +2,7 @@ import { TelegramUpdateWorkflow } from "./workflow.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder } from "./ai.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
-import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
+import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 export { TelegramUpdateWorkflow };
@@ -222,6 +222,31 @@ export default {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
+    if (request.method === "GET" && url.pathname === "/render-scene-image") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
+      if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503 });
+      const projectId = String(url.searchParams.get("project_id") || "");
+      const userId = String(url.searchParams.get("user_id") || "");
+      const sceneNumber = Number(url.searchParams.get("scene"));
+      const fileId = String(url.searchParams.get("file_id") || "");
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId) || !Number.isInteger(sceneNumber) || sceneNumber < 1 || !fileId) {
+        return Response.json({ error: "invalid_scene_asset_request" }, { status: 400 });
+      }
+      const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+      if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
+      let project;
+      try { project = JSON.parse(row.project_json || "{}"); } catch { return Response.json({ error: "invalid_project_data" }, { status: 409 }); }
+      const scene = (project.production?.scenes || []).find((item) => Number(item.scene) === sceneNumber);
+      if (!scene || String(scene.drive_file_id || "") !== fileId) return Response.json({ error: "scene_asset_not_owned_by_project" }, { status: 404 });
+      try {
+        const bytes = await downloadPrivateDriveImage(env, userId, fileId);
+        return new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "no-store", "content-length": String(bytes.byteLength) } });
+      } catch (error) {
+        return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502 });
+      }
+    }
     if (request.method !== "POST" || url.pathname !== "/webhook") return new Response("Not found", { status: 404 });
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_ALLOWED_USER_IDS || (!env.GOOGLE_API_KEY && !env.GROQ_API_KEY)) return new Response("Bot configuration incomplete", { status: 503 });
     const suppliedSecret = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
