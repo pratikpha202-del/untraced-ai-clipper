@@ -134,7 +134,7 @@ def build_sample(output_dir: str | Path, fps: int = 30) -> dict:
                 )],
             },
         ],
-        "transition": {"type": "crossfade", "duration": 0.2},
+        "transition": {"type": "cut", "duration": 0},
     }
     project_path = out / "project.json"
     project_path.write_text(json.dumps(project, indent=2) + "\n", encoding="utf-8")
