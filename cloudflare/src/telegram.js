@@ -779,31 +779,42 @@ async function handleMessage(env, update) {
       env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
       env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
     ]);
+    const missingSceneFiles = Math.max(0, scenes.length - scenesWithFiles);
     const blockers = [];
-    if (!hasNarrationFile) blockers.push("Narration source file ID is missing");
-    if (scenes.length && scenesWithFiles !== scenes.length) blockers.push("Scene source files missing: " + scenesWithFiles + "/" + scenes.length);
+    if (!hasNarrationFile) blockers.push("Narration source file is missing");
+    if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
+    const imageProgressStatus = project.images?.status || (Number(project.images?.generated || 0) < Number(project.images?.total || scenes.length) ? "generating" : (project.images ? "ready" : "not started"));
+    const statusColor = (value) => {
+      const status = String(value || "").toLowerCase();
+      if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
+      if (/generat|process|progress|pending|queued|waiting|paused|retry/.test(status)) return "🟠";
+      if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
+      return "⚪";
+    };
     const lines = [
       "UNTRACED PROJECT STATUS",
       "Project: " + project.project_id,
-      "Current status: " + project.status,
-      "Script: " + (project.script?.status || "not created"),
-      "Narration: " + (project.voice?.status || "not started"),
-      "Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
-      "Production pack: " + String(project.production?.status || "not started"),
-      "Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
-      "Scene images: " + images,
-      "Scene source files: " + scenesWithFiles + "/" + scenes.length,
-      "YouTube: " + (youtubeConnection ? "connected" : "not connected"),
-      "Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
-      "Video render: " + renderStatus
+      statusColor(project.status) + " Current status: " + project.status,
+      statusColor(project.script?.status) + " Script: " + (project.script?.status || "not created"),
+      statusColor(project.voice?.status) + " Narration: " + (project.voice?.status || "not started"),
+      statusColor(hasNarrationFile ? "available" : "missing") + " Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
+      statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
+      statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
+      statusColor(imageProgressStatus) + " Scene images: " + images,
+      statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
+      statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
+      statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
+      statusColor(renderStatus) + " Video render: " + renderStatus,
+      "",
+      "LEGEND: 🟢 COMPLETED  🟠 WORKING / PENDING  🔴 ERROR / BLOCKED  ⚪ NOT STARTED"
     ];
-    if (blockers.length) lines.push("RENDER BLOCKERS\n- " + blockers.join("\n- "));
-    else if (renderStatus === "queued") lines.push("Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
-    if (error) lines.push("LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
-    else lines.push("Last production error: none");
+    if (blockers.length) lines.push("🔴 RENDER BLOCKERS\n- " + blockers.join("\n- "));
+    else if (renderStatus === "queued") lines.push("🟠 Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
+    if (error) lines.push("🔴 LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
+    else lines.push("🟢 Last production error: none");
     await sendText(env, chatId, lines.join("\n"));
     return;
   }
@@ -967,8 +978,48 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project) { await sendText(env, chatId, "No saved project found. Send /story first."); return; }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (project.script?.status !== "approved") {
       await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
+      return;
+    }
+    // /produce must resume image generation when the approved project is already
+    // past the production-pack stage. Re-creating the character/scene pack here
+    // would reset the project and bypass the resumable Image Agent workflow.
+    if (project.status === "images_generating") {
+      const scenes = project.production?.scenes || [];
+      const nextImage = selectNextImageBatch(scenes, 1)[0];
+      if (!nextImage) {
+        project.status = "images_ready";
+        project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
+        await saveProject(env, project);
+        await sendText(env, chatId, "All scene images are already saved. Image stage is complete; continue with /status.");
+        return;
+      }
+      const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+      if (!statusRef?.ref) {
+        await sendText(env, chatId, "Project approval reference is missing. Saved images are preserved; manual recovery is required.");
+        return;
+      }
+      const continuation = {
+        callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + statusRef.ref },
+        auto_approved_project: true,
+        auto_image_resume: true
+      };
+      const workflowId = "image-batch-" + project.project_id + "-" + Number(nextImage.scene);
+      try {
+        await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
+        await sendText(env, chatId, "🔵 Image Agent resume queued. Existing scene images are preserved; continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.");
+      } catch (error) {
+        if (/already exists|duplicate|workflow.*id/i.test(String(error?.message || error))) {
+          await sendText(env, chatId, "🔵 Image Agent continuation is already queued for scene " + nextImage.scene + ". Existing checkpoints are preserved; use /status.");
+        } else {
+          throw error;
+        }
+      }
+      return;
+    }
+    if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+      await sendText(env, chatId, "Production cannot start from the current project stage. Current status: " + project.status + ". Approved script and saved assets are preserved.");
       return;
     }
     const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
