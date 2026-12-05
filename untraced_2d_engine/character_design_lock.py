@@ -80,9 +80,6 @@ CHARACTER_DESIGNS: dict[str, dict[str, Any]] = {
         "pose_language": "graceful natural walk; relaxed shoulders; soft forward gaze or gentle glance toward Pratu",
         "negative_constraints": ["no teal kurti", "no rose dupatta", "no random costume changes", "no short or straight hair", "no face-shape changes", "no sudden body-proportion changes"],
     },
-}
-
-,
 
     "arya": {
         "display_name": "Arya", "identity_lock": True,
@@ -144,6 +141,8 @@ CHARACTER_DESIGNS: dict[str, dict[str, Any]] = {
         "pose_language": "natural pillion riding posture; joyful smile toward Arya; relaxed phone-chat posture in night scenes",
         "negative_constraints": ["no hairstyle redesign beyond specified scene styling", "no face or eye redesign", "no random outfit mixing between scenes"],
     },
+}
+
 
 def get_character_design(character_id: str) -> dict[str, Any]:
     """Return an isolated copy so scene compilation cannot mutate the master identity."""
