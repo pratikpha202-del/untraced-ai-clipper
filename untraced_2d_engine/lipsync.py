@@ -115,6 +115,10 @@ def phonemes_to_viseme_timeline(
     timeline: list[dict[str, float | str]] = []
     previous_end = 0.0
     current_state = silence_state
+    # Preserve an explicit closed-mouth keyframe when speech starts after t=0.
+    # Without it, the renderer has no defined mouth pose during the leading gap.
+    if normalized and normalized[0][0] > 1e-6:
+        timeline.append({"time": 0.0, "state": silence_state})
     for index, (start, end, state) in enumerate(normalized):
         if start < previous_end - 1e-6:
             raise ValueError("phoneme events must not overlap")
