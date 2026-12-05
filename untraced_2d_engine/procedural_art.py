@@ -17,7 +17,7 @@ from .biomechanics import biomechanical_walk_keyframes
 from .anatomy import build_anatomical_rig, physiology_part_motion
 from .color_design import resolve_character_palette
 from .environment import derive_environment, weather_effects, apply_environment_to_background
-from .automotive import detect_vehicle_type, build_vehicle_rig, vehicle_part_motion, VEHICLE_SPECS
+from .automotive import detect_vehicle_type, build_vehicle_rig, vehicle_part_motion, motorcycle_cornering_dynamics, VEHICLE_SPECS
 
 SIZE = (540, 960)
 
@@ -322,6 +322,17 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 "wet_tire_spray_factor": min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0),
                 "tire_grip_factor": round(1.0 - 0.38 * environment["ground_wetness"], 3),
             }
+            if vehicle_kind == "motorcycle":
+                steering = float(scene.get("steering_degrees") or 0.0)
+                radius = float(scene.get("turn_radius_m") or 1000000.0)
+                if abs(steering) > 0.01 and "turn_radius_m" not in scene:
+                    radius = VEHICLE_SPECS["motorcycle"]["wheelbase_m"] / abs(math.tan(math.radians(steering)))
+                scene["vehicle_dynamics"].update(
+                    motorcycle_cornering_dynamics(
+                        vehicle_speed, radius, environment["ground_wetness"],
+                        float(scene.get("road_bank_degrees") or 0.0),
+                    )
+                )
             spray_intensity = min(1.0, environment["ground_wetness"] * vehicle_speed / 18.0)
             if spray_intensity > 0:
                 scene.setdefault("effects", {})["tire_spray"] = {
