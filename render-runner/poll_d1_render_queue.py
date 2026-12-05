@@ -274,7 +274,7 @@ def main() -> None:
             "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
             "production": {
                 "scenes": [
-                    {"scene": scene.get("scene"), "image_file_id": scene.get("image_file_id")}
+                    {"scene": scene.get("scene"), "drive_file_id": scene.get("drive_file_id"), "image_file_id": scene.get("image_file_id")}
                     for scene in (project.get("production") or {}).get("scenes", [])
                 ]
             },
