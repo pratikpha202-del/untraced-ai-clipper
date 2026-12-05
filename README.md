@@ -74,3 +74,7 @@ The downloader now tries the `web_safari` client first and can use the BGUTIL pr
 - Vertical clips are transcript-guided draft highlights, not guaranteed viral selections or subject-tracked crops; framing currently uses a centered 9:16 crop.
 - Streamlit Cloud local files are ephemeral. Use Redis + R2 and a separate worker for durable long-running script, voice, render and Shorts jobs.
 - Live Gemini API generation, a full media render, and an actual YouTube download from the deployed Streamlit runtime require the user's configured API key, Flow assets, and deployment environment; CI does not test those external services.
+
+## Optional ComfyUI API animation backend
+
+A local ComfyUI API provider is available for pose-driven AI video workflows. It uses a user-exported API-format workflow, configured node IDs, a local ComfyUI input directory, and FFmpeg H.264 encoding. It is an optional backend; the existing local 2D renderer remains available. Setup, workflow requirements, limitations and verification boundaries are documented in [ComfyUI animation backend](docs/COMFYUI_ANIMATION_BACKEND.md). The adapter polls the ComfyUI history API and does not require a WebSocket client package.
