@@ -23,6 +23,14 @@ export async function handleImageWorkerRequest(request, env) {
     }
     return Response.json({ image: result.image });
   } catch (error) {
+    const detail = String(error?.message || error || "");
+    if (/used up (?:your )?daily free allocation|daily free allocation of 10,000|neuron(?:s)?[^\\n]{0,80}(?:limit|exhaust)|error\\s*4006/i.test(detail)) {
+      console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", detail.slice(0, 300));
+      return Response.json({
+        error: "workers_ai_daily_neuron_limit",
+        quota: { limit_neurons_per_day: 10000, reset_policy: "Cloudflare provider daily reset (documented 00:00 UTC)" }
+      }, { status: 429 });
+    }
     console.error("Image Worker AI generation failed", error);
     return Response.json({ error: "image_generation_failed" }, { status: 502 });
   }
