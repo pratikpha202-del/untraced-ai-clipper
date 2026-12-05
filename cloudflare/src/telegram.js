@@ -871,6 +871,7 @@ async function handleMessage(env, update) {
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
+    if (renderStatus === "queued" && !env.GITHUB_ACTIONS_TOKEN) blockers.push("Immediate event-driven render dispatch needs Worker secret GITHUB_ACTIONS_TOKEN (fine-grained GitHub token with Actions: write). The 5-minute queue is only a temporary fallback.");
     const imageProgressStatus = project.images?.status || (Number(project.images?.generated || 0) < Number(project.images?.total || scenes.length) ? "generating" : (project.images ? "ready" : "not started"));
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
