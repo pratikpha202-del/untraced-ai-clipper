@@ -57,5 +57,69 @@ class RigAuthoringTests(unittest.TestCase):
             with self.assertRaisesRegex(RigAuthoringError,"outside"):
                 build_character_rig(root/"a.png",root/"s.json",root/"out")
 
+    def test_complete_manifest_checks_all_required_parts_and_png_assets(self):
+        from untraced_2d_engine.rig_authoring import validate_character_rig_manifest
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            parts = []
+            for part_id in sorted({
+                "head", "torso",
+                "left_upper_arm", "left_lower_arm", "left_hand",
+                "right_upper_arm", "right_lower_arm", "right_hand",
+                "left_upper_leg", "left_lower_leg", "left_foot",
+                "right_upper_leg", "right_lower_leg", "right_foot",
+                "eyes", "mouth",
+            }):
+                Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(root / f"{part_id}.png")
+                parts.append({"id": part_id, "asset": f"{part_id}.png"})
+            manifest = root / "character.json"
+            manifest.write_text(json.dumps({
+                "character_id": "hero_v1", "identity_lock": True, "rig": parts
+            }))
+            result = validate_character_rig_manifest(manifest)
+            self.assertTrue(result["complete"])
+            self.assertEqual(result["parts"], 16)
+            self.assertEqual(result["assets_checked"], 16)
+
+    def test_complete_manifest_rejects_missing_required_parts(self):
+        from untraced_2d_engine.rig_authoring import validate_character_rig_manifest
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(root / "head.png")
+            manifest = root / "character.json"
+            manifest.write_text(json.dumps({
+                "character_id": "hero", "identity_lock": True,
+                "rig": [{"id": "head", "asset": "head.png"}]
+            }))
+            with self.assertRaisesRegex(RigAuthoringError, "missing required parts"):
+                validate_character_rig_manifest(manifest)
+
+    def test_complete_manifest_rejects_path_escape(self):
+        from untraced_2d_engine.rig_authoring import (
+            DEFAULT_REQUIRED_RIG_PARTS,
+            validate_character_rig_manifest,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            assets = root / "assets"
+            assets.mkdir()
+            outside = root / "outside.png"
+            Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(outside)
+            parts = []
+            for part_id in sorted(DEFAULT_REQUIRED_RIG_PARTS):
+                if part_id == "head":
+                    asset = "../outside.png"
+                else:
+                    asset = f"{part_id}.png"
+                    Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(assets / asset)
+                parts.append({"id": part_id, "asset": asset})
+            rig = assets / "character.json"
+            rig.write_text(json.dumps({
+                "character_id": "hero", "identity_lock": True, "rig": parts
+            }))
+            with self.assertRaisesRegex(RigAuthoringError, "escapes"):
+                validate_character_rig_manifest(rig)
+
+
 if __name__ == "__main__":
     unittest.main()

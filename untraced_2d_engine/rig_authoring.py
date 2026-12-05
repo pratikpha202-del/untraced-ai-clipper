@@ -113,6 +113,88 @@ def build_character_rig(atlas_path: str | Path, spec_path: str | Path,
     manifest.write_text(json.dumps(character, indent=2) + "\n", encoding="utf-8")
     return {"character": character, "manifest": str(manifest), "parts": len(rig)}
 
+
+DEFAULT_REQUIRED_RIG_PARTS = frozenset({
+    "head", "torso",
+    "left_upper_arm", "left_lower_arm", "left_hand",
+    "right_upper_arm", "right_lower_arm", "right_hand",
+    "left_upper_leg", "left_lower_leg", "left_foot",
+    "right_upper_leg", "right_lower_leg", "right_foot",
+    "eyes", "mouth",
+})
+
+def validate_character_rig_manifest(
+    manifest_path: str | Path,
+    asset_root: str | Path | None = None,
+    required_parts: set[str] | frozenset[str] = DEFAULT_REQUIRED_RIG_PARTS,
+) -> dict[str, Any]:
+    """Fail closed unless a complete, identity-locked rig references real PNG layers.
+
+    This validates authored assets; it does not segment or invent hidden pixels from
+    a flattened scene. The caller must provide the actual generated transparent parts.
+    """
+    manifest_file = Path(manifest_path).resolve()
+    root = Path(asset_root).resolve() if asset_root is not None else manifest_file.parent
+    if not manifest_file.is_file():
+        raise RigAuthoringError("character rig manifest does not exist")
+    try:
+        character = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise RigAuthoringError(f"invalid character rig manifest JSON: {exc}") from exc
+    character_id = str(character.get("character_id", "")).strip()
+    if not character_id or character.get("identity_lock") is not True:
+        raise RigAuthoringError("character_id and identity_lock=true are required")
+    rig = character.get("rig")
+    if not isinstance(rig, list) or not rig:
+        raise RigAuthoringError("rig must contain character part entries")
+    entries: dict[str, dict[str, Any]] = {}
+    for entry in rig:
+        if not isinstance(entry, dict):
+            raise RigAuthoringError("every rig part must be an object")
+        part_id = str(entry.get("id", "")).strip()
+        if not part_id or part_id in entries:
+            raise RigAuthoringError("rig part ids must be unique and non-empty")
+        entries[part_id] = entry
+    missing = sorted(set(required_parts) - set(entries))
+    if missing:
+        raise RigAuthoringError("rig is incomplete; missing required parts: " + ", ".join(missing))
+
+    checked_assets: set[str] = set()
+    def check_asset(relative: Any, part_id: str) -> None:
+        name = str(relative or "").strip()
+        if not name:
+            raise RigAuthoringError(f"{part_id} has an empty asset path")
+        asset = (root / name).resolve()
+        if root != asset and root not in asset.parents:
+            raise RigAuthoringError(f"{part_id} asset path escapes the rig asset directory")
+        if not asset.is_file() or asset.suffix.lower() != ".png":
+            raise RigAuthoringError(f"{part_id} asset must be an existing PNG inside the rig asset directory")
+        try:
+            with Image.open(asset) as source:
+                if source.format != "PNG":
+                    raise RigAuthoringError(f"{part_id} asset is not a PNG image")
+                rgba = source.convert("RGBA")
+                if rgba.width < 2 or rgba.height < 2 or rgba.getchannel("A").getbbox() is None:
+                    raise RigAuthoringError(f"{part_id} asset is empty or fully transparent")
+        except OSError as exc:
+            raise RigAuthoringError(f"{part_id} asset cannot be decoded as PNG") from exc
+        checked_assets.add(name)
+
+    for part_id, entry in entries.items():
+        check_asset(entry.get("asset"), part_id)
+        states = entry.get("states") or {}
+        if not isinstance(states, dict):
+            raise RigAuthoringError(f"{part_id}.states must be an object")
+        for state, asset_name in states.items():
+            check_asset(asset_name, f"{part_id}.{state}")
+    return {
+        "character_id": character_id,
+        "parts": len(entries),
+        "required_parts": len(required_parts),
+        "assets_checked": len(checked_assets),
+        "complete": True,
+    }
+
 def main() -> None:
     import argparse
     parser = argparse.ArgumentParser(description="Prepare an offline UNTRACED 2D character rig from a transparent atlas")
