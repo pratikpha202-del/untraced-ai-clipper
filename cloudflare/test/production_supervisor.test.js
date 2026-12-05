@@ -35,3 +35,11 @@ test("never repeats image generation or render stages automatically through this
   assert.equal(canAutoRepairStage("AI scene image generation", transient), false);
   assert.equal(canAutoRepairStage("Cloud video rendering", transient), false);
 });
+
+
+test("recognizes HTTP 429 text with optional whitespace", () => {
+  for (const message of ["HTTP 429", "HTTP429", "provider returned http   429"]) {
+    const result = classifyProductionError(new Error(message));
+    assert.equal(result.category, "rate_limited", message);
+  }
+});

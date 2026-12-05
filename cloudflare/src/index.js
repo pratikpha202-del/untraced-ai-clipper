@@ -49,16 +49,28 @@ export default {
           data: "approve:" + row.ref
         }
       };
+      const bucket = Math.floor(Date.now() / 900000);
+      const workflowId = "supervisor-recover-" + row.project_id + "-" + bucket;
+      let queuedOrAlreadyQueued = false;
       try {
-        const bucket = Math.floor(Date.now() / 900000);
-        await env.DB.prepare(
-          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.retry_count', COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) + 1, '$.supervisor.last_retry_at', ?, '$.supervisor.last_detected_status', ?), updated_at = ? WHERE project_id = ?"
-        ).bind(new Date().toISOString(), row.status, new Date().toISOString(), row.project_id).run();
-        await env.TELEGRAM_WORKFLOW.create({ id: "supervisor-recover-" + row.project_id + "-" + bucket, params: { update } });
+        await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update } });
+        queuedOrAlreadyQueued = true;
       } catch (error) {
-        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+        // A duplicate means this exact deterministic workflow ID is already queued.
+        // Count it once, but never consume retry budget for a genuine queue failure.
+        if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          queuedOrAlreadyQueued = true;
+        } else {
           console.error("AI Production Supervisor could not queue recovery", row.project_id, error);
         }
+      }
+      if (queuedOrAlreadyQueued) {
+        const retryAt = new Date().toISOString();
+        // Compare-and-set protects against overlapping scheduled ticks: only one
+        // tick can increment the retry count observed in its SELECT snapshot.
+        await env.DB.prepare(
+          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.retry_count', COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) + 1, '$.supervisor.last_retry_at', ?, '$.supervisor.last_detected_status', ?), updated_at = ? WHERE project_id = ? AND status = ? AND COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) = ? AND json_extract(project_json, '$.script.status') = 'approved'"
+        ).bind(retryAt, row.status, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
       }
     }
     const result = await env.DB.prepare(
