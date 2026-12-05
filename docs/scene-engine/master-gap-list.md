@@ -37,6 +37,7 @@ Reported production snapshot (user-supplied; live D1 record was not independentl
 - Added a bounded, validated Telegram source-image downloader. It resolves a Telegram `file_id`, checks the returned path, image MIME type and 15 MB private-Drive size limit, then downloads the existing image bytes.
 - Updated the Image Quality Supervisor stage to inspect an existing Telegram scene image before generating a replacement. If it passes, the exact original bytes are migrated to private Google Drive without spending image-generation quota. If it fails, its defect-specific correction prompt seeds the remaining bounded regeneration attempts; repeated failure remains escalated to manual review.
 - Added unit coverage for successful source retrieval, non-image rejection, oversize rejection and missing credentials.
+- Additional QC hardening in this branch: Gemini image payload MIME is detected from PNG/JPEG/WEBP byte signatures instead of incorrectly labeling every source as JPEG; unit tests cover all three formats and unsupported/truncated input.
 - This change does **not** mark any of the active project's 48 images as approved. The live project must run through the deployed Worker and Gemini vision review before its counters can change.
 
 ### P0 — Active project completion blockers
