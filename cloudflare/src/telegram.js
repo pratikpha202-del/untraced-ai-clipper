@@ -714,6 +714,24 @@ export async function dispatchApprovedRender(env, update) {
     const resumed = await generateApprovedImagesStage(env, update);
     return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
   }
+  const animationProject = project.production?.animation_project;
+  const animationAssets = project.production?.animation_assets;
+  const hasAnimationScenes = Array.isArray(animationProject?.scenes) && animationProject.scenes.length > 0;
+  const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
+  const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
+  if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
+    project.status = "animation_assets_required";
+    project.render = {
+      status: "blocked",
+      runner: "owned-2d-animation",
+      queue_reason: "The production pack has scene images but no complete animation_project/animation_assets manifest. Still-image slideshow fallback is disabled.",
+      blocked_at: new Date().toISOString()
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update,
+      "🔴 Animation render blocked safely: scene images are ready, but the automatic 2D animation project and character-rig assets are not ready. I will not send another slideshow as an anime film.");
+    return { status: project.status, blocked: true, reason: "owned_2d_animation_manifest_missing" };
+  }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   if (!youtubeConnection || !driveConnection) {
@@ -757,7 +775,10 @@ export async function dispatchApprovedRender(env, update) {
         scene: scene.scene,
         drive_file_id: scene.drive_file_id || null,
         image_file_id: scene.image_file_id || null
-      }))
+      })),
+      animation_required: true,
+      animation_project: animationProject,
+      animation_assets: animationAssets || {}
     }
   };
   const payload = {
