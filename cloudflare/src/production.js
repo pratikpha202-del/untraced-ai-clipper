@@ -109,7 +109,7 @@ export function allocateSceneTimings(scenes, audioDurationSeconds) {
 export function selectNextImageBatch(scenes, batchSize = 2) {
   const limit = Math.max(1, Math.min(10, Math.floor(Number(batchSize) || 2)));
   return [...(Array.isArray(scenes) ? scenes : [])]
-    .filter((scene) => scene && !scene.image_file_id)
+    .filter((scene) => scene && !scene.drive_file_id && !scene.image_file_id)
     .sort((a, b) => Number(a.scene) - Number(b.scene))
     .slice(0, limit);
 }
