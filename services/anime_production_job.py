@@ -179,6 +179,8 @@ class AnimeProductionJob:
         dialogue: list[dict[str, Any]] | None = None,
         voice_profiles: dict[str, Any] | None = None,
         synthesizer: Callable[[str, str, str, Path], Any] | None = None,
+        talking_scene_provider: Any | None = None,
+        talking_scene_config: dict[str, dict[str, Any]] | None = None,
         fps: int = 24,
     ) -> dict[str, Any]:
         if isinstance(fps, bool) or not isinstance(fps, int) or not 1 <= fps <= 60:
@@ -204,11 +206,21 @@ class AnimeProductionJob:
                 raise AnimeProductionError("voice_profiles is required when dialogue is supplied")
             if not callable(synthesizer):
                 raise AnimeProductionError("a local synthesizer callable is required when dialogue is supplied")
+        if talking_scene_config is not None and not isinstance(talking_scene_config, dict):
+            raise AnimeProductionError("talking_scene_config must be an object keyed by scene ID")
+        if talking_scene_provider is None and talking_scene_config:
+            raise AnimeProductionError("talking_scene_provider is required when talking_scene_config is supplied")
+        if talking_scene_provider is not None:
+            if not talking_scene_config:
+                raise AnimeProductionError("talking_scene_config is required when a talking_scene_provider is supplied")
+            if dialogue is None:
+                raise AnimeProductionError("dialogue and a local synthesizer are required for talking-scene routing")
 
         target.parent.mkdir(parents=True, exist_ok=True)
         expected_duration = sum(float(scene["duration_seconds"]) for scene in checked["scenes"])
         audio_status = "not_provided"
         dialogue_manifest = None
+        dialogue_timeline_for_talking = None
         with tempfile.TemporaryDirectory(prefix="untraced-audio-", dir=target.parent) as temp_dir:
             audio_to_mux = Path(audio_file).expanduser().resolve() if audio_file is not None else None
             if dialogue is not None:
@@ -223,6 +235,7 @@ class AnimeProductionJob:
                 except Exception as exc:
                     raise AnimeProductionError(f"dialogue audio generation failed: {exc}") from exc
                 audio_to_mux = dialogue_path
+                dialogue_timeline_for_talking = dialogue_path
                 audio_status = "dialogue_rendered"
 
                 if audio_file is not None:
@@ -255,7 +268,19 @@ class AnimeProductionJob:
             elif audio_file is not None:
                 audio_status = "supplied_audio"
 
-            render = self.provider.generate_from_scene_plan(
+            render_provider = self.provider
+            if talking_scene_provider is not None:
+                from services.hybrid_anime_scene_provider import HybridAnimeSceneProvider
+                render_provider = HybridAnimeSceneProvider(
+                    local_provider=self.provider,
+                    talking_scene_provider=talking_scene_provider,
+                    talking_scene_config=talking_scene_config or {},
+                    assets_dir=assets_dir,
+                    dialogue_audio_file=dialogue_timeline_for_talking,
+                    dialogue=dialogue,
+                    fps=fps,
+                )
+            render = render_provider.generate_from_scene_plan(
                 checked,
                 assets_dir=str(Path(assets_dir).expanduser().resolve()),
                 scene_backgrounds=scene_backgrounds,
