@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -29,9 +29,13 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             currentStage = "Narration audio generation (Voice Agent)";
             return generateApprovedVoiceStage(this.env, update);
           },
-          character_scene: async () => {
-            currentStage = "Character bible and scene prompts (Character/Scene Agent)";
-            return generateApprovedProductionStage(this.env, update);
+          character: async () => {
+            currentStage = "Character Bible generation (Character Agent)";
+            return generateApprovedCharacterStage(this.env, update);
+          },
+          scene: async () => {
+            currentStage = "Scene prompt generation (Scene Agent)";
+            return generateApprovedSceneStage(this.env, update);
           },
           flow: async () => {
             currentStage = "Scene timing and Flow manifest (Flow Agent)";
