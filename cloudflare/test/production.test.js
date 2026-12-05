@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency } from "../src/production.js";
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
@@ -90,4 +90,32 @@ test('allocates narration-weighted intervals that cover exact audio duration', (
   assert.equal(timed[1].end_seconds, 30);
   assert.ok(timed[1].duration_seconds > timed[0].duration_seconds);
   assert.equal(timed.reduce((sum, scene) => sum + scene.duration_seconds, 0), 30);
+});
+
+test("mapWithConcurrency respects the configured worker limit and preserves result order", async () => {
+  let active = 0;
+  let maximumActive = 0;
+  const results = await mapWithConcurrency([1, 2, 3, 4, 5, 6], 2, async (value) => {
+    active += 1;
+    maximumActive = Math.max(maximumActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    active -= 1;
+    return value * 10;
+  });
+  assert.equal(maximumActive, 2);
+  assert.deepEqual(results, [10, 20, 30, 40, 50, 60]);
+});
+
+test("mapWithConcurrency waits for active workers and surfaces a batch error", async () => {
+  let finished = 0;
+  await assert.rejects(
+    mapWithConcurrency([1, 2, 3, 4], 2, async (value) => {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      finished += 1;
+      if (value === 2) throw new Error("batch failed");
+      return value;
+    }),
+    /batch failed/
+  );
+  assert.equal(finished, 2);
 });
