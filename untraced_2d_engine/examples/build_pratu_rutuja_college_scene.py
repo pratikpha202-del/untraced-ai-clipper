@@ -22,32 +22,14 @@ from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 from untraced_2d_engine.cinematic_finish import finish_college_plate
 from untraced_2d_engine.open_source_pipeline import OpenSourceToolError, render_blender_environment
+from untraced_2d_engine.character_design_lock import ART_STYLE, get_character_design, character_visual_metadata
 
 FPS = 60
 RENDER_FPS = 60  # Native 60 fps; every output frame is rendered by the owned engine.
 SIZE = (1080, 1920)
 DURATIONS = (10.0, 5.0, 7.0, 10.0, 12.0, 4.0)
 TOTAL_DURATION = sum(DURATIONS)
-CHARACTERS = {
-    "pratu": {
-        "display_name": "Pratu",
-        "identity_lock": True,
-        "description": (
-            "young Indian anime man, warm medium skin, neat dark side-swept hair, "
-            "expressive brown eyes, navy casual overshirt over ivory t-shirt, "
-            "charcoal trousers, clean white sneakers"
-        ),
-    },
-    "rutuja": {
-        "display_name": "Rutuja",
-        "identity_lock": True,
-        "description": (
-            "young Indian anime woman, warm medium skin, long dark brown hair "
-            "with soft bangs, expressive brown eyes, teal kurti with cream details, "
-            "rose dupatta, light trousers, white sneakers"
-        ),
-    },
-}
+CHARACTERS = {key: get_character_design(key) for key in ("pratu", "rutuja")}
 
 BEATS = [
     ("college_ride", DURATIONS[0], "college road, trees and morning sunlight",
@@ -191,13 +173,13 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
     skin_light = (218, 158, 120, 255)
     hair_pratu = (42, 29, 25, 255)
     hair_rutuja = (82, 49, 37, 255)
-    navy = (32, 57, 91, 255)
-    navy_light = (48, 78, 116, 255)
-    teal = (25, 132, 127, 255)
-    teal_light = (43, 159, 151, 255)
-    rose = (177, 91, 111, 255)
+    forest_green = (42, 76, 52, 255)
+    forest_highlight = (72, 112, 79, 255)
+    dusty_mauve = (177, 112, 126, 255)
+    mauve_highlight = (215, 158, 169, 255)
+    beige = (210, 196, 169, 255)
     ivory = (235, 226, 206, 255)
-    pants = (45, 57, 76, 255)
+    pants = beige
     white = (235, 238, 239, 255)
 
     # Rutuja rides pillion behind Pratu; her long hair and rose dupatta trail back.
@@ -214,14 +196,14 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
                (151, 75), (135, 56), (111, 67), (92, 92)], fill=hair_rutuja)
     d.line((105, 35, 125, 58, 149, 65), fill=(130, 83, 63, 220), width=3)
 
-    # Teal kurti and rose scarf, angled forward with the bike's motion.
+    # Dusty-mauve top; no dupatta (matches the locked design).
     d.polygon([(94, 139), (151, 132), (195, 168), (209, 259),
                (182, 295), (76, 287), (59, 211), (66, 166)],
-              fill=teal, outline=outline)
+              fill=dusty_mauve, outline=outline)
     d.polygon([(144, 139), (169, 149), (149, 201), (177, 281),
-               (149, 292), (119, 211)], fill=rose, outline=(112, 55, 73, 255))
-    d.line((155, 157, 136, 208, 160, 275), fill=(226, 154, 166, 220), width=4)
-    d.line((84, 185, 101, 272), fill=teal_light, width=4)
+               (149, 292), (119, 211)], fill=mauve_highlight, outline=(112, 55, 73, 255))
+    d.line((155, 157, 136, 208, 160, 275), fill=(235, 185, 194, 220), width=4)
+    d.line((84, 185, 101, 272), fill=mauve_highlight, width=4)
     # Her near arm reaches around the rider's waist.
     d.line((167, 166, 194, 198, 229, 221), fill=teal, width=29)
     d.line((191, 198, 231, 222), fill=skin, width=21)
@@ -229,7 +211,7 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
 
     # Rutuja's bent legs and white sneakers rest on the pillion foot pegs.
     d.polygon([(91, 274), (145, 279), (187, 311), (169, 337),
-               (121, 321), (81, 302)], fill=teal, outline=outline)
+               (121, 321), (81, 302)], fill=dusty_mauve, outline=outline)
     d.polygon([(145, 309), (183, 325), (211, 354), (193, 371),
                (160, 348), (130, 331)], fill=pants, outline=outline)
     d.rounded_rectangle((183, 350, 235, 373), radius=10, fill=white, outline=outline, width=3)
@@ -249,17 +231,17 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
     # Navy overshirt, ivory tee and natural forward lean.
     d.polygon([(251, 139), (314, 132), (354, 164), (371, 254),
                (348, 289), (232, 284), (218, 204)],
-              fill=navy, outline=outline)
+              fill=forest_green, outline=outline)
     d.polygon([(276, 139), (306, 139), (319, 197), (291, 221), (267, 192)],
               fill=ivory, outline=(90, 83, 73, 255))
-    d.line((250, 165, 264, 267), fill=navy_light, width=5)
-    d.line((335, 166, 347, 250), fill=navy_light, width=5)
+    d.line((250, 165, 264, 267), fill=forest_highlight, width=5)
+    d.line((335, 166, 347, 250), fill=forest_highlight, width=5)
 
     # Arms extend to the handlebars; the hand is placed at the front grip.
-    d.line((319, 158, 354, 181), fill=navy, width=32)
+    d.line((319, 158, 354, 181), fill=forest_green, width=32)
     d.line((352, 181, 390, 177), fill=skin, width=22)
     d.ellipse((382, 166, 405, 189), fill=skin_light, outline=outline, width=2)
-    d.line((259, 162, 284, 192, 312, 204), fill=navy, width=27)
+    d.line((259, 162, 284, 192, 312, 204), fill=forest_green, width=27)
     d.line((310, 204, 342, 207), fill=skin, width=19)
     d.ellipse((334, 197, 355, 217), fill=skin_light, outline=outline, width=2)
 
@@ -271,8 +253,8 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
     d.rounded_rectangle((337, 346, 392, 369), radius=10, fill=white, outline=outline, width=3)
 
     # Small garment highlights and seams keep the silhouettes readable at phone size.
-    d.line((100, 163, 112, 238, 105, 270), fill=teal_light, width=3)
-    d.line((260, 174, 278, 239), fill=navy_light, width=3)
+    d.line((100, 163, 112, 238, 105, 270), fill=mauve_highlight, width=3)
+    d.line((260, 174, 278, 239), fill=forest_highlight, width=3)
     d.line((292, 286, 320, 301), fill=(93, 104, 122, 255), width=3)
 
     asset_path = output_dir / "motorcycle_rider_pair.png"
@@ -482,10 +464,13 @@ def build_project(output_dir: str | Path) -> Path:
             "action": action,
         })
         elapsed += duration
+    project["visual_identity"] = character_visual_metadata()
     project["scene_metadata"] = {
         "storyboard_beats": metadata,
         "character_identity_locks": ["pratu", "rutuja"],
-        "render_style": "original procedural 2D anime-cinematic artwork; local-only assets",
+        "render_style": ART_STYLE["name"],
+        "visual_identity_lock": True,
+        "style_profile": ART_STYLE,
         "provider": "none",
     }
     project_path = out / "pratu_rutuja_college_scene.json"
