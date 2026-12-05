@@ -112,6 +112,66 @@ class AnimeDialogueIntegrationTests(unittest.TestCase):
             mux.assert_called_once()
             self.assertTrue(output.is_file())
 
+    def test_optional_talking_scene_router_receives_synthesized_dialogue_timeline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            plan, backgrounds, rigs = _fixture(root)
+            output = root / "exports" / "episode.mp4"
+            provider = FakeProvider(output)
+            observed = {}
+
+            class FakeHybridRouter:
+                def __init__(self, **kwargs):
+                    observed.update(kwargs)
+
+                def generate_from_scene_plan(self, plan, **kwargs):
+                    observed["routed_scene_ids"] = [scene["id"] for scene in plan["scenes"]]
+                    observed["dialogue_audio_exists_during_render"] = observed["dialogue_audio_file"].is_file()
+                    Path(kwargs["output_file"]).write_bytes(b"hybrid-mp4")
+                    return {"provider": "hybrid_scene_router", "status": "completed"}
+
+            def synthesize(text, language, voice_id, path):
+                _write_wav(path)
+
+            def fake_timeline_ffmpeg(command, **kwargs):
+                Path(command[-1]).write_bytes(b"RIFF" + b"\\x00" * 80)
+                return None
+
+            video_only = {
+                "duration_seconds": 4.0, "width": 1080, "height": 1920,
+                "has_audio": False,
+            }
+            with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"), patch(
+                "services.dialogue_audio.subprocess.run", side_effect=fake_timeline_ffmpeg
+            ), patch("services.anime_production_job._probe_video", side_effect=[
+                video_only, {**video_only, "has_audio": True},
+            ]), patch("services.anime_production_job._mux_audio"), patch(
+                "services.hybrid_anime_scene_provider.HybridAnimeSceneProvider", FakeHybridRouter
+            ):
+                result = AnimeProductionJob(provider=provider).run(
+                    plan,
+                    assets_dir=root,
+                    scene_backgrounds=backgrounds,
+                    character_rigs=rigs,
+                    output_file=output,
+                    dialogue=[{
+                        "character_id": "pratu", "language": "mr",
+                        "text": "कसा आहेस?", "start_seconds": 0.5,
+                    }],
+                    voice_profiles={"pratu": {"mr": "satvik"}},
+                    synthesizer=synthesize,
+                    talking_scene_provider=object(),
+                    talking_scene_config={
+                        "scene_1": {"reference_image": "refs/pratu.png"}
+                    },
+                )
+
+            self.assertEqual(observed["routed_scene_ids"], ["scene_1"])
+            self.assertTrue(observed["dialogue_audio_exists_during_render"])
+            self.assertEqual(observed["dialogue"][0]["text"], "कसा आहेस?")
+            self.assertEqual(result["render"]["provider"], "hybrid_scene_router")
+            self.assertEqual(result["audio_status"], "dialogue_rendered_muxed")
+
     def test_dialogue_configuration_fails_before_render(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

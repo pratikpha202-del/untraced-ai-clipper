@@ -40,12 +40,50 @@ result = talker.generate(
 )
 ```
 
-## Pipeline placement and limits
+## Integrated hybrid production routing
 
-1. Generate or load the stable character reference image.
-2. Generate dialogue audio using the configured local TTS backend (for example the existing UNTRACED dialogue audio pipeline).
-3. Run this provider for close-up/talking shots.
-4. Use the existing scene animation provider for action/wide shots, then assemble clips and soundtrack with the final compositor.
+The adapter can now be routed from the reusable `AnimeProductionJob`. Keep action/wide/multi-character scenes on the local rig renderer and explicitly opt individual single-character dialogue close-ups into ComfyUI:
+
+```python
+from services.anime_production_job import AnimeProductionJob
+from services.comfyui_talking_scene_provider import ComfyUITalkingSceneProvider
+
+talker = ComfyUITalkingSceneProvider(
+    server_url="http://127.0.0.1:8188",
+    workflow_file="workflow_lipsync_api.json",
+    input_dir="/path/to/ComfyUI/input",
+    node_ids={"reference_image": "10", "audio_input": "11"},
+    output_node_id="25",
+)
+
+result = AnimeProductionJob().run(
+    animation_plan,
+    assets_dir="project_assets",
+    scene_backgrounds=scene_backgrounds,
+    character_rigs=character_rigs,
+    output_file="renders/episode.mp4",
+    dialogue=dialogue_lines,
+    voice_profiles=voice_profiles,
+    synthesizer=local_tts_synthesizer,
+    talking_scene_provider=talker,
+    talking_scene_config={
+        "scene_004": {
+            "reference_image": "characters/pratu/reference.png",
+            "prompt": "Preserve Pratu's exact 2D anime face, hairstyle and outfit",
+        },
+    },
+)
+```
+
+Routing rules:
+- Only scene IDs listed in `talking_scene_config` use ComfyUI; all other scenes use the existing local rig renderer.
+- A configured talking scene must contain exactly one character and dialogue from that same character. Multi-speaker close-ups fail closed rather than animating the wrong face.
+- `reference_image` is a project-assets-relative path and is checked against path traversal.
+- The job reuses its synthesized dialogue-only master timeline, crops each talking scene's audio window, and does not synthesize the same lines a second time.
+- Each clip is normalized to the project's aspect ratio and requested FPS, then concatenated in authored scene order. The episode soundtrack is muxed afterward by the existing production job.
+- This is a hard-cut scene assembly for mixed-provider episodes; authored transition effects are not yet reproduced across provider boundaries.
+
+The adapter still does not install custom nodes or download models. A real ComfyUI GPU render is required to assess anime identity preservation, lip-sync and visual quality.
 
 EchoMimic and SadTalker are separate model/node ecosystems, not interchangeable guaranteed drop-ins. Verify their licenses, dependencies, model files, GPU requirements, input dimensions and audio formats. Do not assume that either produces convincing results on anime/cartoon faces without an actual test render. This adapter does not install custom nodes or download models.
 

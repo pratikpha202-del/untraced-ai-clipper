@@ -16,6 +16,7 @@ A Streamlit-based creator workflow for long-form YouTube videos and vertical Sho
 - Instagram Reels publishing through Meta's Graph API for configured professional accounts; requires a public video URL. See [Instagram Reels publishing setup](docs/INSTAGRAM_REELS_PUBLISHING.md).
 - Existing YouTube download and manual Reels workflows remain available.
 - Optional Redis/RQ background worker and Cloudflare R2 / S3-compatible artifact storage for persistent script, voice, render and Shorts jobs.
+- Reusable hybrid 2D anime production routing: explicitly selected single-character dialogue close-ups can use the optional ComfyUI audio-driven talking-scene provider, while action/wide/multi-character scenes stay on the local rig renderer; clips are normalized and assembled into one episode. See [hybrid talking-scene routing](docs/COMFYUI_AUDIO_DRIVEN_TALKING_SCENES.md).
 
 ## Quick start
 
