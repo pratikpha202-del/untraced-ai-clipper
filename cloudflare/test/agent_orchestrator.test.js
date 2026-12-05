@@ -15,11 +15,14 @@ test("catalog exposes reusable specialist agents for the complete production lif
 
 test("full production plan is generic and preserves specialist dependency order", () => {
   const plan = buildProductionAgentPlan("full");
-  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character_scene", "flow", "images", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "scene", "flow", "images", "render"]);
   assert.deepEqual(plan[1].depends_on, ["voice"]);
-  assert.deepEqual(plan[2].depends_on, ["character_scene"]);
-  assert.deepEqual(plan[3].depends_on, ["flow"]);
-  assert.deepEqual(plan[4].depends_on, ["images"]);
+  assert.equal(plan[1].agent.id, "character");
+  assert.deepEqual(plan[2].depends_on, ["character"]);
+  assert.equal(plan[2].agent.id, "scene");
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
+  assert.deepEqual(plan[4].depends_on, ["flow"]);
+  assert.deepEqual(plan[5].depends_on, ["images"]);
 });
 
 test("resume plans omit completed upstream agents without breaking dependencies", () => {
@@ -51,11 +54,11 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
     onAgentStatus: async (event) => statuses.push(event.status + ":" + event.agent.id)
   });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.completed, ["voice", "character_scene", "flow", "images", "render"]);
+  assert.deepEqual(result.completed, ["voice", "character", "scene", "flow", "images", "render"]);
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
-    ["agent-voice", "agent-character_scene", "agent-flow", "agent-images", "agent-render"]);
-  assert.equal(statuses.length, 10);
+    ["agent-voice", "agent-character", "agent-scene", "agent-flow", "agent-images", "agent-render"]);
+  assert.equal(statuses.length, 12);
 });
 
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
@@ -68,7 +71,7 @@ test("a failed specialist stops downstream agents and preserves completed checkp
     return task.task_id;
   }]));
   await assert.rejects(runProductionAgentPlan({ plan, step, handlers }), /manifest failure/);
-  assert.deepEqual(called, ["voice", "character_scene", "flow"]);
+  assert.deepEqual(called, ["voice", "character", "scene", "flow"]);
 });
 
 test("agent plan rejects missing handlers and invalid dependency order", async () => {
@@ -77,12 +80,12 @@ test("agent plan rejects missing handlers and invalid dependency order", async (
     runProductionAgentPlan({ plan, step: { do: async (_, __, fn) => fn() }, handlers: {} }),
     /No handler registered/
   );
-  const reordered = [plan[1], plan[0]];
+  const reordered = [plan[2], plan[0], plan[1], ...plan.slice(3)];
   await assert.rejects(
     runProductionAgentPlan({
       plan: reordered,
       step: { do: async (_, __, fn) => fn() },
-      handlers: { character_scene: async () => true, voice: async () => true }
+      handlers: { character: async () => true, scene: async () => true, voice: async () => true, flow: async () => true, images: async () => true, render: async () => true }
     }),
     /unmet or out-of-order dependency/
   );

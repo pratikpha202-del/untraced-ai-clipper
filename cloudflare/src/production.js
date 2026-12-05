@@ -106,7 +106,8 @@ export function allocateSceneTimings(scenes, audioDurationSeconds) {
   });
 }
 
-export async function generateProductionPack(env, project, onProgress = async () => {}) {
+export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all" } = {}) {
+  if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   const script = scriptFor(project);
   const topic = project.topic;
   const targetSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
@@ -129,6 +130,8 @@ export async function generateProductionPack(env, project, onProgress = async ()
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
   };
+
+  if (stage === "scenes" && !characterBible) throw new Error("Scene Agent requires the saved Character Agent bible checkpoint.");
 
   if (!characterBible) {
     let bibleError = null;
@@ -170,6 +173,15 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
       throw new Error(`Character bible generation failed after 3 JSON-mode attempts: ${bibleError?.message || "unknown validation error"}. Approved script and narration are preserved; retry /produce to continue.`);
     }
     await persistProgress();
+  }
+
+  if (stage === "character") {
+    project.production = { ...(project.production || {}), character_bible: characterBible, scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene), scene_count: scenesByNumber.size, target_scene_count: targetSceneCount, character_status: "ready", status: "character_ready" };
+    project.status = "character_ready";
+    project.updated_at = new Date().toISOString();
+    await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
+    return project;
   }
 
   // Six scenes per request reduces provider round-trips; two workers keep
@@ -256,6 +268,8 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
     scene_count: scenesByNumber.size,
     target_scene_count: targetSceneCount,
+    character_status: "ready",
+    scene_status: "ready",
     status: "ready"
   };
   project.status = "production_pack_ready";
