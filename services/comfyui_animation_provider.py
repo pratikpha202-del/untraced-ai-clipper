@@ -73,6 +73,7 @@ class ComfyUIAnimationProvider:
         timeout_seconds: int = 3600,
         poll_interval_seconds: float = 2.0,
         client_id: str | None = None,
+        pose_video: str | Path | None = None,
     ) -> None:
         self.server_url = server_url.rstrip("/")
         if not self.server_url.startswith(("http://", "https://")):
@@ -95,6 +96,8 @@ class ComfyUIAnimationProvider:
         self.timeout_seconds = timeout_seconds
         self.poll_interval_seconds = float(poll_interval_seconds)
         self.client_id = client_id or str(uuid.uuid4())
+        # AnimeProductionJob normalizes the scene plan; configure the pose clip here.
+        self.pose_video = Path(pose_video).expanduser().resolve() if pose_video else None
         self.positive_input = positive_input
         self.negative_input = negative_input
         self.pose_input = pose_input
@@ -198,7 +201,7 @@ class ComfyUIAnimationProvider:
         del assets_dir, scene_backgrounds, character_rigs  # ComfyUI consumes pose video + workflow assets.
         if not isinstance(plan, dict):
             raise ComfyUIProviderError("scene plan must be an object")
-        pose_video = plan.get("pose_video")
+        pose_video = plan.get("pose_video") or self.pose_video
         if not pose_video:
             raise ComfyUIProviderError(
                 "scene plan requires pose_video pointing to a reference motion video"
