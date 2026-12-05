@@ -20,7 +20,7 @@ test("full production plan is generic and preserves specialist dependency order"
   assert.equal(plan[1].agent.id, "character");
   assert.deepEqual(plan[2].depends_on, ["character"]);
   assert.equal(plan[2].agent.id, "scene");
-  assert.deepEqual(plan[3].depends_on, ["flow"]);
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
   assert.deepEqual(plan[4].depends_on, ["images"]);
 });
 
@@ -57,7 +57,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
     ["agent-voice", "agent-character", "agent-scene", "agent-flow", "agent-images", "agent-render"]);
-  assert.equal(statuses.length, 10);
+  assert.equal(statuses.length, 12);
 });
 
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
@@ -70,7 +70,7 @@ test("a failed specialist stops downstream agents and preserves completed checkp
     return task.task_id;
   }]));
   await assert.rejects(runProductionAgentPlan({ plan, step, handlers }), /manifest failure/);
-  assert.deepEqual(called, ["voice", "character_scene", "flow"]);
+  assert.deepEqual(called, ["voice", "character", "scene", "flow"]);
 });
 
 test("agent plan rejects missing handlers and invalid dependency order", async () => {
