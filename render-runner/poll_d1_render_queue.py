@@ -157,6 +157,12 @@ def main() -> None:
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
+                 AND COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'passed'
+                 AND NOT EXISTS (
+                      SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene_item
+                      WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = ''
+                         OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed'
+                 )
                  AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
                  AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
                  AND (
