@@ -509,7 +509,7 @@ export async function generateApprovedImagesStage(env, update) {
   const { project, chatId } = context;
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  if (scenes.every((scene) => scene.drive_file_id || scene.image_file_id)) {
+  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed")) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
@@ -526,7 +526,7 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Processing in safe two-image checkpoints; no paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
-  let generated = scenes.filter((scene) => scene.drive_file_id || scene.image_file_id).length;
+  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
   for (const scene of batch) {
     const bible = project.production?.character_bible || {};
@@ -649,6 +649,21 @@ export async function generateApprovedImagesStage(env, update) {
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
+export async function validateApprovedImagesQualityStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const scenes = context.project.production?.scenes || [];
+  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  if (pending.length) {
+    await updateProductionProgress(env, update,
+      "🟠 Image QC is still running: " + (scenes.length - pending.length) + "/" + scenes.length + " images passed. The render stage will remain blocked until every image passes.");
+    return { status: "pending", approved: scenes.length - pending.length, total: scenes.length };
+  }
+  context.project.images = { ...(context.project.images || {}), status: "ready", qc: { status: "passed", approved: scenes.length, total: scenes.length, completed_at: new Date().toISOString() } };
+  await saveProject(env, context.project);
+  return { status: "passed", approved: scenes.length, total: scenes.length };
+}
+
 export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
@@ -658,6 +673,11 @@ export async function dispatchApprovedRender(env, update) {
   }
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
+  }
+  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  if (unapprovedImages.length) {
+    const resumed = await generateApprovedImagesStage(env, update);
+    return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
