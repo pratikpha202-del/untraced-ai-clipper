@@ -34,14 +34,14 @@ The job rejects outputs above 49 MB because the Telegram cloud Bot API upload li
 
 The Telegram Worker can start the dedicated `untraced-free-render.yml` workflow immediately with GitHub's `workflow_dispatch` API. Configure the Worker secret `GITHUB_ACTIONS_TOKEN` with a fine-grained GitHub personal access token scoped to this repository and **Actions: write** permission. Keep the token in Cloudflare Worker secrets only; never commit it to the repository or send it through Telegram.
 
-For a Cloudflare Wrangler deployment, set it interactively with:
+Add it as a GitHub repository Actions secret:
 
-```sh
-cd cloudflare
-npx wrangler secret put GITHUB_ACTIONS_TOKEN
-```
+1. Open repository **Settings → Secrets and variables → Actions**.
+2. Select **New repository secret**.
+3. Name it `GITHUB_ACTIONS_TOKEN`.
+4. Paste a fine-grained token limited to this repository with **Actions: write** permission.
 
-Paste the token only into the secure prompt. The Worker will then dispatch the render workflow as soon as the Production Pack, images and Image QC gate are ready. The five-minute schedule has been removed. The D1 queue workflow remains manual-only for recovery; normal production rendering is event-dispatched by the Master Agent. If the secret is absent, `/status` reports a render blocker rather than waiting silently. Render completion/failure callbacks are sent to the Worker and routed to the Master Agent.
+The existing Cloudflare deployment workflow automatically copies this repository secret into the Worker as a Cloudflare secret on the next deployment. Never paste the token into Telegram, source code or a chat. The Worker will then dispatch the render workflow as soon as the Production Pack, images and Image QC gate are ready. The five-minute schedule has been removed. The D1 queue workflow remains manual-only for recovery; normal production rendering is event-dispatched by the Master Agent. If the secret is absent, `/status` reports a render blocker rather than waiting silently. Render completion/failure callbacks are sent to the Worker and routed to the Master Agent.
 
 ## Private scene image storage and QC
 
