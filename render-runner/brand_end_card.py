@@ -212,10 +212,19 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     has_audio = bool(probe.stdout.strip())
     if has_audio:
         source_audio = "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];"
-        inputs = ["-i", str(source), "-i", str(outro)]
     else:
-        source_audio = "anullsrc=channel_layout=stereo:sample_rate=48000,atrim=duration=3600[a0];"
-        inputs = ["-i", str(source), "-i", str(outro)]
+        duration_probe = subprocess.run([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(source)
+        ], check=True, capture_output=True, text=True)
+        source_duration = float(duration_probe.stdout.strip())
+        if source_duration <= 0:
+            raise ValueError("Rendered source video has an invalid duration.")
+        source_audio = (
+            "anullsrc=channel_layout=stereo:sample_rate=48000,"
+            f"atrim=duration={source_duration:.6f}[a0];"
+        )
+    inputs = ["-i", str(source), "-i", str(outro)]
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", *inputs,
         "-filter_complex",
