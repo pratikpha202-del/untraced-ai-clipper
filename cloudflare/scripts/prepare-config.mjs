@@ -21,9 +21,19 @@ const config = {
   compatibility_date: "2026-12-01",
   observability: { enabled: true },
   d1_databases: [{ binding: "DB", database_name: "untraced-telegram-projects", database_id: database.uuid, migrations_dir: "migrations" }],
-  ai: { binding: "AI" },
+  services: [{ binding: "IMAGE_WORKER", service: "untraced-image-engine" }],
   workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }],
   triggers: { crons: ["*/2 * * * *"] }
 };
 await writeFile(new URL("../wrangler.jsonc", import.meta.url), JSON.stringify(config, null, 2) + "\n");
-console.log("Prepared Wrangler config with D1 database:", database.uuid);
+const imageWorkerConfig = {
+  "$schema": "node_modules/wrangler/config-schema.json",
+  name: "untraced-image-engine",
+  main: "src/image-worker.js",
+  compatibility_date: "2026-12-01",
+  observability: { enabled: true },
+  workers_dev: false,
+  ai: { binding: "AI" }
+};
+await writeFile(new URL("../image-worker.wrangler.jsonc", import.meta.url), JSON.stringify(imageWorkerConfig, null, 2) + "\n");
+console.log("Prepared main and dedicated image Worker configs with D1 database:", database.uuid);
