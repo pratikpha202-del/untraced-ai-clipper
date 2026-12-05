@@ -779,31 +779,41 @@ async function handleMessage(env, update) {
       env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
       env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
     ]);
+    const missingSceneFiles = Math.max(0, scenes.length - scenesWithFiles);
     const blockers = [];
-    if (!hasNarrationFile) blockers.push("Narration source file ID is missing");
-    if (scenes.length && scenesWithFiles !== scenes.length) blockers.push("Scene source files missing: " + scenesWithFiles + "/" + scenes.length);
+    if (!hasNarrationFile) blockers.push("Narration source file is missing");
+    if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
+    const statusColor = (value) => {
+      const status = String(value || "").toLowerCase();
+      if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
+      if (/generat|process|progress|pending|queued|waiting|paused|retry/.test(status)) return "🟠";
+      if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
+      return "⚪";
+    };
     const lines = [
       "UNTRACED PROJECT STATUS",
-      "Project: " + project.project_id,
-      "Current status: " + project.status,
-      "Script: " + (project.script?.status || "not created"),
-      "Narration: " + (project.voice?.status || "not started"),
-      "Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
-      "Production pack: " + String(project.production?.status || "not started"),
-      "Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
-      "Scene images: " + images,
-      "Scene source files: " + scenesWithFiles + "/" + scenes.length,
-      "YouTube: " + (youtubeConnection ? "connected" : "not connected"),
-      "Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
-      "Video render: " + renderStatus
+      "🟠 Project: " + project.project_id,
+      statusColor(project.status) + " Current status: " + project.status,
+      statusColor(project.script?.status) + " Script: " + (project.script?.status || "not created"),
+      statusColor(project.voice?.status) + " Narration: " + (project.voice?.status || "not started"),
+      statusColor(hasNarrationFile ? "available" : "missing") + " Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
+      statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
+      statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
+      statusColor(images) + " Scene images: " + images,
+      statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
+      statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
+      statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
+      statusColor(renderStatus) + " Video render: " + renderStatus,
+      "",
+      "LEGEND: 🟢 COMPLETED  🟠 WORKING / PENDING  🔴 ERROR / BLOCKED  ⚪ NOT STARTED"
     ];
-    if (blockers.length) lines.push("RENDER BLOCKERS\n- " + blockers.join("\n- "));
-    else if (renderStatus === "queued") lines.push("Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
-    if (error) lines.push("LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
-    else lines.push("Last production error: none");
+    if (blockers.length) lines.push("🔴 RENDER BLOCKERS\n- " + blockers.join("\n- "));
+    else if (renderStatus === "queued") lines.push("🟠 Queue: waiting for the scheduled GitHub Actions render poller (every 5 minutes).");
+    if (error) lines.push("🔴 LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
+    else lines.push("🟢 Last production error: none");
     await sendText(env, chatId, lines.join("\n"));
     return;
   }
