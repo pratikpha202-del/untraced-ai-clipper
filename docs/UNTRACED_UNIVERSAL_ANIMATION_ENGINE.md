@@ -305,3 +305,14 @@ Example project fragment:
 The selected character's mouth rig part must define artwork states matching the viseme names (sil, PP, E, FF, etc.), or supply a custom phoneme_map and silence_state matching the rig. Events must be finite, within the full episode duration, sorted internally and non-overlapping.
 
 Important boundary: this is a timed phoneme-to-viseme compiler and renderer integration, not a forced aligner. It does not infer phoneme timestamps from raw audio or generate them from Mithi TTS yet. A local forced-alignment backend must produce the timed phoneme events first. Audio-envelope open/closed lip-sync remains available as the fallback when only an audio file is supplied. Accurate Marathi/Hindi phoneme alignment and per-language viseme calibration remain unverified.
+
+
+## Flow still-image to cinematic scene production (implementation branch)
+
+The local Flow connector now has an explicit, resumable image-to-video stage:
+- It uses each approved Flow still as the first frame via the documented `gflow video --start-frame` workflow.
+- A motion prompt is compiled from the scene's physical action, emotion, camera direction and continuity notes. It explicitly asks for character/wardrobe/style preservation and natural physical acting, not a camera-only slideshow.
+- Each scene video is generated into a fresh temporary directory, checked for exactly one non-empty video file, copied to a canonical scene filename and uploaded to the existing R2 project prefix.
+- Video checkpoints are stored separately from image checkpoints. Re-running skips scenes whose video upload is already recorded and retries only missing/failed clips.
+- The stage is opt-in with `--animate-scenes` because video generation consumes Google Flow credits. Default image-only behaviour remains unchanged. Default model is Omni Flash; duration and aspect ratio are configurable.
+- This is a working connector path, not proof of target quality: the first representative output still requires frame-by-frame review, identity/temporal QC and user acceptance. Flow model availability, credits and the local signed-in Chrome session remain prerequisites.
