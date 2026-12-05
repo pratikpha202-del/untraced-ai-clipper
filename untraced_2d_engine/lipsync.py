@@ -51,3 +51,88 @@ def audio_file_to_mouth_timeline(audio_file: str | Path, fps: int = 24, threshol
     usable = len(result.stdout) - (len(result.stdout) % 2)
     samples = [item[0] for item in struct.iter_unpack("<h", result.stdout[:usable])]
     return rms_to_mouth_timeline(samples, 16000, fps, threshold)
+
+
+# ARPAbet-to-viseme mapping. These labels are stable rig-state names; projects may
+# override the mapping when their mouth artwork uses a different state vocabulary.
+DEFAULT_PHONEME_VISEMES = {
+    "P": "PP", "B": "PP", "M": "PP",
+    "F": "FF", "V": "FF",
+    "TH": "TH", "DH": "TH",
+    "T": "DD", "D": "DD", "N": "DD", "L": "DD",
+    "K": "kk", "G": "kk", "NG": "kk",
+    "CH": "CH", "JH": "CH", "SH": "CH", "ZH": "CH",
+    "S": "SS", "Z": "SS",
+    "R": "RR", "ER": "RR",
+    "AA": "AA", "AH": "AA", "AO": "AA", "AE": "E",
+    "EH": "E", "EY": "E", "IH": "I", "IY": "I",
+    "OW": "O", "OY": "O", "UH": "U", "UW": "U",
+    "W": "U", "Y": "I", "H": "AA",
+}
+
+
+def phonemes_to_viseme_timeline(
+    phoneme_events: Sequence[dict],
+    *,
+    duration_seconds: float,
+    phoneme_map: dict[str, str] | None = None,
+    silence_state: str = "sil",
+) -> list[dict[str, float | str]]:
+    """Compile timed phoneme intervals (e.g. from a forced aligner) to rig viseme states.
+
+    Events use seconds and ARPAbet labels: {start, end, phoneme}. This function
+    does not perform speech recognition or forced alignment; it deterministically
+    converts already-timed phonemes into mouth-state keyframes.
+    """
+    duration = float(duration_seconds)
+    if not math.isfinite(duration) or duration <= 0:
+        raise ValueError("duration_seconds must be positive and finite")
+    if not isinstance(phoneme_events, (list, tuple)):
+        raise ValueError("phoneme_events must be a sequence")
+    mapping = dict(DEFAULT_PHONEME_VISEMES)
+    if phoneme_map is not None:
+        if not isinstance(phoneme_map, dict):
+            raise ValueError("phoneme_map must be an object")
+        for key, value in phoneme_map.items():
+            if not str(key).strip() or not str(value).strip():
+                raise ValueError("phoneme_map keys and states must be non-empty")
+            mapping[str(key).strip().upper()] = str(value).strip()
+    normalized = []
+    for index, event in enumerate(phoneme_events, start=1):
+        if not isinstance(event, dict):
+            raise ValueError(f"phoneme event {index} must be an object")
+        try:
+            start, end = float(event["start"]), float(event["end"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"phoneme event {index} requires numeric start and end") from exc
+        phoneme = str(event.get("phoneme", "")).strip().upper()
+        if not phoneme or phoneme not in mapping:
+            raise ValueError(f"phoneme event {index} has an unmapped phoneme: {phoneme!r}")
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or end <= start or end > duration:
+            raise ValueError(f"phoneme event {index} has an invalid time interval")
+        normalized.append((start, end, mapping[phoneme]))
+    normalized.sort(key=lambda item: (item[0], item[1]))
+    timeline: list[dict[str, float | str]] = [{"time": 0.0, "state": silence_state}]
+    previous_end = 0.0
+    current_state = silence_state
+    for start, end, state in normalized:
+        if start < previous_end - 1e-6:
+            raise ValueError("phoneme events must not overlap")
+        if start > previous_end + 1e-6 and current_state != silence_state:
+            timeline.append({"time": previous_end, "state": silence_state})
+            current_state = silence_state
+        if state != current_state:
+            timeline.append({"time": start, "state": state})
+            current_state = state
+        if end > previous_end:
+            previous_end = end
+        # A following event may start immediately; otherwise close the mouth at end.
+        if current_state != silence_state:
+            timeline.append({"time": end, "state": silence_state})
+            current_state = silence_state
+    compact: list[dict[str, float | str]] = []
+    for item in timeline:
+        if compact and compact[-1]["state"] == item["state"]:
+            continue
+        compact.append(item)
+    return compact
