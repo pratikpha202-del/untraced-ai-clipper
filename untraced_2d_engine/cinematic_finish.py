@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import random
 from PIL import Image, ImageDraw, ImageFilter, ImageChops, ImageEnhance
 
 
@@ -106,7 +107,12 @@ def finish_college_plate(image: Image.Image, kind: str) -> Image.Image:
     base = Image.alpha_composite(base, shade)
 
     # Very fine, seeded film grain avoids synthetic banding but stays below line art.
-    noise = Image.effect_noise(base.size, 7).convert("L")
+    # Pillow's effect_noise uses process-global randomness, so identical renders
+    # differed between runs. Build a seeded micro-texture tile instead.
+    rng = random.Random(_seed(kind))
+    tile_size = (256, 256)
+    tile_bytes = bytes(rng.randrange(256) for _ in range(tile_size[0] * tile_size[1]))
+    noise = Image.frombytes("L", tile_size, tile_bytes).resize(base.size, Image.Resampling.BICUBIC)
     grain = Image.merge("RGBA", (noise, noise, noise, Image.new("L", base.size, 12)))
     base = Image.alpha_composite(base, grain)
     return base.convert("RGB")
