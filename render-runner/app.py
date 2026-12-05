@@ -108,9 +108,10 @@ def _send_video(token: str, chat_id: int, video: Path, project: dict, ref: str, 
     variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
     if not variant_code:
         raise ValueError(f"Unsupported preview aspect: {aspect}")
+    revision = int((project.get("render") or {}).get("revision") or 1)
     keyboard = {"inline_keyboard": [[
-        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}"},
-        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}"},
+        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}:{revision}"},
+        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}:{revision}"},
     ]]}
     with video.open("rb") as stream:
         response = requests.post(
