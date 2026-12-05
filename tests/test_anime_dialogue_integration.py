@@ -126,6 +126,7 @@ class AnimeDialogueIntegrationTests(unittest.TestCase):
 
                 def generate_from_scene_plan(self, plan, **kwargs):
                     observed["routed_scene_ids"] = [scene["id"] for scene in plan["scenes"]]
+                    observed["dialogue_audio_exists_during_render"] = observed["dialogue_audio_file"].is_file()
                     Path(kwargs["output_file"]).write_bytes(b"hybrid-mp4")
                     return {"provider": "hybrid_scene_router", "status": "completed"}
 
@@ -166,7 +167,7 @@ class AnimeDialogueIntegrationTests(unittest.TestCase):
                 )
 
             self.assertEqual(observed["routed_scene_ids"], ["scene_1"])
-            self.assertTrue(observed["dialogue_audio_file"].is_file())
+            self.assertTrue(observed["dialogue_audio_exists_during_render"])
             self.assertEqual(observed["dialogue"][0]["text"], "कसा आहेस?")
             self.assertEqual(result["render"]["provider"], "hybrid_scene_router")
             self.assertEqual(result["audio_status"], "dialogue_rendered_muxed")
