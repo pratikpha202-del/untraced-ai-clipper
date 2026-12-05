@@ -709,7 +709,7 @@ export async function dispatchApprovedRender(env, update) {
       queued_at: new Date().toISOString()
     };
     await saveProject(env, project);
-    await updateProductionProgress(env, update, "☁️ All scene images are ready. The free cloud render queue will automatically pick up this project and send the MP4 here for approval.");
+    await updateProductionProgress(env, update, "☁️ All QC-approved scene images are ready. Event-driven rendering requires GITHUB_ACTIONS_TOKEN in the Worker; until configured, the scheduled queue is the fallback.");
     return { status: project.status, runner: "github-actions-scheduled-queue", queued: true };
   }
   const compactProject = {
@@ -832,9 +832,11 @@ async function handleMessage(env, update) {
       env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
     ]);
     const missingSceneFiles = Math.max(0, scenes.length - scenesWithFiles);
+    const qcPending = Math.max(0, scenes.length - scenesQcPassed);
     const blockers = [];
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
+    if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
@@ -856,6 +858,7 @@ async function handleMessage(env, update) {
       statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
       statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
       statusColor(imageProgressStatus) + " Scene images: " + images,
+      statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed,
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
       statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
