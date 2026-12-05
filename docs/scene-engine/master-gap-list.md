@@ -156,3 +156,12 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - The Image Agent now treats a confirmed non-image legacy Telegram file as an unusable source checkpoint and regenerates only that scene through the existing bounded QC path; network, auth and download errors still fail closed rather than silently triggering regeneration.
 - This code change does not itself resume the active D1 workflow or prove any of the 48 images passed QC. After merge/deploy, resume the exact project with `/produce` (or allow its queued image workflow to retry), then verify per-scene QC and private Drive checkpoints.
 - Separate remaining P0: real transparent character-rig authoring, animation manifest compilation, render and independent MP4 QC remain blocked and are not solved by this MIME fix.
+
+
+## Flow image-to-video implementation branch — `feat/flow-image-to-cinematic-video`
+
+- Added an opt-in local Flow video stage that uses each saved Flow scene image as a first frame and creates a motion-led clip through the supported `gflow video` command.
+- Motion direction uses scene action, emotion, camera and continuity fields; prompts enforce identity, costume, linework and palette preservation and discourage morphing/flicker.
+- Video outputs are stored separately in `flow_videos/`, uploaded to the existing project R2 prefix, and checkpointed in the manifest. Existing successful image/video checkpoints are reused.
+- Video generation is intentionally opt-in because it consumes Flow credits. No paid cloud API was enabled and no video was generated as part of CI.
+- Pending: PR CI, a representative actual Flow-generated clip, frame-by-frame quality review, and production integration into the hosted approval/render queue. Do not mark cinematic realism as accepted until a real clip passes QC.
