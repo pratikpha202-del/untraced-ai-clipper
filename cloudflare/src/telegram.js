@@ -585,7 +585,9 @@ export async function generateApprovedImagesStage(env, update) {
       scene.qc = { status: "rejected", attempt, issues: review.issues, confidence: review.confidence, checked_at: new Date().toISOString() };
       await saveProject(env, project);
       if (attempt === 3) {
-        throw new Error("Image QC rejected scene " + scene.scene + " after 3 attempts: " + review.issues.join("; "));
+        scene.qc = { status: "manual_review", attempt, issues: review.issues, correction_prompt: review.correction_prompt, confidence: review.confidence, checked_at: new Date().toISOString() };
+        await saveProject(env, project);
+        throw new Error("Image QC escalated scene " + scene.scene + " for manual review after 3 failed attempts: " + review.issues.join("; "));
       }
       const correction = review.correction_prompt || review.issues.join("; ");
       prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
@@ -854,7 +856,7 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "UNTRACED STATUS\nNo project found yet. Send /start to create one.");
       return;
     }
-    const error = project.last_production_error || project.production?.last_error;
+    const error = project.last_production_error || project.production?.last_error || (project.render?.status === "failed" ? { stage: "Video render", message: project.render.error || "Render failed", failed_at: project.render.failed_at } : null);
     const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
     const scenes = project.production?.scenes || [];
     const scenesWithFiles = scenes.filter((scene) => Boolean(scene.drive_file_id || scene.image_file_id || scene.storage?.file_id)).length;
