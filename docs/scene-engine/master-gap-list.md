@@ -140,4 +140,9 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - Updated `/produce` to accept this recoverable `video_rejected` state, and updated the approved-project context gate to permit it only for an explicit `auto_image_resume` workflow; ordinary approval callbacks still cannot resume a rejected project.
 - Safety guard: projects awaiting explicit user revision feedback (`render.feedback_request.status = awaiting_text`) are excluded so automatic QC recovery cannot consume or overwrite the user's correction message.
 - Duplicate guard: deterministic 45-minute workflow IDs prevent overlapping scheduled ticks from queueing the same recovery more than once per window.
-- Status: code added; CI and deployed runtime behavior still require verification. This does not prove the active project's QC has started or passed.
+- Verification update (2026-12-05): PR #172 merged to `main` as `f757ad803eb8a13ccf1edf0b342056f47f45ae0a`.
+- CI: Cloudflare Telegram Worker Tests PASS; UNTRACED Studio Tests PASS, including Python unit tests and the full `untraced_2d_engine/tests` suite.
+- Production deployment: PASS. D1 schema migrations completed; dedicated Image Worker deployed; Telegram Worker/Workflow deployed; private runtime secrets installed; Telegram webhook registered.
+- Runtime limitation: the active project's D1 state and Telegram workflow queue are not directly readable from this GitHub integration. Therefore the reported project (48/48 source images, 0/48 QC) is **not yet verified as resumed**, and no image is counted as QC-passed or Drive-migrated without live project evidence.
+- Remaining P0: verify live QC/Drive migration for the active project; author genuine separated transparent character rig assets; compile and validate the animation project manifest; only then enable final render and independent MP4 QC.
+- The 45-minute scheduled recovery is deployed; actual enqueue/processing for the named project remains runtime-unverified.
