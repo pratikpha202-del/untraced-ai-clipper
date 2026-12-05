@@ -1,6 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch } from "../src/production.js";
+
+test("normalizes model scene-number drift using requested ordered batch positions", () => {
+  const normalized = normalizeSceneBatch({
+    scenes: [
+      { scene: 1, image_prompt: "A clear cinematic frame." },
+      { scene: 1, narration_beat: "The second beat.", image_prompt: "A second clear frame." }
+    ]
+  }, 45, 46, "The first approved sentence. The second approved sentence.", 48);
+  assert.deepEqual(normalized.scenes.map((scene) => scene.scene), [45, 46]);
+  assert.equal(normalized.scenes[0].narration_beat, "The first approved sentence.");
+  assert.equal(normalized.scenes[1].narration_beat, "The second beat.");
+});
+
+test("rejects an individual scene with no usable image prompt", () => {
+  assert.throws(() => normalizeSceneBatch({ scenes: [{ scene: 45, narration_beat: "A beat." }] }, 45, 45, "A beat.", 48),
+    /Scene 45 is missing a valid image prompt/);
+});
 
 test("parses plain and fenced JSON model responses", () => {
   assert.deepEqual(parseJson('{"ok":true}', "test"), { ok: true });
