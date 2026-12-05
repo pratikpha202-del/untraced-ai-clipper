@@ -280,3 +280,28 @@ Not yet verified / still open:
 Do not mark these items accepted based on unit tests or authored parameter values alone.
 The new MP4 and representative frames must be inspected before changing any visual status
 to PASS. This branch is not merged or deployed.
+
+
+## Timed phoneme-to-viseme rig support
+
+The owned 2D renderer now accepts pre-aligned phoneme intervals in the audio_lipsync.phoneme_events field and converts them into mouth-rig states. Each event has start and end (seconds on the full episode timeline) and an ARPAbet phoneme label. The default mapping covers common English ARPAbet phonemes; phoneme_map can override labels for a project's mouth artwork. The default silence state is sil and can be overridden with silence_state.
+
+Example project fragment:
+
+```json
+{
+  "audio_lipsync": {
+    "part_id": "mouth",
+    "character_id": "pratu",
+    "phoneme_events": [
+      {"start": 0.10, "end": 0.22, "phoneme": "M"},
+      {"start": 0.22, "end": 0.36, "phoneme": "AE"},
+      {"start": 0.50, "end": 0.65, "phoneme": "F"}
+    ]
+  }
+}
+```
+
+The selected character's mouth rig part must define artwork states matching the viseme names (sil, PP, E, FF, etc.), or supply a custom phoneme_map and silence_state matching the rig. Events must be finite, within the full episode duration, sorted internally and non-overlapping.
+
+Important boundary: this is a timed phoneme-to-viseme compiler and renderer integration, not a forced aligner. It does not infer phoneme timestamps from raw audio or generate them from Mithi TTS yet. A local forced-alignment backend must produce the timed phoneme events first. Audio-envelope open/closed lip-sync remains available as the fallback when only an audio file is supplied. Accurate Marathi/Hindi phoneme alignment and per-language viseme calibration remain unverified.
