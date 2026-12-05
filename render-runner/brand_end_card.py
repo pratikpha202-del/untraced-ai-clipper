@@ -1,10 +1,12 @@
 """Premium aspect-aware UNTRACED brand end card for rendered videos."""
 from __future__ import annotations
 
+import math
+import random
 import subprocess
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "4:5": (864, 1080)}
 GOLD_TOP = (255, 239, 190)
@@ -124,9 +126,44 @@ def create_brand_end_card(path: Path, aspect: str) -> Path:
             warm = int(8 * glow)
             pixels[x, y] = (shade + warm, shade + int(warm*.82), shade + int(warm*.42) + 2)
 
-    draw = ImageDraw.Draw(image)
     scale = min(width / 720, height / 1280)
+
+    # Add an original cinematic background illustration: soft gold bokeh,
+    # atmospheric light rays and fine orbit arcs. It is generated locally,
+    # so production does not depend on remote image URLs or external assets.
+    atmosphere = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ad = ImageDraw.Draw(atmosphere)
+    rng = random.Random(20261205)
+    for index in range(34):
+        x = rng.randint(-width // 10, width + width // 10)
+        y = rng.randint(-height // 10, height + height // 10)
+        radius = rng.randint(max(3, int(3 * scale)), max(5, int(27 * scale)))
+        alpha = rng.randint(12, 42)
+        ad.ellipse((x-radius, y-radius, x+radius, y+radius),
+                   fill=(230, 177, 91, alpha))
+    atmosphere = atmosphere.filter(ImageFilter.GaussianBlur(max(2, int(13 * scale))))
+    image = Image.alpha_composite(image.convert("RGBA"), atmosphere).convert("RGB")
+
+    draw = ImageDraw.Draw(image)
     cx, cy = width // 2, height // 2
+    # Fine radial rays are deliberately subtle so the wordmark stays dominant.
+    ray_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(ray_layer)
+    focal_y = int(height * 0.36)
+    for degrees in range(205, 336, 13):
+        angle = math.radians(degrees)
+        reach = max(width, height) * 1.15
+        ex = cx + int(math.cos(angle) * reach)
+        ey = focal_y + int(math.sin(angle) * reach)
+        rd.line((cx, focal_y, ex, ey), fill=(224, 174, 91, 12), width=max(1, int(scale)))
+    ray_layer = ray_layer.filter(ImageFilter.GaussianBlur(max(2, int(5 * scale))))
+    image = Image.alpha_composite(image.convert("RGBA"), ray_layer).convert("RGB")
+    draw = ImageDraw.Draw(image)
+    # Elegant orbit rings frame the brand without competing with its lettering.
+    ring_box = (int(width*.18), int(height*.12), int(width*.82), int(height*.88))
+    draw.arc(ring_box, start=202, end=338, fill=(104, 78, 43), width=max(1, int(scale)))
+    draw.arc((int(width*.22), int(height*.16), int(width*.78), int(height*.84)),
+             start=22, end=158, fill=(74, 61, 43), width=max(1, int(scale)))
     # Keep the complete composition balanced on landscape, vertical and feed crops.
     emblem_r = max(22, round(39 * scale))
     emblem_y = cy - round(235 * scale)
