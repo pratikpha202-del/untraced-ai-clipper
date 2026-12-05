@@ -21,6 +21,7 @@ if str(ROOT) not in sys.path:
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
 from untraced_2d_engine.cinematic_finish import finish_college_plate
+from untraced_2d_engine.open_source_pipeline import OpenSourceToolError, render_blender_environment
 
 FPS = 60
 RENDER_FPS = 60  # Native 60 fps; every output frame is rendered by the owned engine.
@@ -79,6 +80,18 @@ def _gradient(top: tuple[int, int, int], bottom: tuple[int, int, int]) -> Image.
 def build_college_background(kind: str, output_dir: Path) -> str:
     """Draw deterministic campus/cafeteria plates with depth and perspective."""
     output_dir.mkdir(parents=True, exist_ok=True)
+    # Prefer a real Blender 3D environment plate when Blender is installed.
+    # Hosted workers without Blender explicitly fall back to the local Pillow plate.
+    blender_path = output_dir / f"{kind}_blender.png"
+    try:
+        render_blender_environment(kind, blender_path)
+        image = Image.open(blender_path).convert("RGB")
+        image = finish_college_plate(image, kind)
+        path = output_dir / f"{kind}_background.png"
+        image.save(path, optimize=True)
+        return path.relative_to(output_dir.parents[1]).as_posix()
+    except OpenSourceToolError:
+        pass
     if kind in ("college_ride", "college_arrival", "walk_to_cafe", "college_end"):
         image = _gradient((115, 166, 202), (232, 208, 163))
         draw = ImageDraw.Draw(image, "RGBA")
