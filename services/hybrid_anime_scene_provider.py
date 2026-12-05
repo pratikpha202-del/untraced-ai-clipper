@@ -130,15 +130,18 @@ class HybridAnimeSceneProvider:
                             f"{scene_id} talking close-up must contain exactly one character"
                         )
                     character_id = character_ids[0]
-                    lines = [
+                    scene_lines = [
                         line for line in self.dialogue
-                        if str(line.get("character_id", "")) == character_id
-                        and scene_start <= float(line.get("start_seconds", 0)) < scene_start + duration
+                        if scene_start <= float(line.get("start_seconds", 0)) < scene_start + duration
                     ]
-                    if not lines:
+                    if not scene_lines:
+                        raise HybridSceneRoutingError(f"{scene_id} has no dialogue")
+                    if any(str(line.get("character_id", "")) != character_id for line in scene_lines):
                         raise HybridSceneRoutingError(
-                            f"{scene_id} has no dialogue line for visible character {character_id}"
+                            f"{scene_id} contains dialogue from a character other than {character_id}; "
+                            "a single-reference talking shot cannot lip-sync multiple speakers"
                         )
+                    lines = scene_lines
                     reference = _safe_asset(
                         root, config.get("reference_image"),
                         f"{scene_id} character reference image",
@@ -190,6 +193,7 @@ class HybridAnimeSceneProvider:
                     "-vf",
                     f"fps={fps},scale={width}:{height}:force_original_aspect_ratio=decrease,"
                     f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+                    f"tpad=stop_mode=clone:stop_duration={duration:.6f},"
                     f"format=yuv420p,trim=duration={duration:.6f},setpts=PTS-STARTPTS",
                     "-t", f"{duration:.6f}", "-c:v", "libx264", "-crf", "18",
                     "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags",
