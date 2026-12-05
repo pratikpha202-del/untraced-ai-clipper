@@ -504,7 +504,7 @@ export async function deliverApprovedFlowManifest(env, update) {
 export async function generateApprovedImagesStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!env.AI?.run) throw new Error("Cloudflare Workers AI binding is missing. Deployment must include the AI binding.");
+  if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   const { project, chatId } = context;
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
@@ -554,9 +554,19 @@ export async function generateApprovedImagesStage(env, update) {
       (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
       "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
     ].filter(Boolean).join(" ").slice(0, 2048);
-    // FLUX.1 schnell Workers AI schema rejects seed; omit unsupported fields.
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
-    if (!result?.image || typeof result.image !== "string") throw new Error("FLUX image generation returned no image data for scene " + scene.scene + ".");
+    // Run FLUX in the dedicated Image Worker so its AI/subrequest budget is
+    // isolated from Telegram, D1 checkpoints and media uploads in this Worker.
+    const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ prompt })
+    });
+    let result;
+    try { result = await imageResponse.json(); }
+    catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
+    if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
+      throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
+    }
     const binary = atob(result.image);
     const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
     const filename = "UNTRACED_" + project.project_id + "_scene_" + String(scene.scene).padStart(3, "0") + ".jpg";
