@@ -17,6 +17,8 @@ on:
       - "untraced_2d_engine/**"
       - "render-runner/render_mode.py"
       - "render-runner/app.py"
+      - "render-runner/brand_end_card.py"
+      - "render-runner/tests/test_brand_end_card.py"
       - "render-runner/tests/**"
       - "cloudflare/src/production.js"
       - "cloudflare/src/production-dialogue.test.js"
