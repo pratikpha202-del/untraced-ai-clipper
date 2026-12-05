@@ -18,9 +18,9 @@ class ForcedAlignmentError(RuntimeError):
     """Raised when local forced alignment or TextGrid parsing fails."""
 
 
-_TIER_RE = re.compile(r"(?ms)^\\s*item\\s*\\[\\d+\\]\\s*:\\s*(.*?)(?=^\\s*item\\s*\\[\\d+\\]\\s*:|\\Z)")
-_INTERVAL_RE = re.compile(r'(?ms)^\\s*intervals\\s*\\[\\d+\\]\\s*:\\s*(.*?)(?=^\\s*intervals\\s*\\[\\d+\\]\\s*:|\\Z)')
-_FIELD_RE = re.compile(r'^\\s*(xmin|xmax|name|class|text)\\s*=\\s*(.*?)\\s*$', re.M)
+_TIER_RE = re.compile(r"(?ms)^\s*item\s*\[\d+\]\s*:\s*(.*?)(?=^\s*item\s*\[\d+\]\s*:|\Z)")
+_INTERVAL_RE = re.compile(r'(?ms)^\s*intervals\s*\[\d+\]\s*:\s*(.*?)(?=^\s*intervals\s*\[\d+\]\s*:|\Z)')
+_FIELD_RE = re.compile(r'^\s*(xmin|xmax|name|class|text)\s*=\s*(.*?)\s*$', re.M)
 
 
 def _unquote(value: str) -> str:
