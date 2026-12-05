@@ -10,7 +10,7 @@ test("normalizes model scene-number drift using requested ordered batch position
     ]
   }, 45, 46, "The first approved sentence. The second approved sentence.", 48);
   assert.deepEqual(normalized.scenes.map((scene) => scene.scene), [45, 46]);
-  assert.equal(normalized.scenes[0].narration_beat, "The first approved sentence.");
+  assert.equal(normalized.scenes[0].narration_beat, scriptExcerptForScenes("The first approved sentence. The second approved sentence.", 45, 45, 48));
   assert.equal(normalized.scenes[1].narration_beat, "The second beat.");
 });
 
