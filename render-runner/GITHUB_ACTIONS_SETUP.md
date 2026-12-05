@@ -41,7 +41,7 @@ cd cloudflare
 npx wrangler secret put GITHUB_ACTIONS_TOKEN
 ```
 
-Paste the token only into the secure prompt. The Worker will then dispatch the render workflow as soon as the Production Pack, images and Image QC gate are ready. The scheduled D1 queue remains a temporary compatibility fallback until this secret is configured; after confirming immediate dispatch works, its five-minute schedule can be removed. Render completion/failure callbacks are sent to the Worker and routed to the Master Agent.
+Paste the token only into the secure prompt. The Worker will then dispatch the render workflow as soon as the Production Pack, images and Image QC gate are ready. The five-minute schedule has been removed. The D1 queue workflow remains manual-only for recovery; normal production rendering is event-dispatched by the Master Agent. If the secret is absent, `/status` reports a render blocker rather than waiting silently. Render completion/failure callbacks are sent to the Worker and routed to the Master Agent.
 
 ## Private scene image storage and QC
 
