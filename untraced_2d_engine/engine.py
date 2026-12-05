@@ -4,7 +4,7 @@ import json, math, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
-from .lipsync import audio_file_to_mouth_timeline
+from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
 from .performance import PerformanceError, sample_performance_pose
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
@@ -1103,8 +1103,8 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     audio_lipsync = project.get("audio_lipsync")
     mouth_timeline = None
     if audio_lipsync:
-        if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("asset") or not audio_lipsync.get("part_id"):
-            raise EngineError("audio_lipsync requires local asset and part_id")
+        if not isinstance(audio_lipsync, dict) or not audio_lipsync.get("part_id"):
+            raise EngineError("audio_lipsync requires part_id")
         target_character_id = audio_lipsync.get("character_id")
         if target_character_id is not None and (
             not isinstance(target_character_id, str) or not target_character_id.strip()
@@ -1112,11 +1112,32 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             raise EngineError("audio_lipsync character_id must be a non-empty string")
         if target_character_id is not None and target_character_id not in characters:
             raise EngineError(f"unknown audio_lipsync character_id: {target_character_id}")
-        audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
-        mouth_timeline = audio_file_to_mouth_timeline(
-            audio_path, fps=rate,
-            threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
-        )
+        phoneme_events = audio_lipsync.get("phoneme_events")
+        if phoneme_events is not None:
+            source_scenes = project.get("scenes")
+            if not isinstance(source_scenes, list) or not source_scenes:
+                raise EngineError("phoneme lip-sync requires a non-empty scene list")
+            episode_duration = sum(
+                _num(scene.get("duration"), "scene duration", 0.001)
+                for scene in source_scenes
+            )
+            try:
+                mouth_timeline = phonemes_to_viseme_timeline(
+                    phoneme_events,
+                    duration_seconds=episode_duration,
+                    phoneme_map=audio_lipsync.get("phoneme_map"),
+                    silence_state=str(audio_lipsync.get("silence_state", "sil")),
+                )
+            except (TypeError, ValueError) as exc:
+                raise EngineError(f"invalid phoneme lip-sync timeline: {exc}") from exc
+        else:
+            if not audio_lipsync.get("asset"):
+                raise EngineError("audio_lipsync requires asset or timed phoneme_events")
+            audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
+            mouth_timeline = audio_file_to_mouth_timeline(
+                audio_path, fps=rate,
+                threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+            )
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
