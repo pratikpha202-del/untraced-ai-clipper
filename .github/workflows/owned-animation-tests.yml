@@ -18,6 +18,9 @@ on:
       - "render-runner/render_mode.py"
       - "render-runner/app.py"
       - "render-runner/tests/**"
+      - "cloudflare/src/production.js"
+      - "cloudflare/src/production-dialogue.test.js"
+      - ".github/workflows/dialogue-soundscape-tests.yml"
       - ".github/workflows/owned-animation-tests.yml"
   push:
     branches: [main]
@@ -41,6 +44,9 @@ jobs:
           python-version: "3.11"
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13"
+      - name: Test character dialogue and scene soundscape contracts
+        working-directory: cloudflare
+        run: node --test src/production-dialogue.test.js
       - name: Test script-to-rig animation compilation
         run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
       - name: Test script animation plan validation
