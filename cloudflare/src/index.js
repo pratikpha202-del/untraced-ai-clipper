@@ -146,6 +146,38 @@ export default {
         }
       }
     }
+    // Vision HTTP 524 is a provider timeout, not an image defect. Retry only
+    // projects explicitly checkpointed as retry_pending, using their original
+    // Telegram image_file_id. This short recovery path never regenerates images.
+    const pendingImageQcRetries = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' AND COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' AND json_extract(scene.value, '$.qc.status') = 'retry_pending' AND julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-2 minutes')) ORDER BY p.updated_at ASC LIMIT 10"
+    ).all();
+    for (const row of pendingImageQcRetries.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_image_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      // A five-minute bucket deduplicates repeated scheduled ticks while allowing
+      // the same scene to be retried after a fresh retry_pending checkpoint.
+      const bucket = Math.floor(Date.now() / 300000);
+      try {
+        await env.TELEGRAM_WORKFLOW.create({
+          id: "resume-image-qc-" + row.project_id + "-" + bucket,
+          params: { update }
+        });
+      } catch (error) {
+        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          console.error("Could not resume transiently failed image QC", row.project_id, error);
+        }
+      }
+    }
     // Resume rejected outputs whose source images still have pending QC/Drive migration.
     // A rejected render may leave the project in video_rejected even though the image
     // stage never completed. Do not steal a pending user revision-feedback conversation.
