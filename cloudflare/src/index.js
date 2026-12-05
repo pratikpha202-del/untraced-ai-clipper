@@ -207,7 +207,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/internal/render-event") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
       if (!env.DB || !env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
       let body; try { body = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
@@ -215,7 +215,7 @@ export default {
       const userId = String(body?.user_id || "");
       const eventType = String(body?.event || "");
       const eventId = String(body?.event_id || "");
-      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId) || !["completed", "failed"].includes(eventType) || !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId) || !["completed", "failed"].includes(eventType) || !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
         return Response.json({ error: "invalid_render_event" }, { status: 400 });
       }
       const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(projectId).first();
