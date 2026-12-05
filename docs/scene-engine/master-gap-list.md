@@ -18,6 +18,8 @@ This is the cumulative implementation backlog. Research notes are not counted as
 - Added in branch: tests cover all three end-card aspect ratios, visible gold pixels, unsupported aspect rejection and an FFmpeg integration case for a silent source video.
 - Pending verification: run the new tests in CI and inspect actual long-form and vertical rendered frames/video. The logo change is code-backed, not yet accepted as visually verified until those checks pass.
 
+- Latest visual enhancement: the end-card background now includes a locally generated cinematic illustration layer—soft gold bokeh, atmospheric light rays and subtle orbit arcs—behind the logo. It is deterministic and has no remote image dependency; visual review remains pending CI/artifact inspection.
+
 ## Reference framework
 
 The current study track draws on:
