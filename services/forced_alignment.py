@@ -148,13 +148,14 @@ class MontrealForcedAligner:
             with tempfile.TemporaryDirectory(prefix="untraced-mfa-input-") as work_dir:
                 work = Path(work_dir)
                 corpus_audio = work / "utterance.wav"
-                corpus_text = work / "utterance.lab"
+                corpus_text = work / "utterance.txt"
                 # MFA corpus convention: matching basename for audio and transcript.
                 shutil.copy2(audio, corpus_audio)
                 corpus_text.write_text(transcript, encoding="utf-8")
+                output_grid = destination / "utterance.TextGrid"
                 command = [
                     executable, "align_one", str(corpus_audio), str(corpus_text),
-                    str(dictionary), str(acoustic), str(destination),
+                    str(dictionary), str(acoustic), str(output_grid),
                     "--output_format", "long_textgrid",
                 ]
                 try:
@@ -170,9 +171,7 @@ class MontrealForcedAligner:
                     detail = (exc.stderr or exc.stdout or str(exc)).strip()
                     raise ForcedAlignmentError(f"MFA alignment failed: {detail}") from exc
 
-            candidates = sorted(destination.glob("*.TextGrid"))
-            if not candidates:
-                candidates = sorted(destination.rglob("*.TextGrid"))
+            candidates = [output_grid] if output_grid.is_file() else sorted(destination.rglob("*.TextGrid"))
             if len(candidates) != 1:
                 raise ForcedAlignmentError(
                     f"MFA must produce exactly one TextGrid; found {len(candidates)}"
