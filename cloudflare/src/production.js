@@ -106,6 +106,27 @@ export function allocateSceneTimings(scenes, audioDurationSeconds) {
   });
 }
 
+export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes) {
+  const expectedCount = batchEnd - batchStart + 1;
+  if (!Array.isArray(candidate?.scenes) || candidate.scenes.length !== expectedCount) {
+    throw new Error("Expected exactly " + expectedCount + " scenes.");
+  }
+  const scenes = candidate.scenes.map((scene, index) => {
+    const expected = batchStart + index;
+    if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
+      throw new Error("Scene " + expected + " is not a valid object.");
+    }
+    if (typeof scene.image_prompt !== "string" || !scene.image_prompt.trim()) {
+      throw new Error("Scene " + expected + " is missing a valid image prompt.");
+    }
+    const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
+      ? scene.narration_beat.trim()
+      : scriptExcerptForScenes(script, expected, expected, totalScenes);
+    // Array position is authoritative: models sometimes repeat or drift scene numbers.
+    return { ...scene, scene: expected, narration_beat: narrationBeat };
+  });
+  return { scenes };
+}
 export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all" } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   const script = scriptFor(project);
@@ -227,24 +248,49 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
           { maxOutputTokens: 4600, jsonMode: true }
         );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
-        if (!Array.isArray(candidate.scenes) || candidate.scenes.length !== batchEnd - batchStart + 1) {
-          throw new Error(`Expected exactly ${batchEnd - batchStart + 1} scenes.`);
-        }
-        for (let i = 0; i < candidate.scenes.length; i += 1) {
-          const scene = candidate.scenes[i];
-          const expected = batchStart + i;
-          if (Number(scene.scene) !== expected || typeof scene.image_prompt !== "string" || !scene.image_prompt.trim() || typeof scene.narration_beat !== "string" || !scene.narration_beat.trim()) {
-            throw new Error(`Scene ${expected} is missing a valid prompt or has an incorrect scene number.`);
-          }
-        }
-        parsed = candidate;
+        parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
         break;
       } catch (error) {
         lastBatchError = error;
       }
     }
     if (!parsed) {
-      throw new Error(`Scene batch ${batchStart}-${batchEnd} failed JSON/validation after 3 attempts: ${lastBatchError?.message || "unknown response error"}. Saved scenes are preserved; send /produce to retry.`);
+      // Isolate a malformed batch into one-scene requests; saved checkpoints remain untouched.
+      await onProgress("Batch " + batchStart + "-" + batchEnd + " needs repair; retrying its scenes individually…");
+      const repaired = [];
+      for (let sceneNo = batchStart; sceneNo <= batchEnd; sceneNo += 1) {
+        const excerpt = scriptExcerptForScenes(script, sceneNo, sceneNo, targetSceneCount);
+        let repairedScene = null;
+        let sceneError = null;
+        for (let repairAttempt = 1; repairAttempt <= 2; repairAttempt += 1) {
+          try {
+            const repairPrompt =
+              "You are a senior storyboard artist repairing exactly ONE missing scene prompt in an existing 2D anime film production. " +
+              "Return one JSON object only with schema: {\"scenes\":[{\"scene\":" + sceneNo +
+              ",\"narration_beat\":\"verbatim narration from excerpt\",\"characters\":[\"CHAR_01\"],\"location\":\"LOC_01\"," +
+              "\"image_prompt\":\"55-75 word standalone cinematic hand-drawn 2D anime keyframe prompt consistent with the locked bible\"," +
+              "\"negative_prompt\":\"...\"}]}. Return exactly one scene. Its image_prompt must be specific, visual, and non-empty. Do not invent story events.\n" +
+              "TOPIC: " + topic + "\nTOTAL SCENES: " + targetSceneCount + "\nSCENE NUMBER: " + sceneNo +
+              "\nAPPROVED NARRATION EXCERPT:\n" + excerpt + "\nLOCKED CHARACTER BIBLE:\n" + JSON.stringify(characterBible) +
+              (repairAttempt > 1 ? "\nYour previous response failed validation. Return a fresh valid JSON object with one non-empty image_prompt." : "");
+            const repairResult = await generateWithFallback(env, repairPrompt, { maxOutputTokens: 1400, jsonMode: true });
+            const repairCandidate = parseJson(repairResult.text, "scene " + sceneNo + " repair");
+            const rows = Array.isArray(repairCandidate.scenes) ? repairCandidate.scenes : (repairCandidate.scene ? [repairCandidate.scene] : []);
+            repairedScene = normalizeSceneBatch({ scenes: rows }, sceneNo, sceneNo, script, targetSceneCount).scenes[0];
+            break;
+          } catch (error) {
+            sceneError = error;
+          }
+        }
+        if (!repairedScene) {
+          throw new Error("Scene " + sceneNo + " could not be repaired after 2 individual attempts: " +
+            (sceneError?.message || lastBatchError?.message || "unknown response error") +
+            ". Existing saved scenes are preserved; retry /produce to continue.");
+        }
+        repaired.push(repairedScene);
+        await onProgress("Repaired scene " + sceneNo + " individually (" + (sceneNo - batchStart + 1) + "/" + (batchEnd - batchStart + 1) + ").");
+      }
+      parsed = { scenes: repaired };
     }
 
     checkpointQueue = checkpointQueue.then(async () => {
