@@ -29,7 +29,7 @@ export async function downloadTelegramSceneImage(env, fileId) {
   const fileSize = Number(metadata.result.file_size || 0);
   if (fileSize > MAX_PRIVATE_IMAGE_BYTES) throw new Error("Telegram source image exceeds the 15 MB private Drive image limit.");
   const filePath = String(metadata.result.file_path);
-  if (filePath.startsWith("/") || filePath.includes("..") || filePath.includes("\\\\") || /^https?:/i.test(filePath)) {
+  if (filePath.startsWith("/") || filePath.includes("..") || filePath.includes("\\") || /^https?:/i.test(filePath)) {
     throw new Error("Telegram returned an invalid source image path.");
   }
   const response = await fetch(`${TELEGRAM_API}/file/bot${token}/${filePath}`);
