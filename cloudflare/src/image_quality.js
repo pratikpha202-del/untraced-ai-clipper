@@ -31,7 +31,7 @@ export function parseImageQualityReview(value) {
   const correctionPrompt = String(parsed.correction_prompt || "").slice(0, 1200);
   const confidence = Number(parsed.confidence);
   return {
-    pass: parsed.pass && issues.length === 0,
+    pass: parsed.pass && issues.length === 0 && Number.isFinite(confidence) && confidence >= 0.75,
     issues,
     correction_prompt: correctionPrompt,
     confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0
