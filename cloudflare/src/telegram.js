@@ -832,6 +832,93 @@ export async function dispatchApprovedRender(env, update) {
   return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
+async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
+  const projectId = await getLatestProject(env, userId);
+  const project = projectId ? await getProject(env, projectId) : null;
+  const request = project?.render?.feedback_request;
+  if (!project || project.status !== "video_rejected" || request?.status !== "awaiting_text") return false;
+  const feedback = String(text || "").trim();
+  if (!feedback || feedback.startsWith("/") || feedback.length < 3) return false;
+  request.status = "analyzing";
+  request.feedback = feedback.slice(0, 5000);
+  request.received_at = new Date().toISOString();
+  await saveProject(env, project);
+  await sendText(env, chatId, "🧠 Gemini is analyzing your rejection feedback and preparing scene-specific corrections…");
+  try {
+    const planResult = await generateWithFallback(env,
+      "You are the UNTRACED Video Revision Analyst. Convert the user's rejection feedback into a precise correction plan for BOTH the 16:9 long video and 9:16 short video. Do not invent new story events. Return JSON only: {\"summary\":\"...\",\"scene_changes\":[{\"scene_id\":\"...\",\"visual_change\":\"...\",\"action_change\":\"...\",\"camera_change\":\"...\",\"timing_change\":\"...\"}],\"audio_changes\":[{\"scene_id\":\"...\",\"narration_or_dialogue\":\"...\",\"sync_change\":\"...\",\"music_sfx_change\":\"...\"}],\"global_checks\":[\"...\"]}. USER FEEDBACK:\n" + feedback +
+      "\nAPPROVED STORY TOPIC: " + project.topic +
+      "\nAPPROVED SCRIPT EXCERPT:\n" + String(project.script?.script || project.script?.content || "").slice(0, 7000),
+      { jsonMode: true, maxOutputTokens: 2600 }
+    );
+    const plan = parseJson(planResult.text, "video revision plan");
+    if (!plan || typeof plan.summary !== "string" || !Array.isArray(plan.scene_changes) ||
+        !Array.isArray(plan.audio_changes) || !Array.isArray(plan.global_checks)) {
+      throw new Error("Gemini returned an incomplete video revision plan.");
+    }
+    project.render.revision_feedback = { ...request, status: "plan_ready", plan, provider: planResult.provider };
+    if (!project.production?.animation_project?.scenes?.length) {
+      project.render.status = "revision_blocked";
+      project.render.feedback_request = { ...request, status: "saved_animation_manifest_missing" };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project still has no structured animation_project/character-rig manifest. I saved your feedback and plan; I will not claim both videos were rebuilt. The animation-manifest generation stage must be completed first.\n\nPlan: " + plan.summary);
+      return true;
+    }
+    const animation = project.production.animation_project;
+    const revisedResult = await generateWithFallback(env,
+      "You are the UNTRACED 2D Animation Director. Apply this correction plan to the supplied animation project. Return the COMPLETE revised JSON animation project only. Preserve the exact character IDs, character identity definitions, rig part IDs, asset paths, scene order, and total scene count. Change only scene visual descriptions, actions, sprite performance/keyframes, camera, transition and timing fields that the feedback requires. Do not alter unrelated scenes. Keep valid positive durations and valid JSON.\nCORRECTION PLAN:\n" + JSON.stringify(plan) +
+      "\nCURRENT ANIMATION PROJECT:\n" + JSON.stringify(animation),
+      { jsonMode: true, maxOutputTokens: 9000 }
+    );
+    const revised = parseJson(revisedResult.text, "revised animation project");
+    if (!revised || !Array.isArray(revised.scenes) || revised.scenes.length !== animation.scenes.length ||
+        JSON.stringify(Object.keys(revised.characters || {}).sort()) !== JSON.stringify(Object.keys(animation.characters || {}).sort())) {
+      throw new Error("Revised animation project failed character/scene continuity validation.");
+    }
+    project.production.animation_project = revised;
+    const nextRevision = Number(project.render.revision || 1) + 1;
+    project.render.revision = nextRevision;
+    project.render.status = "queued";
+    project.render.feedback_request = null;
+    project.render.regeneration = {
+      status: "queued",
+      revision: nextRevision,
+      requested_at: new Date().toISOString(),
+      reason: "gemini_feedback_revision",
+      correction_summary: plan.summary,
+      both_outputs_required: true
+    };
+    project.render.variants = {
+      "9:16": { status: "pending", revision: nextRevision },
+      "16:9": { status: "pending", revision: nextRevision },
+      "4:5": { status: "private_only", revision: nextRevision }
+    };
+    project.status = "images_ready";
+    await saveProject(env, project);
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) throw new Error("Project approval reference is missing; cannot queue the new revision.");
+    const revisionUpdate = {
+      auto_approved_project: true,
+      auto_video_revision: true,
+      callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref }
+    };
+    await env.TELEGRAM_WORKFLOW.create({
+      id: "video-revision-" + project.project_id + "-" + nextRevision,
+      params: { update: revisionUpdate }
+    });
+    await sendText(env, chatId,
+      "✅ Gemini correction plan applied. Both videos are being rebuilt as revision " + nextRevision +
+      " (Long 16:9 + Short 9:16). Previous approvals are invalidated. You must approve each new video separately.\n\n" + plan.summary);
+  } catch (error) {
+    project.render.feedback_request = { ...request, status: "failed", error: String(error?.message || error).slice(0, 500) };
+    project.render.status = "revision_failed";
+    await saveProject(env, project);
+    await sendText(env, chatId, "Video revision could not be completed: " + String(error?.message || error).slice(0, 450) + ". Your rejection feedback is saved; nothing will be published.");
+  }
+  return true;
+}
+
 async function handleMessage(env, update) {
   const message = update.message;
   const chat = message?.chat || {};
@@ -845,6 +932,7 @@ async function handleMessage(env, update) {
   const admin = isAdmin(env, userId);
 
   if (admin && await handleAdminAccessCommand(env, chatId, text, command)) return;
+  if (await handleVideoRevisionFeedbackText(env, chatId, userId, text)) return;
 
   if (!admin) {
     const access = await ensureUserAccess(env, userId);
