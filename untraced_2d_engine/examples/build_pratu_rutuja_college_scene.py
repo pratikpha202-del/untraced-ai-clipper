@@ -205,7 +205,7 @@ def build_motorcycle_rider_pair(output_dir: Path) -> str:
     d.line((155, 157, 136, 208, 160, 275), fill=(235, 185, 194, 220), width=4)
     d.line((84, 185, 101, 272), fill=mauve_highlight, width=4)
     # Her near arm reaches around the rider's waist.
-    d.line((167, 166, 194, 198, 229, 221), fill=teal, width=29)
+    d.line((167, 166, 194, 198, 229, 221), fill=dusty_mauve, width=29)
     d.line((191, 198, 231, 222), fill=skin, width=21)
     d.ellipse((221, 211, 244, 233), fill=skin_light, outline=outline, width=2)
 
