@@ -6,7 +6,7 @@ export function classifyProductionError(error) {
   if (status === 429 || /http\s*429|429 too many requests|rate.?limit|quota exceeded|resource exhausted|cooling until/.test(message)) {
     return { category: "rate_limited", recoverable: true, action: "wait_for_provider_cooldown" };
   }
-  if ([500, 502, 503, 504].includes(status) || /http (500|502|503|504)|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded/.test(message)) {
+  if ([500, 502, 503, 504, 524].includes(status) || /http (500|502|503|504|524)|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded/.test(message)) {
     return { category: "transient_provider", recoverable: true, action: "bounded_retry" };
   }
   if (/invalid .*json|malformed .*json|failed_generation|provider returned no text/.test(message)) {
