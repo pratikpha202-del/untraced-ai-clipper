@@ -82,10 +82,13 @@ class VisualQualityTests(unittest.TestCase):
                 "scenes": [{
                     "duration": 1,
                     "background": "bg.png",
-                    "lighting": {"rim_lights": [
-                        {"source": "left", "color": [145, 190, 245], "intensity": 0.3, "width": 4}
-                    ]},
-                    "sprites": [{"character_id": "hero", "x": 540, "y": 960, "scale": 1}],
+                    "sprites": [{
+                        "character_id": "hero", "x": 540, "y": 960, "scale": 1,
+                        "rim_lights": [
+                            {"direction": "left", "color": [145, 190, 245],
+                             "intensity": 0.3, "edge_width": 4, "softness": 0}
+                        ],
+                    }],
                 }],
             }
             project_path = root / "project.json"
