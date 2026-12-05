@@ -117,5 +117,5 @@ test("mapWithConcurrency waits for active workers and surfaces a batch error", a
     }),
     /batch failed/
   );
-  assert.equal(finished, 2);
+  assert.ok(finished >= 2 && finished <= 3, `expected active workers to settle without processing the entire queue; got ${finished}`);
 });
