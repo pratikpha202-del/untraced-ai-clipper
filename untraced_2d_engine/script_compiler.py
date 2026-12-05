@@ -11,6 +11,10 @@ import math
 from pathlib import Path
 from typing import Any
 
+from untraced_2d_engine.character_separation import (
+    CharacterSeparationError, compile_character_scene, normalize_character_registry,
+)
+
 
 class ScriptCompileError(ValueError):
     """Invalid script plan or unsupported scene description."""
@@ -57,6 +61,14 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(source_scenes, list) or not source_scenes:
         raise ScriptCompileError("script plan requires at least one scene")
 
+    character_registry = plan.get("character_registry")
+    normalized_registry = None
+    if character_registry is not None:
+        try:
+            normalized_registry = normalize_character_registry(character_registry)
+        except CharacterSeparationError as exc:
+            raise ScriptCompileError(str(exc)) from exc
+
     compiled: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, item in enumerate(source_scenes, 1):
@@ -100,6 +112,11 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
             "wardrobe": item.get("wardrobe", {}),
             **visual,
         }
+        if normalized_registry is not None:
+            try:
+                compiled_scene = compile_character_scene(compiled_scene, normalized_registry)
+            except CharacterSeparationError as exc:
+                raise ScriptCompileError(f"scene {scene_id}: {exc}") from exc
         compiled.append(compiled_scene)
 
     transition = plan.get("transition", {"type": "cut", "duration": 0})
@@ -111,10 +128,11 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "title": title,
         "fps": fps,
         "characters": plan.get("characters", {}),
+        "character_registry": character_registry or [],
         "scenes": compiled,
         "transition": transition,
         "script_metadata": {
-            "compiler": "untraced-script-plan-v2",
+            "compiler": "untraced-script-plan-v3-character-lock",
             "words_per_minute": wpm,
             "narration_preserved": True,
             "scene_count": len(compiled),
