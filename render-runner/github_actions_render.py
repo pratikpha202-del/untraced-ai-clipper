@@ -62,6 +62,9 @@ def _notify_master_render_event(event: str, project_id: str, user_id: str, error
     if not worker_url or not token or not project_id or not user_id:
         print("Master Agent render callback skipped: Worker URL, token or project identity missing.", flush=True)
         return
+    if os.environ.get("GITHUB_EVENT_NAME") != "workflow_dispatch":
+        print("Master Agent callback is reserved for event-driven workflow_dispatch renders.", flush=True)
+        return
     event_id = os.environ.get("GITHUB_RUN_ID") or str(int(__import__("time").time()))
     try:
         response = requests.post(
