@@ -30,6 +30,7 @@ export function parseImageQualityReview(value) {
   const issues = Array.isArray(parsed.issues) ? parsed.issues.map((item) => String(item).slice(0, 240)).slice(0, 12) : [];
   const correctionPrompt = String(parsed.correction_prompt || "").slice(0, 1200);
   const confidence = Number(parsed.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0.75) issues.push("QC confidence is below the required 0.75 threshold; recheck anatomy, character identity and scene details.");
   return {
     pass: parsed.pass && issues.length === 0 && Number.isFinite(confidence) && confidence >= 0.75,
     issues,
