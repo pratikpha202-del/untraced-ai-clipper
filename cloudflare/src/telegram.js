@@ -424,7 +424,12 @@ async function approvedProjectContext(env, update) {
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
   if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
-  if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) return null;
+  const rejectedImageRecovery = Boolean(update?.auto_image_resume) &&
+    project.status === "video_rejected" &&
+    project.render?.feedback_request?.status !== "awaiting_text";
+  const resumableStatuses = ["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"];
+  if (project.script?.status !== "approved" ||
+      (!resumableStatuses.includes(project.status) && !rejectedImageRecovery)) return null;
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
@@ -1218,7 +1223,11 @@ async function handleMessage(env, update) {
     // /produce must resume image generation when the approved project is already
     // past the production-pack stage. Re-creating the character/scene pack here
     // would reset the project and bypass the resumable Image Agent workflow.
-    if (["images_generating", "images_ready"].includes(project.status)) {
+    if (["images_generating", "images_ready", "video_rejected"].includes(project.status)) {
+      if (project.status === "video_rejected" && project.render?.feedback_request?.status === "awaiting_text") {
+        await sendText(env, chatId, "Your video revision feedback is still pending. Send the requested correction details first; QC recovery will not interrupt that review.");
+        return;
+      }
       const scenes = project.production?.scenes || [];
       const nextImage = selectNextImageBatch(scenes, 1)[0];
       // Even when all legacy images exist, resume through the Image Quality Supervisor.
