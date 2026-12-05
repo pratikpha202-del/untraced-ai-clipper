@@ -30,7 +30,12 @@
           "id": "torso",
           "asset": "assets/hero_rig/torso.png",
           "x": 0,
-          "y": 30
+          "y": 30,
+          "idle_motion": {
+            "frequency_hz": 0.28,
+            "y_amplitude": 1.8,
+            "scale_amplitude": 0.008
+          }
         },
         {
           "id": "left_arm",
@@ -60,7 +65,17 @@
           "pivot": [
             207,
             651
-          ]
+          ],
+          "constraints": {
+            "rigid_head": true,
+            "max_translation_px": 2.5,
+            "max_rotation_degrees": 2
+          },
+          "idle_motion": {
+            "frequency_hz": 0.28,
+            "y_amplitude": 0.35,
+            "rotation_amplitude": 0.12
+          }
         },
         {
           "id": "eyes",
@@ -70,7 +85,9 @@
           "states": {
             "open": "assets/hero_rig/eyes_open.png",
             "half": "assets/hero_rig/eyes_half.png",
-            "closed": "assets/hero_rig/eyes_closed.png"
+            "closed": "assets/hero_rig/eyes_closed.png",
+            "blink_25": "assets/hero_rig/eyes_blink_25.png",
+            "blink_75": "assets/hero_rig/eyes_blink_75.png"
           }
         },
         {
@@ -96,6 +113,13 @@
         {
           "asset": "assets/emotional_reaction/moon_city.png",
           "depth": 0.08,
+          "x": 0,
+          "y": 0,
+          "scale": 1
+        },
+        {
+          "asset": "assets/emotional_reaction/lamp_spill.png",
+          "depth": 0.55,
           "x": 0,
           "y": 0,
           "scale": 1
@@ -369,23 +393,43 @@
                 "state": "open"
               },
               {
-                "time": 1.28,
+                "time": 1.2,
+                "state": "open"
+              },
+              {
+                "time": 1.29,
+                "state": "blink_25"
+              },
+              {
+                "time": 1.38,
                 "state": "half"
               },
               {
-                "time": 1.36,
+                "time": 1.47,
+                "state": "blink_75"
+              },
+              {
+                "time": 1.56,
                 "state": "closed"
               },
               {
-                "time": 3.04,
+                "time": 3.09,
                 "state": "closed"
               },
               {
-                "time": 3.12,
+                "time": 3.18,
+                "state": "blink_75"
+              },
+              {
+                "time": 3.27,
                 "state": "half"
               },
               {
-                "time": 3.2,
+                "time": 3.36,
+                "state": "blink_25"
+              },
+              {
+                "time": 3.45,
                 "state": "open"
               }
             ]
