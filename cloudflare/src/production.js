@@ -130,8 +130,43 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
       : scriptExcerptForScenes(script, expected, expected, totalScenes);
+    const dialogues = Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
+      if (!line || typeof line !== "object" || Array.isArray(line) ||
+          typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
+          typeof line.text !== "string" || !line.text.trim()) {
+        throw new Error("Scene " + expected + " dialogue " + (lineIndex + 1) + " needs a speaker_id and non-empty text.");
+      }
+      return {
+        speaker_id: line.speaker_id.trim(),
+        speaker_name: String(line.speaker_name || line.speaker_id).trim(),
+        text: line.text.trim(),
+        emotion: String(line.emotion || "neutral").slice(0, 40),
+        delivery: String(line.delivery || "natural conversational delivery").slice(0, 160),
+        lip_sync_required: line.lip_sync_required !== false
+      };
+    }) : [];
+    const soundscape = scene.soundscape && typeof scene.soundscape === "object"
+      ? {
+          ambience: String(scene.soundscape.ambience || "natural scene ambience").slice(0, 240),
+          sound_effects: Array.isArray(scene.soundscape.sound_effects)
+            ? scene.soundscape.sound_effects.filter((cue) => cue && typeof cue.cue === "string")
+              .map((cue) => ({ cue: cue.cue.slice(0, 180), timing: String(cue.timing || "scene appropriate").slice(0, 100), intensity: ["subtle", "medium", "strong"].includes(cue.intensity) ? cue.intensity : "subtle" }))
+            : [],
+          music_mood: String(scene.soundscape.music_mood || "none").slice(0, 160),
+          music_start: String(scene.soundscape.music_start || "none").slice(0, 80),
+          music_end: String(scene.soundscape.music_end || "none").slice(0, 80),
+          silence_beats: Array.isArray(scene.soundscape.silence_beats) ? scene.soundscape.silence_beats.map((beat) => String(beat).slice(0, 100)) : []
+        }
+      : { ambience: "natural scene ambience", sound_effects: [], music_mood: "none", music_start: "none", music_end: "none", silence_beats: [] };
     // Array position is authoritative: models sometimes repeat or drift scene numbers.
-    return { ...scene, scene: expected, narration_beat: narrationBeat };
+    return {
+      ...scene,
+      scene: expected,
+      narration_beat: narrationBeat,
+      narration_required: scene.narration_required !== false,
+      dialogues,
+      soundscape
+    };
   });
   return { scenes };
 }
@@ -417,6 +452,9 @@ export function buildFlowManifest(project) {
       negative_prompt: [bible.global_negative_prompt, scene.negative_prompt].filter(Boolean).join(", "),
       characters: Array.isArray(scene.characters) ? scene.characters : [],
       narration_beat: String(scene.narration_beat || ""),
+      narration_required: scene.narration_required !== false,
+      dialogues: Array.isArray(scene.dialogues) ? scene.dialogues : [],
+      soundscape: scene.soundscape || { ambience: "natural scene ambience", sound_effects: [], music_mood: "none", silence_beats: [] },
       status: "pending",
     }));
   if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
