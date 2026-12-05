@@ -39,6 +39,23 @@ class AutomotiveTests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,"turn_radius_m"):
    motorcycle_cornering_dynamics(10,0)
 
+ def test_motorcycle_cornering_lean_uses_speed_and_road_bank(self):
+  from untraced_2d_engine.automotive import motorcycle_cornering_dynamics
+  slow=motorcycle_cornering_dynamics(5,40)
+  fast=motorcycle_cornering_dynamics(10,40)
+  banked=motorcycle_cornering_dynamics(10,40,road_bank_degrees=8)
+  self.assertGreater(fast["required_lean_degrees"],slow["required_lean_degrees"])
+  self.assertLess(banked["lean_relative_to_road_degrees"],fast["lean_relative_to_road_degrees"])
+  wet=motorcycle_cornering_dynamics(10,20,wetness=1)
+  dry=motorcycle_cornering_dynamics(10,20,wetness=0)
+  self.assertGreater(wet["grip_utilization"],dry["grip_utilization"])
+  self.assertFalse(wet["within_grip_limit"])
+
+ def test_motorcycle_cornering_rejects_nonpositive_radius(self):
+  from untraced_2d_engine.automotive import motorcycle_cornering_dynamics
+  with self.assertRaisesRegex(ValueError,"turn_radius_m"):
+   motorcycle_cornering_dynamics(10,0)
+
  def test_wheel_rotation_is_animated(self):
   motion=vehicle_part_motion("motorcycle",8,2,12)
   self.assertGreater(motion["wheel_0"]["keyframes"][-1]["rotation"],0)
