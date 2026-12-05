@@ -50,29 +50,89 @@ export function parseImageQualityReview(value) {
   };
 }
 
-export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = []) {
+export function isRetryableVisionStatus(status) {
+  return [408, 425, 429, 500, 502, 503, 504, 524].includes(Number(status));
+}
+
+function retryDelayFromHeaders(response, attempt, baseDelayMs) {
+  const retryAfter = Number(response?.headers?.get?.("retry-after"));
+  if (Number.isFinite(retryAfter) && retryAfter > 0) return Math.min(15000, retryAfter * 1000);
+  return Math.min(8000, baseDelayMs * (2 ** (attempt - 1)));
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = [], options = {}) {
   if (!env.GOOGLE_API_KEY) {
     throw new Error("Image QC is fail-closed: GOOGLE_API_KEY is required for visual inspection.");
   }
+  const maxAttempts = Math.max(1, Math.min(3, Number(options.maxAttempts) || 3));
+  const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 1200));
+  const timeoutMs = Math.max(10000, Number(options.timeoutMs) || 60000);
   const model = String(env.GEMINI_VISION_MODEL || env.GEMINI_TEXT_MODEL || "gemini-3.8-flash");
   const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
   url.searchParams.set("key", env.GOOGLE_API_KEY);
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      contents: [{
-        parts: [
-          { text: buildImageQualityPrompt(scene, characterDescriptions) },
-          { inlineData: { mimeType: detectImageMimeType(imageBytes), data: encodeBase64(imageBytes) } }
-        ]
-      }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: "application/json" }
-    })
+  const requestBody = JSON.stringify({
+    contents: [{
+      parts: [
+        { text: buildImageQualityPrompt(scene, characterDescriptions) },
+        { inlineData: { mimeType: detectImageMimeType(imageBytes), data: encodeBase64(imageBytes) } }
+      ]
+    }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 700, responseMimeType: "application/json" }
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error("Image QC vision request failed (HTTP " + response.status + "): " + String(body?.error?.message || "provider error").slice(0, 250));
-  const output = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
-  if (!output) throw new Error("Image QC vision model returned an empty response.");
-  return parseImageQualityReview(output);
+
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    let response;
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: requestBody,
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+    } catch (cause) {
+      const error = new Error("Image QC vision request network/timeout failure (attempt " + attempt + "/" + maxAttempts + "): " + String(cause?.message || cause).slice(0, 200));
+      error.retryable = true;
+      error.attempts = attempt;
+      lastError = error;
+      if (attempt === maxAttempts) break;
+      await sleep(Math.min(8000, baseDelayMs * (2 ** (attempt - 1))));
+      continue;
+    }
+
+    const body = await response.json().catch(() => ({}));
+    if (response.ok) {
+      const output = (body?.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("");
+      if (!output) {
+        const error = new Error("Image QC vision model returned an empty response.");
+        error.httpStatus = 503;
+        error.retryable = true;
+        error.attempts = attempt;
+        lastError = error;
+      } else {
+        return parseImageQualityReview(output);
+      }
+    } else {
+      const status = Number(response.status);
+      const error = new Error("Image QC vision request failed (HTTP " + status + "): " + String(body?.error?.message || "provider error").slice(0, 250));
+      error.httpStatus = status;
+      error.retryable = isRetryableVisionStatus(status);
+      error.attempts = attempt;
+      lastError = error;
+      if (!error.retryable) throw error;
+    }
+
+    if (attempt < maxAttempts) {
+      await sleep(retryDelayFromHeaders(response, attempt, baseDelayMs));
+    }
+  }
+
+  if (lastError) {
+    lastError.attempts = maxAttempts;
+    lastError.retryable = true;
+    throw lastError;
+  }
+  throw new Error("Image QC vision request failed without a provider response.");
 }
