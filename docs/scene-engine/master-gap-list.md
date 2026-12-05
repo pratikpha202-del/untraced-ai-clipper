@@ -158,10 +158,9 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - Separate remaining P0: real transparent character-rig authoring, animation manifest compilation, render and independent MP4 QC remain blocked and are not solved by this MIME fix.
 
 
-## Flow image-to-video implementation branch — `feat/flow-image-to-cinematic-video`
+## Zero-paid image-to-video implementation branch
 
-- Added an opt-in local Flow video stage that uses each saved Flow scene image as a first frame and creates a motion-led clip through the supported `gflow video` command.
-- Motion direction uses scene action, emotion, camera and continuity fields; prompts enforce identity, costume, linework and palette preservation and discourage morphing/flicker.
-- Video outputs are stored separately in `flow_videos/`, uploaded to the existing project R2 prefix, and checkpointed in the manifest. Existing successful image/video checkpoints are reused.
-- Video generation is intentionally opt-in because it consumes Flow credits. No paid cloud API was enabled and no video was generated as part of CI.
-- Pending: PR CI, a representative actual Flow-generated clip, frame-by-frame quality review, and production integration into the hosted approval/render queue. Do not mark cinematic realism as accepted until a real clip passes QC.
+- Google Flow remains image-generation only; the credit-consuming `gflow video` path and its CLI flags were removed.
+- Added an optional ComfyUI API adapter for user-hosted open-source image-to-video workflows. No hosted inference, paid API, billing, credit use, auto-download or paid fallback.
+- Requires user-provided ComfyUI endpoint, API-format workflow, installed open model and suitable GPU. This is not a claim that a free hosted GPU is available or that cinematic quality has been proven.
+- Pending: CI for the adapter, user-side ComfyUI/model setup, a representative real clip, frame-by-frame identity/temporal QC, and integration into the hosted approval/render queue. The adapter alone does not unblock transparent character-rig authoring or the animation manifest.
