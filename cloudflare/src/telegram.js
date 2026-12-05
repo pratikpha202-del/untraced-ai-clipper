@@ -735,7 +735,8 @@ export async function dispatchApprovedRender(env, update) {
     // This avoids requiring a long-lived PAT in Cloudflare just to dispatch a free render.
     project.render = {
       status: "queued",
-      runner: "GitHub Actions scheduled D1 queue",
+      runner: "GitHub Actions scheduled D1 queue (temporary fallback)",
+      queue_reason: "GITHUB_ACTIONS_TOKEN is missing from the Worker; add it to enable immediate event-driven workflow_dispatch. Scheduled queue remains temporary fallback.",
       queued_at: new Date().toISOString()
     };
     await saveProject(env, project);
