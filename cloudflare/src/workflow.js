@@ -21,6 +21,14 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
+      if (update.auto_video_revision) {
+        currentStage = "Re-rendering both revised video deliverables";
+        await step.do("render-both-video-revision-outputs", {
+          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+          timeout: "90 minutes"
+        }, async () => dispatchApprovedRender(this.env, update));
+        return { processed: true, video_revision: true };
+      }
       const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
       const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : "full";
       if (update.auto_pack_resume || update.auto_image_resume || approvalAction) {
