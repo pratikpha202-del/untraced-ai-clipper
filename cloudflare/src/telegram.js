@@ -2,7 +2,7 @@ import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessa
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
-import { downloadTelegramSceneImage, isUnsupportedTelegramImageError } from "./telegram_image_source.js";
+import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -557,14 +557,15 @@ export async function generateApprovedImagesStage(env, update) {
 
     // Prefer the durable private Drive source when present; otherwise reuse the
     // Telegram checkpoint. Existing images are always QC'd before spending image quota.
-    const sourceType = scene.drive_file_id ? "private_google_drive" : (scene.image_file_id ? "telegram" : null);
+    const selectedSource = selectSceneImageSource(scene);
+    const sourceType = selectedSource?.type || null;
     let acceptedFromDrive = false;
     if (sourceType) {
       let sourceBytes = null;
       try {
         sourceBytes = sourceType === "private_google_drive"
-          ? await downloadPrivateDriveImage(env, String(project.owner_user_id), scene.drive_file_id)
-          : await downloadTelegramSceneImage(env, scene.image_file_id);
+          ? await downloadPrivateDriveImage(env, String(project.owner_user_id), selectedSource.file_id)
+          : await downloadTelegramSceneImage(env, selectedSource.file_id);
       } catch (error) {
         if (sourceType === "telegram" && isUnsupportedTelegramImageError(error)) {
           scene.qc = {
