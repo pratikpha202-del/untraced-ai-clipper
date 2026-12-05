@@ -1,0 +1,27 @@
+# UNTRACED Video-to-Animation Analysis
+
+This local, deterministic stage inspects a source video before any reconstruction work.
+
+## Current implementation
+
+- Uses FFprobe to read duration, dimensions, frame rate, codecs and audio presence.
+- Uses FFmpeg to extract timestamped representative JPEG frames.
+- Computes a simple frame-to-frame mean absolute pixel-difference score when Pillow is available.
+- Writes `video_analysis.json` with frame paths, metadata, motion scores and explicit capability boundaries.
+
+## What it does not do
+
+- It does not create anime artwork or separate clean character/body/vehicle/background assets.
+- It does not infer hidden pixels behind foreground objects.
+- It does not produce pose landmarks, segmentation masks, character rigs or final animation.
+- A frame-difference score is not semantic understanding or object tracking.
+
+## Next stages
+
+1. Optional local pose estimation: numeric landmarks only, with model/dependency checks.
+2. Optional segmentation: masks with confidence and human review; masks are not finished cutouts.
+3. Reconstruction review: annotate missing/occluded regions and approve source assets.
+4. Rig retargeting: map reviewed motion to an authored 2D character rig.
+5. Owned renderer: render and validate the resulting animation.
+
+No paid API, cloud inference, automatic model download, or paid fallback is used.

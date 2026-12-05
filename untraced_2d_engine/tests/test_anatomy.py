@@ -29,8 +29,7 @@ class AnatomyPhysiologyTests(unittest.TestCase):
             head_image = Image.open(Path(temp) / parts["head"]["asset"]).convert("RGBA")
             self.assertEqual(head_image.getpixel((8, 100))[3], 0)
             self.assertEqual(head_image.getpixel((151, 100))[3], 0)
-            # Hair remains rigidly anchored to the head until a deformation rig exists;
-            # tiny independent rotations caused visible frame-to-frame hairline crawl.
+            # The hair remains rigidly anchored to the head until a deformation rig exists.
             self.assertEqual(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
             # Face details must be distinct authored layers, not painted onto a single oval.
             self.assertNotEqual(parts["eyes"]["asset"], parts["nose"]["asset"])
@@ -59,6 +58,22 @@ class AnatomyPhysiologyTests(unittest.TestCase):
                          ["half", "closed", "half", "open"])
         self.assertAlmostEqual(eyelids[2]["time"] - eyelids[1]["time"], 2 / 12, places=4)
         self.assertAlmostEqual(eyelids[3]["time"] - eyelids[2]["time"], 2 / 12, places=4)
+
+    def test_native_60_fps_motion_is_supported_and_frame_aware(self):
+        # A neutral blink is scheduled every 4.2 seconds, so use a clip long
+        # enough to contain one complete blink rather than indexing a missing state.
+        motion = physiology_part_motion(5.0, "walk forward", "neutral", fps=60)
+        self.assertEqual(len(motion["left_upper_arm"]["keyframes"]), 301)
+        self.assertAlmostEqual(motion["left_upper_arm"]["keyframes"][-1]["time"], 5.0)
+        self.assertAlmostEqual(
+            motion["eyelids"]["states"][2]["time"] - motion["eyelids"]["states"][1]["time"],
+            2.0 / 60.0,
+            places=5,
+        )
+
+    def test_fps_above_native_60_is_rejected(self):
+        with self.assertRaises(ValueError):
+            physiology_part_motion(2.0, "walk forward", "neutral", fps=61)
 
 
 if __name__ == "__main__":

@@ -197,7 +197,7 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
 def physiology_part_motion(duration: float, action: str, emotion: str,
                            fps: int = 12) -> dict[str, Any]:
     """Build gait, antagonist arm swing, breathing and reflex-like blink channels."""
-    if not 0 < duration <= 120 or not 2 <= fps <= 30:
+    if not 0 < duration <= 120 or not 2 <= fps <= 60:
         raise ValueError("invalid physiology animation duration or fps")
     walking = any(word in action.lower() for word in ("walk", "run", "sprint", "चल", "धाव"))
     running = any(word in action.lower() for word in ("run", "sprint", "धाव"))

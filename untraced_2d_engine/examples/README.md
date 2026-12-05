@@ -41,3 +41,39 @@ the corresponding approved background and character/outfit assets (or rig varian
 for that scene. This is deliberate: character identity locks must not be broken
 by automatic recoloring. The subtitle renderer is real; generated speech/audio
 and phoneme-accurate dialogue lip-sync remain separate pipeline steps.
+
+
+## UNTRACED script-to-video production pipeline (native 60 fps)
+
+The Pratu/Rutuja production pipeline parses a six-scene UTF-8 script, creates
+`scenes_plan.json` with per-scene visual prompts and dialogue, reuses the owned
+local scene builder, retimes its keyframes to the script/audio durations, renders
+1080x1920 frames at native 60 fps, mixes supplied scene WAV files, writes an SRT
+sidecar and burns subtitles into the final MP4.
+
+Put optional dialogue recordings in `audio/scene_1.wav` through
+`audio/scene_6.wav`. A scene's visual duration is extended when its WAV is
+longer than the scripted interval. Missing scene recordings are not replaced by
+fake speech or silent WAV files. If no scene audio is supplied, the MP4 is
+rendered without an audio stream. Subtitle line timing is estimated within each
+scene by text length; exact word-level alignment requires authored timestamps.
+
+Marathi captions require a Devanagari font. Supply a Noto Sans Devanagari TTF
+file with `--subtitle-font` when the runner does not already have that font.
+
+Example:
+
+```bash
+python -m untraced_2d_engine.script_to_pipeline_cli story.txt \
+  --output-dir ./pratu_rutuja_pipeline \
+  --audio-dir ./pratu_rutuja_pipeline/audio \
+  --subtitle-font ./assets/NotoSansDevanagari-Regular.ttf \
+  --music ./audio/college-score.wav \
+  --ambience ./audio/campus-ambience.wav
+```
+
+The pipeline fails rather than reporting success if FFmpeg fails, the rendered
+frame count is wrong, the final MP4 is empty, or the output is not 1080x1920 at
+60/1 fps. The script parser creates authored visual prompt text; it does not
+pretend that text prompts alone generate new artwork. Character and background
+art remain the locally owned scene builder's assets.

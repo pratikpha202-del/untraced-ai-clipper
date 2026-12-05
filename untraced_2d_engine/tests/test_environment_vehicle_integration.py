@@ -10,7 +10,7 @@ class EnvironmentVehicleIntegrationTests(unittest.TestCase):
   source={"title":"Monsoon ride","fps":2,"characters":{"rider":{"description":"medium skin rider wearing a blue rain jacket"}},
    "scenes":[{"id":"monsoon-bike","duration_seconds":2,
     "visual_description":"A motorcycle riding along a wet road in heavy rain, fog and strong wind at night",
-    "action":"The rider watches the motorcycle pass","character_ids":["rider"]}]}
+    "action":"The rider watches the motorcycle pass","character_ids":["rider"],"steering_degrees":15,"turn_radius_m":18}]}
   with tempfile.TemporaryDirectory() as temp:
    root=Path(temp); project=build_image_less_project(source,root); scene=project["scenes"][0]
    self.assertGreater(scene["environment"]["rain_intensity"],0.8)
@@ -18,6 +18,8 @@ class EnvironmentVehicleIntegrationTests(unittest.TestCase):
    self.assertGreater(scene["effects"]["tire_spray"]["intensity"],0)
    self.assertEqual(len(scene["effects"]["tire_spray"]["wheels"]),2)
    self.assertEqual(scene["vehicle_dynamics"]["vehicle_type"],"motorcycle")
+   self.assertGreater(scene["vehicle_dynamics"]["required_lean_degrees"],0)
+   self.assertGreater(scene["vehicle_dynamics"]["grip_utilization"],0)
    vehicle=next(s for s in scene["sprites"] if s["motion_model"]=="automotive_wheel_kinematics")
    rig=project["characters"][vehicle["character_id"]]["rig"]
    self.assertIn("wheel_0",{p["id"] for p in rig})
