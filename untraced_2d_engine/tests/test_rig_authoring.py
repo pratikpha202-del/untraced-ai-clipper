@@ -95,17 +95,27 @@ class RigAuthoringTests(unittest.TestCase):
                 validate_character_rig_manifest(manifest)
 
     def test_complete_manifest_rejects_path_escape(self):
-        from untraced_2d_engine.rig_authoring import validate_character_rig_manifest
+        from untraced_2d_engine.rig_authoring import (
+            DEFAULT_REQUIRED_RIG_PARTS,
+            validate_character_rig_manifest,
+        )
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            outside = root / "outside.png"
-            Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(outside)
             assets = root / "assets"
             assets.mkdir()
+            outside = root / "outside.png"
+            Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(outside)
+            parts = []
+            for part_id in sorted(DEFAULT_REQUIRED_RIG_PARTS):
+                if part_id == "head":
+                    asset = "../outside.png"
+                else:
+                    asset = f"{part_id}.png"
+                    Image.new("RGBA", (8, 8), (220, 120, 90, 255)).save(assets / asset)
+                parts.append({"id": part_id, "asset": asset})
             rig = assets / "character.json"
             rig.write_text(json.dumps({
-                "character_id": "hero", "identity_lock": True,
-                "rig": [{"id": "head", "asset": "../outside.png"}]
+                "character_id": "hero", "identity_lock": True, "rig": parts
             }))
             with self.assertRaisesRegex(RigAuthoringError, "escapes"):
                 validate_character_rig_manifest(rig)
