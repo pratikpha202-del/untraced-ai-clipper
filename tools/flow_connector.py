@@ -162,107 +162,6 @@ def run_scene(
 
 
 
-def _video_files(folder: Path) -> list[Path]:
-    return sorted(
-        (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in {".mp4", ".webm"}),
-        key=lambda p: p.stat().st_mtime,
-    )
-
-
-def compile_motion_prompt(scene: dict) -> str:
-    """Turn a storyboard scene into an image-to-video acting direction."""
-    action = str(scene.get("motion_prompt") or scene.get("action") or "").strip()
-    visual = str(scene.get("visual_description") or scene.get("prompt") or "").strip()
-    emotion = str(scene.get("emotion") or "").strip()
-    camera = str(scene.get("camera") or "").strip()
-    continuity = str(scene.get("continuity_notes") or "").strip()
-    beats = [f"Physical action: {action}" if action else "",
-             f"Scene context: {visual}" if visual else "",
-             f"Facial acting and emotion: {emotion}" if emotion else "",
-             f"Camera direction: {camera}" if camera else "",
-             f"Continuity: {continuity}" if continuity else ""]
-    direction = " ".join(item for item in beats if item)
-    if not direction:
-        raise ValueError("Scene needs action, visual_description, or prompt for motion generation.")
-    return (
-        "Animate the supplied image as the exact first frame of a polished cinematic 2D anime shot. "
-        "Create visible, natural character acting and purposeful physical motion, not a still-image "
-        "zoom or slideshow. Preserve the original character face, eye design, hairstyle, outfit, "
-        "body proportions, linework, colour palette, props and scene layout throughout the clip. "
-        "Use smooth, anatomically believable movement with natural acceleration and deceleration, "
-        "subtle secondary motion in hair and clothing, expressive but restrained facial movement, "
-        "and stable clean 2D cel-shaded artwork. Keep the scene temporally coherent: no face or outfit "
-        "morphing, no extra limbs, no flicker, no random objects, no sudden style changes. "
-        + direction
-    )
-
-
-def run_scene_video(
-    scene: dict,
-    project_id: str,
-    image_root: Path,
-    profile: str,
-    gflow_command: str = "gflow",
-    run: Callable = subprocess.run,
-    flow_characters: list[str] | None = None,
-    flow_project: str | None = None,
-    model: str = "Omni Flash",
-    duration: int = 8,
-    ratio: str = "16:9",
-) -> tuple[Path, str]:
-    """Animate an already-generated Flow still using Flow's first-frame video mode."""
-    from services.storage import storage_configured, upload_file
-
-    if not storage_configured():
-        raise RuntimeError("R2 is not configured; refusing to generate a video that cannot be persisted.")
-    if int(duration) not in {4, 6, 8, 10}:
-        raise ValueError("Flow video duration must be 4, 6, 8, or 10 seconds.")
-    if ratio not in {"16:9", "9:16"}:
-        raise ValueError("Flow video ratio must be 16:9 or 9:16.")
-    image_name = Path(str(scene.get("local_filename") or scene.get("filename") or "")).name
-    source_image = image_root / image_name
-    if not image_name or not source_image.is_file():
-        raise FileNotFoundError(f"Uploaded Flow scene image is missing locally: {source_image}")
-    scene_number = int(scene["scene"])
-    scene_id = f"scene-{scene_number:03d}"
-    target_root = image_root.parent / "flow_videos"
-    target_root.mkdir(parents=True, exist_ok=True)
-    run_root = target_root / "_gflow_runs"
-    run_root.mkdir(parents=True, exist_ok=True)
-
-    with tempfile.TemporaryDirectory(prefix=f"{scene_id}_", dir=run_root) as temp_output:
-        command = [
-            gflow_command, "video",
-            "--id", f"{scene_id}-motion",
-            "--prompt", compile_motion_prompt(scene),
-            "--start-frame", str(source_image),
-            "--model", str(model),
-            "--ratio", ratio,
-            "--duration", str(int(duration)),
-            "--out", temp_output,
-            "--profile", profile,
-            "--timeout", "1800",
-            "--headed",
-        ]
-        if flow_project:
-            command.extend(["--project", flow_project])
-        if flow_characters:
-            command.extend(["--character", *flow_characters])
-        completed = run(command, check=False, capture_output=True, text=True)
-        if completed.returncode != 0:
-            detail = (completed.stderr or completed.stdout or "gflow video command failed").strip()
-            raise RuntimeError(f"{scene_id} image-to-video failed: {detail[-1200:]}")
-        outputs = _video_files(Path(temp_output))
-        if len(outputs) != 1:
-            raise RuntimeError(f"{scene_id}: expected exactly one video, found {len(outputs)}.")
-        if outputs[0].stat().st_size <= 0:
-            raise RuntimeError(f"{scene_id}: Flow returned an empty video.")
-        target = target_root / f"{scene_id}{outputs[0].suffix.lower()}"
-        shutil.copy2(outputs[0], target)
-
-    object_key = f"projects/{project_id}/flow_videos/{target.name}"
-    upload_file(str(target), object_key)
-    return target, object_key
 
 def process_manifest(
     manifest_path: Path,
@@ -270,11 +169,6 @@ def process_manifest(
     max_scenes: int | None = None,
     gflow_command: str = "gflow",
     *,
-    animate_scenes: bool = False,
-    video_model: str = "Omni Flash",
-    video_duration: int = 8,
-    video_ratio: str = "16:9",
-    max_video_scenes: int | None = None,
 ) -> dict:
     if animate_scenes:
         if int(video_duration) not in {4, 6, 8, 10}:
@@ -346,40 +240,7 @@ def process_manifest(
         )
 
     uploaded = sum(1 for scene in data["scenes"] if scene.get("status") == "uploaded")
-    video_failures = []
-    videos_uploaded = sum(1 for scene in data["scenes"] if scene.get("video_status") == "uploaded" and scene.get("video_key"))
-    if animate_scenes:
-        video_pending = [
-            scene for scene in data["scenes"]
-            if scene.get("status") == "uploaded"
-            and scene.get("image_key")
-            and not (scene.get("video_status") == "uploaded" and scene.get("video_key"))
-        ]
-        if max_video_scenes is not None:
-            video_pending = video_pending[:max_video_scenes]
-        for scene in video_pending:
-            try:
-                video_path, video_key = run_scene_video(
-                    scene, data["project_id"], image_root, profile, gflow_command,
-                    flow_characters=_scene_flow_characters(scene, character_map),
-                    flow_project=data["project_id"], model=video_model,
-                    duration=video_duration, ratio=video_ratio,
-                )
-                scene["video_status"] = "uploaded"
-                scene["video_key"] = video_key
-                scene["video_filename"] = video_path.name
-                scene.pop("video_error", None)
-                videos_uploaded += 1
-            except Exception as exc:
-                scene["video_status"] = "failed"
-                scene["video_error"] = f"{type(exc).__name__}: {exc}"
-                video_failures.append({"scene": scene.get("scene"), "error": scene["video_error"]})
-            manifest_path.write_text(
-                json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
     data["status"] = "images_uploaded" if uploaded == len(data["scenes"]) else "images_partial"
-    if animate_scenes:
-        data["video_status"] = "videos_uploaded" if videos_uploaded == len(data["scenes"]) else "videos_partial"
     data["cloud_manifest_key"] = f"projects/{data['project_id']}/flow_connector_manifest.json"
 
     # Upload the status manifest last; Studio can use it as the completion signal.
@@ -393,9 +254,6 @@ def process_manifest(
         "uploaded": uploaded,
         "total": len(data["scenes"]),
         "failures": failures,
-        "videos_uploaded": videos_uploaded,
-        "videos_total": len(data["scenes"]),
-        "video_failures": video_failures,
         "manifest_key": data["cloud_manifest_key"],
     }
 
@@ -416,12 +274,9 @@ def main() -> int:
     try:
         result = process_manifest(
             args.manifest, args.profile, args.max_scenes, args.gflow_command,
-            animate_scenes=args.animate_scenes, video_model=args.video_model,
-            video_duration=args.video_duration, video_ratio=args.video_ratio,
-            max_video_scenes=args.max_video_scenes,
         )
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 1 if result["failures"] or result["video_failures"] else 0
+        return 1 if result["failures"] else 0
     except Exception as exc:
         print(f"Flow connector failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
