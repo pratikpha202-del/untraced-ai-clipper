@@ -519,7 +519,7 @@ export async function generateApprovedImagesStage(env, update) {
   // previously generated all remaining images and exhausted Cloudflare's
   // subrequest budget. Two images per invocation leave headroom for AI, Telegram
   // uploads, D1 checkpoints and progress updates.
-  const batch = selectNextImageBatch(scenes, 2);
+  const batch = selectNextImageBatch(scenes, 1);
   project.status = "images_generating";
   project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.1 schnell", daily_free_limit: 100, status: "generating" };
   await saveProject(env, project);

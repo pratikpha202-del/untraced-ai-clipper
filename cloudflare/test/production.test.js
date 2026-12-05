@@ -147,6 +147,7 @@ test("selects only the next bounded set of missing images and preserves saved ch
     { scene: 5 },
     { scene: 6 }
   ];
+  assert.deepEqual(selectNextImageBatch(scenes, 1).map((scene) => scene.scene), [2]);
   assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [2, 3]);
   assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [2, 3, 5]);
   assert.deepEqual(selectNextImageBatch(scenes, 2).filter((scene) => scene.image_file_id), []);
