@@ -312,7 +312,7 @@ def _attach_two_up_riders(
     vehicle_sprite["scale"] = 1.18
     vehicle_sprite["keyframes"] = [
         {"time": 0, "x": 510, "y": 1510, "scale": 1.18},
-        {"time": duration, "x": 590, "y": 1498, "scale": 1.18},
+        {"time": duration, "x": 590, "y": 1477, "scale": 1.18},
     ]
 
 def _position_characters(scene: dict[str, Any], duration: float, mode: str) -> None:
@@ -447,10 +447,10 @@ def build_project(output_dir: str | Path) -> Path:
                     vehicle_key = vehicle_sprite["character_id"]
                     rig = project["characters"][vehicle_key]["rig"]
                     project["characters"][vehicle_key]["rig"] = [p for p in rig if p["id"] in ("body", "wheel_0", "wheel_1")]
-                    vehicle_sprite["x"], vehicle_sprite["y"], vehicle_sprite["scale"] = 790, 1515, 0.9
+                    vehicle_sprite["x"], vehicle_sprite["y"], vehicle_sprite["scale"] = 790, 1400, 0.9
                     vehicle_sprite["keyframes"] = [
-                        {"time": 0, "x": 790, "y": 1515, "scale": 0.9},
-                        {"time": duration, "x": 790, "y": 1515, "scale": 0.9},
+                        {"time": 0, "x": 790, "y": 1400, "scale": 0.9},
+                        {"time": duration, "x": 790, "y": 1400, "scale": 0.9},
                     ]
                     vehicle_sprite["part_motion"] = {}
                     scene["sprites"] = [s for s in scene["sprites"] if s is not vehicle_sprite] + [vehicle_sprite]
