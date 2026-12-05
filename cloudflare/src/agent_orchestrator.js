@@ -1,0 +1,92 @@
+/**
+ * Reusable UNTRACED production-agent orchestration.
+ *
+ * The Master Agent owns the plan; specialist agents own one bounded stage.
+ * Durable Workflow step.do() provides checkpointing/retries, so completed
+ * stages are not re-run when a workflow resumes.
+ */
+export const AGENT_CATALOG = Object.freeze({
+  script: { id: "script", name: "Script Agent", responsibility: "Story structure, dialogue and narration script" },
+  voice: { id: "voice", name: "Voice Agent", responsibility: "Narration audio and voice assets" },
+  character: { id: "character", name: "Character Agent", responsibility: "Character bible and visual identity locks" },
+  scene: { id: "scene", name: "Scene Agent", responsibility: "Shot-by-shot storyboard and image prompts" },
+  flow: { id: "flow", name: "Flow Agent", responsibility: "Scene timing, continuity and production manifest" },
+  image: { id: "image", name: "Image Agent", responsibility: "Generate and validate scene keyframes" },
+  animation: { id: "animation", name: "Animation Agent", responsibility: "Motion, camera movement and character animation" },
+  audio: { id: "audio", name: "Audio Agent", responsibility: "Music, sound effects and audio mix" },
+  editor: { id: "editor", name: "Editor Agent", responsibility: "Assemble scenes, transitions, subtitles and export" },
+  qa: { id: "qa", name: "Quality Agent", responsibility: "Continuity, audio, visual and export quality gates" },
+  publish: { id: "publish", name: "Publishing Agent", responsibility: "Prepare and publish only after explicit approval" }
+});
+
+const TASKS = Object.freeze({
+  voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  character_scene: { agent: "character", dependsOn: ["voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  flow: { agent: "flow", dependsOn: ["character_scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
+  render: { agent: "editor", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
+});
+
+const MODES = Object.freeze({
+  full: ["voice", "character_scene", "flow", "images", "render"],
+  pack: ["flow", "images", "render"],
+  images: ["images", "render"]
+});
+
+export function listProductionAgents() {
+  return Object.values(AGENT_CATALOG).map((agent) => ({ ...agent }));
+}
+
+/**
+ * Build a script-independent plan. The project content is always runtime input;
+ * no story, character, scene count or asset path is hard-coded here.
+ */
+export function buildProductionAgentPlan(mode = "full") {
+  const selected = MODES[mode];
+  if (!selected) throw new Error("Unknown production plan mode: " + mode);
+  const included = new Set(selected);
+  return selected.map((taskId) => {
+    const task = TASKS[taskId];
+    return {
+      task_id: taskId,
+      agent: { ...AGENT_CATALOG[task.agent] },
+      depends_on: task.dependsOn.filter((dependency) => included.has(dependency)),
+      timeout: task.timeout,
+      retries: { ...task.retries }
+    };
+  });
+}
+
+/**
+ * Execute a validated plan through durable workflow steps. Each specialist has
+ * its own checkpoint name and retry boundary. A failed agent stops downstream
+ * work while preserving prior successful durable steps.
+ */
+export async function runProductionAgentPlan({ plan, step, handlers, onAgentStatus = async () => {} }) {
+  if (!Array.isArray(plan) || !plan.length) throw new Error("A non-empty agent plan is required.");
+  if (!step || typeof step.do !== "function") throw new Error("A Durable Workflow step runner is required.");
+  const completed = new Set();
+  const results = {};
+  const known = new Set(plan.map((item) => item.task_id));
+
+  for (const item of plan) {
+    if (!item?.task_id || !item.agent?.id || !known.has(item.task_id)) {
+      throw new Error("Invalid production agent task definition.");
+    }
+    if (!Array.isArray(item.depends_on) || item.depends_on.some((dependency) => !completed.has(dependency))) {
+      throw new Error("Agent " + item.agent.id + " has an unmet or out-of-order dependency.");
+    }
+    const handler = handlers?.[item.task_id];
+    if (typeof handler !== "function") throw new Error("No handler registered for agent task: " + item.task_id);
+    await onAgentStatus({ status: "running", task_id: item.task_id, agent: item.agent });
+    const value = await step.do(
+      "agent-" + item.task_id,
+      { retries: item.retries, timeout: item.timeout },
+      async () => handler({ task_id: item.task_id, agent: item.agent })
+    );
+    results[item.task_id] = value;
+    completed.add(item.task_id);
+    await onAgentStatus({ status: "completed", task_id: item.task_id, agent: item.agent });
+  }
+  return { status: "completed", completed: [...completed], results };
+}

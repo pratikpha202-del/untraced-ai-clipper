@@ -1,5 +1,6 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
+import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, dispatchApprovedRender } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
@@ -19,59 +20,44 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
-      if (update.auto_pack_resume) {
-        currentStage = "Resume: Flow manifest";
-        await step.do("resume-ready-pack-flow-manifest", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "10 minutes"
-        }, async () => deliverApprovedFlowManifest(this.env, update));
-        currentStage = "Resume: scene image generation";
-        await step.do("resume-ready-pack-free-images", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedImagesStage(this.env, update));
-        currentStage = "Resume: video rendering";
-        await step.do("resume-ready-pack-cloud-render", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => dispatchApprovedRender(this.env, update));
-      } else if (update.auto_image_resume) {
-        currentStage = "Resume: scene image generation";
-        await step.do("resume-free-scene-images", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedImagesStage(this.env, update));
-        currentStage = "Resume: video rendering";
-        await step.do("resume-self-hosted-render", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => dispatchApprovedRender(this.env, update));
-      } else if (String(update.callback_query?.data || "").startsWith("approve:")) {
-        currentStage = "Narration audio generation";
-        await step.do("approved-production-voice", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedVoiceStage(this.env, update));
-        currentStage = "Character and scene preparation";
-        await step.do("approved-production-scenes", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedProductionStage(this.env, update));
-        currentStage = "Scene timing and Flow manifest";
-        await step.do("approved-production-flow-manifest", {
-          retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-          timeout: "10 minutes"
-        }, async () => deliverApprovedFlowManifest(this.env, update));
-        currentStage = "AI scene image generation";
-        await step.do("approved-production-free-images", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => generateApprovedImagesStage(this.env, update));
-        currentStage = "Cloud video rendering";
-        await step.do("approved-production-self-hosted-render", {
-          retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
-          timeout: "1 hour"
-        }, async () => dispatchApprovedRender(this.env, update));
+      const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
+      const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : "full";
+      if (update.auto_pack_resume || update.auto_image_resume || approvalAction) {
+        const plan = buildProductionAgentPlan(planMode);
+        const handlers = {
+          voice: async () => {
+            currentStage = "Narration audio generation (Voice Agent)";
+            return generateApprovedVoiceStage(this.env, update);
+          },
+          character_scene: async () => {
+            currentStage = "Character bible and scene prompts (Character/Scene Agent)";
+            return generateApprovedProductionStage(this.env, update);
+          },
+          flow: async () => {
+            currentStage = "Scene timing and Flow manifest (Flow Agent)";
+            return deliverApprovedFlowManifest(this.env, update);
+          },
+          images: async () => {
+            currentStage = "AI scene image generation (Image Agent)";
+            return generateApprovedImagesStage(this.env, update);
+          },
+          render: async () => {
+            currentStage = "Video assembly and rendering (Editor Agent)";
+            return dispatchApprovedRender(this.env, update);
+          }
+        };
+        await runProductionAgentPlan({
+          plan,
+          step,
+          handlers,
+          onAgentStatus: async ({ status, agent }) => {
+            if (status === "running") {
+              currentStage = agent.name;
+              await updateTelegramProductionProgress(this.env, update,
+                "🤖 Master Agent delegated work to " + agent.name + ": " + agent.responsibility + ".");
+            }
+          }
+        });
       }
       return { processed: true };
     } catch (error) {
