@@ -35,6 +35,42 @@ def vehicle_dynamics(kind: str, speed_mps: float, steering_degrees: float = 0.0,
             "tire_grip_factor": round(1.0 - 0.38 * wet, 3),
             "water_spray_factor": round(min(1, wet * speed / 18), 3)}
 
+def motorcycle_cornering_dynamics(
+    speed_mps: float,
+    turn_radius_m: float,
+    wetness: float = 0.0,
+    road_bank_degrees: float = 0.0,
+) -> dict[str, float | bool]:
+    """Return physically grounded lean/contact cues for a motorcycle in a turn.
+
+    Positive road bank means the road is banked into the turn and therefore
+    reduces the motorcycle's required lean relative to world vertical.
+    """
+    speed = max(0.0, float(speed_mps))
+    radius = float(turn_radius_m)
+    if radius <= 0:
+        raise ValueError("turn_radius_m must be greater than zero")
+    wet = max(0.0, min(1.0, float(wetness)))
+    bank = max(-20.0, min(20.0, float(road_bank_degrees)))
+    gravity = 9.80665
+    lateral_acceleration = (speed * speed) / radius
+    required_lean = math.degrees(math.atan2(lateral_acceleration, gravity))
+    lean_relative_to_road = max(-55.0, min(55.0, required_lean - bank))
+    grip_factor = 1.0 - 0.38 * wet
+    grip_limit = gravity * grip_factor
+    grip_ratio = lateral_acceleration / max(0.01, grip_limit)
+    return {
+        "lateral_acceleration_mps2": round(lateral_acceleration, 4),
+        "required_lean_degrees": round(required_lean, 3),
+        "lean_relative_to_road_degrees": round(lean_relative_to_road, 3),
+        "yaw_rate_rad_s": round(speed / radius, 5),
+        "tire_grip_factor": round(grip_factor, 3),
+        "grip_utilization": round(grip_ratio, 4),
+        "within_grip_limit": grip_ratio <= 1.0,
+        "wheel_angular_velocity_rad_s": round(speed / VEHICLE_SPECS["motorcycle"]["wheel_radius_m"], 4),
+    }
+
+
 def build_vehicle_rig(root: Path, vehicle_id: str, kind: str) -> list[dict[str, Any]]:
     if kind not in VEHICLE_SPECS: raise ValueError("unsupported vehicle type")
     root = Path(root); folder = Path("image_less") / ("vehicle_" + vehicle_id.replace("/", "_"))
