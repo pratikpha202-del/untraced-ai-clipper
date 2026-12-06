@@ -81,7 +81,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
     ["agent-voice", "agent-character", "agent-character_references", "scene-prompt-1", "agent-flow", "agent-images", "agent-image_qc", "agent-render"]);
   assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
-  assert.equal(statuses.length, 14);
+  assert.equal(statuses.length, 16);
 });
 
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
