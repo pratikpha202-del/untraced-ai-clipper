@@ -152,7 +152,7 @@ test("character rig visual QC rejects malformed contact sheets before provider u
     mime_type: "image/jpeg",
     character_name: "Mira",
     identity_summary: "Locked identity"
-      return { answer: '{"status":"pass"}' };
+  }), { AI: { run: async () => { called = true; return { answer: "{}" }; } } });
   assert.equal(response.status, 400);
   assert.equal(called, false);
 });
