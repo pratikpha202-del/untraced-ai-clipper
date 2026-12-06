@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "policy": "Each individual pack must pass exact license inspection; source website name alone never grants permission.",
+  "sources": [
+    {
+      "id": "kenney",
+      "name": "Kenney.nl",
+      "url": "https://kenney.nl/assets",
+      "asset_types": [
+        "characters",
+        "props",
+        "backgrounds",
+        "tilesets",
+        "effects"
+      ],
+      "license_policy": "CC0-1.0 expected; verify the individual pack page",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "gameart2d-freebies",
+      "name": "GameArt2D Freebies",
+      "url": "https://www.gameart2d.com/freebies.html",
+      "asset_types": [
+        "character_sprites",
+        "tilesets",
+        "backgrounds",
+        "gui"
+      ],
+      "license_policy": "Freebies section CC0-1.0; never apply this to paid packs",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "craftpix-freebies",
+      "name": "CraftPix Freebies",
+      "url": "https://craftpix.net/freebies/",
+      "asset_types": [
+        "characters",
+        "props",
+        "backgrounds",
+        "tilesets",
+        "effects"
+      ],
+      "license_policy": "Custom freebie license; do not assume CC0; manual license review/quarantine",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "opengameart",
+      "name": "OpenGameArt",
+      "url": "https://opengameart.org/",
+      "asset_types": [
+        "sprites",
+        "animation_sheets",
+        "backgrounds",
+        "props",
+        "audio"
+      ],
+      "license_policy": "Per-asset mixed license; CC0 or approved CC-BY/OGA-BY only",
+      "import_mode": "per_asset_license_check"
+    },
+    {
+      "id": "itch-assets",
+      "name": "itch.io asset packs",
+      "url": "https://itch.io/game-assets",
+      "asset_types": [
+        "characters",
+        "animation_sheets",
+        "backgrounds",
+        "props",
+        "effects"
+      ],
+      "license_policy": "Per-pack mixed license; exact pack page required",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "noraneko",
+      "name": "Noraneko Games",
+      "url": "https://noranekogames.itch.io/",
+      "asset_types": [
+        "anime_backgrounds",
+        "character_sprites"
+      ],
+      "license_policy": "Reported AI-use restrictions; exclude from AI-assisted image processing/generation workflow unless the exact pack license explicitly permits it",
+      "import_mode": "excluded_from_ai_pipeline_pending_license_review"
+    },
+    {
+      "id": "uncle-mugen-backgrounds",
+      "name": "Uncle Mugen backgrounds (Alte itch.io packs)",
+      "url": "https://alte.itch.io/uncle-mugens-backgrounds",
+      "asset_types": [
+        "visual_novel_backgrounds"
+      ],
+      "license_policy": "Pack page states commercial use and modifications allowed, but custom terms are not an approved SPDX license; quarantine pending manual review",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "uncle-mugen-school",
+      "name": "Uncle Mugen school backgrounds (Alte itch.io pack)",
+      "url": "https://alte.itch.io/uncle-mugens-school",
+      "asset_types": [
+        "school_backgrounds"
+      ],
+      "license_policy": "Pack page states commercial use and modifications allowed, but custom terms are not an approved SPDX license; quarantine pending manual review",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "sutemo",
+      "name": "Sutemo",
+      "url": "https://sutemo.itch.io/",
+      "asset_types": [
+        "anime_character_sprites"
+      ],
+      "license_policy": "Per-pack terms; exact pack page required",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "character-creator-2d",
+      "name": "Character Creator 2D",
+      "url": "https://charactercreator.org/",
+      "asset_types": [
+        "modular_character_parts"
+      ],
+      "license_policy": "Check the tool and each exported asset license; no blanket approval",
+      "import_mode": "manual_license_review"
+    },
+    {
+      "id": "openpeeps",
+      "name": "Open Peeps",
+      "url": "https://www.openpeeps.com/",
+      "asset_types": [
+        "modular_character_parts",
+        "poses"
+      ],
+      "license_policy": "CC0 claim to be confirmed from current source terms before importing any downloadable bundle",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "humaaans",
+      "name": "Humaaans",
+      "url": "https://www.humaaans.com/",
+      "asset_types": [
+        "modular_character_parts",
+        "poses"
+      ],
+      "license_policy": "CC0 claim to be confirmed from current source terms before importing any downloadable bundle",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "freepik",
+      "name": "Freepik",
+      "url": "https://www.freepik.com/",
+      "asset_types": [
+        "vectors",
+        "backgrounds",
+        "props"
+      ],
+      "license_policy": "Per-asset free license, attribution and AI-use restrictions must be checked",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "vecteezy",
+      "name": "Vecteezy",
+      "url": "https://www.vecteezy.com/",
+      "asset_types": [
+        "vectors",
+        "backgrounds",
+        "props"
+      ],
+      "license_policy": "Per-asset free license, attribution and AI-use restrictions must be checked",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "itch-cc0-animated-filter",
+      "name": "itch.io free animated CC0 assets",
+      "url": "https://itch.io/game-assets/free/tag-animation/tag-cc0",
+      "asset_types": [
+        "animated_2d_sprites",
+        "sprite_sheets",
+        "character_clips",
+        "effects"
+      ],
+      "license_policy": "CC0 tag is discovery filter only; verify each individual pack page and archive metadata before import",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "itch-animated-cc0-filter",
+      "name": "itch.io animated CC0 assets",
+      "url": "https://itch.io/game-assets/free/tag-animated/tag-cc0",
+      "asset_types": [
+        "animated_2d_sprites",
+        "sprite_sheets",
+        "character_clips"
+      ],
+      "license_policy": "CC0 tag is discovery filter only; verify each individual pack page before import",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "spritecanvas-cc0",
+      "name": "SpriteCanvas CC0 sprite sheets",
+      "url": "https://spritecanvas.com/free-sprite-sheets/",
+      "asset_types": [
+        "animated_character_sheets",
+        "idle_walk_run_jump_attack",
+        "effects",
+        "props"
+      ],
+      "license_policy": "Source states CC0; verify the exact pack download page and retain its source record",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "tiddybub-cc0-library",
+      "name": "Tiddybub curated 2D assets",
+      "url": "https://github.com/Tiddybub/2d-assets",
+      "asset_types": [
+        "characters",
+        "sprites",
+        "tilesets",
+        "effects",
+        "props"
+      ],
+      "license_policy": "Repository claims CC0 and includes per-pack SOURCE.md; verify each included SOURCE.md and file origin before production",
+      "import_mode": "per_pack_source_and_license_audit"
+    },
+    {
+      "id": "pencil2d",
+      "name": "Pencil2D",
+      "url": "https://github.com/pencil2d/pencil",
+      "asset_types": [
+        "frame_by_frame_animation_tool"
+      ],
+      "license_policy": "GPL-2.0 software; user-created exported content is distinct from software license",
+      "import_mode": "optional_external_tool_not_asset_pack"
+    },
+    {
+      "id": "synfig",
+      "name": "Synfig Studio",
+      "url": "https://www.synfig.org/",
+      "asset_types": [
+        "vector_tweening",
+        "bone_rig_animation_tool"
+      ],
+      "license_policy": "GPL-3.0 software; user-created exported content is distinct from software license",
+      "import_mode": "optional_external_tool_not_asset_pack"
+    },
+    {
+      "id": "opentoonz",
+      "name": "OpenToonz",
+      "url": "https://opentoonz.github.io/e/",
+      "asset_types": [
+        "traditional_2d_animation_tool",
+        "cutout_animation"
+      ],
+      "license_policy": "Open-source software; verify current project license before packaging",
+      "import_mode": "optional_external_tool_not_asset_pack"
+    },
+    {
+      "id": "krita-animation",
+      "name": "Krita",
+      "url": "https://krita.org/",
+      "asset_types": [
+        "frame_by_frame_animation_tool"
+      ],
+      "license_policy": "GPL software; user-created exported content is distinct from software license",
+      "import_mode": "optional_external_tool_not_asset_pack"
+    },
+    {
+      "id": "blender-grease-pencil",
+      "name": "Blender Grease Pencil",
+      "url": "https://www.blender.org/",
+      "asset_types": [
+        "2d_grease_pencil",
+        "rigged_2d_cutout",
+        "camera_animation"
+      ],
+      "license_policy": "GPL software; user-created exported content is distinct from software license",
+      "import_mode": "optional_external_tool_not_asset_pack"
+    }
+  ]
+}

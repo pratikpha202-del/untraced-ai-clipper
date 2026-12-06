@@ -1,0 +1,173 @@
+{
+  "schema_version": 1,
+  "policy": "Free software and free assets only. External animation tools are optional adapters; the UNTRACED 2D engine remains the default renderer. Asset packs must pass exact per-pack license and provenance checks before import.",
+  "asset_discovery": [
+    {
+      "id": "itch-animated-cc0",
+      "url": "https://itch.io/game-assets/free/tag-animation/tag-cc0",
+      "kind": "2d_animation_asset_discovery",
+      "license_gate": "verify_individual_pack_page_and_archive",
+      "priority": 1
+    },
+    {
+      "id": "spritecanvas-cc0",
+      "url": "https://spritecanvas.com/free-sprite-sheets/",
+      "kind": "2d_sprite_sheet_packs",
+      "license_gate": "verify_exact_pack_and_source_record",
+      "priority": 1
+    },
+    {
+      "id": "tiddybub-2d-assets",
+      "url": "https://github.com/Tiddybub/2d-assets",
+      "kind": "curated_cc0_2d_asset_mirror",
+      "license_gate": "verify_each_pack_SOURCE_md_and_original_origin",
+      "priority": 2
+    },
+    {
+      "id": "opengameart",
+      "url": "https://opengameart.org/",
+      "kind": "community_2d_sprites_and_animation",
+      "license_gate": "per_asset_license_and_attribution",
+      "priority": 2
+    }
+  ],
+  "free_animation_tools": [
+    {
+      "id": "untraced-native",
+      "name": "UNTRACED 2D Engine",
+      "role": "primary_runtime_animation",
+      "license": "project_owned",
+      "headless": true,
+      "formats": [
+        "internal_rig_keyframes",
+        "png_sequence",
+        "sprite_sheet"
+      ],
+      "enabled_by_default": true
+    },
+    {
+      "id": "blender-grease-pencil",
+      "name": "Blender Grease Pencil",
+      "url": "https://www.blender.org/",
+      "license": "GPL-3.0-or-later",
+      "role": "optional_headless_2d_cutout_and_camera_animation",
+      "formats": [
+        "blend",
+        "png_sequence",
+        "video"
+      ],
+      "enabled_by_default": false,
+      "integration": "automated_cli_adapter",
+      "executable": "blender",
+      "project_extensions": [
+        ".blend"
+      ],
+      "output": "validated_png_sequence",
+      "timeout_seconds": 900
+    },
+    {
+      "id": "synfig",
+      "name": "Synfig Studio",
+      "url": "https://www.synfig.org/",
+      "license": "GPL-3.0",
+      "role": "optional_vector_tweening_and_bone_animation",
+      "formats": [
+        "sif",
+        "png_sequence"
+      ],
+      "enabled_by_default": false,
+      "integration": "automated_cli_adapter",
+      "executable": "synfig",
+      "project_extensions": [
+        ".sif",
+        ".sifz"
+      ],
+      "output": "validated_png_sequence",
+      "timeout_seconds": 900
+    },
+    {
+      "id": "opentoonz",
+      "name": "OpenToonz",
+      "url": "https://opentoonz.github.io/e/",
+      "role": "optional_traditional_2d_and_cutout_animation",
+      "formats": [
+        "tnz",
+        "png_sequence"
+      ],
+      "enabled_by_default": false,
+      "integration": "manual_handoff_only_until_stable_headless_cli_is_verified"
+    },
+    {
+      "id": "krita",
+      "name": "Krita",
+      "url": "https://krita.org/",
+      "role": "optional_frame_by_frame_animation",
+      "formats": [
+        "kra",
+        "png_sequence"
+      ],
+      "enabled_by_default": false,
+      "integration": "manual_handoff_only_until_stable_headless_cli_is_verified"
+    },
+    {
+      "id": "pencil2d",
+      "name": "Pencil2D",
+      "url": "https://www.pencil2d.org/",
+      "license": "GPL-2.0",
+      "role": "optional_hand_drawn_frame_by_frame_animation",
+      "formats": [
+        "pclx",
+        "png_sequence"
+      ],
+      "enabled_by_default": false,
+      "integration": "manual_handoff_only_until_stable_headless_cli_is_verified"
+    }
+  ],
+  "motion_gap_policy": {
+    "order": [
+      "reuse_exact_license_qc_approved_animation_clip",
+      "use_permitted_remote_animation_embed_or_stream_if_provider_explicitly_allows_it",
+      "generate_missing_motion_with_untraced_rig_keyframe_executor",
+      "use_installed_free_external_cli_adapter_for_existing_blend_or_synfig_project",
+      "discover_exact_candidate_pack_pages_then_download_and_import_first_public_pack_that_passes_license_gate",
+      "queue_zero_credit_still_image_generation_only_if_image_asset_is_missing"
+    ],
+    "never": [
+      "google_flow_for_animation",
+      "paid_api_or_credit_based_provider",
+      "still_image_as_animation_substitute",
+      "slideshow_fallback",
+      "unverified_or_noncommercial_asset_pack",
+      "login_or_paywall_bypass",
+      "captcha_or_rate_limit_circumvention",
+      "hotlink_or_cors_policy_bypass"
+    ],
+    "block_render_if_unresolved": true
+  },
+  "adapter_runtime": {
+    "automatic_detection": true,
+    "supported_automated_cli_adapters": [
+      "blender-grease-pencil",
+      "synfig"
+    ],
+    "supported_project_files_only": true,
+    "output_contract": "PNG frame sequence with verified non-empty files and adapter manifest",
+    "terminal_states": [
+      "rendered",
+      "adapter_unavailable",
+      "unsupported_project",
+      "adapter_failed",
+      "timeout"
+    ],
+    "retry_policy": {
+      "max_attempts": 1,
+      "retry_only_on_transient_process_start_failure": true
+    },
+    "fallback_order": [
+      "untraced_native_engine",
+      "licensed_pack_download_import",
+      "blocked_or_zero_credit_still_image_queue"
+    ],
+    "no_indefinite_pending": true
+  }
+}

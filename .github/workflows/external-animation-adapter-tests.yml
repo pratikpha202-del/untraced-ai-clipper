@@ -1,0 +1,81 @@
+name: UNTRACED External Animation Adapter Tests
+
+on:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/engine.py"
+      - "untraced_2d_engine/external_animation_adapters.py"
+      - "untraced_2d_engine/asset_fallback_router.py"
+      - "untraced_2d_engine/tests/test_external_animation_adapters.py"
+      - "untraced_2d_engine/tests/test_asset_fallback_router.py"
+      - "untraced_2d_engine/free_animation_backends.json"
+      - "untraced_2d_engine/asset_sources.json"
+      - ".github/workflows/external-animation-adapter-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "untraced_2d_engine/external_animation_adapters.py"
+      - "untraced_2d_engine/asset_fallback_router.py"
+      - "untraced_2d_engine/tests/test_external_animation_adapters.py"
+      - "untraced_2d_engine/tests/test_asset_fallback_router.py"
+      - ".github/workflows/external-animation-adapter-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  adapter-policy-and-command-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install renderer dependency
+        run: python -m pip install "Pillow>=10,<13"
+      - name: Install Blender CLI for real adapter smoke test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender libegl1 libgl1
+      - name: Test external CLI adapter routing and PNG output contract
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_external_animation_adapters.py" -v
+      - name: Render temporary animated Blender project through UNTRACED adapter
+        run: |
+          python - <<'PY'
+          import subprocess, tempfile
+          from pathlib import Path
+          from untraced_2d_engine.external_animation_adapters import render_external_animation
+          with tempfile.TemporaryDirectory() as tmp:
+              root = Path(tmp)
+              project = root / "adapter-smoke.blend"
+              script = (
+                  "import bpy; from math import pi; "
+                  "bpy.ops.wm.read_factory_settings(use_empty=True); "
+                  "s=bpy.context.scene; s.render.engine='BLENDER_EEVEE'; "
+                  "s.render.resolution_x=64; s.render.resolution_y=64; "
+                  "s.render.resolution_percentage=100; s.frame_start=1; s.frame_end=3; s.render.fps=12; "
+                  "bpy.ops.object.camera_add(location=(0,-5,0)); c=bpy.context.object; "
+                  "c.rotation_euler=(pi/2,0,0); s.camera=c; "
+                  "bpy.ops.mesh.primitive_uv_sphere_add(); o=bpy.context.object; "
+                  "o.location=(0,0,0); o.keyframe_insert(data_path='location',frame=1); "
+                  "o.location=(1,0,0); o.keyframe_insert(data_path='location',frame=3); "
+                  "bpy.ops.wm.save_as_mainfile(filepath=r'" + str(project) + "')"
+              )
+              subprocess.run(["blender", "--background", "--python-expr", script],
+                             check=True, capture_output=True, text=True, timeout=180)
+              result = render_external_animation(project, root / "frames", fps=12,
+                                                 start_frame=1, end_frame=3, timeout_seconds=180)
+              assert result["status"] == "rendered", result
+              assert len(result["frames"]) >= 2, result
+              assert all(Path(frame).is_file() and Path(frame).stat().st_size > 0
+                         for frame in result["frames"])
+              print("Blender adapter rendered", len(result["frames"]), "PNG frames")
+          PY
+      - name: Test remote-first and licensed-download fallback
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_asset_fallback_router.py" -v
+      - name: Test source and license registries
+        run: python -m unittest discover -s untraced_2d_engine/tests -p "test_free_animation_registry.py" -v
