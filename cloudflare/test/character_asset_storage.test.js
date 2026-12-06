@@ -133,6 +133,51 @@ test("private Drive asset upload refuses any scene image before full QC approval
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
 
+test("canonical character reference checkpoint is reusable before scene images exist", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-before-scenes", sha256: digest, asset_name: "character_reference" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(await uploadRequest({ bytes }), env(project));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.asset_type, "reference");
+  assert.equal(result.drive_file_id, "drive-reference-before-scenes");
+});
+
+test("transparent rig parts remain blocked until scene image QC is complete", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: { [CHARACTER_ID]: { reference: { drive_file_id: "drive-reference-before-scenes" }, rig_parts: {} } }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0] }),
+    env(project)
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
+});
+
 test("rig parts require a PNG with an alpha channel", async () => {
   const response = await handleCharacterAssetUpload(
     await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], bytes: png(2) }),
