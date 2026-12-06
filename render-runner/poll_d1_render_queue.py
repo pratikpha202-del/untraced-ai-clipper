@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 from character_asset_stage import generate_character_assets_for_project
 from render_mode import needs_character_asset_stage
+from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExceeded
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -229,8 +230,35 @@ def main() -> None:
     if not image_less and (not has_animation_scenes or not has_rig_assets):
         if needs_character_asset_stage(production):
             print("Owned 2D rig assets are missing; starting the resumable private-Drive character asset stage.", flush=True)
-            with TemporaryDirectory(prefix="untraced-character-assets-") as directory:
-                result = generate_character_assets_for_project(project, Path(directory) / "character_assets")
+            try:
+                with TemporaryDirectory(prefix="untraced-character-assets-") as directory:
+                    result = generate_character_assets_for_project(project, Path(directory) / "character_assets")
+            except FreeWorkersAIQuotaExceeded as exc:
+                worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+                render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+                if worker_url and render_token:
+                    try:
+                        paused = request_json(
+                            worker_url + "/internal/character-asset-event", render_token,
+                            method="POST",
+                            payload={
+                                "project_id": str(row.get("project_id") or ""),
+                                "user_id": str(row.get("user_id") or ""),
+                                "event": "quota_exhausted",
+                                "quota": exc.quota,
+                            },
+                        )
+                        print(json.dumps(paused), flush=True)
+                    except RuntimeError as pause_error:
+                        print("Could not persist character asset quota pause: " + str(pause_error)[:400], flush=True)
+                print(json.dumps({
+                    "ok": False, "project_id": row.get("project_id"),
+                    "stage": "character_assets", "status": "paused_daily_neuron_limit",
+                    "provider": "Cloudflare Workers AI FLUX.2 Klein 4B",
+                    "quota": exc.quota, "paid_fallback": False,
+                    "saved_drive_checkpoints_preserved": True,
+                }), flush=True)
+                return
             print(json.dumps({
                 "ok": True, "project_id": row.get("project_id"),
                 "stage": "character_assets", "status": result.get("status"),
