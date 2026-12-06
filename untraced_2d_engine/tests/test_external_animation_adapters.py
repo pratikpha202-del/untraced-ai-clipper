@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
+from untraced_2d_engine.engine import render_project
 from untraced_2d_engine.external_animation_adapters import (
     AnimationAdapterError, adapter_manifest, available_adapters,
     build_command, render_external_animation,
@@ -59,6 +60,21 @@ class ExternalAnimationAdapterTests(unittest.TestCase):
             manifest = adapter_manifest(result, fps=24)
             self.assertEqual(manifest["frame_count"], 1)
             self.assertEqual(manifest["format"], "png_sequence")
+
+
+    def test_engine_dispatches_blend_project_to_external_adapter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "scene.blend"
+            project.write_bytes(b"blend")
+            with unittest.mock.patch(
+                "untraced_2d_engine.external_animation_adapters.render_external_animation",
+                return_value={"status": "rendered", "adapter": "blender-grease-pencil",
+                              "frames": [str(Path(tmp) / "out" / "frame_000000.png")]}
+            ) as render:
+                result = render_project(project, Path(tmp) / "out", fps=24)
+            render.assert_called_once()
+            self.assertEqual(result["external_adapter"], "blender-grease-pencil")
+            self.assertEqual(result["frames"], 1)
 
     def test_zero_exit_without_frames_is_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
