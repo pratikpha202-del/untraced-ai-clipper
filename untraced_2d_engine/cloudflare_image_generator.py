@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import os
+import urllib.error
+import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-import requests
 from PIL import Image
 
 
@@ -41,7 +44,7 @@ class CloudflareWorkersAIImageGenerator:
         project_id: str,
         user_id: str,
         timeout: tuple[int, int] = (20, 180),
-        session: Any = requests,
+        session: Any | None = None,
     ) -> None:
         self.worker_url = (worker_url or os.environ.get("UNTRACED_WORKER_URL", "")).rstrip("/")
         self.token = token or os.environ.get("RENDER_RUNNER_TOKEN", "")
@@ -91,41 +94,51 @@ class CloudflareWorkersAIImageGenerator:
             payload["reference_image_base64"] = base64.b64encode(reference_bytes).decode("ascii")
             payload["reference_mime_type"] = "image/png"
 
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "UNTRACED-2D-Engine/1.0",
+        }
         try:
-            response = self.session.post(
-                self.worker_url + "/internal/generate-character-asset",
-                headers={
-                    "Authorization": "Bearer " + self.token,
-                    "Content-Type": "application/json",
-                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    "Accept": "application/json",
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
-                    "sec-ch-ua-mobile": "?0",
-                    "sec-ch-ua-platform": '"Linux"',
-                    "Sec-Fetch-Site": "none",
-                    "Sec-Fetch-Mode": "cors",
-                    "Sec-Fetch-Dest": "empty",
-                },
-                json=payload,
-                timeout=self.timeout,
-            )
-        except requests.RequestException as exc:
+            if self.session is not None:
+                response = self.session.post(
+                    self.worker_url + "/internal/generate-character-asset",
+                    headers=headers,
+                    json=payload,
+                    timeout=self.timeout,
+                )
+                status_code = int(response.status_code)
+                body = response.json()
+            else:
+                request = urllib.request.Request(
+                    self.worker_url + "/internal/generate-character-asset",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers=headers,
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(request, timeout=max(self.timeout)) as raw:
+                        status_code = int(raw.status)
+                        raw_body = raw.read()
+                except urllib.error.HTTPError as exc:
+                    status_code = int(exc.code)
+                    raw_body = exc.read()
+                body = json.loads(raw_body.decode("utf-8"))
+        except Exception as exc:
             raise WorkersAIGenerationError(f"Private Workers AI request failed: {exc}") from exc
 
-        try:
-            body = response.json()
-        except Exception as exc:
-            raise WorkersAIGenerationError("Private Workers AI returned a non-JSON response.") from exc
-        if response.status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
+        if not isinstance(body, dict):
+            raise WorkersAIGenerationError("Private Workers AI returned an invalid JSON object.")
+        if status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
             raise FreeWorkersAIQuotaExceeded(
                 "Cloudflare Workers AI daily free Neuron allocation exhausted. "
                 "Pause character generation and retry after the provider reset; no paid fallback.",
                 quota=body.get("quota")
             )
-        if not response.ok or not isinstance(body.get("image"), str):
+        if not 200 <= status_code < 300 or not isinstance(body.get("image"), str):
             raise WorkersAIGenerationError(
-                "Private Workers AI generation failed: " + str(body.get("error") or response.status_code)
+                "Private Workers AI generation failed: " + str(body.get("error") or status_code)
             )
         try:
             image_bytes = base64.b64decode(body["image"], validate=True)
