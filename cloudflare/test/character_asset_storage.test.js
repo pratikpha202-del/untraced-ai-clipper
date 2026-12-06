@@ -64,6 +64,21 @@ function rigEntries() {
   }));
 }
 
+function visualQc() {
+  return {
+    status: "passed",
+    confidence: 0.96,
+    supervisor: "independent_character_visual_qc",
+    model: "@cf/moondream/moondream3.1-9B-A2B",
+    checks: {
+      identity_match: "pass", face_hair_consistency: "pass",
+      outfit_palette_consistency: "pass", anatomy_and_proportions: "pass",
+      joint_alignment: "pass", all_parts_present: "pass"
+    },
+    defects: []
+  };
+}
+
 function ikChains() {
   return [
     { id: "left_arm", root_part: "left_shoulder_anchor", upper_part: "left_upper_arm", lower_part: "left_lower_arm",
@@ -169,6 +184,7 @@ test("manifest reference hash must match the canonical saved reference", async (
     rig: rigEntries(),
     ik_chains: ikChains(),
     rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
+    visual_qc: visualQc(),
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
