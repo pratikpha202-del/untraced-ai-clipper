@@ -174,7 +174,7 @@ export async function handleCharacterAssetUpload(request, env) {
       user_reference_required: false,
       updated_at: record.saved_at
     };
-    if (allCharacters) project.production.status = "character_assets_ready";
+    project.production.status = allCharacters ? "character_assets_ready" : "character_assets_generating";
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status || row.status, record.saved_at, JSON.stringify(project), projectId).run();
     return Response.json({
@@ -274,6 +274,9 @@ export async function handleCharacterAssetStageEvent(request, env) {
     });
   }
   project.production.character_asset_generation = generation;
+  project.production.status = event === "quota_exhausted"
+    ? "character_assets_paused_daily_neuron_limit"
+    : "character_assets_failed";
   project.updated_at = now;
   await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
     .bind(now, JSON.stringify(project), projectId).run();
