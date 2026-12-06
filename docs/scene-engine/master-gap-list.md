@@ -225,3 +225,45 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - Added an optional ComfyUI API adapter for user-hosted open-source image-to-video workflows. No hosted inference, paid API, billing, credit use, auto-download or paid fallback.
 - Requires user-provided ComfyUI endpoint, API-format workflow, installed open model and suitable GPU. This is not a claim that a free hosted GPU is available or that cinematic quality has been proven.
 - Pending: CI for the adapter, user-side ComfyUI/model setup, a representative real clip, frame-by-frame identity/temporal QC, and integration into the hosted approval/render queue. The adapter alone does not unblock transparent character-rig authoring or the animation manifest.
+
+
+## UNTRACED 2D Anime Production Standard — 2026-12-06
+
+This is the required end-to-end visual pipeline for every approved story. The target is a genuinely animated, hand-drawn 2D anime film/video—not a sequence of still images with audio.
+
+### Canonical workflow and gates
+
+1. **Topic → Script → user approval.** The approved script is immutable input for downstream stages. Any user-requested script revision creates a new revision and invalidates only dependent downstream checkpoints.
+2. **Deterministic Script → Scene Extraction.** Parse explicit screenplay headings (Scene N, INT./EXT., Hindi scene headings) locally first. For continuous narration, group complete sentences into bounded narration beats using the audio runtime estimate. Persist the extracted scene list, heading, source narration text, extraction method and script revision before calling Gemini/Groq. AI may enrich ambiguous scene semantics, but must not be required to preserve the deterministic extraction checkpoint.
+3. **Character Bible + voice identity.** Lock character IDs, face/eye/hair design, skin tone, body proportions, costume, palette, accessories, personality and distinct voice identity. Recurring characters must reuse canonical references and rig assets across scenes/episodes.
+4. **Scene direction + 2D keyframe generation.** Generate one scene-specific visual brief and premium hand-drawn 2D anime keyframe per extracted scene. Keep foreground, character action, environment and lighting readable; use canonical character references. Images are visual source art/keyframes for the animation pipeline, never final slideshow frames.
+5. **Independent 2D Image QC.** Verify 2D anime art direction (reject photorealism, 3D CGI, flat clip-art/cutout and mixed styles), character identity, outfit/palette, anatomy, pose, action/location, composition and text/watermark defects. Reuse passed image bytes; retry only failed scenes with targeted corrections. Uncertain results fail closed/manual review.
+6. **Character art separation + rig authoring.** Produce transparent, separately validated head, torso, upper/lower arms, hands, upper/lower legs, feet and expression/mouth assets. Generate a canonical assembled preview and a machine-readable rig manifest. Never treat a flattened full-scene image as a character rig.
+7. **Background plate authoring.** Build independent illustrated background plates with foreground/midground/background depth layers and occluders. Keep characters out of background plates to avoid duplicated character overlays. Every scene must resolve a valid background and any required foreground occluders.
+8. **Universal scene-to-animation compiler.** Convert extracted scenes, character IDs, QC-approved keyframes, rig manifests and background plates into renderer-ready scene graphs. Each scene must carry duration, action/acting beats, character placement, sprite/rig references, motion tracks, expression/viseme tracks, camera keyframes, depth/order/occlusion, lighting/effects and transition instructions. Reject unresolved asset IDs, missing layers, invalid timings and unsupported animation instructions before render dispatch.
+9. **Real 2D animation.** Animate the rigged artwork with body acting, head/eye/blink/mouth expressions, arm/hand/leg motion, bounded secondary motion, camera pan/zoom, depth parallax, motivated lighting, foreground occlusion and transitions. A scene image may guide appearance but must not be substituted for motion.
+10. **Narration/audio synchronization.** Align scene boundaries to the actual narration waveform/timestamps, not only proportional word counts. Keep original approved narration unchanged. Time character dialogue, mouth visemes/phonemes, reactions, ambience, SFX, music and silence beats against the audio timeline. Amplitude-only mouth movement is not phoneme-accurate lip-sync.
+11. **Render + independent final QC.** Render the authored animation at supported aspect ratios and frame rate. Check technical MP4/audio integrity plus sampled-frame and temporal visual quality: identity drift, anatomy, flicker, duplicate/vanishing parts, motion continuity, occlusion, camera edges, scene transitions, narration timing and lip-sync. Repair only failed scenes within bounded attempts; otherwise require manual review.
+12. **Final user approval.** Deliver the actual rendered video for approval only after all required gates pass. A preview or test render is not final acceptance.
+
+### Current PR #196 branch status (not merged/deployed)
+
+- **Implemented in branch:** deterministic, provider-independent extraction of explicit screenplay headings and sentence-safe narration beats; extraction is checkpointed before Gemini/Groq scene-prompt generation and reused on resume. Scene prompts use the saved extracted narration beat rather than re-splitting the whole script for each prompt.
+- **Implemented in branch:** scene image QC prompt now explicitly rejects non-2D styles (photorealism, 3D CGI, flat clip-art/cutout, mixed styles) and treats keyframes as animation source art rather than slideshow frames.
+- **Implemented in branch:** Flow manifest now declares the owned 2D anime render contract, required per-scene animation assets and slideshow_fallback=false.
+- **Previously implemented in branch:** Character Bible and identity locking, scene-image QC/checkpointing, private Drive image/rig asset paths, separated 16-part character rig generation and QC, owned 2D renderer primitives, technical final MP4 QC.
+- **Not yet implemented end-to-end:** automatic generation of all scene backgrounds and scene graphs from the Telegram project; automatic universal compiler handoff of every approved scene/rig/background into renderer-ready motion tracks; real waveform/phoneme/viseme alignment; final temporal visual QC and targeted automatic repair. These remain P0 blockers and must not be described as complete.
+- **Not verified:** live Ik adhuri kahani horror story image/animation/render completion. Repository tests do not prove the current project's D1 checkpoints or a real final MP4.
+
+### Mandatory release acceptance
+
+- Extraction checkpoint exists before any provider-dependent stage and survives provider cooldown/retry.
+- Every scene has one approved 2D anime keyframe and independent image QC pass.
+- Every visible character resolves to canonical references and QC-approved transparent rig assets; every scene resolves its background layers and depth/occlusion contract.
+- The compiler produces a complete renderer-ready animation project with non-empty authored motion for scenes requiring character/camera action; static images are not silently accepted as animation.
+- Audio duration and scene timeline match; dialogue/viseme tracks are validated where speaking characters appear.
+- Owned renderer produces a real animated MP4; slideshow fallback remains disabled for production.
+- Technical MP4 QC and independent sampled-frame/temporal visual QC pass; user approval remains the final gate.
+- All work remains checkpointed, idempotent, resumable, private-Drive-backed where required, and free-only. No paid APIs, paid fallbacks, or billing activation.
+
+Last updated: 2026-12-06 (2D Anime Production Standard + script extraction implementation)
