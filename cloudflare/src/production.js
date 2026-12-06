@@ -580,6 +580,7 @@ export function allocateSceneTimingsFromWordTimestamps(scenes, wordTimestamps, a
   });
 
   let cursor = 0;
+  let previousEnd = 0;
   const timed = scenes.map((scene, index) => {
     const source = String(scene?.narration_beat || scene?.narration_text || "").trim();
     if (!source && scene?.narration_required !== false) {
@@ -587,9 +588,19 @@ export function allocateSceneTimingsFromWordTimestamps(scenes, wordTimestamps, a
     }
     const tokens = source.split(/\\s+/).map(normalizeAlignedWord).filter(Boolean);
     if (!tokens.length) {
-      return { ...scene, start_seconds: index ? timed[index - 1].end_seconds : 0,
-        end_seconds: index ? timed[index - 1].end_seconds : 0, duration_seconds: 0,
-        timing_source: "word_level_forced_alignment_no_narration" };
+      const silentStart = Number(scene?.start_seconds);
+      const silentEnd = Number(scene?.end_seconds);
+      if (scene?.narration_required !== false || !Number.isFinite(silentStart) ||
+          !Number.isFinite(silentEnd) || silentStart < previousEnd || silentEnd <= silentStart ||
+          silentEnd > duration + 0.05) {
+        throw new Error("Silent scene " + (scene?.scene || index + 1) +
+          " requires explicit, ordered start_seconds and end_seconds.");
+      }
+      previousEnd = silentEnd;
+      return { ...scene, start_seconds: Number(silentStart.toFixed(3)),
+        end_seconds: Number(silentEnd.toFixed(3)),
+        duration_seconds: Number((silentEnd - silentStart).toFixed(3)),
+        timing_source: "authored_silent_interval" };
     }
     let first = -1;
     for (let start = cursor; start <= aligned.length - tokens.length; start += 1) {
@@ -605,10 +616,11 @@ export function allocateSceneTimingsFromWordTimestamps(scenes, wordTimestamps, a
     const last = first + tokens.length - 1;
     const start_seconds = aligned[first].start_seconds;
     const end_seconds = aligned[last].end_seconds;
-    if (index && start_seconds < timed[index - 1].end_seconds - 0.001) {
+    if (index && start_seconds < previousEnd - 0.001) {
       throw new Error("Scene word-aligned intervals overlap or are out of order.");
     }
     cursor = last + 1;
+    previousEnd = end_seconds;
     return {
       ...scene,
       start_seconds: Number(start_seconds.toFixed(3)),
