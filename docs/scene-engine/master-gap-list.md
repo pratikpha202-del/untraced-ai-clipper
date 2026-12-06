@@ -1,3 +1,27 @@
+# Follow-up status — PR #197 (2026-12-06)
+
+PR #196 is merged to `main` as `4053ce6a609c7d95b0da09fe3ddf60345c1d7c1c`, and its deployment/CI completed successfully. This follow-up is the continuing implementation track; it does not claim that the remaining production gaps are already closed.
+
+## Implemented in PR #197 so far
+- Hardened the saved-Telegram-project compiler with strict background plate/layer structure, sprite reference, camera keyframe timing, unique authored scene ID, transition, and finite timing validation.
+- Added regression coverage for invalid background depth, sprites with no renderable source, camera keyframes beyond scene duration, and duplicate authored scene IDs.
+- CI is running; results are not yet accepted as passing until every required check completes.
+
+## Still open in this follow-up
+- Full Telegram project → complete renderer scene graph compiler, including character reference/rig registry resolution, scene action/motion, camera, depth and occlusion.
+- Automatic independent background/foreground plate and occluder authoring.
+- End-to-end character separation/rig creation, asset attachment and per-part identity QC.
+- Actual waveform forced alignment and phoneme/viseme extraction.
+- Temporal visual QC, bounded targeted repair and rerender.
+- Synthetic multi-scene, non-slideshow animated MP4 + audio acceptance test.
+- Live active-horror-project checkpoint and rendered-artifact verification.
+- Cross-stage idempotent recovery, observability and safe asset ingestion.
+- Voice cloning remains intentionally deferred to a separate PR.
+
+**Release rule:** a passing CI run is not proof of a live story render. Visual/temporal features require an inspected render artifact; live project status requires fresh runtime evidence.
+
+---
+
 # UNTRACED 2D Scene Engine — Master Gap List
 
 Last updated: 2026-12-06 (repository-wide implementation audit; consolidated integration PR)
