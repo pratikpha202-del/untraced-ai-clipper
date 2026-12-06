@@ -56,6 +56,31 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertTrue((Path(temp) / "character_asset_manifest.json").is_file())
             self.assertTrue(all((Path(temp) / f"{part}.png").is_file() for part in REQUIRED_CHARACTER_ASSET_PARTS))
 
+    def test_pipeline_extracts_transparency_from_flat_neutral_rig_background(self):
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=False)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            self.assertTrue(result["qc"]["complete"])
+            with Image.open(Path(temp) / "head.png") as part:
+                self.assertEqual(part.mode, "RGBA")
+                alpha_min, alpha_max = part.getchannel("A").getextrema()
+                self.assertEqual(alpha_min, 0)
+                self.assertEqual(alpha_max, 255)
+
+    def test_pipeline_rejects_opaque_non_neutral_background(self):
+        def generator(*, prompt, reference_image):
+            image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
+            image.paste((220, 150, 80, 255), (8, 8, 24, 24))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
+                generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+
     def test_pipeline_rejects_opaque_generated_rig_parts(self):
         def generator(*, prompt, reference_image):
             return self.png(transparent=reference_image is None)
