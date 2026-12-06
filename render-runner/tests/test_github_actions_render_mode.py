@@ -51,6 +51,24 @@ class RenderModeTests(unittest.TestCase):
             "character_asset_generation": {"status": "in_progress"},
         }))
 
+    def test_quota_pause_does_not_retry_until_next_utc_day(self):
+        from datetime import datetime, timezone
+        today = datetime.now(timezone.utc).isoformat()
+        self.assertFalse(needs_character_asset_stage({
+            "character_bible": {"characters": [{"id": "mira"}]},
+            "character_asset_generation": {
+                "status": "paused_daily_neuron_limit", "paused_at": today,
+            },
+        }))
+
+    def test_quota_pause_can_resume_after_utc_day_changes(self):
+        self.assertTrue(needs_character_asset_stage({
+            "character_bible": {"characters": [{"id": "mira"}]},
+            "character_asset_generation": {
+                "status": "paused_daily_neuron_limit", "paused_at": "2026-12-05T23:59:59+00:00",
+            },
+        }))
+
     def test_completed_character_assets_do_not_repeat_generation_stage(self):
         self.assertFalse(needs_character_asset_stage({
             "character_bible": {"characters": [{"id": "mira"}]},
