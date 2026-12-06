@@ -133,5 +133,55 @@ class SpriteAnimationTests(unittest.TestCase):
                 sprite_sheet_frame_box(spec, 0, (200, 100))
 
 
+    def test_named_character_pack_clip_selects_its_png_sequence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (1080, 1920), (8, 8, 8, 255)).save(root / "bg.png")
+            Image.new("RGBA", (40, 40), (255, 255, 255, 255)).save(root / "neutral.png")
+            Image.new("RGBA", (40, 40), (255, 0, 0, 255)).save(root / "walk_1.png")
+            Image.new("RGBA", (40, 40), (0, 255, 0, 255)).save(root / "walk_2.png")
+            project = {
+                "fps": 4, "aspect_ratio": "9:16",
+                "characters": {
+                    "hero": {
+                        "expressions": {"neutral": "neutral.png"},
+                        "animation_clips": {
+                            "walk": {"frames": ["walk_1.png", "walk_2.png"], "fps": 2, "loop": True}
+                        }
+                    }
+                },
+                "scenes": [{
+                    "duration": 1, "background": "bg.png",
+                    "sprites": [{"character_id": "hero", "clip": "walk", "x": 540, "y": 960, "scale": 1}]
+                }]
+            }
+            path = root / "project.json"
+            path.write_text(__import__("json").dumps(project), encoding="utf-8")
+            output = root / "frames"
+            render_project(path, output, fps=4)
+            first = Image.open(output / "frame_000000.png").convert("RGB").getpixel((540, 960))
+            third = Image.open(output / "frame_000002.png").convert("RGB").getpixel((540, 960))
+            self.assertEqual(first, (255, 0, 0))
+            self.assertEqual(third, (0, 255, 0))
+
+    def test_unknown_named_character_clip_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (1080, 1920), (8, 8, 8, 255)).save(root / "bg.png")
+            Image.new("RGBA", (40, 40), (255, 255, 255, 255)).save(root / "neutral.png")
+            project = {
+                "fps": 1, "aspect_ratio": "9:16",
+                "characters": {"hero": {"expressions": {"neutral": "neutral.png"}, "animation_clips": {}}},
+                "scenes": [{
+                    "duration": 1, "background": "bg.png",
+                    "sprites": [{"character_id": "hero", "clip": "run", "x": 540, "y": 960}]
+                }]
+            }
+            path = root / "project.json"
+            path.write_text(__import__("json").dumps(project), encoding="utf-8")
+            with self.assertRaises(EngineError):
+                render_project(path, root / "frames", fps=1)
+
+
 if __name__ == "__main__":
     unittest.main()
