@@ -33,7 +33,7 @@ function envFor({ owner = USER_ID, project = PROJECT, workerResponse } = {}) {
 
 test("character asset generation rejects unauthenticated runner calls", async () => {
   const { env, workerCalls } = envFor();
-  const response = await handleCharacterAssetGenerationRequest(request({}), { ...env, RENDER_RUNNER_TOKEN: TOKEN });
+  const response = await handleCharacterAssetGenerationRequest(request({}, ""), { ...env, RENDER_RUNNER_TOKEN: TOKEN });
   assert.equal(response.status, 401);
   assert.equal(workerCalls.length, 0);
 });
