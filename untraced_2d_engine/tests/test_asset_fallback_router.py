@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 
-from untraced_2d_engine.asset_fallback_router import route_asset_delivery
+from untraced_2d_engine.asset_fallback_router import discover_itch_cc0_pack_pages, route_asset_delivery
 
 
 class AssetFallbackRouterTests(unittest.TestCase):
@@ -32,6 +32,29 @@ class AssetFallbackRouterTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "native_engine_or_asset_generation_required")
         self.assertEqual(result["storage_mode"], "no_third_party_media_imported")
+
+
+    def test_public_itch_rss_discovers_matching_pages_but_not_licenses(self):
+        feed = b"""<?xml version="1.0"?><rss><channel>
+        <item><title>Ghost character sprite pack</title><description>2D horror sprites</description><link>https://artist.itch.io/ghost-pack</link></item>
+        <item><title>Farm props</title><description>environment pack</description><link>https://maker.itch.io/farm-props</link></item>
+        <item><title>Bad link</title><link>http://evil.example/game/a</link></item>
+        </channel></rss>"""
+        pages = discover_itch_cc0_pack_pages(["ghost", "horror"], fetcher=lambda _: feed)
+        self.assertEqual(pages, ["https://artist.itch.io/ghost-pack"])
+
+    def test_auto_discovery_then_download_fallback_still_checks_each_page(self):
+        feed = b"""<rss><channel><item><title>Haunted house</title><link>https://artist.itch.io/haunted-house</link></item></channel></rss>"""
+        calls = []
+        def importer(url, output):
+            calls.append(url)
+            return {"status": "imported", "path": "/tmp/haunted", "manifest": {"license_status": "approved"}}
+        result = route_asset_delivery(
+            {"status": "remote_denied"}, None, tempfile.mkdtemp(),
+            scene_keywords=["haunted"], rss_fetcher=lambda _: feed, importer=importer,
+        )
+        self.assertEqual(result["status"], "downloaded_imported")
+        self.assertEqual(calls, ["https://artist.itch.io/haunted-house"])
 
     def test_http_candidate_is_rejected(self):
         result = route_asset_delivery(None, ["http://example.org/a"], tempfile.mkdtemp())
