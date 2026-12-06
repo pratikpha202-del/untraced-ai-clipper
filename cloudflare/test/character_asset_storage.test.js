@@ -176,6 +176,17 @@ test("daily free Neuron exhaustion is checkpointed without a paid fallback", asy
   assert.equal(persisted.production.character_asset_generation.paid_fallback, false);
 });
 
+test("character asset stage events reject malformed user IDs before touching D1", async () => {
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: "not-a-numeric-id", event: "quota_exhausted" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, env());
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_character_asset_stage_event");
+});
+
 test("private asset download never serves a file absent from the project checkpoint", async () => {
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
