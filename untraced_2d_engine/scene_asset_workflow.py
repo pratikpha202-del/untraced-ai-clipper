@@ -174,6 +174,9 @@ def plan_scene_assets(
                         scene_keywords=keywords,
                         required_role=role,
                         required_tags=tags,
+                        # Scene workflow explicitly enables the opt-in fallback;
+                        # the low-level router remains download-disabled by default.
+                        allow_download_fallback=True,
                     )
                 except Exception as exc:
                     fallback = {"status": "fallback_discovery_failed", "reason": str(exc)[:500]}
