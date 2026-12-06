@@ -54,7 +54,7 @@ test("Scene Agent can independently consume a saved Character Bible and reuse sc
   };
   const updated = await generateProductionPack(env, project, async () => {
     throw new Error("No scene prompt generation should be needed for saved checkpoints.");
-  }, { stage: "scenes" });
+  }, { stage: "scenes", sceneRange: { start: 1, end: 1 } });
   assert.equal(updated.status, "production_pack_ready");
   assert.equal(updated.production.character_bible, bible);
   assert.equal(updated.production.scene_status, "ready");
