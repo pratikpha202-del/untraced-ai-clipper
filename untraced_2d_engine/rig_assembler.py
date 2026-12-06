@@ -197,28 +197,28 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
             "lower_part": "left_lower_arm", "upper_length": round(left_arm_upper, 3),
             "lower_length": round(left_arm_lower, 3), "bend_direction": 1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": 0, "y": round(left_arm_upper + left_arm_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round((left_arm_upper + left_arm_lower) * 0.88, 3)}
         },
         {
             "id": "right_arm", "root_part": "right_shoulder_anchor", "upper_part": "right_upper_arm",
             "lower_part": "right_lower_arm", "upper_length": round(right_arm_upper, 3),
             "lower_length": round(right_arm_lower, 3), "bend_direction": -1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": 0, "y": round(right_arm_upper + right_arm_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round((right_arm_upper + right_arm_lower) * 0.88, 3)}
         },
         {
             "id": "left_leg", "root_part": "left_hip_anchor", "upper_part": "left_upper_leg",
             "lower_part": "left_lower_leg", "upper_length": round(left_leg_upper, 3),
             "lower_length": round(left_leg_lower, 3), "bend_direction": 1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": 0, "y": round(left_leg_upper + left_leg_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round((left_leg_upper + left_leg_lower) * 0.88, 3)}
         },
         {
             "id": "right_leg", "root_part": "right_hip_anchor", "upper_part": "right_upper_leg",
             "lower_part": "right_lower_leg", "upper_length": round(right_leg_upper, 3),
             "lower_length": round(right_leg_lower, 3), "bend_direction": -1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": 0, "y": round(right_leg_upper + right_leg_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round((right_leg_upper + right_leg_lower) * 0.88, 3)}
         }
     ]
     try:
