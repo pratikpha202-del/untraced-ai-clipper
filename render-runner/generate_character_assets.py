@@ -76,6 +76,7 @@ def main() -> int:
             "character_count": result["character_count"],
             "generation_calls": result["generation_calls"],
             "resumed_assets": sum(int(item.get("resumed_assets", 0)) for item in result["character_packs"]),
+            "reused_existing_assets": result.get("reused_existing_assets", 0),
             "storage": "private_google_drive",
             "no_paid_fallback": True,
             "scene_images_modified": False,
