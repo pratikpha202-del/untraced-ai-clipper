@@ -90,6 +90,9 @@ jobs:
       - name: Apply Meta OAuth connection schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0011_meta_social_oauth.sql
+      - name: Apply serialized production workflow lock schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0012_production_workflow_locks.sql
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc
