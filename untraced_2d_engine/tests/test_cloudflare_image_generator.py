@@ -45,6 +45,7 @@ class CloudflareImageGeneratorTests(unittest.TestCase):
         with Image.open(io.BytesIO(decoded)) as prepared:
             self.assertLess(prepared.width, 512)
             self.assertLess(prepared.height, 512)
+        self.assertLessEqual(len(decoded), 1_400_000)
         self.assertEqual(payload["reference_mime_type"], "image/png")
         self.assertTrue(result.startswith(b"\x89PNG\r\n\x1a\n"))
 
