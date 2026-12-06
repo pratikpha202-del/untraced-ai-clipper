@@ -36,6 +36,11 @@ test("resume plans omit completed upstream agents without breaking dependencies"
   const images = buildProductionAgentPlan("images");
   assert.deepEqual(images.map((task) => task.task_id), ["images", "image_qc", "render"]);
   assert.deepEqual(images[0].depends_on, []);
+  const sceneResume = buildProductionAgentPlan("scene_resume");
+  assert.deepEqual(sceneResume.map((task) => task.task_id), ["scene", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(sceneResume[0].depends_on, []);
+  assert.equal(sceneResume[0].handler_owns_steps, true);
+  assert.deepEqual(sceneResume[1].depends_on, ["scene"]);
   assert.throws(() => buildProductionAgentPlan("unknown"), /Unknown production plan mode/);
 });
 
