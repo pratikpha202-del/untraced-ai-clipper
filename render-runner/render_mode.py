@@ -1,5 +1,7 @@
 """Fail-closed selection of UNTRACED render modes."""
 
+from datetime import datetime, timezone
+
 
 def needs_character_asset_stage(production: dict) -> bool:
     """Return true only when a script-driven character pack can safely precede rig authoring."""
@@ -17,10 +19,22 @@ def needs_character_asset_stage(production: dict) -> bool:
     bible = production.get("character_bible")
     characters = bible.get("characters") if isinstance(bible, dict) else None
     generation = production.get("character_asset_generation") or {}
-    return (
-        isinstance(characters, list) and bool(characters)
-        and generation.get("status") not in {"ready", "queued", "generating", "in_progress"}
-    )
+    if not isinstance(characters, list) or not characters:
+        return False
+    status = str(generation.get("status") or "").lower()
+    if status == "ready":
+        return False
+    if status == "paused_daily_neuron_limit":
+        paused_at = str(generation.get("paused_at") or "")
+        try:
+            paused_date = datetime.fromisoformat(paused_at.replace("Z", "+00:00")).astimezone(timezone.utc).date()
+        except (TypeError, ValueError):
+            # Missing/invalid pause timestamp: fail closed for the current run.
+            return False
+        return paused_date < datetime.now(timezone.utc).date()
+    # in_progress is intentionally resumable: per-file Drive checkpoints prevent
+    # regenerating any already saved reference or rig part after an interrupted run.
+    return True
 
 
 def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = False) -> str:
