@@ -33,7 +33,8 @@ const TASKS = Object.freeze({
 const MODES = Object.freeze({
   full: ["voice", "character", "scene", "flow", "images", "image_qc", "render"],
   pack: ["flow", "images", "image_qc", "render"],
-  images: ["images", "image_qc", "render"]
+  images: ["images", "image_qc", "render"],
+  scene_resume: ["scene", "flow", "images", "image_qc", "render"]
 });
 
 export function listProductionAgents() {
