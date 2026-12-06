@@ -98,6 +98,39 @@ class TelegramProjectCompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(TelegramProjectCompileError, "Duplicate saved"):
             compile_telegram_production_project(project)
 
+    def test_accepts_bounded_motion_tracks_and_sprite_depth(self):
+        project = fixture()
+        scene = project["production"]["animation_scene_authoring"]["scenes"][0]
+        scene["sprites"][0]["depth"] = 0.8
+        scene["motion_tracks"] = [{
+            "target": "mira",
+            "keyframes": [
+                {"time": 0, "x": 540, "y": 900, "scale": 1, "opacity": 1},
+                {"time": 2.5, "x": 560, "y": 900, "scale": 1.05, "opacity": 1},
+            ],
+        }]
+        result = compile_telegram_production_project(project)
+        self.assertEqual(len(result["scenes"][0]["motion_tracks"]), 1)
+        self.assertEqual(result["scenes"][0]["sprites"][0]["depth"], 0.8)
+
+    def test_rejects_motion_keyframes_outside_scene_duration(self):
+        project = fixture()
+        project["production"]["animation_scene_authoring"]["scenes"][0]["motion_tracks"] = [{
+            "target": "mira",
+            "keyframes": [{"time": 0, "x": 10}, {"time": 3.1, "x": 20}],
+        }]
+        with self.assertRaisesRegex(TelegramProjectCompileError, "within the scene"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_non_monotonic_motion_keyframes(self):
+        project = fixture()
+        project["production"]["animation_scene_authoring"]["scenes"][0]["motion_tracks"] = [{
+            "target": "mira",
+            "keyframes": [{"time": 1, "x": 10}, {"time": 0.5, "x": 20}],
+        }]
+        with self.assertRaisesRegex(TelegramProjectCompileError, "strictly increasing"):
+            compile_telegram_production_project(project)
+
 
 if __name__ == "__main__":
     unittest.main()
