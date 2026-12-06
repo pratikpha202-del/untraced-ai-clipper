@@ -9,7 +9,12 @@ class CameraTransformTests(unittest.TestCase):
         frame = Image.new("RGBA", (40, 40), (0, 0, 0, 255))
         ImageDraw.Draw(frame).rectangle((18, 18, 21, 21), fill=(255, 255, 255, 255))
         result = _apply_camera_transform(frame, {"zoom": 2}, 0)
-        white = sum(1 for pixel in result.getdata() if pixel[:3] == (255, 255, 255))
+        white = sum(
+            1
+            for y in range(result.height)
+            for x in range(result.width)
+            if result.getpixel((x, y))[:3] == (255, 255, 255)
+        )
         self.assertGreater(white, 16)
 
     def test_camera_keyframes_interpolate_pan_and_zoom(self):
