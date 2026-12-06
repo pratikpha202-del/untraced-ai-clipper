@@ -191,8 +191,9 @@ def build_universal_script_plan(
             name = dialogue["speaker"].casefold()
             if name in character_by_name:
                 scene_names.add(name)
+        scene_text = " ".join([scene["visual"], *(str(item.get("text", "")) for item in scene["dialogues"])]).casefold()
         for name in character_by_name:
-            if name in scene["visual"].casefold():
+            if name in scene_text:
                 scene_names.add(name)
         scene_character_ids = [
             character_by_name[name]["character_id"] for name in character_by_name if name in scene_names
@@ -239,6 +240,8 @@ def build_universal_script_plan(
         "prompts": str(prompts_path),
         "subtitles": str(subtitles_path),
         "scene_count": str(len(scenes)),
+        "character_count": str(bible["character_count"]),
+        "character_bible": str(bible_path),
     }
 
 
