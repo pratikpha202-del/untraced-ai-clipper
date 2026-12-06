@@ -1,5 +1,44 @@
 import { generateWithFallback } from "./ai.js";
 
+export async function claimScenePrompt(db, projectId, sceneNumber, claimToken, leaseMs = 15 * 60 * 1000) {
+  const scene = Number(sceneNumber);
+  if (!db || !projectId || !Number.isInteger(scene) || scene < 1 || !claimToken) {
+    throw new Error("A valid project, scene number, database and unique claim token are required.");
+  }
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const leaseUntil = new Date(now.getTime() + Math.max(60_000, Number(leaseMs) || 0)).toISOString();
+  await db.prepare(`INSERT INTO scene_prompt_claims
+    (project_id, scene_number, claim_token, status, lease_expires_at, updated_at)
+    VALUES (?, ?, ?, 'claimed', ?, ?)
+    ON CONFLICT(project_id, scene_number) DO UPDATE SET
+      claim_token = excluded.claim_token,
+      status = 'claimed',
+      lease_expires_at = excluded.lease_expires_at,
+      updated_at = excluded.updated_at
+    WHERE scene_prompt_claims.status != 'completed'
+      AND scene_prompt_claims.lease_expires_at <= ?`)
+    .bind(String(projectId), scene, String(claimToken), leaseUntil, nowIso, nowIso).run();
+  const row = await db.prepare("SELECT claim_token, status FROM scene_prompt_claims WHERE project_id = ? AND scene_number = ?")
+    .bind(String(projectId), scene).first();
+  return row?.status === "completed" || row?.claim_token === String(claimToken);
+}
+
+export async function completeScenePromptClaim(db, projectId, sceneNumber, claimToken) {
+  const result = await db.prepare(`UPDATE scene_prompt_claims
+    SET status = 'completed', lease_expires_at = '9999-12-31T23:59:59.999Z', updated_at = ?
+    WHERE project_id = ? AND scene_number = ? AND claim_token = ?`)
+    .bind(new Date().toISOString(), String(projectId), Number(sceneNumber), String(claimToken)).run();
+  return Number(result?.meta?.changes ?? result?.changes ?? 0) > 0;
+}
+
+export async function releaseScenePromptClaim(db, projectId, sceneNumber, claimToken) {
+  await db.prepare(`UPDATE scene_prompt_claims
+    SET status = 'pending', lease_expires_at = '1970-01-01T00:00:00.000Z', updated_at = ?
+    WHERE project_id = ? AND scene_number = ? AND claim_token = ? AND status = 'claimed'`)
+    .bind(new Date().toISOString(), String(projectId), Number(sceneNumber), String(claimToken)).run();
+}
+
 export function buildImageQcResumeWorkflowId(projectId, checkpointUpdatedAt) {
   const checkpoint = Date.parse(String(checkpointUpdatedAt || ""));
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || "")) || !Number.isFinite(checkpoint)) {
@@ -281,7 +320,7 @@ Return a fresh, complete JSON object matching the required {"scenes":[...]} sche
 Do not repeat the malformed response. Output JSON only: no markdown fences, prose, comments, trailing commas, or extra keys outside the schema. Include exactly the requested scene number and a non-empty image_prompt. Ensure every dialogue has speaker_id and text, and all strings are correctly escaped. Keep content concise and grounded only in the approved narration and locked Character Bible.`;
 }
 
-export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null, sceneAttempt = 1, previousSceneError = null } = {}) {
+export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null, sceneAttempt = 1, previousSceneError = null, persistSceneCheckpoint = true } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
@@ -309,8 +348,10 @@ export async function generateProductionPack(env, project, onProgress = async ()
     };
     project.status = stage === "scenes" ? "scene_generating" : "production_pack_generating";
     project.updated_at = new Date().toISOString();
-    await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
-      .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
+    if (stage !== "scenes" || persistSceneCheckpoint) {
+      await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
+        .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
+    }
   };
 
   if (stage === "scenes" && !characterBible) throw new Error("Scene Agent requires the saved Character Agent bible checkpoint.");
