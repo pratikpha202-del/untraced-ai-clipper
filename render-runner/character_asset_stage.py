@@ -21,6 +21,21 @@ class CharacterAssetStageError(RuntimeError):
     """Character generation cannot safely start or finish."""
 
 
+def private_worker_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/json",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "en-US,en;q=0.9",
+        "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"Linux"',
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Dest": "empty",
+    }
+
+
 class PrivateCharacterAssetStore:
     def __init__(self, worker_url: str, token: str, *, session: Any = requests) -> None:
         self.worker_url = worker_url.rstrip("/")
@@ -35,7 +50,7 @@ class PrivateCharacterAssetStore:
         with path.open("rb") as stream:
             response = self.session.post(
                 self.worker_url + "/internal/character-asset",
-                headers={"Authorization": "Bearer " + self.token},
+                headers=private_worker_headers(self.token),
                 data={
                     "project_id": project_id, "user_id": user_id,
                     "character_id": character_id, "asset_type": asset_type,
@@ -59,7 +74,7 @@ class PrivateCharacterAssetStore:
                  asset_type: str, asset_name: str) -> bytes:
         response = self.session.get(
             self.worker_url + "/render-character-asset",
-            headers={"Authorization": "Bearer " + self.token},
+            headers=private_worker_headers(self.token),
             params={
                 "project_id": project_id, "user_id": user_id,
                 "character_id": character_id, "asset_type": asset_type,
