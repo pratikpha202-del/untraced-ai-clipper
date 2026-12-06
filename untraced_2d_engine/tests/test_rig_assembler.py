@@ -1,0 +1,79 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+from untraced_2d_engine.rig_assembler import (
+    RigAssemblyError,
+    build_character_rig_layout,
+    validate_assembled_character_rig,
+)
+
+
+class RigAssemblerTests(unittest.TestCase):
+    @staticmethod
+    def create_parts(root):
+        sizes = {
+            "head": (90, 110), "torso": (100, 160),
+            "left_upper_arm": (35, 100), "left_lower_arm": (30, 95), "left_hand": (30, 35),
+            "right_upper_arm": (35, 100), "right_lower_arm": (30, 95), "right_hand": (30, 35),
+            "left_upper_leg": (45, 110), "left_lower_leg": (40, 100), "left_foot": (70, 30),
+            "right_upper_leg": (45, 110), "right_lower_leg": (40, 100), "right_foot": (70, 30),
+            "eyes": (45, 15), "mouth": (25, 10),
+        }
+        for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
+            width, height = sizes[part_id]
+            image = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(image)
+            left, top = (256 - width) // 2, (256 - height) // 2
+            draw.rectangle((left, top, left + width - 1, top + height - 1), fill=(180, 90, 70, 255))
+            image.save(root / (part_id + ".png"))
+
+    def test_builds_engine_ready_hierarchical_sixteen_part_rig(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.create_parts(root)
+            layout = build_character_rig_layout("CHAR_01", root)
+            self.assertEqual(layout["character_id"], "CHAR_01")
+            self.assertTrue(layout["identity_lock"])
+            self.assertEqual(len(layout["rig"]), 16)
+            by_id = {part["id"]: part for part in layout["rig"]}
+            self.assertEqual(by_id["left_lower_arm"]["parent"], "left_upper_arm")
+            self.assertEqual(by_id["left_hand"]["parent"], "left_lower_arm")
+            self.assertEqual(by_id["head"]["parent"], "torso")
+            self.assertEqual(by_id["eyes"]["parent"], "head")
+            self.assertTrue(all(part["asset"] == part["id"] + ".png" for part in layout["rig"]))
+            manifest = {
+                "character_id": "CHAR_01",
+                "identity_lock": True,
+                "rig": layout["rig"],
+                "rig_layout": layout["rig_layout"],
+            }
+            manifest_path = root / "character_asset_manifest.json"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            qc = validate_assembled_character_rig(manifest_path, root)
+            self.assertTrue(qc["complete"])
+            self.assertEqual(qc["parts"], 16)
+
+    def test_rejects_missing_rig_layer(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.create_parts(root)
+            (root / "left_hand.png").unlink()
+            with self.assertRaisesRegex(RigAssemblyError, "incomplete"):
+                build_character_rig_layout("CHAR_01", root)
+
+    def test_rejects_opaque_rig_layer(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.create_parts(root)
+            Image.new("RGB", (64, 64), (200, 200, 200)).save(root / "head.png")
+            with self.assertRaisesRegex(RigAssemblyError, "genuine transparency"):
+                build_character_rig_layout("CHAR_01", root)
+
+
+if __name__ == "__main__":
+    unittest.main()
