@@ -1,0 +1,84 @@
+"""Tests for deterministic transparent PNG sprite-sequence timing."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from untraced_2d_engine.engine import EngineError, render_project
+from untraced_2d_engine.sprite_animation import SpriteAnimationError, sequence_frame_path
+
+
+class SpriteAnimationTests(unittest.TestCase):
+    def test_sequence_uses_source_fps_not_output_fps(self):
+        spec = {"frames": ["a.png", "b.png", "c.png"], "fps": 12, "loop": True}
+        self.assertEqual(sequence_frame_path(spec, 0.0), "a.png")
+        self.assertEqual(sequence_frame_path(spec, 1 / 12), "b.png")
+        self.assertEqual(sequence_frame_path(spec, 2 / 12), "c.png")
+        self.assertEqual(sequence_frame_path(spec, 3 / 12), "a.png")
+
+    def test_sequence_respects_start_time_and_non_looping_hold(self):
+        spec = {"frames": ["a.png", "b.png"], "fps": 10, "start_time": 0.5, "loop": False}
+        self.assertEqual(sequence_frame_path(spec, 0.1), "a.png")
+        self.assertEqual(sequence_frame_path(spec, 0.59), "a.png")
+        self.assertEqual(sequence_frame_path(spec, 0.6), "b.png")
+        self.assertEqual(sequence_frame_path(spec, 20), "b.png")
+
+    def test_invalid_sequence_contract_fails_closed(self):
+        invalid = [
+            {},
+            {"frames": []},
+            {"frames": ["a.png"], "fps": 0},
+            {"frames": ["a.png"], "fps": 121},
+            {"frames": ["a.png"], "start_time": -1},
+            {"frames": ["a.png", ""]},
+        ]
+        for spec in invalid:
+            with self.subTest(spec=spec), self.assertRaises(SpriteAnimationError):
+                sequence_frame_path(spec, 0)
+
+    def test_renderer_composites_sequence_frames_at_source_fps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (1080, 1920), (255, 0, 0, 255)).save(root / "red.png")
+            Image.new("RGBA", (1080, 1920), (0, 0, 255, 255)).save(root / "blue.png")
+            project = {
+                "fps": 24,
+                "aspect_ratio": "9:16",
+                "scenes": [{
+                    "duration": 1,
+                    "background": "red.png",
+                    "sprites": [{
+                        "x": 540, "y": 960, "scale": 1,
+                        "animation": {"frames": ["red.png", "blue.png"], "fps": 1, "loop": True},
+                    }],
+                }],
+            }
+            project_path = root / "project.json"
+            project_path.write_text(__import__("json").dumps(project), encoding="utf-8")
+            output = root / "frames"
+            result = render_project(project_path, output, fps=2)
+            self.assertEqual(result["frames"], 2)
+            first = Image.open(output / "frame_000000.png").convert("RGB").getpixel((540, 960))
+            second = Image.open(output / "frame_000001.png").convert("RGB").getpixel((540, 960))
+            self.assertNotEqual(first, second)
+
+    def test_animation_path_still_obeys_project_root_guard(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            Image.new("RGBA", (1080, 1920), (0, 0, 0, 255)).save(root / "bg.png")
+            project = {
+                "fps": 1, "aspect_ratio": "9:16",
+                "scenes": [{
+                    "duration": 1, "background": "bg.png",
+                    "sprites": [{"animation": {"frames": ["../outside.png"], "fps": 1}}],
+                }],
+            }
+            path = root / "project.json"
+            path.write_text(__import__("json").dumps(project), encoding="utf-8")
+            with self.assertRaises(EngineError):
+                render_project(path, root / "frames", fps=1)
+
+
+if __name__ == "__main__":
+    unittest.main()
