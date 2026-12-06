@@ -18,7 +18,7 @@ from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExce
 from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 
 
-def report_event(project_id: str, user_id: str, event: str, *, quota=None, provider: str = "", qc_report=None, error: str = "") -> dict:
+def report_event(project_id: str, user_id: str, event: str, *, quota=None, provider: str = "", character_id: str = "", qc_report=None, error: str = "") -> dict:
     worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
     token = os.environ.get("RENDER_RUNNER_TOKEN", "")
     if not worker_url or not token:
@@ -28,6 +28,8 @@ def report_event(project_id: str, user_id: str, event: str, *, quota=None, provi
         payload["quota"] = quota
     if provider:
         payload["provider"] = provider
+    if character_id:
+        payload["character_id"] = character_id
     if qc_report is not None:
         payload["qc_report"] = qc_report
     if error:
@@ -93,7 +95,7 @@ def main() -> int:
         return 0
     except CharacterRigQCError as exc:
         try:
-            state = report_event(project_id, user_id, "qc_failed", qc_report=exc.report, error=str(exc))
+            state = report_event(project_id, user_id, "qc_failed", character_id=str(exc.report.get("character_id") or ""), qc_report=exc.report, error=str(exc))
         except Exception as event_error:
             print("Could not persist visual QC manual-review state: " + str(event_error)[:300], flush=True)
             raise
