@@ -2,7 +2,7 @@ import { deriveRenderUploadToken } from "./youtube_publishing.js";
 
 export async function handleCharacterAssetGenerationRequest(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
@@ -21,7 +21,7 @@ export async function handleCharacterAssetGenerationRequest(request, env) {
   const prompt = String(body?.prompt || "").trim();
   const reference = body?.reference_image_base64;
   const referenceMime = String(body?.reference_mime_type || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)) {
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)) {
     return Response.json({ error: "invalid_project_or_user" }, { status: 400 });
   }
   if (!prompt || prompt.length > 2048) return Response.json({ error: "invalid_prompt" }, { status: 400 });
