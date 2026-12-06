@@ -147,13 +147,15 @@ def generate_character_asset_pack(
     output_dir: str | Path,
     *,
     image_generator: ImageGenerator,
+    existing_assets: dict[str, Any] | None = None,
+    asset_loader: Callable[[str, str], bytes] | None = None,
+    on_asset: Callable[[str, str, Path, dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate a reference sheet then all 16 isolated transparent parts.
+    """Generate or resume a reference-locked 16-part pack with per-file checkpoints.
 
-    image_generator(prompt=..., reference_image=...) must use an already-approved
-    free image-generation route. The first call receives reference_image=None; all
-    part calls receive the newly generated canonical reference path. No caller-supplied
-    reference image is accepted by this API.
+    Saved Drive assets are downloaded and hash-verified instead of regenerated.
+    Newly validated files are passed to on_asset immediately, so an interrupted
+    workflow can resume without spending another generation call or duplicating files.
     """
     if not callable(image_generator):
         raise CharacterAssetPipelineError("a configured free image-only generator is required")
@@ -162,12 +164,36 @@ def generate_character_asset_pack(
     character_id = str(profile.get("character_id") or profile.get("id") or "").strip()
     if not character_id:
         raise CharacterAssetPipelineError("character_id (or id) is required")
+    checkpoint = existing_assets if isinstance(existing_assets, dict) else {}
     root = Path(output_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
+    generation_calls = 0
+
+    def restore_or_generate(kind: str, name: str, destination: Path, prompt: str, *, require_alpha: bool):
+        nonlocal generation_calls
+        saved = checkpoint.get("reference") if kind == "reference" else (checkpoint.get("rig_parts") or {}).get(name)
+        if saved and saved.get("drive_file_id"):
+            if not callable(asset_loader):
+                raise CharacterAssetPipelineError(f"saved {kind} asset {name} cannot be resumed without a private Drive loader")
+            data = asset_loader(kind, name)
+            info = _write_png(data, destination, require_alpha=require_alpha)
+            expected = str(saved.get("sha256") or "")
+            if not expected or info["sha256"] != expected:
+                raise CharacterAssetPipelineError(f"saved {kind} asset {name} failed SHA-256 checkpoint verification")
+            return info
+        reference = None if kind == "reference" else reference_path
+        data = image_generator(prompt=prompt, reference_image=reference)
+        generation_calls += 1
+        info = _write_png(data, destination, require_alpha=require_alpha)
+        if callable(on_asset):
+            on_asset(kind, name, destination, info)
+        return info
 
     reference_path = root / "character_reference.png"
-    reference_bytes = image_generator(prompt=build_reference_sheet_prompt(profile), reference_image=None)
-    reference_info = _write_png(reference_bytes, reference_path, require_alpha=False)
+    reference_info = restore_or_generate(
+        "reference", "character_reference", reference_path,
+        build_reference_sheet_prompt(profile), require_alpha=False
+    )
 
     assets = []
     identity = " | ".join(
@@ -187,8 +213,8 @@ def generate_character_asset_pack(
         )
         if negatives:
             prompt += f" Forbidden changes: {negatives}."
-        data = image_generator(prompt=prompt, reference_image=reference_path)
-        info = _write_png(data, root / f"{part_id}.png", require_alpha=True)
+        destination = root / f"{part_id}.png"
+        info = restore_or_generate("rig_part", part_id, destination, prompt, require_alpha=True)
         assets.append({"id": part_id, **info, "required": True})
 
     manifest = {
@@ -207,10 +233,23 @@ def generate_character_asset_pack(
         },
     }
     manifest_path = root / "character_asset_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
     qc = validate_character_asset_pack(manifest_path, root)
-    return {"manifest_path": str(manifest_path), "reference_image": str(reference_path),
-            "assets_generated": len(assets), "qc": qc, "generation_calls": 1 + len(assets)}
+    saved_manifest = checkpoint.get("manifest")
+    manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    if saved_manifest and saved_manifest.get("drive_file_id"):
+        if str(saved_manifest.get("sha256") or "") != manifest_sha:
+            raise CharacterAssetPipelineError("saved character asset manifest does not match the restored rig files")
+    elif callable(on_asset):
+        on_asset("manifest", "character_asset_manifest", manifest_path, {
+            "filename": manifest_path.name, "sha256": manifest_sha,
+            "width": 0, "height": 0,
+        })
+    return {
+        "manifest_path": str(manifest_path), "reference_image": str(reference_path),
+        "assets_generated": len(assets), "qc": qc, "generation_calls": generation_calls,
+        "resumed_assets": sum(1 for saved in [checkpoint.get("reference"), *(checkpoint.get("rig_parts") or {}).values()] if saved and saved.get("drive_file_id")),
+    }
 
 def _profiles_from_saved_character_bible(character_bible: dict[str, Any]) -> list[dict[str, Any]]:
     """Adapt the Cloudflare production Character Bible to the engine's locked profile schema."""
@@ -261,8 +300,11 @@ def generate_character_asset_packs_from_bible(
     output_dir: str | Path,
     *,
     image_generator: ImageGenerator,
+    existing_assets: dict[str, Any] | None = None,
+    asset_loader: Callable[[str, str, str], bytes] | None = None,
+    on_asset: Callable[[str, str, str, Path, dict[str, Any]], Any] | None = None,
 ) -> dict[str, Any]:
-    """Generate one canonical reference and a validated 16-part pack per saved story character."""
+    """Generate or resume one canonical reference and a validated 16-part pack per saved character."""
     if not callable(image_generator):
         raise CharacterAssetPipelineError("a configured free image-only generator is required")
     profiles = _profiles_from_saved_character_bible(character_bible)
@@ -271,7 +313,13 @@ def generate_character_asset_packs_from_bible(
     packs = []
     for profile in profiles:
         character_root = root / profile["character_id"]
-        result = generate_character_asset_pack(profile, character_root, image_generator=image_generator)
+        checkpoint = (existing_assets or {}).get(profile["character_id"], {})
+        loader = (lambda kind, name: asset_loader(profile["character_id"], kind, name)) if callable(asset_loader) else None
+        saver = (lambda kind, name, path, info: on_asset(profile["character_id"], kind, name, path, info)) if callable(on_asset) else None
+        result = generate_character_asset_pack(
+            profile, character_root, image_generator=image_generator,
+            existing_assets=checkpoint, asset_loader=loader, on_asset=saver
+        )
         packs.append({
             "character_id": profile["character_id"],
             "display_name": profile["display_name"],
