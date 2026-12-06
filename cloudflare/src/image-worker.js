@@ -42,6 +42,21 @@ function decodeReferenceImage(value, mimeType) {
   return new Blob([bytes], { type: "image/png" });
 }
 
+function decodeSceneReferenceImage(value, mimeType) {
+  if (typeof value !== "string" || !value || value.length > 8_000_000) throw new Error("invalid_scene_reference_image");
+  if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw new Error("unsupported_scene_reference_image_type");
+  let binary;
+  try { binary = atob(value); } catch { throw new Error("invalid_scene_reference_image"); }
+  if (binary.length < 24 || binary.length > 6_000_000) throw new Error("invalid_scene_reference_image_size");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  const png = mimeType === "image/png" && [137,80,78,71,13,10,26,10].every((byte,index)=>bytes[index]===byte) && String.fromCharCode(...bytes.slice(12,16)) === "IHDR";
+  const jpeg = mimeType === "image/jpeg" && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff && bytes.at(-2)===0xff && bytes.at(-1)===0xd9;
+  const webp = mimeType === "image/webp" && String.fromCharCode(...bytes.slice(0,4))==="RIFF" && String.fromCharCode(...bytes.slice(8,12))==="WEBP";
+  if (!png && !jpeg && !webp) throw new Error("scene_reference_image_mime_signature_mismatch");
+  return new Blob([bytes], { type: mimeType });
+}
+
 function decodeCharacterQcImage(value, mimeType) {
   if (typeof value !== "string" || value.length < 100 || value.length > 2_000_000) {
     throw new Error("invalid_character_qc_contact_sheet");
@@ -120,7 +135,7 @@ async function generateWithFluxKlein(prompt, referenceImage, env) {
 
 export async function handleImageWorkerRequest(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "POST" || !["/generate", "/generate-reference", "/inspect-character-rig"].includes(url.pathname)) {
+  if (request.method !== "POST" || !["/generate", "/generate-reference", "/stylize-scene", "/inspect-character-rig"].includes(url.pathname)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   let body;
@@ -139,14 +154,20 @@ export async function handleImageWorkerRequest(request, env) {
       return Response.json({ error: "invalid_prompt" }, { status: 400 });
     }
     let result;
-    if (url.pathname === "/generate-reference") {
+    if (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene") {
       let referenceImage;
+      if (url.pathname === "/stylize-scene") {
+        try { referenceImage = decodeSceneReferenceImage(body.reference_image_base64, String(body.reference_mime_type || "")); }
+        catch (error) { return Response.json({ error: String(error?.message || "invalid_scene_reference_image") }, { status: 400 }); }
+        result = await generateWithFluxKlein(prompt, referenceImage, env);
+      } else {
       try {
         referenceImage = decodeReferenceImage(body.reference_image_base64, String(body.reference_mime_type || ""));
       } catch (error) {
         return Response.json({ error: String(error?.message || "invalid_reference_image") }, { status: 400 });
       }
       result = await generateWithFluxKlein(prompt, referenceImage, env);
+      }
     } else {
       result = await generateWithFluxSchnell(prompt, env);
     }
@@ -157,7 +178,7 @@ export async function handleImageWorkerRequest(request, env) {
   } catch (error) {
     return imageFailure(error, url.pathname === "/inspect-character-rig"
       ? "Cloudflare Workers AI Moondream 3.1"
-      : url.pathname === "/generate-reference"
+      : (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene")
         ? "Cloudflare Workers AI FLUX.2 Klein 4B"
         : "Cloudflare Workers AI FLUX.1 schnell");
   }
