@@ -179,9 +179,15 @@ export async function handleCharacterAssetUpload(request, env) {
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
       return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
     }
+    // Canonical references are a prerequisite for scene-image generation, so they
+    // must be checkpointable immediately after script approval and Character Bible
+    // validation. Transparent rig parts and manifests remain gated on completed
+    // scene-image QC to preserve the downstream animation contract.
     const approvedScenes = project.production?.scenes || [];
-    if (!approvedScenes.length || project.images?.qc?.status !== "passed"
-        || approvedScenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+    const sceneImagesApproved = approvedScenes.length > 0
+      && project.images?.qc?.status === "passed"
+      && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
+    if (assetType !== "reference" && !sceneImagesApproved) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
     const characters = project.production?.character_bible?.characters || [];
