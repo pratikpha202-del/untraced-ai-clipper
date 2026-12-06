@@ -38,9 +38,17 @@ export async function handleCharacterAssetGenerationRequest(request, env) {
   try { project = JSON.parse(row.project_json || "{}"); }
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409 }); }
   const approvedScenes = project.production?.scenes || [];
-  if (project.script?.status !== "approved" || !Array.isArray(approvedScenes) || !approvedScenes.length
-      || project.images?.qc?.status !== "passed"
-      || approvedScenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+  if (project.script?.status !== "approved") {
+    return Response.json({ error: "project_script_not_approved" }, { status: 409 });
+  }
+  // The first image-only call in a character pack creates its canonical reference.
+  // It must be allowed before scene keyframes exist; every subsequent call carries
+  // that reference and creates a rig part, which stays behind the scene-QC gate.
+  const isCanonicalReference = reference === undefined;
+  const sceneImagesApproved = Array.isArray(approvedScenes) && approvedScenes.length > 0
+    && project.images?.qc?.status === "passed"
+    && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
+  if (!isCanonicalReference && !sceneImagesApproved) {
     return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409 });
   }
 
