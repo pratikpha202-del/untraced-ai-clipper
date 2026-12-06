@@ -289,3 +289,21 @@ Last updated: 2026-12-06 (2D Anime Production Standard + script extraction imple
 - **Production status:** this is a reusable renderer capability, not proof that the active horror story has rendered. End-to-end multi-scene MP4, audio mux and visual/temporal QC remain mandatory.
 
 Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipeline)
+
+## 2026-12-06 consolidated follow-up — aligned audio + free asset bundles
+
+- Added strict word-level forced-alignment timing support to cloudflare/src/production.js. If word timestamps are supplied, scene narration must match the aligned transcript in order; invalid, overlapping or unmatched alignment fails closed. Estimated narration-weighted timing remains explicitly labelled estimated_narration_weighted when no alignment data is supplied. This is not itself a forced-alignment provider; upstream word timestamps still need to be generated.
+- Added regression tests for exact aligned boundaries, mismatch rejection, invalid/overlapping timestamps, explicit silent intervals and manifest timing-source selection.
+- Added deterministic sprite-sheet grid playback to the owned renderer. A scene sprite can now declare sprite_sheet with asset, rows, columns, frame_count, fps, start_time, loop and row_major/column_major order. PNG sequences remain supported.
+- The renderer already supports multiple transparent background_layers with depth-aware parallax, independent motion and alpha compositing. Documentation now includes a standard layered sky/buildings/road manifest example.
+- Expanded free asset discovery guidance with Kenney, itch.io, OpenGameArt, CraftPix, GameArt2D, Freepik and Vecteezy. These are candidate sources only; each pack must pass exact license, attribution, checksum, path and 2D-style review before use. No automatic scraping or unreviewed downloads.
+- Added bundle manifest requirements and sprite-sheet examples to docs/scene-engine/free-asset-and-animation-pipeline.md.
+
+### Still not complete after this follow-up
+
+- No automatic asset download/scrape or automatic license adjudication.
+- No complete Telegram-project to universal animation scene-graph compiler.
+- No generated/segmented scene-specific background plates and occluder masks from the current horror story.
+- No forced-alignment provider/extractor or phoneme extraction; the new code consumes supplied word-level timestamps only.
+- No full temporal visual QC / bounded visual repair loop.
+- No verified real-project end-to-end horror episode render. CI and synthetic renderer tests are not proof of live episode completion.
