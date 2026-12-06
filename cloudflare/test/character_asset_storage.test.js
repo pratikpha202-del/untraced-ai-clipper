@@ -227,6 +227,46 @@ test("ordinary character asset failures remain retryable and preserve checkpoint
   assert.equal(persisted.production.character_assets[CHARACTER_ID].reference.drive_file_id, "drive-reference-id-123");
 });
 
+test("completed event requires every character pack ready and records the milestone", async () => {
+  const completePack = {
+    status: "ready",
+    reference: { drive_file_id: "drive-reference-id-123" },
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((id) => [id, { drive_file_id: "drive-" + id }])),
+    manifest: { drive_file_id: "drive-manifest-id" }
+  };
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: { [CHARACTER_ID]: completePack } }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) {
+              return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            }
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "completed" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "ready");
+  assert.equal(persisted.production.character_asset_generation.status, "ready");
+  assert.equal(persisted.production.status, "character_assets_ready");
+});
+
 test("private asset download never serves a file absent from the project checkpoint", async () => {
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
