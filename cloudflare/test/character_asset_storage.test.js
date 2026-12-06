@@ -205,6 +205,7 @@ test("manifest cannot be committed before all sixteen rig parts are checkpointed
     rig: rigEntries(),
     ik_chains: ikChains(),
     rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
+    visual_qc: visualQc(),
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
