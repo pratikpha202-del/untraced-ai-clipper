@@ -894,6 +894,19 @@ export async function dispatchApprovedRender(env, update) {
       characterStatus = "failed";
     }
 
+    const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
+      .bind(String(project.owner_user_id)).first();
+    if (!driveConnection) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "blocked",
+        reason: "private_google_drive_connection_missing"
+      };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "🔴 Character asset generation सुरू होऊ शकत नाही: private Google Drive जोडलेला नाही. आधी /connectdrive पूर्ण कर; assets फक्त तुझ्या private Drive मध्ये save होतील. कोणतीही image Telegram वर पाठवली जाणार नाही.");
+      return { status: project.status, blocked: true, reason: "private_drive_connection_missing" };
+    }
     const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
     const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
     if (!githubToken) {
