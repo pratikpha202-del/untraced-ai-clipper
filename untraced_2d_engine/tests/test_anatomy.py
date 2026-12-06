@@ -26,17 +26,17 @@ class AnatomyPhysiologyTests(unittest.TestCase):
             self.assertEqual(parts["neck"]["parent"], "torso")
             self.assertEqual(parts["head"]["constraints"]["max_rotation_degrees"], 2)
             # The head must have a continuous temple/cheek silhouette, not detached ear-like lobes.
-            head_image = Image.open(Path(temp) / parts["head"]["asset"]).convert("RGBA")
-            self.assertEqual(head_image.getpixel((8, 100))[3], 0)
-            self.assertEqual(head_image.getpixel((151, 100))[3], 0)
+            with Image.open(Path(temp) / parts["head"]["asset"]) as head_image:
+                self.assertEqual(head_image.getpixel((8, 100))[3], 0)
+                self.assertEqual(head_image.getpixel((151, 100))[3], 0)
             # The hair remains rigidly anchored to the head until a deformation rig exists.
             self.assertEqual(parts["hair"]["idle_motion"]["rotation_amplitude"], 0)
             # Face details must be distinct authored layers, not painted onto a single oval.
             self.assertNotEqual(parts["eyes"]["asset"], parts["nose"]["asset"])
             self.assertNotEqual(parts["brows"]["asset"], parts["mouth"]["asset"])
             for part in rig:
-                image = Image.open(Path(temp) / part["asset"])
-                self.assertEqual(image.mode, "RGBA")
+                with Image.open(Path(temp) / part["asset"]) as image:
+                    self.assertEqual(image.mode, "RGBA")
                 self.assertIn("pivot", part)
 
     def test_walk_uses_antagonistic_arm_and_leg_swing(self):

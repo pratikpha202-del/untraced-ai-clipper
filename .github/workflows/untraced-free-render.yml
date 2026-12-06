@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - name: Checkout UNTRACED
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update

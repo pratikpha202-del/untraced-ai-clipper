@@ -19,8 +19,13 @@ class BrandEndCardTests(unittest.TestCase):
                 with Image.open(card) as image:
                     self.assertEqual(image.size, expected_size)
                     # Metallic-gold text/emblem pixels must be present, not just a dark blank card.
+                    rgb = image.convert("RGB")
+                    pixels = rgb.load()
                     gold_pixels = sum(
-                        1 for red, green, blue in image.convert("RGB").getdata()
+                        1
+                        for y in range(rgb.height)
+                        for x in range(rgb.width)
+                        for red, green, blue in (pixels[x, y],)
                         if red > 150 and red > green > blue and red - blue > 35
                     )
                     self.assertGreater(gold_pixels, 100)
