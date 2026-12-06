@@ -15,7 +15,7 @@ function mockClaimsDb() {
                 const [projectId, sceneNumber, token, lease, updated, now] = values;
                 const key = projectId + ":" + sceneNumber;
                 const current = rows.get(key);
-                if (!current) rows.set(key, { claim_token: token, status, lease_expires_at: lease, updated_at: updated });
+                if (!current) rows.set(key, { claim_token: token, status: "claimed", lease_expires_at: lease, updated_at: updated });
                 else if (current.status !== "completed" && current.lease_expires_at <= now) {
                   rows.set(key, { claim_token: token, status, lease_expires_at: lease, updated_at: updated });
                 }
