@@ -51,3 +51,11 @@ test("classifies HTTP 524 vision gateway timeouts as transient provider failures
   assert.equal(result.recoverable, true);
   assert.equal(result.action, "bounded_retry");
 });
+
+test("classifies Cloudflare subrequest exhaustion as a durable-step sizing issue, not a provider outage", () => {
+  const result = classifyProductionError(new Error("Too many subrequests by single Worker invocation."));
+  assert.equal(result.category, "worker_subrequest_limit");
+  assert.equal(result.recoverable, true);
+  assert.equal(result.action, "split_into_durable_attempts");
+  assert.equal(canAutoRepairStage("Scene prompt generation (Scene Agent)", result), false);
+});
