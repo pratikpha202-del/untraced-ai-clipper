@@ -112,6 +112,10 @@ class TelegramProjectCompilerTests(unittest.TestCase):
         result = compile_telegram_production_project(project)
         self.assertEqual(len(result["scenes"][0]["motion_tracks"]), 1)
         self.assertEqual(result["scenes"][0]["sprites"][0]["depth"], 0.8)
+        self.assertEqual(
+            result["scenes"][0]["sprites"][0]["keyframes"],
+            scene["motion_tracks"][0]["keyframes"],
+        )
 
     def test_rejects_motion_keyframes_outside_scene_duration(self):
         project = fixture()
@@ -129,6 +133,26 @@ class TelegramProjectCompilerTests(unittest.TestCase):
             "keyframes": [{"time": 1, "x": 10}, {"time": 0.5, "x": 20}],
         }]
         with self.assertRaisesRegex(TelegramProjectCompileError, "strictly increasing"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_motion_track_with_unresolved_sprite_target(self):
+        project = fixture()
+        project["production"]["animation_scene_authoring"]["scenes"][0]["motion_tracks"] = [{
+            "target": "missing-character",
+            "keyframes": [{"time": 0, "x": 10}],
+        }]
+        with self.assertRaisesRegex(TelegramProjectCompileError, "does not resolve"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_two_motion_sources_for_one_sprite(self):
+        project = fixture()
+        scene = project["production"]["animation_scene_authoring"]["scenes"][0]
+        scene["sprites"][0]["keyframes"] = [{"time": 0, "x": 1}]
+        scene["motion_tracks"] = [{
+            "target": "mira",
+            "keyframes": [{"time": 0, "x": 10}],
+        }]
+        with self.assertRaisesRegex(TelegramProjectCompileError, "already has keyframes"):
             compile_telegram_production_project(project)
 
 
