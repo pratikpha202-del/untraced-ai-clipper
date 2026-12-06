@@ -2,11 +2,12 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
-from untraced_2d_engine.engine import _apply_rig_ik, _resolve_rig_transforms
+from untraced_2d_engine.engine import _apply_rig_ik, _draw, _resolve_rig_transforms
 from untraced_2d_engine.rig_assembler import (
     RigAssemblyError,
     build_character_rig_layout,
@@ -77,6 +78,24 @@ class RigAssemblerTests(unittest.TestCase):
             self.assertIn("left_hand", resolved)
             motions = _apply_rig_ik(layout["rig"], {}, 0.0, root_state, layout["ik_chains"])
             self.assertIsInstance(motions, dict)
+
+    def test_engine_skips_joint_anchors_when_drawing_art_layers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.create_parts(root)
+            layout = build_character_rig_layout("CHAR_01", root)
+            characters = {"CHAR_01": {"identity_lock": True, "rig": layout["rig"], "ik_chains": layout["ik_chains"]}}
+            sprite = {"character_id": "CHAR_01", "x": 200, "y": 200, "scale": 1, "rotation": 0}
+            canvas = Image.new("RGBA", (400, 400), (0, 0, 0, 0))
+            drawn_assets = []
+
+            def record_draw(target, asset_root, asset_name, *args, **kwargs):
+                drawn_assets.append(asset_name)
+
+            with patch("untraced_2d_engine.engine._draw_layer", side_effect=record_draw):
+                _draw(canvas, root, sprite, 0.0, characters)
+            self.assertEqual(len(drawn_assets), 16)
+            self.assertEqual(drawn_assets.count("torso.png"), 1)
 
     def test_rejects_missing_rig_layer(self):
         with tempfile.TemporaryDirectory() as temp:
