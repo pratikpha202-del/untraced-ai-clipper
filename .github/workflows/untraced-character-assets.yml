@@ -61,7 +61,6 @@ jobs:
         if: failure() || cancelled()
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          RENDER_RUNNER_TOKEN: ${{ env.RENDER_RUNNER_TOKEN }}
           PROJECT_ID: ${{ inputs.project_id }}
           CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
         run: |
