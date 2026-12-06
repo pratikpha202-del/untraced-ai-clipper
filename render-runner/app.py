@@ -80,7 +80,7 @@ def _render_owned_2d(
         raise ValueError("animation_project must contain structured 2D scenes.")
     render_project_data = animation_project
     if animation_project.get("image_less_mode") is True:
-        if asset_file_ids:
+        if asset_file_ids or private_drive_assets:
             raise ValueError("Image-less mode must not receive image-provider assets.")
         render_project_data = build_image_less_project(animation_project, root)
     else:
