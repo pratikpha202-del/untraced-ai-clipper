@@ -234,7 +234,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   catch { return Response.json({ error: "invalid_json" }, { status: 400, headers: noStore }); }
   const projectId = String(body?.project_id || "");
   const userId = String(body?.user_id || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
       || body?.event !== "quota_exhausted") {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
@@ -275,7 +275,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
-  ].join("\\n");
+  ].join("\n");
   if (env.TELEGRAM_BOT_TOKEN && Number.isSafeInteger(chatId) && chatId > 0) {
     try {
       const endpoint = messageId
