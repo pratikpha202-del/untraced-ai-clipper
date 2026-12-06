@@ -1115,6 +1115,19 @@ async function handleMessage(env, update) {
           (issues ? "\\n  Defects: " + issues : "") +
           (correction ? "\\n  Fix requested: " + correction : "");
       });
+    const characterBible = project.production?.character_bible || {};
+    const characterProfiles = Array.isArray(characterBible.characters) ? characterBible.characters : [];
+    const characterAssets = project.production?.character_assets || {};
+    const characterAssetCount = characterProfiles.filter((character) => {
+      const id = String(character.character_id || character.id || "");
+      return characterAssets[id]?.status === "ready";
+    }).length;
+    const characterRigPartCount = characterProfiles.reduce((total, character) => {
+      const id = String(character.character_id || character.id || "");
+      return total + Object.keys(characterAssets[id]?.rig_parts || {}).length;
+    }, 0);
+    const requiredRigPartCount = characterProfiles.length * 16;
+    const characterAssetStatus = project.production?.character_asset_generation?.status || "not started";
     const blockers = [];
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
@@ -1151,6 +1164,7 @@ async function handleMessage(env, update) {
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
       "QC detail: pending " + Number(qcCounts.pending || 0) + ", rejected " + Number(qcCounts.rejected || 0) + ", retry pending " + Number(qcCounts.retry_pending || 0) + ", manual review " + Number(qcCounts.manual_review || 0) + ", source unusable " + Number(qcCounts.source_unusable || 0) + ".",
       ...(qcNeedsAttention.length ? ["QC corrections needed:\\n" + qcNeedsAttention.join("\\n")] : []),
+      statusColor(characterAssetStatus) + " Character reference + rig assets: " + characterAssetCount + "/" + characterProfiles.length + " characters ready; " + characterRigPartCount + "/" + requiredRigPartCount + " rig parts checkpointed",
       statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
