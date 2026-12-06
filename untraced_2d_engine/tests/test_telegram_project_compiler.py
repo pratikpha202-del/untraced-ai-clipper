@@ -66,6 +66,32 @@ class TelegramProjectCompilerTests(unittest.TestCase):
         with self.assertRaisesRegex(TelegramProjectCompileError, "no saved narration"):
             compile_telegram_production_project(project)
 
+    def test_rejects_invalid_background_layer_contract(self):
+        project = fixture()
+        project["production"]["animation_scene_authoring"]["scenes"][0]["background_layers"][0]["depth"] = 1.5
+        with self.assertRaisesRegex(TelegramProjectCompileError, "depth exceeds"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_sprite_without_renderable_asset_reference(self):
+        project = fixture()
+        project["production"]["animation_scene_authoring"]["scenes"][0]["sprites"] = [{"x": 20, "y": 30}]
+        with self.assertRaisesRegex(TelegramProjectCompileError, "character_id, asset, or rig"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_camera_keyframes_outside_scene_duration(self):
+        project = fixture()
+        scene = project["production"]["animation_scene_authoring"]["scenes"][0]
+        scene["camera"] = {"keyframes": [{"time": 0, "zoom": 1}, {"time": 4, "zoom": 1.2}]}
+        with self.assertRaisesRegex(TelegramProjectCompileError, "within the scene"):
+            compile_telegram_production_project(project)
+
+    def test_rejects_duplicate_authored_scene_ids(self):
+        project = fixture()
+        scenes = project["production"]["animation_scene_authoring"]["scenes"]
+        scenes[1]["id"] = "scene-001"
+        with self.assertRaisesRegex(TelegramProjectCompileError, "duplicate id"):
+            compile_telegram_production_project(project)
+
     def test_rejects_duplicate_and_invalid_scene_numbers(self):
         project = fixture()
         project["production"]["scenes"][1]["scene"] = 2
