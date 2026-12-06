@@ -48,9 +48,9 @@ jobs:
             echo "ready=false" >> "$GITHUB_OUTPUT"
             echo "Deployment safely skipped: add the required GitHub Actions secrets first."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.gate.outputs.ready == 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.gate.outputs.ready == 'true'
         with:
           node-version: "22"
