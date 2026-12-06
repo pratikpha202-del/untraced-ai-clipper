@@ -395,6 +395,7 @@ test("pre-scene reference completion requires every canonical reference in priva
       character_assets: {
         [CHARACTER_ID]: {
           reference: { drive_file_id: "drive-reference-id", sha256: "a".repeat(64) },
+          reference_preview: { drive_file_id: "drive-reference-preview-id", sha256: "b".repeat(64) },
           rig_parts: {}
         }
       }
