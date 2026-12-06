@@ -21,6 +21,7 @@ test("full production plan is generic and preserves specialist dependency order"
   assert.equal(plan[1].agent.id, "character");
   assert.deepEqual(plan[2].depends_on, ["character"]);
   assert.equal(plan[2].agent.id, "scene");
+  assert.equal(plan[2].handler_owns_steps, true);
   assert.deepEqual(plan[3].depends_on, ["scene"]);
   assert.deepEqual(plan[4].depends_on, ["flow"]);
   assert.deepEqual(plan[5].depends_on, ["images"]);
@@ -47,8 +48,14 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
       return handler();
     }
   };
-  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async ({ step: handlerStep } = {}) => {
     events.push(["handler", task.task_id]);
+    if (task.task_id === "scene") {
+      return handlerStep.do("scene-prompt-1", {}, async () => {
+        events.push(["scene-checkpoint", "scene-prompt-1"]);
+        return "scene-result";
+      });
+    }
     return task.task_id + "-result";
   }]));
   const statuses = [];
@@ -60,7 +67,8 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.deepEqual(result.completed, ["voice", "character", "scene", "flow", "images", "image_qc", "render"]);
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
-    ["agent-voice", "agent-character", "agent-scene", "agent-flow", "agent-images", "agent-image_qc", "agent-render"]);
+    ["agent-voice", "agent-character", "scene-prompt-1", "agent-flow", "agent-images", "agent-image_qc", "agent-render"]);
+  assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
   assert.equal(statuses.length, 14);
 });
 
