@@ -1,8 +1,7 @@
-"""Scene-by-scene asset-first planning with Google Flow gap requests.
+"""Scene-by-scene asset-first planning with remote and licensed-download fallback.
 
 Only explicitly QC-approved animation clips are reused. Missing requirements become
-Flow request records; this module never silently substitutes a still image or a
-different image provider.
+Flow request records only after remote and licensed local asset fallback; this module never silently substitutes a still image or a paid image provider.
 """
 from __future__ import annotations
 
@@ -11,6 +10,8 @@ import json
 from pathlib import Path
 import re
 from typing import Any
+
+from .asset_fallback_router import route_asset_delivery
 
 APPROVED_LICENSES = {"CC0-1.0", "CC-BY-3.0", "CC-BY-4.0", "OGA-BY-3.0", "OGA-BY-4.0"}
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -99,7 +100,7 @@ def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None
 def plan_scene_assets(
     script: dict[str, Any], assets_root: str | Path, *, enable_network_fallback: bool | None = None
 ) -> dict[str, Any]:
-    """Resolve each scene from licensed packs first; queue only the gaps for Google Flow.
+    """Resolve local packs, try remote/download fallback, then queue only eligible still-image gaps.
 
     Each scene must declare assets_needed as objects with role and tags. Supported
     roles: background, character, prop, animation. A missing asset becomes a Flow
