@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 import zipfile
+import re
 import xml.etree.ElementTree as ET
 from typing import Any, Callable, Iterable
 
@@ -64,6 +65,8 @@ def route_asset_delivery(
     max_candidates: int = 8,
     scene_keywords: Iterable[str] = (),
     rss_fetcher=None,
+    required_role: str | None = None,
+    required_tags: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Use a permitted remote stream first, otherwise import the first licensed public ZIP."""
     if remote_result and remote_result.get("status") == "remote_ready":
@@ -85,11 +88,35 @@ def route_asset_delivery(
             if imported.get("status") != "imported" or manifest.get("license_status") != "approved":
                 attempted.append({"url": page, "status": "quarantined", "reason": "Importer did not return an approved pack."})
                 continue
+            if required_role:
+                expected_roles = {
+                    "background": "background_candidate",
+                    "character": "character_or_animation_candidate",
+                    "prop": "image_candidate",
+                }
+                if required_role not in expected_roles:
+                    attempted.append({"url": page, "status": "rejected", "reason": "Unsupported required asset role."})
+                    continue
+                wanted = {str(tag).lower() for tag in required_tags}
+                matching = []
+                for entry in manifest.get("files", []):
+                    path_tokens = set(re.findall(r"[a-z0-9]+", str(entry.get("path", "")).lower()))
+                    if entry.get("role_candidate") != expected_roles[required_role]:
+                        continue
+                    score = len(wanted.intersection(path_tokens))
+                    if not wanted or score:
+                        matching.append({"path": entry.get("path"), "score": score})
+                if not matching:
+                    attempted.append({"url": page, "status": "imported_no_match", "reason": "Approved pack did not contain a file matching the required scene role/tags."})
+                    continue
+                manifest = dict(manifest)
+                manifest["matched_files"] = matching
             return {
                 "status": "downloaded_imported",
                 "storage_mode": "local_bundle",
                 "path": imported.get("path"),
                 "manifest": manifest,
+                "matched_files": manifest.get("matched_files", []),
                 "needs_visual_style_qc": True,
                 "attempted": attempted,
             }
