@@ -15,6 +15,7 @@ from character_asset_stage import (
     CharacterAssetStageError,
     generate_character_assets_for_project,
 )
+from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
 
 
@@ -31,7 +32,8 @@ class FakeResponse:
 
 
 class FakeSession:
-    def __init__(self):
+    def __init__(self, qc_answer=None):
+        self.qc_answer = qc_answer
         self.generated = 0
         self.uploaded = {}
         self.checkpoints = {}
@@ -62,7 +64,10 @@ class FakeSession:
                 "outfit_palette_consistency": "pass", "anatomy_and_proportions": "pass",
                 "joint_alignment": "pass", "all_parts_present": "pass"
             }
-            answer = {"status": "pass", "confidence": 0.99, "checks": checks, "defects": []}
+            answer = self.qc_answer or {
+                "status": "pass", "confidence": 0.99, "checks": checks,
+                "defects": [], "correction_instructions": []
+            }
             return FakeResponse(body={
                 "answer": json_module.dumps(answer),
                 "model": "@cf/moondream/moondream3.1-9B-A2B",
@@ -140,6 +145,28 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(result["storage"], "private_google_drive")
         self.assertFalse(result["images_sent_to_telegram"])
         self.assertFalse(result["paid_services_allowed"])
+
+    def test_visual_qc_failure_preserves_parts_and_does_not_commit_manifest(self):
+        session = FakeSession(qc_answer={
+            "status": "manual_review",
+            "confidence": 0.54,
+            "checks": {
+                "identity_match": "pass", "face_hair_consistency": "pass",
+                "outfit_palette_consistency": "pass", "anatomy_and_proportions": "pass",
+                "joint_alignment": "fail", "all_parts_present": "pass"
+            },
+            "defects": ["left hand is detached from the wrist"],
+            "correction_instructions": ["Regenerate left_hand with a visible wrist overlap."]
+        })
+        with self.assertRaises(CharacterRigQCError) as context:
+            generate_character_assets_for_project(
+                approved_project(), Path(self._tmp_dir()),
+                session=session, worker_url="https://worker.example", token="runner-token"
+            )
+        self.assertEqual(context.exception.report["character_id"], "mira")
+        self.assertEqual(context.exception.report["status"], "manual_review")
+        self.assertEqual(len(session.uploaded), 17)
+        self.assertFalse(any(kind == "manifest" for _, kind, _ in session.uploaded))
 
     def test_stage_resumes_checkpointed_assets_without_regeneration(self):
         session = FakeSession()
