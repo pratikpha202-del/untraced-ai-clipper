@@ -40,7 +40,8 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             for part in rig:
                 part_file = root / part["asset"]
                 self.assertTrue(part_file.is_file(), part["id"])
-                self.assertEqual(Image.open(part_file).mode, "RGBA")
+                with Image.open(part_file) as image:
+                    self.assertEqual(image.mode, "RGBA")
             self.assertGreater(len(list(root.rglob("*.png"))), 5)
 
     def test_generated_scene_is_consumable_by_owned_renderer(self):
@@ -112,8 +113,8 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             sprite = scene["sprites"][0]
             self.assertTrue(sprite.get("character_lights"))
             self.assertEqual(sprite["character_lights"][0]["color"], [115, 174, 238])
-            background = Image.open(Path(temp) / scene["background"])
-            self.assertEqual(background.size, (540, 960))
+            with Image.open(Path(temp) / scene["background"]) as background:
+                self.assertEqual(background.size, (540, 960))
 
 
 if __name__ == "__main__":
