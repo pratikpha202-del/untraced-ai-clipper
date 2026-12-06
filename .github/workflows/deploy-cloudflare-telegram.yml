@@ -28,6 +28,8 @@ jobs:
       TELEGRAM_ALLOWED_USER_IDS: ${{ secrets.TELEGRAM_ALLOWED_USER_IDS }}
       GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      SAMBANOVA_API_KEY: ${{ secrets.SAMBANOVA_API_KEY }}
       GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
       GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
       YOUTUBE_TARGET_CHANNEL_ID: ${{ secrets.YOUTUBE_TARGET_CHANNEL_ID }}
@@ -42,7 +44,7 @@ jobs:
         id: gate
         working-directory: .
         run: |
-          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ALLOWED_USER_IDS" ] && { [ -n "$GOOGLE_API_KEY" ] || [ -n "$GROQ_API_KEY" ]; }; then
+          if [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$TELEGRAM_BOT_TOKEN" ] && [ -n "$TELEGRAM_ALLOWED_USER_IDS" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
@@ -106,6 +108,8 @@ jobs:
           printf '%s' "$TELEGRAM_ALLOWED_USER_IDS" | npx --yes wrangler@4.50.0 secret put TELEGRAM_ALLOWED_USER_IDS
           if [ -n "$GOOGLE_API_KEY" ]; then printf '%s' "$GOOGLE_API_KEY" | npx --yes wrangler@4.50.0 secret put GOOGLE_API_KEY; fi
           if [ -n "$GROQ_API_KEY" ]; then printf '%s' "$GROQ_API_KEY" | npx --yes wrangler@4.50.0 secret put GROQ_API_KEY; fi
+          if [ -n "$OPENROUTER_API_KEY" ]; then printf '%s' "$OPENROUTER_API_KEY" | npx --yes wrangler@4.50.0 secret put OPENROUTER_API_KEY; fi
+          if [ -n "$SAMBANOVA_API_KEY" ]; then printf '%s' "$SAMBANOVA_API_KEY" | npx --yes wrangler@4.50.0 secret put SAMBANOVA_API_KEY; fi
           if [ -n "$GOOGLE_OAUTH_CLIENT_ID" ]; then printf '%s' "$GOOGLE_OAUTH_CLIENT_ID" | npx --yes wrangler@4.50.0 secret put GOOGLE_OAUTH_CLIENT_ID; fi
           if [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then printf '%s' "$GOOGLE_OAUTH_CLIENT_SECRET" | npx --yes wrangler@4.50.0 secret put GOOGLE_OAUTH_CLIENT_SECRET; fi
           if [ -n "$YOUTUBE_TARGET_CHANNEL_ID" ]; then printf '%s' "$YOUTUBE_TARGET_CHANNEL_ID" | npx --yes wrangler@4.50.0 secret put YOUTUBE_TARGET_CHANNEL_ID; fi

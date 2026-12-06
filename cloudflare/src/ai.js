@@ -1,9 +1,23 @@
 const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_API = "https://api.groq.com/openai/v1/chat/completions";
+const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
+const SAMBANOVA_API = "https://api.sambanova.ai/v1/chat/completions";
+const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova", "cloudflare"];
 
 export function providerOrder(env = {}) {
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq").split(",").map((v) => v.trim().toLowerCase()).filter((v) => ["gemini", "groq"].includes(v));
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,cloudflare,openrouter")
+    .split(",").map((v) => v.trim().toLowerCase())
+    .filter((v) => SUPPORTED_PROVIDERS.includes(v));
   return [...new Set(configured)];
+}
+
+export function isProviderConfigured(env = {}, provider) {
+  if (provider === "gemini") return Boolean(env.GOOGLE_API_KEY);
+  if (provider === "groq") return Boolean(env.GROQ_API_KEY);
+  if (provider === "openrouter") return Boolean(env.OPENROUTER_API_KEY);
+  if (provider === "sambanova") return Boolean(env.SAMBANOVA_API_KEY);
+  if (provider === "cloudflare") return Boolean(env.AI && typeof env.AI.run === "function");
+  return false;
 }
 export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.now()) {
   if (!value) return fallbackMs;
@@ -84,6 +98,78 @@ async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false, s
   if (!text) throw Object.assign(new Error("Groq returned an empty response (temporary provider failure)"), { provider: "groq", httpStatus: 503, retryAfter: "1", usage });
   return { text, usage, provider: "groq" };
 }
+async function callOpenAICompatible(env, provider, endpoint, apiKey, model, prompt, maxOutputTokens, jsonMode, extraHeaders = {}) {
+  if (!apiKey) throw Object.assign(new Error(provider + " key not configured"), { provider, httpStatus: 401 });
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", ...extraHeaders },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "user", content: prompt }],
+      temperature: 0.35,
+      max_tokens: maxOutputTokens,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {})
+    })
+  });
+  let body = {}; try { body = await response.json(); } catch {}
+  const usage = metricsFromGroq(body, model);
+  if (!response.ok) {
+    const error = new Error(providerErrorMessage(body, provider + " HTTP " + response.status));
+    error.provider = provider; error.httpStatus = response.status; error.usage = usage;
+    error.retryAfter = response.headers.get("retry-after") || retryHintFromMessage(error.message);
+    throw error;
+  }
+  const text = String(body?.choices?.[0]?.message?.content || "").trim();
+  if (!text) throw Object.assign(new Error(provider + " returned an empty response (temporary provider failure)"), { provider, httpStatus: 503, retryAfter: "1", usage });
+  return { text, usage, provider };
+}
+
+async function callOpenRouter(env, prompt, maxOutputTokens, jsonMode) {
+  const model = env.OPENROUTER_TEXT_MODEL || "openrouter/free";
+  if (model !== "openrouter/free" && !model.endsWith(":free")) {
+    throw Object.assign(new Error("OpenRouter is restricted to explicitly free models ending in :free."), { provider: "openrouter", httpStatus: 400 });
+  }
+  return callOpenAICompatible(env, "openrouter", OPENROUTER_API, env.OPENROUTER_API_KEY, model, prompt, maxOutputTokens, jsonMode, {
+    "HTTP-Referer": env.OPENROUTER_SITE_URL || "https://untraced.ai",
+    "X-Title": "UNTRACED AI STUDIO"
+  });
+}
+
+async function callSambaNova(env, prompt, maxOutputTokens, jsonMode) {
+  const model = env.SAMBANOVA_TEXT_MODEL || "gpt-oss-120b";
+  return callOpenAICompatible(env, "sambanova", SAMBANOVA_API, env.SAMBANOVA_API_KEY, model, prompt, maxOutputTokens, jsonMode);
+}
+
+async function callCloudflare(env, prompt, maxOutputTokens, jsonMode) {
+  if (!isProviderConfigured(env, "cloudflare")) {
+    throw Object.assign(new Error("Cloudflare Workers AI binding is not configured"), { provider: "cloudflare", httpStatus: 401 });
+  }
+  const model = env.CLOUDFLARE_TEXT_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+  let body;
+  try {
+    body = await env.AI.run(model, {
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: maxOutputTokens,
+      temperature: 0.35,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {})
+    });
+  } catch (cause) {
+    const error = new Error("Cloudflare Workers AI: " + String(cause?.message || cause));
+    error.provider = "cloudflare"; error.httpStatus = Number(cause?.status || 503);
+    error.retryAfter = cause?.retryAfter || null;
+    throw error;
+  }
+  const text = String(body?.response || body?.result?.response || "").trim();
+  const usage = {
+    model,
+    prompt_tokens: Number(body?.usage?.prompt_tokens || 0),
+    output_tokens: Number(body?.usage?.completion_tokens || body?.usage?.output_tokens || 0),
+    total_tokens: Number(body?.usage?.total_tokens || 0)
+  };
+  if (!text) throw Object.assign(new Error("Cloudflare Workers AI returned an empty response"), { provider: "cloudflare", httpStatus: 503, retryAfter: "1", usage });
+  return { text, usage, provider: "cloudflare" };
+}
+
 async function readCooldown(env, provider) {
   const row = await env.DB.prepare("SELECT cooldown_until FROM ai_provider_health WHERE provider = ?").bind(provider).first();
   return row?.cooldown_until && Date.parse(row.cooldown_until) > Date.now() ? row.cooldown_until : null;
@@ -107,10 +193,8 @@ export async function generateWithFallback(env, prompt, {
   groqJsonMode = false,
   onWait = async () => {}
 } = {}) {
-  const configured = providerOrder(env).filter((provider) =>
-    provider === "gemini" ? Boolean(env.GOOGLE_API_KEY) : Boolean(env.GROQ_API_KEY)
-  );
-  if (!configured.length) throw new Error("No free AI provider is configured. Add GOOGLE_API_KEY and/or GROQ_API_KEY.");
+  const configured = providerOrder(env).filter((provider) => isProviderConfigured(env, provider));
+  if (!configured.length) throw new Error("No free AI provider is configured. Add credentials/bindings for at least one provider in AI_PROVIDER_ORDER.");
 
   const failures = [];
   const failedUsage = { prompt_tokens: 0, output_tokens: 0, total_tokens: 0 };
@@ -129,7 +213,13 @@ export async function generateWithFallback(env, prompt, {
       try {
         const result = provider === "gemini"
           ? await callGemini(env, prompt, maxOutputTokens, jsonMode)
-          : await callGroq(env, prompt, maxOutputTokens, jsonMode, groqJsonMode);
+          : provider === "groq"
+            ? await callGroq(env, prompt, maxOutputTokens, jsonMode, groqJsonMode)
+            : provider === "openrouter"
+              ? await callOpenRouter(env, prompt, maxOutputTokens, jsonMode)
+              : provider === "sambanova"
+                ? await callSambaNova(env, prompt, maxOutputTokens, jsonMode)
+                : await callCloudflare(env, prompt, maxOutputTokens, jsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
           error.provider = provider; error.httpStatus = 502; error.usage = result.usage;

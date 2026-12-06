@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cooldownFor, groqModelFor, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
+import { cooldownFor, groqModelFor, isProviderConfigured, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
 
 test("includes Groq failed_generation details in actionable provider errors", () => {
   assert.equal(providerErrorMessage({ error: { message: "Failed to generate JSON.", failed_generation: "missing required field" } }, "fallback"), "Failed to generate JSON. | failed_generation: missing required field");
@@ -13,9 +13,28 @@ test("Groq JSON generation uses the supported GPT-OSS replacement, including sta
   assert.equal(groqModelFor({ GROQ_JSON_MODEL: "qwen/qwen3.8-27b" }, true), "qwen/qwen3.8-27b");
 });
 
-test("provider order defaults to Gemini then Groq and removes duplicates", () => {
-  assert.deepEqual(providerOrder({}), ["gemini", "groq"]);
-  assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,gemini,groq,unknown" }), ["groq", "gemini"]);
+test("provider order includes the free fallback adapters and removes duplicates", () => {
+  assert.deepEqual(providerOrder({}), ["gemini", "groq", "cloudflare", "openrouter"]);
+  assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,openrouter,gemini,groq,unknown,sambanova" }), ["groq", "openrouter", "gemini", "sambanova"]);
+});
+
+test("provider configuration requires its own key or Workers AI binding", () => {
+  assert.equal(isProviderConfigured({ GOOGLE_API_KEY: "g" }, "gemini"), true);
+  assert.equal(isProviderConfigured({ GROQ_API_KEY: "g" }, "groq"), true);
+  assert.equal(isProviderConfigured({ OPENROUTER_API_KEY: "o" }, "openrouter"), true);
+  assert.equal(isProviderConfigured({ SAMBANOVA_API_KEY: "s" }, "sambanova"), true);
+  assert.equal(isProviderConfigured({ AI: { run() {} } }, "cloudflare"), true);
+  assert.equal(isProviderConfigured({}, "cloudflare"), false);
+  assert.equal(isProviderConfigured({}, "unknown"), false);
+});
+
+test("OpenRouter refuses paid model IDs even when a key is configured", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const db = { prepare() { return { bind() { return { async first() { return null; }, async run() { return {}; } }; } }; } };
+  await assert.rejects(
+    generateWithFallback({ DB: db, OPENROUTER_API_KEY: "test", OPENROUTER_TEXT_MODEL: "paid-model", AI_PROVIDER_ORDER: "openrouter" }, "test", { maxRetryRounds: 1 }),
+    /restricted to explicitly free models/
+  );
 });
 test("retry delay accepts seconds, HTTP dates, and provider duration strings", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
@@ -155,4 +174,25 @@ test("scene JSON mode bypasses Groq server-side validator by default", async () 
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("Cloudflare Workers AI adapter is used when its binding is configured", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = { prepare() { return { bind(...values) { return {
+    async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
+    async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
+  }; } }; } };
+  let modelSeen = "";
+  const env = {
+    DB: db,
+    AI_PROVIDER_ORDER: "cloudflare",
+    CLOUDFLARE_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct",
+    AI: { async run(model, options) { modelSeen = model; assert.equal(options.messages[0].content, "hello"); return { response: "hello from Workers AI", usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } }; } }
+  };
+  const result = await generateWithFallback(env, "hello", { maxRetryRounds: 1 });
+  assert.equal(result.provider, "cloudflare");
+  assert.equal(result.text, "hello from Workers AI");
+  assert.equal(result.usage.total_tokens, 5);
+  assert.equal(modelSeen, "@cf/meta/llama-3.1-8b-instruct");
 });
