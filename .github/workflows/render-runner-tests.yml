@@ -28,7 +28,7 @@ jobs:
   docker-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check GitHub Actions render entry point syntax
         run: python -m py_compile render-runner/github_actions_render.py render-runner/poll_d1_render_queue.py render-runner/character_asset_stage.py render-runner/generate_character_assets.py render-runner/app.py
       - name: Install 2D engine test dependency
