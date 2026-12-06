@@ -469,9 +469,10 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
   const workflowRef = String(env.GITHUB_WORKFLOW_REF || "main");
   if (!githubToken) throw new Error("GITHUB_ACTIONS_TOKEN with Actions: write permission is required.");
-  const drive = project.integrations?.google_drive || project.google_drive || {};
-  if (!(drive.connected || drive.status === "connected" || project.google_drive_connected === true)) {
-    throw new Error("Private Google Drive must be connected before canonical character references are generated.");
+  const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
+    .bind(String(project.owner_user_id)).first();
+  if (!driveConnection) {
+    throw new Error("Private Google Drive must be connected before canonical character references are generated. Use /connectdrive.");
   }
 
   const status = String(project.production?.character_references?.status || "");
