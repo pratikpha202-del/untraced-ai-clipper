@@ -15,6 +15,7 @@ from typing import Any, Callable
 from PIL import Image, ImageDraw
 
 from .rig_assembler import build_character_rig_layout, validate_assembled_character_rig, RigAssemblyError
+from .character_rig_qc import CharacterRigQCError
 from .character_asset_pipeline import (
     REQUIRED_CHARACTER_ASSET_PARTS,
     CharacterAssetPipelineError,
@@ -152,6 +153,7 @@ def generate_character_asset_pack(
     existing_assets: dict[str, Any] | None = None,
     asset_loader: Callable[[str, str], bytes] | None = None,
     on_asset: Callable[[str, str, Path, dict[str, Any]], Any] | None = None,
+    qc_supervisor: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Generate or resume a reference-locked 16-part pack with per-file checkpoints.
 
@@ -161,6 +163,8 @@ def generate_character_asset_pack(
     """
     if not callable(image_generator):
         raise CharacterAssetPipelineError("a configured free image-only generator is required")
+    if not callable(qc_supervisor):
+        raise CharacterRigQCError("Independent character visual QC Supervisor is required before manifest acceptance.")
     if not isinstance(profile, dict) or profile.get("identity_lock") is not True:
         raise CharacterAssetPipelineError("a locked Character Bible profile is required")
     character_id = str(profile.get("character_id") or profile.get("id") or "").strip()
@@ -241,6 +245,27 @@ def generate_character_asset_pack(
         rig_layout = build_character_rig_layout(character_id, root)
     except RigAssemblyError as exc:
         raise CharacterAssetPipelineError(f"generated 16-part pack could not be assembled into a renderer rig: {exc}") from exc
+    visual_qc = qc_supervisor(
+        profile=profile,
+        reference_path=reference_path,
+        asset_root=root,
+        rig_layout=rig_layout,
+    )
+    if not isinstance(visual_qc, dict) or visual_qc.get("status") != "pass":
+        raise CharacterRigQCError(
+            "Independent character visual QC did not approve the assembled rig.",
+            visual_qc if isinstance(visual_qc, dict) else {"status": "manual_review", "defects": ["invalid_qc_report"]}
+        )
+    try:
+        confidence = float(visual_qc.get("confidence", 0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    if confidence < 0.85:
+        raise CharacterRigQCError(
+            "Independent character visual QC confidence is below the 0.85 acceptance threshold.",
+            {**visual_qc, "status": "manual_review", "confidence": confidence}
+        )
+    visual_qc = {**visual_qc, "status": "passed", "confidence": confidence}
     manifest = {
         "schema_version": 2,
         "character_id": character_id,
@@ -251,6 +276,7 @@ def generate_character_asset_pack(
         "rig": rig_layout["rig"],
         "ik_chains": rig_layout["ik_chains"],
         "rig_layout": rig_layout["rig_layout"],
+        "visual_qc": visual_qc,
         "generation_policy": {
             "provider_mode": "free_image_only",
             "paid_services_allowed": False,
@@ -335,6 +361,7 @@ def generate_character_asset_packs_from_bible(
     existing_assets: dict[str, Any] | None = None,
     asset_loader: Callable[[str, str, str], bytes] | None = None,
     on_asset: Callable[[str, str, str, Path, dict[str, Any]], Any] | None = None,
+    qc_supervisor: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Generate or resume one canonical reference and a validated 16-part pack per saved character."""
     if not callable(image_generator):
@@ -350,7 +377,7 @@ def generate_character_asset_packs_from_bible(
         saver = (lambda kind, name, path, info: on_asset(profile["character_id"], kind, name, path, info)) if callable(on_asset) else None
         result = generate_character_asset_pack(
             profile, character_root, image_generator=image_generator,
-            existing_assets=checkpoint, asset_loader=loader, on_asset=saver
+            existing_assets=checkpoint, asset_loader=loader, on_asset=saver, qc_supervisor=qc_supervisor
         )
         packs.append({
             "character_id": profile["character_id"],
@@ -373,6 +400,7 @@ def generate_story_character_asset_packs(
     output_dir: str | Path,
     *,
     image_generator: ImageGenerator,
+    qc_supervisor: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Generate one canonical reference and a 16-part rig pack for every story character.
 
@@ -394,7 +422,7 @@ def generate_story_character_asset_packs(
     for profile in bible["characters"]:
         character_root = root / profile["character_id"]
         result = generate_character_asset_pack(
-            profile, character_root, image_generator=image_generator
+            profile, character_root, image_generator=image_generator, qc_supervisor=qc_supervisor
         )
         packs.append({
             "character_id": profile["character_id"],
