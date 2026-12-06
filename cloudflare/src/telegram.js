@@ -1638,6 +1638,44 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Production requires an approved script. Current status: " + project.status);
       return;
     }
+    // Resume an interrupted Scene Agent through a fresh Durable Workflow.
+    // Each missing scene has its own durable checkpoint; approved upstream assets are reused.
+    if (["scene_generating", "production_pack_failed"].includes(project.status) &&
+        project.production?.character_bible?.characters?.length &&
+        project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) {
+      const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+      if (!statusRef?.ref) {
+        await sendText(env, chatId, "Scene recovery cannot start because the project approval reference is missing. Existing assets are preserved for manual review.");
+        return;
+      }
+      const scenes = project.production?.scenes || [];
+      const target = Number(project.production?.target_scene_count || estimateSceneCount(project.files?.["scripts/narration.txt"], 7, 135, project.voice.duration_seconds));
+      const nextScene = selectNextScenePromptBatch(scenes, target, 1);
+      if (!nextScene) {
+        await sendText(env, chatId, "All numbered scene prompts are already saved. Use /status; the next stage can be resumed separately.");
+        return;
+      }
+      const continuation = {
+        callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + statusRef.ref },
+        auto_approved_project: true,
+        auto_scene_resume: true
+      };
+      const checkpoint = Date.parse(String(project.updated_at || ""));
+      if (!Number.isFinite(checkpoint)) {
+        await sendText(env, chatId, "Scene recovery paused: project checkpoint timestamp is invalid. Existing assets are preserved for manual review.");
+        return;
+      }
+      const workflowId = "scene-resume-" + project.project_id + "-" + checkpoint;
+      try {
+        await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
+        await sendText(env, chatId, "🔵 Scene Agent recovery queued. Resuming from missing scene " + nextScene.start + "/" + target + ". Saved prompts, approved script and narration will be reused; one scene per durable checkpoint. Use /status to track progress.");
+      } catch (error) {
+        if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          await sendText(env, chatId, "🔵 Scene Agent recovery is already queued for this checkpoint. No duplicate job was started; use /status.");
+        } else throw error;
+      }
+      return;
+    }
     // /produce must resume image generation when the approved project is already
     // past the production-pack stage. Re-creating the character/scene pack here
     // would reset the project and bypass the resumable Image Agent workflow.
