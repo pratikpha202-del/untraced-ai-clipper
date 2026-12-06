@@ -136,7 +136,7 @@ async function callOpenRouter(env, prompt, maxOutputTokens, jsonMode) {
 }
 
 async function callSambaNova(env, prompt, maxOutputTokens, jsonMode) {
-  const model = env.SAMBANOVA_TEXT_MODEL || "Meta-Llama-3.3-70B-Instruct";
+  const model = env.SAMBANOVA_TEXT_MODEL || "gpt-oss-120b";
   return callOpenAICompatible(env, "sambanova", SAMBANOVA_API, env.SAMBANOVA_API_KEY, model, prompt, maxOutputTokens, jsonMode);
 }
 
