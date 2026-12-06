@@ -21,7 +21,7 @@ export async function claimScenePrompt(db, projectId, sceneNumber, claimToken, l
     .bind(String(projectId), scene, String(claimToken), leaseUntil, nowIso, nowIso).run();
   const row = await db.prepare("SELECT claim_token, status FROM scene_prompt_claims WHERE project_id = ? AND scene_number = ?")
     .bind(String(projectId), scene).first();
-  return row?.status === "completed" || row?.claim_token === String(claimToken);
+  return row?.status === "claimed" && row?.claim_token === String(claimToken);
 }
 
 export async function completeScenePromptClaim(db, projectId, sceneNumber, claimToken) {
