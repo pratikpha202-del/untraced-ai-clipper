@@ -451,6 +451,99 @@ export async function generateApprovedCharacterStage(env, update) {
   return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
 }
 
+export async function generateApprovedCharacterReferencesStage(env, update, step) {
+  if (!step || typeof step.do !== "function") {
+    throw new Error("Character Reference Agent requires Durable Workflow checkpoints.");
+  }
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project } = context;
+  const bible = project.production?.character_bible;
+  const characters = Array.isArray(bible?.characters) ? bible.characters : [];
+  if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
+  if (project.production?.character_references?.status === "ready") {
+    return { skipped: true, status: "ready", character_count: characters.length };
+  }
+  if (!env.DB) throw new Error("Project database is required for reference-stage checkpoint polling.");
+  const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+  const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  const workflowRef = String(env.GITHUB_WORKFLOW_REF || "main");
+  if (!githubToken) throw new Error("GITHUB_ACTIONS_TOKEN with Actions: write permission is required.");
+  const drive = project.integrations?.google_drive || project.google_drive || {};
+  if (!(drive.connected || drive.status === "connected" || project.google_drive_connected === true)) {
+    throw new Error("Private Google Drive must be connected before canonical character references are generated.");
+  }
+
+  const status = String(project.production?.character_references?.status || "");
+  if (!["queued", "generating"].includes(status)) {
+    const compactProject = {
+      project_id: project.project_id,
+      owner_user_id: project.owner_user_id,
+      script: { status: "approved" },
+      production: {
+        character_bible: bible,
+        character_assets: project.production?.character_assets || {}
+      }
+    };
+    const payloadJson = JSON.stringify({ project: compactProject });
+    if (payloadJson.length > 60000) throw new Error("Character reference payload exceeds the GitHub Actions dispatch limit.");
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "queued",
+      queued_at: new Date().toISOString(),
+      character_count: characters.length,
+      storage: "private_google_drive",
+      rig_parts_generated: 0,
+      paid_services_allowed: false
+    };
+    await saveProject(env, project);
+    const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-references.yml/dispatches", {
+      method: "POST",
+      headers: {
+        "accept": "application/vnd.github+json",
+        "authorization": "Bearer " + githubToken,
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "UNTRACED-Cloudflare-Worker"
+      },
+      body: JSON.stringify({ ref: workflowRef, inputs: { project_id: project.project_id, payload: payloadJson } })
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      project.production.character_references.status = "failed";
+      project.production.character_references.last_error = ("GitHub Actions dispatch failed (" + response.status + "): " + detail).slice(0, 500);
+      project.production.character_references.retryable = true;
+      await saveProject(env, project);
+      throw new Error(project.production.character_references.last_error);
+    }
+    await updateProductionProgress(env, update,
+      "🧑‍🎨 Character Reference Agent queued: generating one canonical 2D anime reference per character and checkpointing each to private Drive. Rig parts wait until scene-image QC.");
+  }
+
+  for (let attempt = 1; attempt <= 540; attempt += 1) {
+    const state = await step.do("character-reference-status-" + attempt, {
+      retries: { limit: 1, delay: "5 seconds", backoff: "exponential" },
+      timeout: "30 seconds"
+    }, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(project.project_id).first();
+      if (!row?.project_json) throw new Error("Project disappeared while waiting for canonical references.");
+      const latest = JSON.parse(row.project_json);
+      return {
+        status: String(latest.production?.character_references?.status || "unknown"),
+        count: Number(latest.production?.character_references?.character_count || 0),
+        error: String(latest.production?.character_references?.last_error || "")
+      };
+    });
+    if (state.status === "ready" && state.count === characters.length) {
+      await updateProductionProgress(env, update, "✅ Canonical character references saved and verified in private Drive (" + state.count + "/" + characters.length + "). Scene Agent can start.");
+      return { status: "ready", character_count: state.count };
+    }
+    if (state.status === "failed") throw new Error("Canonical character reference stage failed: " + state.error);
+  }
+  throw new Error("Canonical character references did not complete within 45 minutes. Saved Drive checkpoints are preserved; retry is safe.");
+}
+
 export async function generateApprovedSceneStage(env, update, step) {
   if (!step || typeof step.do !== "function") {
     throw new Error("Scene Agent requires the Durable Workflow step runner; uncheckpointed scene generation is disabled.");
@@ -460,6 +553,9 @@ export async function generateApprovedSceneStage(env, update, step) {
   let project = context.project;
   if (!project.production?.character_bible?.characters?.length) {
     throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
+  }
+  if (project.production.character_references?.status !== "ready") {
+    throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
   }
   const script = project.files?.["scripts/narration.txt"];
   const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
