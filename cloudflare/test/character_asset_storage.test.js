@@ -356,6 +356,64 @@ test("ordinary character asset failures remain retryable and preserve checkpoint
   assert.equal(persisted.production.character_assets[CHARACTER_ID].reference.drive_file_id, "drive-reference-id-123");
 });
 
+test("pre-scene reference completion requires every canonical reference in private Drive", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-id", sha256: "a".repeat(64) },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return { bind(...values) {
+          if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+          return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+        } };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "references_completed" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal(persisted.production.character_references.status, "ready");
+  assert.equal(persisted.production.character_references.character_count, 1);
+  assert.equal(persisted.production.status, "character_references_ready");
+});
+
+test("pre-scene reference completion refuses to advance when a Drive reference is missing", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: {} }
+  };
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare(sql) { return { bind() { return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) }; } }; } }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "references_completed" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "canonical_character_references_not_all_checkpointed");
+});
+
 test("completed visual-QC event requires every character pack and marks generation ready", async () => {
   const completePack = {
     status: "ready",
