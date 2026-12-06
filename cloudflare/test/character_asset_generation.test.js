@@ -59,14 +59,30 @@ test("character reference request is proxied only through the private Image Work
   assert.deepEqual(await response.json(), { image: "encoded-png", provider: "flux-2-klein-4b" });
 });
 
-test("character asset generation refuses scenes before complete private Drive QC", async () => {
+test("canonical character reference generation is allowed before scene images exist", async () => {
+  const pendingProject = {
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: { scenes: [] }
+  };
+  const { env, workerCalls } = envFor({ project: pendingProject });
+  const response = await handleCharacterAssetGenerationRequest(request({}), env);
+  assert.equal(response.status, 200);
+  assert.equal(workerCalls.length, 1);
+  assert.equal(workerCalls[0].url, "https://image-worker/generate");
+});
+
+test("rig image generation remains blocked until scene images pass private Drive QC", async () => {
   const pendingProject = {
     script: { status: "approved" },
     images: { qc: { status: "in_progress" } },
     production: { scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }] }
   };
   const { env, workerCalls } = envFor({ project: pendingProject });
-  const response = await handleCharacterAssetGenerationRequest(request({}), env);
+  const response = await handleCharacterAssetGenerationRequest(request({
+    reference_image_base64: "cG5n",
+    reference_mime_type: "image/png"
+  }), env);
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
   assert.equal(workerCalls.length, 0);
