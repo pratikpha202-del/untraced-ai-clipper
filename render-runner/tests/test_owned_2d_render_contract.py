@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "render-runner"))
 
-from animation_assets import safe_asset_destination, download_private_drive_character_asset
+from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
 
 
 
@@ -111,6 +112,94 @@ class Owned2DRenderContractTests(unittest.TestCase):
                     character_id="mira", asset_type="rig_part", asset_name="head",
                     expected_sha256="", destination=Path(directory) / "../outside.png",
                     session=session,
+                )
+
+
+    def test_private_character_asset_map_requires_all_qc_ready_checkpointed_parts(self):
+        parts = {
+            part: {"drive_file_id": "drive-" + part, "sha256": hashlib.sha256(part.encode()).hexdigest()}
+            for part in REQUIRED_CHARACTER_ASSET_PARTS
+        }
+        pack = {
+            "status": "ready",
+            "reference": {"drive_file_id": "drive-reference", "sha256": "a" * 64},
+            "manifest": {"drive_file_id": "drive-manifest", "sha256": "b" * 64},
+            "rig_parts": parts,
+        }
+        mapping = build_private_character_asset_map({"mira": pack}, character_ids={"mira"})
+        self.assertEqual(len(mapping), 18)
+        self.assertEqual(mapping["characters/mira/head.png"]["asset_name"], "head")
+        self.assertEqual(mapping["characters/mira/character_asset_manifest.json"]["asset_type"], "manifest")
+
+    def test_private_character_asset_map_rejects_incomplete_pack(self):
+        with self.assertRaisesRegex(ValueError, "not fully checkpointed"):
+            build_private_character_asset_map(
+                {"mira": {"status": "in_progress"}},
+                character_ids={"mira"},
+            )
+
+    def test_qc_approved_private_manifest_attaches_rig_and_namespaced_assets(self):
+        manifest = {
+            "character_id": "mira",
+            "identity_lock": True,
+            "visual_qc": {"status": "passed"},
+            "assets": [
+                {"id": "head", "filename": "head.png", "sha256": "a" * 64},
+                {"id": "torso", "filename": "torso.png", "sha256": "b" * 64},
+            ],
+            "rig": [
+                {"id": "torso", "asset": "torso.png"},
+                {"id": "head", "asset": "head.png"},
+                {"id": "right_hip_anchor", "asset": "torso.png", "constraints": {"helper_anchor": True}},
+            ],
+            "ik_chains": [],
+        }
+        descriptors = {
+            "characters/mira/character_asset_manifest.json": {
+                "character_id": "mira", "asset_type": "manifest",
+            },
+            "characters/mira/head.png": {
+                "character_id": "mira", "asset_type": "rig_part",
+                "asset_name": "head", "sha256": "a" * 64,
+            },
+            "characters/mira/torso.png": {
+                "character_id": "mira", "asset_type": "rig_part",
+                "asset_name": "torso", "sha256": "b" * 64,
+            },
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest_path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            result = attach_private_character_manifests(
+                {"fps": 24, "scenes": [{"duration": 2, "sprites": [{"id": "mira", "character_id": "mira"}]}]},
+                descriptors, root,
+            )
+        rig = result["characters"]["mira"]["rig"]
+        self.assertEqual(rig[0]["asset"], "characters/mira/torso.png")
+        self.assertEqual(rig[2]["asset"], "characters/mira/torso.png")
+        self.assertEqual(rig[1]["asset"], "characters/mira/head.png")
+        self.assertTrue(result["characters"]["mira"]["identity_lock"])
+
+    def test_qc_unapproved_private_manifest_cannot_attach_to_render(self):
+        manifest = {
+            "character_id": "mira", "identity_lock": True,
+            "visual_qc": {"status": "manual_review"},
+            "assets": [], "rig": [{"id": "head", "asset": "head.png"}], "ik_chains": [],
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "not a QC-approved locked rig"):
+                attach_private_character_manifests(
+                    {"scenes": [{"sprites": [{"character_id": "mira"}]}]},
+                    {"characters/mira/character_asset_manifest.json": {
+                        "character_id": "mira", "asset_type": "manifest",
+                    }},
+                    root,
                 )
 
 
