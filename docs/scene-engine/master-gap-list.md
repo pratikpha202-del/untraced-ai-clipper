@@ -309,11 +309,3 @@ Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipe
 - No full temporal visual QC / bounded visual repair loop.
 - No verified real-project end-to-end horror episode render. CI and synthetic renderer tests are not proof of live episode completion.
 
-
-## 2026-12-06 — owner's own voice cloning integration
-
-- **Added in PR #196:** a consent-gated local adapter for the official AI4Bharat IndicF5 model. It follows the existing DialogueAudioPipeline synthesizer contract and supports the official model's Marathi/Hindi/other listed language inputs.
-- **Privacy:** reference WAV and exact transcript are local paths; no hosted inference, auto-download, voice sample commit, or sample upload is performed by this adapter. Explicit consent is required at construction.
-- **Not yet production-enabled:** model weights and heavyweight runtime dependencies are intentionally not installed in the standard web/Cloudflare runtime. A dedicated local render-runner environment and hardware benchmark are required.
-- **Owner action required:** provide a clean 30–60 second starter WAV (2–5 minutes preferred) and exact transcript; Marathi first. Test output must be listened to and approved before making it the default channel voice. Add separate Hindi/English recordings if those are needed.
-- **Not claimed:** this does not generate forced-alignment timestamps or phoneme/viseme events; lip-sync remains a separate pipeline requirement. Zero-cost unlimited inference is not guaranteed because local compute/storage are required.
