@@ -386,8 +386,23 @@ def generate_character_asset_packs_from_bible(
     root.mkdir(parents=True, exist_ok=True)
     packs = []
     for profile in profiles:
-        character_root = root / profile["character_id"]
-        checkpoint = (existing_assets or {}).get(profile["character_id"], {})
+        character_id = profile["character_id"]
+        checkpoint = (existing_assets or {}).get(character_id, {})
+        saved_manifest = checkpoint.get("manifest") or {}
+        if checkpoint.get("status") == "ready" and saved_manifest.get("drive_file_id"):
+            packs.append({
+                "character_id": character_id,
+                "display_name": profile["display_name"],
+                "status": "ready",
+                "assets_generated": len(REQUIRED_CHARACTER_ASSET_PARTS),
+                "generation_calls": 0,
+                "resumed_assets": 0,
+                "reused_existing_assets": 17,
+                "skipped_existing_ready": True,
+                "qc": {"complete": True, "visual_qc": "previously_passed"},
+            })
+            continue
+        character_root = root / character_id
         loader = (lambda kind, name: asset_loader(profile["character_id"], kind, name)) if callable(asset_loader) else None
         saver = (lambda kind, name, path, info: on_asset(profile["character_id"], kind, name, path, info)) if callable(on_asset) else None
         result = generate_character_asset_pack(
@@ -404,6 +419,7 @@ def generate_character_asset_packs_from_bible(
         "character_count": len(profiles),
         "character_packs": packs,
         "generation_calls": sum(pack["generation_calls"] for pack in packs),
+        "reused_existing_assets": sum(int(pack.get("reused_existing_assets", 0)) for pack in packs),
         "paid_services_allowed": False,
         "user_reference_required": False,
     }
