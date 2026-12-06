@@ -133,6 +133,8 @@ test("manifest reference hash must match the canonical saved reference", async (
     character_id: CHARACTER_ID, identity_lock: true,
     reference_sha256: "c".repeat(64),
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
+    rig: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, asset: id + ".png", parent: null, x: 0, y: 0, scale: 1, pivot: [0, 0] })),
+    rig_layout: { schema_version: 1, visual_qc_required: true },
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
@@ -148,7 +150,9 @@ test("manifest cannot be committed before all sixteen rig parts are checkpointed
   const manifest = {
     character_id: CHARACTER_ID,
     identity_lock: true,
-    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, sha256: "a".repeat(64) })),
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: "a".repeat(64) })),
+    rig: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, asset: id + ".png", parent: null, x: 0, y: 0, scale: 1, pivot: [0, 0] })),
+    rig_layout: { schema_version: 1, visual_qc_required: true },
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
