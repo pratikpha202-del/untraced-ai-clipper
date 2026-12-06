@@ -763,7 +763,17 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     width, height = size
     base_name = scene.get("background")
     if base_name:
-        canvas = _cover(Image.open(_inside(root, str(base_name), "background")).convert("RGBA"), size)
+        # Scene backgrounds are immutable during a render. Re-opening and
+        # resizing a 1080x1920 plate for every frame caused thousands of
+        # redundant disk reads in long 60 FPS renders. Reuse the prepared
+        # cover image, but return a copy because later composition mutates it.
+        cache = asset_cache if asset_cache is not None else {}
+        cache_key = (f"__base_background__:{base_name}", width, height, 1.0)
+        if cache_key not in cache:
+            background_path = _inside(root, str(base_name), "background")
+            with Image.open(background_path) as source_image:
+                cache[cache_key] = _cover(source_image.convert("RGBA"), size)
+        canvas = cache[cache_key].copy()
     else:
         canvas = Image.new("RGBA", size, (5, 8, 18, 255))
     layers = scene.get("background_layers") or []
