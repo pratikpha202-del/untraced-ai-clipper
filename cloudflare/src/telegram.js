@@ -83,7 +83,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const stageMark = (value) => {
     const status = String(value || "").toLowerCase();
     if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
-    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit"].includes(status)) return "🔵";
+    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit", "awaiting_visual_qc"].includes(status)) return "🔵";
     if (["failed", "error", "stopped"].includes(status)) return "🔴";
     return "⚪";
   };
@@ -94,7 +94,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const characterProfiles = project?.production?.character_bible?.characters || [];
   const characterPacks = project?.production?.character_assets || {};
   const readyCharacters = characterProfiles.filter((character) =>
-    characterPacks[String(character.character_id || character.id || "")]?.status === "ready"
+    ["structural_ready", "ready"].includes(characterPacks[String(character.character_id || character.id || "")]?.status)
   ).length;
   const readyRigParts = characterProfiles.reduce((count, character) =>
     count + Object.keys(characterPacks[String(character.character_id || character.id || "")]?.rig_parts || {}).length, 0
