@@ -953,7 +953,7 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
-def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any]) -> Image.Image:
+def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None) -> Image.Image:
     """Render authored speaker/dialogue as a readable screen-space subtitle."""
     if not scene.get("subtitle", False) or not str(scene.get("dialogue", "")).strip():
         return frame
@@ -967,10 +967,38 @@ def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any]) -> Image.
     box_width = width - margin * 2
     font_size = max(18, round(width * 0.027))
     speaker_size = max(16, round(font_size * 0.72))
-    try:
-        body_font = ImageFont.truetype("DejaVuSans.ttf", font_size)
-        speaker_font = ImageFont.truetype("DejaVuSans-Bold.ttf", speaker_size)
-    except OSError:
+    style = scene.get("subtitle_style") or {}
+    if not isinstance(style, dict):
+        raise EngineError("subtitle_style must be an object")
+    configured_font = style.get("font_path")
+    candidates = []
+    if configured_font:
+        font_path = Path(str(configured_font)).expanduser()
+        if not font_path.is_absolute() and project_root is not None:
+            font_path = (Path(project_root) / font_path).resolve()
+            if Path(project_root).resolve() not in font_path.parents:
+                raise EngineError("subtitle font must stay inside the project folder")
+        if not font_path.is_file():
+            if style.get("require_font", False):
+                raise EngineError(f"required subtitle font not found: {font_path}")
+        else:
+            candidates.append(str(font_path))
+    elif project_root is not None:
+        bundled_font = Path(project_root) / "assets" / "fonts" / "NotoSansDevanagari-Bold.ttf"
+        if bundled_font.is_file():
+            candidates.append(str(bundled_font))
+    candidates.extend(["DejaVuSans.ttf"])
+    body_font = speaker_font = None
+    for candidate in candidates:
+        try:
+            body_font = ImageFont.truetype(candidate, font_size, layout_engine=ImageFont.Layout.RAQM)
+            speaker_font = ImageFont.truetype(candidate, speaker_size, layout_engine=ImageFont.Layout.RAQM)
+            break
+        except (OSError, AttributeError):
+            continue
+    if body_font is None:
+        if style.get("require_font", False):
+            raise EngineError("could not load a shaping-capable subtitle font")
         body_font, speaker_font = ImageFont.load_default(), ImageFont.load_default()
 
     words = dialogue.split()
@@ -1400,7 +1428,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
-                frame = _draw_dialogue_subtitle(frame, scene)
+                frame = _draw_dialogue_subtitle(frame, scene, root)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)

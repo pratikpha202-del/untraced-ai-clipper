@@ -25,6 +25,14 @@ class DialogueSubtitleTests(unittest.TestCase):
         self.assertEqual(ImageChops.difference(frame.convert("RGB"), disabled.convert("RGB")).getbbox(), None)
         self.assertEqual(ImageChops.difference(frame.convert("RGB"), empty.convert("RGB")).getbbox(), None)
 
+    def test_required_devanagari_font_path_fails_clearly_when_missing(self):
+        frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
+        with self.assertRaisesRegex(ValueError, "required subtitle font not found"):
+            _draw_dialogue_subtitle(frame, {
+                "subtitle": True, "dialogue": "मराठी मजकूर",
+                "subtitle_style": {"font_path": "assets/fonts/missing.ttf", "require_font": True},
+            }, project_root=__import__("pathlib").Path("/tmp/untraced-test"))
+
 
 if __name__ == "__main__":
     unittest.main()
