@@ -66,7 +66,7 @@ export async function handleCharacterAssetUpload(request, env) {
     const declaredSha = String(form.get("sha256") || "").toLowerCase();
     const file = form.get("file");
     if (!validIdentity(projectId, userId, characterId)
-        || !["reference", "rig_part", "manifest"].includes(assetType)
+        || !["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)
         || !/^[a-f0-9]{64}$/.test(declaredSha)
         || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
@@ -74,6 +74,7 @@ export async function handleCharacterAssetUpload(request, env) {
     const isManifest = assetType === "manifest";
     const mimeType = isManifest ? "application/json" : "image/png";
     const expectedName = assetType === "reference" ? "character_reference"
+      : assetType === "reference_preview" ? "character_reference_preview"
       : assetType === "manifest" ? "character_asset_manifest"
       : assetName;
     if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
@@ -179,9 +180,15 @@ export async function handleCharacterAssetUpload(request, env) {
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
       return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
     }
+    // Canonical references are a prerequisite for scene-image generation, so they
+    // must be checkpointable immediately after script approval and Character Bible
+    // validation. Transparent rig parts and manifests remain gated on completed
+    // scene-image QC to preserve the downstream animation contract.
     const approvedScenes = project.production?.scenes || [];
-    if (!approvedScenes.length || project.images?.qc?.status !== "passed"
-        || approvedScenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+    const sceneImagesApproved = approvedScenes.length > 0
+      && project.images?.qc?.status === "passed"
+      && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
+    if (assetType !== "reference" && assetType !== "reference_preview" && !sceneImagesApproved) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
     const characters = project.production?.character_bible?.characters || [];
@@ -191,6 +198,7 @@ export async function handleCharacterAssetUpload(request, env) {
     project.production = { ...(project.production || {}), character_assets: { ...(project.production?.character_assets || {}) } };
     const checkpoint = assetCheckpoint(project, characterId);
     const existing = assetType === "reference" ? checkpoint.reference
+      : assetType === "reference_preview" ? checkpoint.reference_preview
       : assetType === "manifest" ? checkpoint.manifest
       : checkpoint.rig_parts?.[assetName];
     if (existing?.drive_file_id) {
@@ -230,6 +238,7 @@ export async function handleCharacterAssetUpload(request, env) {
       rig_parts: { ...(checkpoint.rig_parts || {}) }
     };
     if (assetType === "reference") updated.reference = record;
+    else if (assetType === "reference_preview") updated.reference_preview = record;
     else if (assetType === "rig_part") updated.rig_parts[assetName] = record;
     else updated.manifest = record;
     const partsComplete = REQUIRED_CHARACTER_RIG_PARTS.every((part) => updated.rig_parts[part]?.drive_file_id);
@@ -274,7 +283,7 @@ export async function handleCharacterAssetDownload(request, env) {
   const characterId = String(url.searchParams.get("character_id") || "");
   const assetType = String(url.searchParams.get("asset_type") || "");
   const assetName = String(url.searchParams.get("asset_name") || "");
-  if (!validIdentity(projectId, userId, characterId) || !["reference", "rig_part", "manifest"].includes(assetType)) {
+  if (!validIdentity(projectId, userId, characterId) || !["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) {
     return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
   }
   if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
@@ -289,7 +298,11 @@ export async function handleCharacterAssetDownload(request, env) {
     return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
   }
   const checkpoint = assetCheckpoint(project, characterId);
+  if (url.searchParams.get("purpose") === "render" && checkpoint.status !== "ready") {
+    return Response.json({ error: "character_asset_pack_not_qc_approved_for_render" }, { status: 409, headers: noStore });
+  }
   const record = assetType === "reference" ? checkpoint.reference
+    : assetType === "reference_preview" ? checkpoint.reference_preview
     : assetType === "manifest" ? checkpoint.manifest
     : checkpoint.rig_parts?.[assetName];
   if (!record?.drive_file_id) return Response.json({ error: "character_asset_not_checkpointed" }, { status: 404, headers: noStore });
@@ -298,6 +311,43 @@ export async function handleCharacterAssetDownload(request, env) {
     return new Response(bytes, {
       headers: { ...noStore, "content-type": record.mime_type || (assetType === "manifest" ? "application/json" : "image/png"),
         "content-length": String(bytes.byteLength), "x-content-sha256": record.sha256 || "" }
+    });
+  } catch (error) {
+    return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
+  }
+}
+
+export async function handleSceneImageDownload(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  const url = new URL(request.url);
+  const projectId = String(url.searchParams.get("project_id") || "");
+  const userId = String(url.searchParams.get("user_id") || "");
+  const sceneNumber = Number(url.searchParams.get("scene"));
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
+      || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000) {
+    return Response.json({ error: "invalid_scene_asset_request" }, { status: 400, headers: noStore });
+  }
+  const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+  if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+  let project;
+  try { project = JSON.parse(row.project_json || "{}"); }
+  catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
+  if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved"
+      || project.images?.qc?.status !== "passed") {
+    return Response.json({ error: "project_not_approved_for_scene_asset_download" }, { status: 409, headers: noStore });
+  }
+  const scenes = project.production?.scenes || [];
+  const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
+  if (!scene || scene.qc?.status !== "passed" || !scene.drive_file_id) {
+    return Response.json({ error: "scene_image_not_qc_approved_in_private_drive" }, { status: 404, headers: noStore });
+  }
+  try {
+    const bytes = await downloadPrivateDriveImage(env, userId, scene.drive_file_id);
+    return new Response(bytes, {
+      headers: { ...noStore, "content-type": "application/octet-stream",
+        "content-length": String(bytes.byteLength), "x-scene-number": String(sceneNumber) }
     });
   } catch (error) {
     return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
@@ -315,7 +365,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed", "completed", "qc_failed"].includes(event)) {
+      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed", "references_quota_exhausted"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -350,6 +400,46 @@ export async function handleCharacterAssetStageEvent(request, env) {
     if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
     Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
     project.production.status = "character_assets_ready";
+  } else if (event === "references_completed") {
+    const characters = project.production.character_bible.characters;
+    const assets = project.production.character_assets || {};
+    const allReferencesSaved = characters.every((item) => {
+      const id = String(item.character_id || item.id || "");
+      return Boolean(
+        assets[id]?.reference?.drive_file_id
+        && /^[a-f0-9]{64}$/i.test(String(assets[id].reference.sha256 || ""))
+        && assets[id]?.reference_preview?.drive_file_id
+        && /^[a-f0-9]{64}$/i.test(String(assets[id].reference_preview.sha256 || ""))
+      );
+    });
+    if (!allReferencesSaved) return Response.json({ error: "canonical_character_references_not_all_checkpointed" }, { status: 409, headers: noStore });
+    project.production.character_references = {
+      status: "ready", character_count: characters.length, completed_at: now,
+      storage: "private_google_drive", rig_parts_generated: 0
+    };
+    project.production.status = "character_references_ready";
+  } else if (event === "references_failed") {
+    project.production.character_references = {
+      ...(project.production.character_references || {}), status: "failed", retryable: true,
+      last_error: String(body.error || "Canonical character reference generation failed").slice(0, 500),
+      failed_at: now
+    };
+    project.production.status = "character_references_failed";
+  } else if (event === "references_quota_exhausted") {
+    const referenceQuota = body.quota && typeof body.quota === "object" ? body.quota : {};
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "paused_daily_neuron_limit",
+      provider: String(body.provider || "Cloudflare Workers AI"),
+      daily_limit_neurons: Number(referenceQuota.limit_neurons_per_day || 10000),
+      reset_policy: String(referenceQuota.reset_policy || "Cloudflare provider daily reset"),
+      retry_after: "next provider daily reset",
+      paid_fallback: false,
+      retryable: true,
+      last_error: String(body.error || "Daily free Neuron allocation exhausted").slice(0, 500),
+      paused_at: now
+    };
+    project.production.status = "character_references_paused_daily_neuron_limit";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
@@ -381,7 +471,23 @@ export async function handleCharacterAssetStageEvent(request, env) {
 
   const chatId = Number(project.telegram_status?.chat_id || userId);
   const messageId = Number(project.telegram_status?.message_id || 0);
-  const statusText = event === "quota_exhausted" ? [
+  const statusText = event === "references_completed" ? [
+    "UNTRACED PRODUCTION",
+    "🟢 Canonical 2D anime character references saved",
+    "All Character Bible references are verified and checkpointed in private Google Drive.",
+    "Rig parts are intentionally deferred until scene images pass QC.",
+    "Next stage: Scene Agent and reference-guided scene image generation. No paid fallback."
+  ].join("\n") : event === "references_failed" ? [
+    "UNTRACED PRODUCTION",
+    "🔴 Canonical character reference generation stopped safely",
+    "Reason: " + String(project.production.character_references?.last_error || "Unknown error"),
+    "Saved private Drive checkpoints are preserved. No paid fallback."
+  ].join("\n") : event === "references_quota_exhausted" ? [
+    "UNTRACED PRODUCTION",
+    "⏸️ Canonical character references paused at the free daily Neuron limit",
+    "Provider: " + String(project.production.character_references?.provider || "Cloudflare Workers AI"),
+    "Retry: after the provider's next daily reset. Saved private Drive checkpoints are preserved; no paid fallback."
+  ].join("\n") : event === "quota_exhausted" ? [
     "UNTRACED PRODUCTION",
     "⏸️ Character reference / 2D rig generation paused",
     "Provider: " + String(generation.provider || "Cloudflare Workers AI"),

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -201,4 +201,33 @@ test("image QC workflow IDs are checkpoint-scoped and distinct from original ima
 test("image QC workflow ID helpers reject invalid checkpoints", () => {
   assert.throws(() => buildImageQcResumeWorkflowId("project", "not-a-date"), /valid project ID and saved checkpoint/);
   assert.throws(() => buildImageQcBatchWorkflowId("project", 0, "2026-12-06T00:00:00.000Z"), /valid project ID, scene number and saved checkpoint/);
+});
+
+
+test("extracts explicit screenplay scene headings into durable independent scene beats", () => {
+  const script = "SCENE 1 - EXT. OLD HOUSE - NIGHT\nEmma approaches the gate. Rain falls around her.\n\nSCENE 2 - INT. ROOM 309 - NIGHT\nThe door opens by itself. Emma steps inside.";
+  const scenes = extractScriptScenes(script, 20);
+  assert.equal(scenes.length, 2);
+  assert.equal(scenes[0].heading, "SCENE 1 - EXT. OLD HOUSE - NIGHT");
+  assert.match(scenes[0].text, /Emma approaches the gate/);
+  assert.match(scenes[1].text, /door opens by itself/);
+  assert.ok(scenes.every((scene) => scene.extraction_method === "explicit_screenplay_headings"));
+});
+
+test("extracts Hindi scene headings without calling a provider", () => {
+  const scenes = extractScriptScenes("दृश्य 1: रात का समय\nरीना घर के बाहर खड़ी है।\n\nदृश्य 2: अंदर\nदरवाजा अपने आप खुलता है।", 10);
+  assert.equal(scenes.length, 2);
+  assert.match(scenes[1].text, /दरवाजा/);
+});
+
+test("falls back to sentence-safe narration beats and preserves every sentence once", () => {
+  const script = "One begins. Two follows. Three arrives. Four closes.";
+  const scenes = extractScriptScenes(script, 2);
+  assert.equal(scenes.length, 2);
+  assert.equal(scenes.map((scene) => scene.text).join(" "), script);
+  assert.ok(scenes.every((scene) => scene.extraction_method === "deterministic_narration_beats"));
+});
+
+test("rejects an empty approved script during extraction", () => {
+  assert.throws(() => extractScriptScenes("   ", 5), /script is empty/);
 });

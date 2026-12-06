@@ -107,7 +107,7 @@ test("retries a transient empty Groq response instead of cooling it for a long o
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("requests strict JSON output from Groq when JSON mode is enabled", async () => {
+test("requests strict JSON output from Groq only when explicitly enabled", async () => {
   const { generateWithFallback } = await import("../src/ai.js");
   const health = new Map();
   const db = { prepare() { return { bind(...values) { return {
@@ -121,7 +121,7 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
     return new Response(JSON.stringify({ choices: [{ message: { content: '{"scenes":[]}' } }], usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 } }), { status: 200, headers: { "content-type": "application/json" } });
   };
   try {
-    const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "Return JSON", { jsonMode: true, maxOutputTokens: 200 });
+    const result = await generateWithFallback({ DB: db, GROQ_API_KEY: "test", AI_PROVIDER_ORDER: "groq" }, "Return JSON", { jsonMode: true, groqJsonMode: true, maxOutputTokens: 200 });
     assert.equal(result.text, '{"scenes":[]}');
     assert.deepEqual(requestBody.response_format, { type: "json_object" });
     assert.equal(requestBody.model, "openai/gpt-oss-120b");
@@ -130,7 +130,7 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
 });
 
 
-test("scene JSON mode keeps Groq's JSON model but bypasses its flaky server-side validator", async () => {
+test("scene JSON mode bypasses Groq server-side validator by default", async () => {
   const { generateWithFallback } = await import("../src/ai.js");
   const health = new Map();
   const db = { prepare() { return { bind(...values) { return {
@@ -147,7 +147,7 @@ test("scene JSON mode keeps Groq's JSON model but bypasses its flaky server-side
     const result = await generateWithFallback(
       { DB: db, GROQ_API_KEY: "test", GROQ_JSON_MODEL: "openai/gpt-oss-120b", AI_PROVIDER_ORDER: "groq" },
       "Return one JSON object",
-      { jsonMode: true, groqJsonMode: false, maxOutputTokens: 200 }
+      { jsonMode: true, maxOutputTokens: 200 }
     );
     assert.match(result.text, /"scene":21/);
     assert.equal(requestBody.model, "openai/gpt-oss-120b");

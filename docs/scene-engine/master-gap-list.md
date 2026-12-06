@@ -1,50 +1,63 @@
 # UNTRACED 2D Scene Engine — Master Gap List
 
-Last updated: 2026-12-06 (active-project implementation audit)
+Last updated: 2026-12-06 (repository-wide implementation audit; consolidated integration PR)
 
-## Current live project audit — 2026-12-06
+## Current active project status — owner-supplied Telegram status
 
-Active project: `20261205T075421Z-5-friend-12th-class-8a356529`
+Active project: `20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6`
+Story: **Ik adhuri kahani… horror story**
 
-### Live status supplied by project owner
-- Script approved; narration and narration source ready.
-- Production pack running; 48/48 scene prompts and 48/48 source image files exist.
-- Image QC: 0/48 passed; 47 pending, 1 retry_pending (Scene 1, temporary vision-provider failure); 0 rejected, 0 manual review, 0 source unusable.
-- Character Bible currently identifies 5 characters. Character references/rigs: 0/5 characters ready and 0/80 parts checkpointed.
-- YouTube and private Google Drive are connected.
-- Owned 2D animation is blocked because rig assets and a complete animation project manifest are absent.
-- These live counters are from the owner-provided Telegram `/status`, not a direct D1/Drive query.
+Latest status supplied by the owner:
+- Project status: `WORKING`.
+- Scene Agent is generating one scene prompt per durable checkpoint.
+- Previously saved scenes are to be reused.
+- The supplied status does not expose scene totals or downstream stage counters.
+- No claim is made that image QC, character rigs, animation, or final rendering have completed.
+- This is a Telegram status snapshot, not a direct D1 or private Drive query.
 
-### Verified code and deployment state
-- PR #181: per-scene QC defect and correction details in Telegram status — merged, deployed, tests passed.
-- PR #182: unique checkpoint-based QC continuation workflow IDs — merged, deployed, tests passed.
-- PR #183: dynamic Character Bible + canonical reference/16-part rig asset generation workflow — merged; Cloudflare deployment #121 succeeded. Its workflow is connected to the Master Agent render gate and is dispatched only after all scene images pass QC and are in private Drive.
-- PR #184: targeted character-rig part correction retries (maximum three QC attempts) — merged; Python/Cloudflare/render-runner checks passed on PR; main Python test workflow was still running at last audit.
-- PR #185: fixes the manual `/produce` QC-resume workflow ID to use the checkpoint-based helper — merged at `b9d445909e66c78391e2b0750896ce55a1597393`; Cloudflare Worker tests passed and the Cloudflare deployment workflow completed successfully. The main Studio Python test job was still running at last audit.
-- No live scene QC pass, character asset generation, or finished animation render is proven by these repository checks.
+## Repository audit — main at `74a485269b5db26ea51922d51056ed6ccefb3d04`
 
-### Actual scene-image behavior — important distinction
-- The current image stage first reviews an existing Drive/Telegram scene image. If it passes, the original is reused and migrated/checkpointed in private Drive.
-- If a real visual QC defect is found, the stage generates a new 2D-anime frame using the approved scene prompt and locked Character Bible, with targeted correction instructions and bounded retries.
-- A temporary vision-provider timeout is not treated as a visual defect: the original is preserved and QC is retried later. This avoids spending image quota without evidence that the image is wrong.
-- **Not implemented:** image-to-image anime stylization of the existing scene image. The existing source image is not currently passed as a visual reference to the scene-image generator. A source image that passes QC is reused as-is, even if it is not already in the intended anime style. This does not yet satisfy the requested “use the scene images as references and turn them into our consistent anime” workflow.
-- Scene-image generation currently uses text-to-image FLUX.1 schnell. The separate FLUX.2 Klein reference-input route is currently used for character rig assets, not scene-image stylization.
+This audit distinguishes **code exists**, **connected to the production workflow**, and **verified by a real project render**. These are not interchangeable.
 
-### Remaining production blockers — ordered
-1. **Scene-image anime reference workflow.** Add a private, free-only image-conditioned scene generation path: use each existing scene image as composition/action/environment reference, while enforcing the approved script and locked five-character designs. Output must be a new coherent 2D anime frame; run independent Image QC; preserve source originals; checkpoint the approved anime output to private Drive. If image-conditioned generation is unavailable or quota is exhausted, pause safely; no paid fallback.
-2. **Resume current 48-scene QC.** Re-run Scene 1 vision review after the temporary provider failure. Complete all 48 scene checks. For genuine defects, generate corrected/new anime frames; for QC PASS, retain the approved result and save it to private Drive. Do not mark images ready until 48/48 pass.
-3. **Generate canonical character references and rig parts.** After the scene QC/Drive gate passes, automatically run the already merged Character Asset workflow for the five script-derived characters: one canonical reference + 16 transparent PNG parts each (80 total), private Drive checkpoints and independent visual QC. Apply targeted part-only retries; unresolved issues go to manual review.
-4. **Compile a complete animation project from the approved story and generated assets.** Existing `script_compiler.py` compiles a fully authored shot plan; `script_to_pipeline.py` can parse a script and produce a generic prompt/scene plan in `--plan-only` mode. These are not yet an automatic compiler from this Telegram project's saved Character Bible, 48 scene prompts/images and rig manifests into renderer-ready `animation_project` + `animation_assets`. The six-scene Pratu/Rutuja pipeline is a separate specialized example, not the universal production compiler.
-5. **Connect compiler output to the production render gate.** `dispatchApprovedRender` correctly refuses slideshow fallback and requires animation scenes plus rig assets (or explicit image-less mode). The production workflow still needs to create, validate, persist and attach the animation manifest/assets automatically before dispatch.
-6. **Independent final MP4 QC and repair loop.** Add frame sampling and review for identity drift, anatomy, motion continuity, flicker, camera/occlusion, narration timing, lip-sync and audio. Failed scenes should be corrected selectively and rerendered; require approval after bounded retries.
-7. **Production observability.** Extend Telegram status with per-scene anime-reference generation, image QC, private Drive checkpoint, character-reference/rig-part, animation-manifest, render and final-video-QC states. Keep the single edited progress message and milestone notifications.
+### Existing modules found in the repository
 
-### Do not mark complete until
-- 48/48 approved anime scene frames are QC-passed and saved in private Drive.
-- 5/5 canonical character references and 80/80 required rig parts are QC-passed and checkpointed.
-- Renderer-ready animation manifest and all asset references validate for all scenes.
-- Actual non-slideshow 2D MP4 is rendered and independently QC-reviewed.
-- No paid APIs, billing activation, credits or paid fallback are introduced.
+| Capability | Repository evidence | Audit classification |
+|---|---|---|
+| Scene prompt generation and durable checkpoints | `cloudflare/src/production.js`, `cloudflare/src/telegram.js` | Implemented; current project reports WORKING |
+| Independent scene-image QC and targeted correction loop | `cloudflare/src/image_quality.js`, `cloudflare/src/telegram.js` | Implemented in code; project-level completion unverified |
+| Private Drive scene-image checkpoints | `cloudflare/src/youtube_publishing.js`, `cloudflare/src/telegram.js` | Implemented in code |
+| Canonical Character Bible and reference/rig generation | `render-runner/character_asset_stage.py`, `untraced_2d_engine/character_auto_generation.py` | Implemented in code; project-level completion unverified |
+| 16-part rig validation and independent visual QC | `untraced_2d_engine/character_rig_qc.py`, `cloudflare/src/character_asset_qc.js`, `cloudflare/src/character_asset_storage.js` | Implemented in code |
+| Owned 2D renderer, rig motion, camera, parallax, transitions and MP4 encoding | `untraced_2d_engine/`, `render-runner/app.py` | Core implemented; universal production integration unverified |
+| Script parser and authored-shot-plan compiler | `untraced_2d_engine/script_to_pipeline.py`, `untraced_2d_engine/script_compiler.py` | Implemented, but not a compiler from a saved Telegram project into a complete render manifest |
+| Voice/audio processing and publishing approval flows | `services/`, `cloudflare/src/telegram.js`, `render-runner/github_actions_render.py` | Modules implemented; end-to-end output quality still requires verification |
+| Background scene recovery and provider cooldown handling | `cloudflare/src/index.js`, `cloudflare/src/workflow.js` | Partially implemented; not every stage has complete self-recovery |
+| Character-asset private Drive download route | `/render-character-asset` in `cloudflare/src/character_asset_storage.js`, `render-runner/animation_assets.py`, `render-runner/app.py`, `render-runner/github_actions_render.py` | Integrated foundation: runner derives descriptors from ready project checkpoints, fetches and verifies SHA-256 + MIME, loads QC-passed manifest into renderer character registry, namespaces rig paths, and blocks non-ready packs; automated tests added; CI pending |
+| QC-approved scene-image private download route | `/render-scene-image` in `cloudflare/src/character_asset_storage.js`, routed by `cloudflare/src/index.js` | Implemented with owner, project approval and per-scene QC checks; background authoring integration pending |
+
+### Confirmed integration gaps — consolidated work scope
+
+1. **Scene-image reference stylization — code integrated; live story verification pending.** When an existing source image fails independent QC, the Telegram scene-image stage now tries the free FLUX.2 Klein `/stylize-scene` reference-input route first, preserves the original Drive/Telegram source checkpoint, independently reviews the generated frame, and writes a new private Drive checkpoint only after QC passes. Reference inputs are signature-checked PNG/JPEG/WebP with a 6 MB decoded limit. Invalid reference input falls through to bounded prompt-based regeneration; transient provider failures preserve the source and queue supervisor retry; free Neuron exhaustion pauses safely. This integration is covered by Image Worker tests and Cloudflare Worker CI, but has not yet been observed completing on the current horror-story project.
+2. **Universal production animation compiler.** Existing compilers accept a generic prompt plan or a fully authored shot plan. They do not yet transform the saved Telegram project's Character Bible, scene prompts, scene timing, and QC-approved character rig manifests into a validated renderer-ready animation project.
+3. **Renderer character-asset handoff — code integrated; CI/live render verification pending.** Both API and GitHub Actions render paths can now derive private asset descriptors from `production.character_assets` for character IDs referenced by authored scenes. The runner downloads each reference/rig part/manifest from authenticated `/render-character-asset`, verifies expected SHA-256 and MIME, requires a QC-passed identity-locked manifest, attaches its rig + IK chains to the renderer character registry, and namespaces every part path under `characters/{id}/`. Render-purpose downloads are blocked unless the pack checkpoint is `ready`; partial checkpoints remain available only to the resumable generation stage. Scene images use the authenticated `/render-scene-image` route with project/owner/per-scene QC checks. **Scheduled queue handoff fix:** the D1 poller now preserves `animation_project`, `animation_assets`, `animation_drive_assets`, and `character_assets` in its render payload; previously it reduced production data to scene image IDs and silently dropped the owned-render manifest. Regression tests cover this payload contract. Automated tests also cover hash mismatch, unsafe paths, manifest validation, rig attachment, partial-pack render blocking and scene QC rejection. Still pending: a universal compiler that authors scenes, timings, placements, motion and separate background plates from the saved Telegram project. Do not send private character assets to Telegram or introduce slideshow fallback.
+4. **Scene/background authoring.** The compiler must provide a valid background plate and character placement/motion for each scene. It must not reuse a full scene image as a background while also overlaying the same character rig (which would duplicate the character). Missing background plates must block rendering or trigger an explicit free-only generation step.
+5. **Automatic stage progression.** After scene QC and character-asset QC pass, the workflow must automatically author/validate the animation manifest, attach assets, and dispatch the owned render. The current render gate can report `animation_scene_authoring_missing`; this is a real production blocker, not a missing basic renderer.
+6. **Independent final MP4 QC and repair.** A technical integrity gate is now implemented in this consolidated PR: it checks video/audio streams, duration alignment, dimensions/aspect, frame rate and five sampled frames for effectively all-black output before delivery. Still pending: independent visual review for identity drift, anatomy, motion continuity, flicker, occlusion, camera, narration timing and lip-sync; targeted scene repair/rerender within bounded attempts; keep final user approval separate.
+7. **Production observability and quota health.** Extend the existing single Telegram progress message with scene-level reference generation, image QC, Drive checkpoint, character reference/rig part, animation manifest, render and final QC counters. Expose provider cooldown, known quota limits, reset policy, and whether remaining quota is actually available; never invent a live balance.
+8. **Cross-stage self-recovery.** Extend the existing Supervisor beyond scene generation so safe stale checkpoints in image QC, character asset generation, manifest authoring, rendering and final QC can resume idempotently. Preserve completed assets, avoid duplicate work, and escalate uncertain visual defects to manual review.
+
+### Consolidated PR acceptance gates
+
+- Keep the active Scene Agent project and its saved checkpoints untouched while implementing the reusable engine.
+- Reuse existing modules; do not rebuild working QC, character-rig, voice, or renderer components.
+- All new stages must be checkpointed, idempotent, free-only, and safe to resume.
+- All renderer asset paths and background plates must validate before render dispatch.
+- Slideshow fallback stays disabled for production.
+- CI must pass for Cloudflare Worker, Python, 2D engine, render-runner and integration tests.
+- At least one synthetic end-to-end fixture must compile a multi-scene project, resolve rig/background assets, render a non-slideshow MP4, and pass automated MP4/audio checks.
+- A successful CI run is not proof that the live horror project completed. Only a fresh Telegram/D1 project status and a real rendered artifact can prove that.
+- No paid APIs, billing activation, credits or paid fallback.
+
 
 ---
 
@@ -212,3 +225,87 @@ No item moves to **verified** based on a passing helper-only unit test. It needs
 - Added an optional ComfyUI API adapter for user-hosted open-source image-to-video workflows. No hosted inference, paid API, billing, credit use, auto-download or paid fallback.
 - Requires user-provided ComfyUI endpoint, API-format workflow, installed open model and suitable GPU. This is not a claim that a free hosted GPU is available or that cinematic quality has been proven.
 - Pending: CI for the adapter, user-side ComfyUI/model setup, a representative real clip, frame-by-frame identity/temporal QC, and integration into the hosted approval/render queue. The adapter alone does not unblock transparent character-rig authoring or the animation manifest.
+
+
+## UNTRACED 2D Anime Production Standard — 2026-12-06
+
+This is the required end-to-end visual pipeline for every approved story. The target is a genuinely animated, hand-drawn 2D anime film/video—not a sequence of still images with audio.
+
+### Canonical workflow and gates
+
+1. **Topic → Script → user approval.** The approved script is immutable input for downstream stages. Any user-requested script revision creates a new revision and invalidates only dependent downstream checkpoints.
+2. **Deterministic Script → Scene Extraction.** Parse explicit screenplay headings (Scene N, INT./EXT., Hindi scene headings) locally first. For continuous narration, group complete sentences into bounded narration beats using the audio runtime estimate. Persist the extracted scene list, heading, source narration text, extraction method and script revision before calling Gemini/Groq. AI may enrich ambiguous scene semantics, but must not be required to preserve the deterministic extraction checkpoint.
+3. **Character Bible + voice identity.** Lock character IDs, face/eye/hair design, skin tone, body proportions, costume, palette, accessories, personality and distinct voice identity. Recurring characters must reuse canonical references and rig assets across scenes/episodes.
+4. **Scene direction + 2D keyframe generation.** Generate one scene-specific visual brief and premium hand-drawn 2D anime keyframe per extracted scene. Keep foreground, character action, environment and lighting readable; use canonical character references. Images are visual source art/keyframes for the animation pipeline, never final slideshow frames.
+5. **Independent 2D Image QC.** Verify 2D anime art direction (reject photorealism, 3D CGI, flat clip-art/cutout and mixed styles), character identity, outfit/palette, anatomy, pose, action/location, composition and text/watermark defects. Reuse passed image bytes; retry only failed scenes with targeted corrections. Uncertain results fail closed/manual review.
+6. **Character art separation + rig authoring.** Produce transparent, separately validated head, torso, upper/lower arms, hands, upper/lower legs, feet and expression/mouth assets. Generate a canonical assembled preview and a machine-readable rig manifest. Never treat a flattened full-scene image as a character rig.
+7. **Background plate authoring.** Build independent illustrated background plates with foreground/midground/background depth layers and occluders. Keep characters out of background plates to avoid duplicated character overlays. Every scene must resolve a valid background and any required foreground occluders.
+8. **Universal scene-to-animation compiler.** Convert extracted scenes, character IDs, QC-approved keyframes, rig manifests and background plates into renderer-ready scene graphs. Each scene must carry duration, action/acting beats, character placement, sprite/rig references, motion tracks, expression/viseme tracks, camera keyframes, depth/order/occlusion, lighting/effects and transition instructions. Reject unresolved asset IDs, missing layers, invalid timings and unsupported animation instructions before render dispatch.
+9. **Real 2D animation.** Animate the rigged artwork with body acting, head/eye/blink/mouth expressions, arm/hand/leg motion, bounded secondary motion, camera pan/zoom, depth parallax, motivated lighting, foreground occlusion and transitions. A scene image may guide appearance but must not be substituted for motion.
+10. **Narration/audio synchronization.** Align scene boundaries to the actual narration waveform/timestamps, not only proportional word counts. Keep original approved narration unchanged. Time character dialogue, mouth visemes/phonemes, reactions, ambience, SFX, music and silence beats against the audio timeline. Amplitude-only mouth movement is not phoneme-accurate lip-sync.
+11. **Render + independent final QC.** Render the authored animation at supported aspect ratios and frame rate. Check technical MP4/audio integrity plus sampled-frame and temporal visual quality: identity drift, anatomy, flicker, duplicate/vanishing parts, motion continuity, occlusion, camera edges, scene transitions, narration timing and lip-sync. Repair only failed scenes within bounded attempts; otherwise require manual review.
+12. **Final user approval.** Deliver the actual rendered video for approval only after all required gates pass. A preview or test render is not final acceptance.
+
+### Current PR #196 branch status (not merged/deployed)
+
+- **Implemented in branch:** deterministic, provider-independent extraction of explicit screenplay headings and sentence-safe narration beats; extraction is checkpointed before Gemini/Groq scene-prompt generation and reused on resume. Scene prompts use the saved extracted narration beat rather than re-splitting the whole script for each prompt.
+- **Implemented in branch:** scene image QC prompt now explicitly rejects non-2D styles (photorealism, 3D CGI, flat clip-art/cutout, mixed styles) and treats keyframes as animation source art rather than slideshow frames.
+- **Implemented in branch:** Flow manifest now declares the owned 2D anime render contract, required per-scene animation assets and slideshow_fallback=false.
+- **Implemented in branch; automated verification pending:** a reference-only Character Agent stage now runs after the Character Bible and before Scene Agent. It generates one canonical reference PNG per character, normalizes it below FLUX.2 Klein's 512px input limit, verifies SHA-256 on resume, checkpoints each file to private Drive, and exposes a dedicated GitHub Actions workflow with retryable completion/failure events. The Master Agent plan and Telegram Durable Workflow wait for every reference checkpoint before scene prompts begin.
+- **Implemented in branch; automated verification pending:** scene-image generation now resolves the relevant compact character reference previews from private Drive and sends up to four reference images to FLUX.2 Klein; the Image Worker validates each PNG and uses multipart input_image_0 through input_image_3. Scenes with unresolved Character Bible IDs, missing reference checkpoints or more than four characters fail closed rather than silently generating unconditioned art. Rig parts remain deferred until scene-image QC passes and reuse the saved canonical reference.
+- **Previously implemented in branch:** scene-image QC/checkpointing, private Drive image/rig asset paths, separated 16-part character rig generation and QC, owned 2D renderer primitives, technical final MP4 QC.
+- **Not yet implemented end-to-end:** automatic generation of all scene backgrounds and scene graphs from the Telegram project; automatic universal compiler handoff of every approved scene/rig/background into renderer-ready motion tracks; real waveform/phoneme/viseme alignment; final temporal visual QC and targeted automatic repair. These remain P0 blockers and must not be described as complete.
+- **Not verified:** live Ik adhuri kahani horror story image/animation/render completion. Repository tests do not prove the current project's D1 checkpoints or a real final MP4.
+
+### Mandatory release acceptance
+
+- Extraction checkpoint exists before any provider-dependent stage and survives provider cooldown/retry.
+- Every scene has one approved 2D anime keyframe and independent image QC pass.
+- Every visible character resolves to canonical references and QC-approved transparent rig assets; every scene resolves its background layers and depth/occlusion contract.
+- The compiler produces a complete renderer-ready animation project with non-empty authored motion for scenes requiring character/camera action; static images are not silently accepted as animation.
+- Audio duration and scene timeline match; dialogue/viseme tracks are validated where speaking characters appear.
+- Owned renderer produces a real animated MP4; slideshow fallback remains disabled for production.
+- Technical MP4 QC and independent sampled-frame/temporal visual QC pass; user approval remains the final gate.
+- All work remains checkpointed, idempotent, resumable, private-Drive-backed where required, and free-only. No paid APIs, paid fallbacks, or billing activation.
+
+Last updated: 2026-12-06 (2D Anime Production Standard + script extraction implementation)
+
+### Additional P0 integration findings from the code audit
+
+- **Reference-first character continuity — wired in PR #196; CI/live validation pending:** the dedicated canonical-reference stage now runs between Character Bible and Scene Agent, persists a full-resolution canonical PNG plus a compact scene-input preview per character in private Drive, and gates downstream scene prompts. Scene-image generation loads those private references and uses FLUX.2 Klein's documented multi-reference input (up to four compact previews). Full transparent rig generation remains after scene-image QC and reuses the canonical references. Do not mark this production-ready until CI passes and a live project confirms reference checkpoints and generated scene-image QC.
+- **Audio timing is still an estimate:** allocateSceneTimings distributes the full narration duration by each scene's narration word count. It does not yet align exact word/dialogue boundaries to waveform timestamps or phonemes/visemes. Keep the estimate as a fallback only; production approval must require actual audio alignment for dialogue/lip-sync scenes.
+- **The universal compiler is not yet connected:** script_compiler.py compiles an already-authored plan that must supply backgrounds and visual sprites. It is not yet building that plan automatically from the Telegram D1 scene extraction, approved keyframes, private Drive character assets and generated background plates. This handoff remains a hard render blocker.
+- **Do not confuse image-style prompt with a verified output:** FLUX.1 schnell is instructed to generate hand-drawn 2D anime keyframes and Gemini QC now checks that art direction. Only a passed visual QC checkpoint proves a particular image is accepted as 2D anime.
+
+
+
+## Reusable sprite animation + free asset ingestion — 2026-12-06
+
+- **Implemented in PR #196 branch:** deterministic transparent PNG sequence playback in the owned renderer via sprite.animation (source FPS, start_time, loop/hold). Explicit expression state tracks retain precedence. All frame paths continue through the project-root path guard.
+- **Tests added:** source-FPS timing, loop and hold behavior, start offsets, invalid manifests, renderer pixel-change integration and path traversal rejection. CI must pass before this is marked verified.
+- **Already present and reused rather than duplicated:** native cinematic camera keyframes, depth-aware background parallax, rig idle motion for subtle breathing/secondary motion, phoneme-to-viseme timeline conversion, dialogue/subtitle rendering, rain/snow/lightning/glow effects and license-aware local asset catalog.
+- **Documented:** candidate free/open-source sources (OpenGameArt, itch.io, Pixabay, Mixkit, OpenToonz, Tahoma2D, Krita and Blender Open Movies), accepted PNG/sprite-sheet formats and provenance requirements. Individual asset licenses must be checked; no source is universally free or automatically safe for commercial reuse.
+- **Not implemented by this change:** automatic external asset scraping/downloading, arbitrary MP4 chroma-key/alpha overlay ingestion, expression-sheet auto-authoring, phoneme extraction/forced alignment, background/occluder generation, universal Telegram-to-render compiler and temporal visual QC. Existing phoneme-to-viseme support consumes timed phoneme events; it does not itself generate them.
+- **Production status:** this is a reusable renderer capability, not proof that the active horror story has rendered. End-to-end multi-scene MP4, audio mux and visual/temporal QC remain mandatory.
+
+Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipeline)
+
+## 2026-12-06 consolidated follow-up — aligned audio + free asset bundles
+
+- Added strict word-level forced-alignment timing support to cloudflare/src/production.js. If word timestamps are supplied, scene narration must match the aligned transcript in order; invalid, overlapping or unmatched alignment fails closed. Estimated narration-weighted timing remains explicitly labelled estimated_narration_weighted when no alignment data is supplied. This is not itself a forced-alignment provider; upstream word timestamps still need to be generated.
+- Added regression tests for exact aligned boundaries, mismatch rejection, invalid/overlapping timestamps, explicit silent intervals and manifest timing-source selection.
+- Added deterministic sprite-sheet grid playback to the owned renderer. A scene sprite can now declare sprite_sheet with asset, rows, columns, frame_count, fps, start_time, loop and row_major/column_major order. PNG sequences remain supported.
+- Added named character animation clip lookup from the character registry (`animation_clips`), so imported packs can expose idle/walk/run/talk/jump clips as PNG sequences or sprite-sheet grids and scenes select them by clip name. This is for non-rig sprite characters; modular rig packs still require rig-part mapping and identity QC.
+- The renderer already supports multiple transparent background_layers with depth-aware parallax, independent motion and alpha compositing. Documentation now includes a standard layered sky/buildings/road manifest example.
+- Expanded free asset discovery guidance with Kenney, itch.io, OpenGameArt, CraftPix, GameArt2D, Freepik and Vecteezy. These are candidate sources only; each pack must pass exact license, attribution, checksum, path and 2D-style review before use. No automatic scraping or unreviewed downloads.
+- Added bundle manifest requirements and sprite-sheet examples to docs/scene-engine/free-asset-and-animation-pipeline.md.
+
+### Still not complete after this follow-up
+
+- No automatic asset download/scrape or automatic license adjudication.
+- No complete Telegram-project to universal animation scene-graph compiler.
+- No generated/segmented scene-specific background plates and occluder masks from the current horror story.
+- No forced-alignment provider/extractor or phoneme extraction; the new code consumes supplied word-level timestamps only.
+- No full temporal visual QC / bounded visual repair loop.
+- No verified real-project end-to-end horror episode render. CI and synthetic renderer tests are not proof of live episode completion.
+

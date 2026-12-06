@@ -1,7 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
-import { reviewGeneratedImage } from "./image_quality.js";
+import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
@@ -451,6 +451,110 @@ export async function generateApprovedCharacterStage(env, update) {
   return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
 }
 
+export async function generateApprovedCharacterReferencesStage(env, update, step) {
+  if (!step || typeof step.do !== "function") {
+    throw new Error("Character Reference Agent requires Durable Workflow checkpoints.");
+  }
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project } = context;
+  const bible = project.production?.character_bible;
+  const characters = Array.isArray(bible?.characters) ? bible.characters : [];
+  if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
+  if (project.production?.character_references?.status === "ready") {
+    return { skipped: true, status: "ready", character_count: characters.length };
+  }
+  if (!env.DB) throw new Error("Project database is required for reference-stage checkpoint polling.");
+  const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+  const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  const workflowRef = String(env.GITHUB_WORKFLOW_REF || "main");
+  if (!githubToken) throw new Error("GITHUB_ACTIONS_TOKEN with Actions: write permission is required.");
+  const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
+    .bind(String(project.owner_user_id)).first();
+  if (!driveConnection) {
+    throw new Error("Private Google Drive must be connected before canonical character references are generated. Use /connectdrive.");
+  }
+
+  const status = String(project.production?.character_references?.status || "");
+  if (status === "paused_daily_neuron_limit") {
+    const pausedAt = String(project.production?.character_references?.paused_at || "");
+    const pausedDay = pausedAt ? new Date(pausedAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+    if (pausedDay === new Date().toISOString().slice(0, 10)) {
+      throw new Error("Canonical character references are paused until the next UTC daily Neuron reset. Retry after reset; no paid fallback.");
+    }
+  }
+  if (!["queued", "generating"].includes(status)) {
+    const compactProject = {
+      project_id: project.project_id,
+      owner_user_id: project.owner_user_id,
+      script: { status: "approved" },
+      production: {
+        character_bible: bible,
+        character_assets: project.production?.character_assets || {}
+      }
+    };
+    const payloadJson = JSON.stringify({ project: compactProject });
+    if (payloadJson.length > 60000) throw new Error("Character reference payload exceeds the GitHub Actions dispatch limit.");
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "queued",
+      queued_at: new Date().toISOString(),
+      character_count: characters.length,
+      storage: "private_google_drive",
+      rig_parts_generated: 0,
+      paid_services_allowed: false
+    };
+    await saveProject(env, project);
+    const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-references.yml/dispatches", {
+      method: "POST",
+      headers: {
+        "accept": "application/vnd.github+json",
+        "authorization": "Bearer " + githubToken,
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "UNTRACED-Cloudflare-Worker"
+      },
+      body: JSON.stringify({ ref: workflowRef, inputs: { project_id: project.project_id, payload: payloadJson } })
+    });
+    if (!response.ok) {
+      const detail = await response.text();
+      project.production.character_references.status = "failed";
+      project.production.character_references.last_error = ("GitHub Actions dispatch failed (" + response.status + "): " + detail).slice(0, 500);
+      project.production.character_references.retryable = true;
+      await saveProject(env, project);
+      throw new Error(project.production.character_references.last_error);
+    }
+    await updateProductionProgress(env, update,
+      "🧑‍🎨 Character Reference Agent queued: generating one canonical 2D anime reference per character and checkpointing each to private Drive. Rig parts wait until scene-image QC.");
+  }
+
+  for (let attempt = 1; attempt <= 180; attempt += 1) {
+    const state = await step.do("character-reference-status-" + attempt, {
+      retries: { limit: 1, delay: "5 seconds", backoff: "exponential" },
+      timeout: "30 seconds"
+    }, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15000));
+      const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(project.project_id).first();
+      if (!row?.project_json) throw new Error("Project disappeared while waiting for canonical references.");
+      const latest = JSON.parse(row.project_json);
+      return {
+        status: String(latest.production?.character_references?.status || "unknown"),
+        count: Number(latest.production?.character_references?.character_count || 0),
+        error: String(latest.production?.character_references?.last_error || "")
+      };
+    });
+    if (state.status === "ready" && state.count === characters.length) {
+      await updateProductionProgress(env, update, "✅ Canonical character references saved and verified in private Drive (" + state.count + "/" + characters.length + "). Scene Agent can start.");
+      return { status: "ready", character_count: state.count };
+    }
+    if (state.status === "failed") throw new Error("Canonical character reference stage failed: " + state.error);
+    if (state.status === "paused_daily_neuron_limit") {
+      throw new Error("Canonical character reference generation paused at the free daily Neuron limit. Retry after the provider's next daily reset; no paid fallback was used.");
+    }
+  }
+  throw new Error("Canonical character references did not complete within 45 minutes. Saved Drive checkpoints are preserved; retry is safe.");
+}
+
 export async function generateApprovedSceneStage(env, update, step) {
   if (!step || typeof step.do !== "function") {
     throw new Error("Scene Agent requires the Durable Workflow step runner; uncheckpointed scene generation is disabled.");
@@ -460,6 +564,9 @@ export async function generateApprovedSceneStage(env, update, step) {
   let project = context.project;
   if (!project.production?.character_bible?.characters?.length) {
     throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
+  }
+  if (project.production.character_references?.status !== "ready") {
+    throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
   }
   const script = project.files?.["scripts/narration.txt"];
   const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
@@ -597,6 +704,10 @@ export async function generateApprovedImagesStage(env, update) {
     await saveProject(env, project);
     return { skipped: true, images: scenes.length, status: project.status };
   }
+  if ((project.production?.character_bible?.characters || []).length
+      && project.production?.character_references?.status !== "ready") {
+    throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
+  }
 
   // Keep each Workflow invocation deliberately small. A single Worker invocation
   // previously generated all remaining images and exhausted Cloudflare's
@@ -605,24 +716,69 @@ export async function generateApprovedImagesStage(env, update) {
   const batch = selectNextImageBatch(scenes, 1);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.1 schnell", daily_free_limit: 100, status: "generating" };
+  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", daily_free_limit: 100, status: "generating" };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Processing in safe two-image checkpoints; no paid fallback.");
+  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started. Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
   for (const scene of batch) {
     const bible = project.production?.character_bible || {};
-    const characters = (bible.characters || []).filter((character) =>
-      (scene.characters || []).includes(character.id) || (scene.characters || []).includes(character.name)
-    ).map((character) => [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", "));
+    const sceneCharacterNames = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
+    let sceneCharacterRecords = (bible.characters || []).filter((character) =>
+      sceneCharacterNames.includes(String(character.id || "")) || sceneCharacterNames.includes(String(character.name || ""))
+    );
+    const unmatchedSceneCharacters = sceneCharacterNames.filter((name) =>
+      !(bible.characters || []).some((character) => name === String(character.id || "") || name === String(character.name || ""))
+    );
+    if (unmatchedSceneCharacters.length) {
+      throw new Error("Scene " + scene.scene + " references characters missing from the Character Bible: " + unmatchedSceneCharacters.join(", "));
+    }
+    if (!sceneCharacterRecords.length && (bible.characters || []).length <= 4) {
+      sceneCharacterRecords = bible.characters || [];
+    }
+    if (!sceneCharacterRecords.length && (bible.characters || []).length > 4) {
+      throw new Error("Scene " + scene.scene + " must identify its characters before reference-guided image generation.");
+    }
+    if (sceneCharacterRecords.length > 4) {
+      throw new Error("Scene " + scene.scene + " uses more than four locked characters; split the shot before reference-guided image generation.");
+    }
+    const characters = sceneCharacterRecords.map((character) =>
+      [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
+    );
+    const characterReferenceInputs = [];
+    for (const character of sceneCharacterRecords) {
+      const characterId = String(character.character_id || character.id || "");
+      const reference = project.production?.character_assets?.[characterId]?.reference_preview;
+      if (!reference?.drive_file_id) {
+        throw new Error("Scene " + scene.scene + " is blocked: FLUX.2 reference preview for " + (character.name || characterId) + " is missing from private Drive.");
+      }
+      const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
+      const referenceDigest = await crypto.subtle.digest("SHA-256", referenceBytes);
+      const referenceSha256 = [...new Uint8Array(referenceDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (referenceSha256 !== String(reference.sha256 || "").toLowerCase()) {
+        throw new Error("FLUX.2 reference preview for " + (character.name || characterId) + " failed its private Drive SHA-256 checkpoint.");
+      }
+      const referenceMimeType = detectImageMimeType(referenceBytes);
+      if (referenceMimeType !== "image/png") {
+        throw new Error("FLUX.2 reference preview for " + (character.name || characterId) + " is not a verified PNG.");
+      }
+      let referenceBinary = "";
+      for (const byte of referenceBytes) referenceBinary += String.fromCharCode(byte);
+      characterReferenceInputs.push({
+        character_id: characterId,
+        image_base64: btoa(referenceBinary),
+        mime_type: referenceMimeType
+      });
+    }
     const basePrompt = [
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
       bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
       characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
+      characterReferenceInputs.length ? "CANONICAL REFERENCE SHEETS: use every attached reference image as the authoritative design for its corresponding character. Preserve facial identity, hair silhouette, skin tone, proportions, costume, accessories and palette; do not invent alternate designs." : "",
       "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
       scene.location || "",
       scene.image_prompt || "",
@@ -711,13 +867,122 @@ export async function generateApprovedImagesStage(env, update) {
           await saveProject(env, project);
           const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
           prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
+
+          // First repair a rejected source as an image-to-image anime stylization.
+          // The original source remains checkpointed; a new Drive file is created
+          // only after the stylized frame independently passes Image QC.
+          const stylizeReservation = await env.DB.prepare(
+            "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
+          ).bind(usageDate, new Date().toISOString()).first();
+          if (!stylizeReservation) {
+            project.images.status = "paused_daily_free_limit";
+            project.images.generated = generated;
+            project.images.total = scenes.length;
+            project.status = "images_generating";
+            await saveProject(env, project);
+            await updateProductionProgress(env, update,
+              "⏸️ Free daily image limit reached before scene-reference repair. Original scene image preserved; no paid fallback.");
+            return { status: project.status, generated, total: scenes.length, paused: true, source_preserved: true };
+          }
+          let referenceBase64 = "";
+          for (const byte of sourceBytes) referenceBase64 += String.fromCharCode(byte);
+          const referenceMimeType = detectImageMimeType(sourceBytes);
+          const stylizePrompt = [
+            "Transform the supplied source frame into a premium hand-drawn 2D anime film keyframe.",
+            "Preserve the exact original scene composition, camera angle, framing, character count, character positions, action, expressions, wardrobe, colour identity, props and background layout.",
+            "Do not add, remove, duplicate or reposition characters or objects. Do not redesign locked faces, hair or costumes.",
+            "Correct only the following observed visual defects while preserving all unaffected content: " + correction,
+            basePrompt
+          ].join(" ").slice(0, 2048);
+          const stylizeResponse = await env.IMAGE_WORKER.fetch("https://image-worker/stylize-scene", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              prompt: stylizePrompt,
+              reference_image_base64: btoa(referenceBase64),
+              reference_mime_type: referenceMimeType
+            })
+          });
+          let stylizeResult;
+          try { stylizeResult = await stylizeResponse.json(); }
+          catch { throw new Error("Image Worker returned an unreadable scene-stylization response."); }
+          if (!stylizeResponse.ok || !stylizeResult?.image || typeof stylizeResult.image !== "string") {
+            if (stylizeResponse.status === 400) {
+              // Invalid source dimensions/format are not transient. Preserve the
+              // source and continue with bounded prompt-based image repair below.
+              scene.qc = {
+                status: "stylization_input_rejected", attempt: 1,
+                issues: ["Reference endpoint rejected this source; original preserved for prompt-based repair."],
+                last_error: String(stylizeResult?.error || "invalid_reference_input").slice(0, 240),
+                checked_at: new Date().toISOString(), source: sourceType
+              };
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "🟠 Scene " + scene.scene + " reference format was not accepted; original preserved. Switching to bounded prompt-based image repair.");
+            } else if (stylizeResponse.status === 429 && stylizeResult?.error === "workers_ai_daily_neuron_limit") {
+              project.images.status = "paused_daily_neuron_limit";
+              project.images.generated = generated;
+              project.images.total = scenes.length;
+              project.images.neuron_quota = {
+                status: "exhausted", provider: "Cloudflare Workers AI",
+                limit_neurons_per_day: Number(stylizeResult?.quota?.limit_neurons_per_day) || 10000,
+                reset_policy: String(stylizeResult?.quota?.reset_policy || "Cloudflare daily free allocation reset"),
+                detected_at: new Date().toISOString()
+              };
+              project.status = "images_generating";
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED during scene-reference repair. Original image preserved; no paid fallback. Supervisor will retry after reset.");
+              return { status: project.status, generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
+            } else {
+              scene.qc = {
+                status: "retry_pending", attempt: 1,
+                issues: ["Temporary scene-reference stylization provider failure; original image preserved."],
+                last_error: String(stylizeResult?.error || stylizeResponse.status).slice(0, 300),
+                retry_after_supervisor: true, checked_at: new Date().toISOString(), source: sourceType
+              };
+              project.status = "images_generating";
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
+              return { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
+            }
+          }
+          if (stylizeResponse.ok && stylizeResult?.image && typeof stylizeResult.image === "string") {
+          const stylizedBinary = atob(stylizeResult.image);
+          const stylizedBytes = Uint8Array.from(stylizedBinary, (char) => char.charCodeAt(0));
+          const stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
+          attemptsUsed = 2;
+          if (stylizedReview.pass) {
+            acceptedBytes = stylizedBytes;
+            acceptedReview = stylizedReview;
+            acceptedFromDrive = false;
+            scene.source_image_checkpoint = {
+              type: sourceType,
+              drive_file_id: sourceType === "private_google_drive" ? selectedSource.file_id : null,
+              telegram_file_id: sourceType === "telegram" ? selectedSource.file_id : null,
+              preserved_at: new Date().toISOString()
+            };
+          } else {
+            scene.qc = {
+              status: "rejected", attempt: 2, issues: stylizedReview.issues,
+              confidence: stylizedReview.confidence, checked_at: new Date().toISOString(),
+              source: "flux_2_klein_scene_stylization"
+            };
+            const stylizeCorrection = stylizedReview.correction_prompt || stylizedReview.issues.join("; ");
+            prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the locked character identity and approved scene: " + stylizeCorrection).slice(0, 2048);
+            await saveProject(env, project);
+          }
           await updateProductionProgress(env, update,
-            "🛠️ Existing " + (sourceType === "private_google_drive" ? "Drive" : "Telegram") + " scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+            acceptedBytes
+              ? "🎨 Scene " + scene.scene + " was anime-stylized from its original reference and passed Image QC; original source checkpoint preserved."
+              : "🛠️ Scene-reference stylization for scene " + scene.scene + " failed independent QC; attempting bounded fresh generation.");
+          }
         }
       }
     }
 
-    for (let attempt = attemptsUsed ? 2 : 1; !acceptedBytes && attempt <= 3; attempt += 1) {
+    for (let attempt = attemptsUsed + 1; !acceptedBytes && attempt <= 3; attempt += 1) {
       attemptsUsed = attempt;
       const reservation = await env.DB.prepare(
         "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
@@ -732,11 +997,17 @@ export async function generateApprovedImagesStage(env, update) {
         return { status: project.status, generated, total: scenes.length, paused: true };
       }
 
-      const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt })
-      });
+      const hasCharacterReferences = characterReferenceInputs.length > 0;
+      const imageResponse = await env.IMAGE_WORKER.fetch(
+        hasCharacterReferences ? "https://image-worker/generate-references" : "https://image-worker/generate",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(hasCharacterReferences
+            ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })) }
+            : { prompt })
+        }
+      );
       let result;
       try { result = await imageResponse.json(); }
       catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }

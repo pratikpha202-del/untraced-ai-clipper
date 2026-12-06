@@ -8,6 +8,7 @@ from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
 from .performance import PerformanceError, sample_performance_pose
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
 from .gait import GaitError, sample_gait
+from .sprite_animation import SpriteAnimationError, sequence_frame_path, sprite_sheet_frame_box
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -185,12 +186,17 @@ def _character_asset(sprite: dict[str, Any], characters: dict[str, Any]) -> str:
 def _draw_layer(canvas: Image.Image, root: Path, asset_name: str, center_x: float, center_y: float,
                 scale: float, rotation: float, opacity: float,
                 pivot: list[float] | tuple[float, float] | None = None,
-                asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
+                asset_cache: dict[tuple[str, float], Image.Image] | None = None,
+                crop_box: tuple[int, int, int, int] | None = None) -> None:
     cache = asset_cache if asset_cache is not None else {}
-    cache_key = (asset_name, scale)
+    cache_key = (asset_name, scale, crop_box)
     if cache_key not in cache:
         asset = _inside(root, asset_name, "sprite asset")
         source = Image.open(asset).convert("RGBA")
+        if crop_box is not None:
+            if len(crop_box) != 4 or crop_box[0] < 0 or crop_box[1] < 0 or crop_box[2] > source.width or crop_box[3] > source.height or crop_box[2] <= crop_box[0] or crop_box[3] <= crop_box[1]:
+                raise EngineError("sprite sheet crop box is outside the source image")
+            source = source.crop(crop_box)
         size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
         cache[cache_key] = source.resize(size, Image.Resampling.LANCZOS)
     layer = cache[cache_key].copy()
@@ -745,9 +751,43 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
+    # Named pack clips (idle/walk/run/talk/jump) resolve through the character
+    # registry. A scene may override the selected clip; explicit state tracks
+    # remain higher priority for expression changes.
+    clip_name = sprite.get("clip")
+    clip_spec = None
+    if clip_name is not None:
+        clips = character.get("animation_clips", {}) if character_id else {}
+        if not isinstance(clips, dict) or clip_name not in clips:
+            raise EngineError(f"character {character_id} has no animation clip: {clip_name}")
+        clip_spec = clips[clip_name]
+        if not isinstance(clip_spec, dict):
+            raise EngineError(f"character animation clip {clip_name} must be an object")
+    # A transparent PNG sequence is a real animated sprite source, not a still-frame
+    # slideshow. Explicit expression/state changes take precedence at their timestamps.
+    animation = sprite.get("animation") or (clip_spec if clip_spec and "frames" in clip_spec else None)
+    if animation is not None and not states:
+        try:
+            asset_name = sequence_frame_path(animation, seconds)
+        except SpriteAnimationError as exc:
+            raise EngineError(str(exc)) from exc
+    crop_box = None
+    sprite_sheet = sprite.get("sprite_sheet") or (clip_spec.get("sprite_sheet") if clip_spec else None)
+    if sprite_sheet is not None and not states and animation is None:
+        try:
+            sheet_name = str(sprite_sheet.get("asset", ""))
+            if not sheet_name:
+                raise SpriteAnimationError("sprite_sheet requires an asset path")
+            sheet_path = _inside(root, sheet_name, "sprite sheet")
+            with Image.open(sheet_path) as sheet_image:
+                crop_box = sprite_sheet_frame_box(sprite_sheet, seconds, sheet_image.size)
+            asset_name = sheet_name
+        except SpriteAnimationError as exc:
+            raise EngineError(str(exc)) from exc
     character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     _draw_layer(character_layer, root, asset_name, root_state["x"], root_state["y"],
-                root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
+                root_state["scale"], root_state["rotation"], root_state["opacity"],
+                asset_cache=asset_cache, crop_box=crop_box)
     character_layer = _apply_character_light_sources(
         character_layer, sprite.get("character_lights")
     )

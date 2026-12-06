@@ -13,7 +13,8 @@ def needs_character_asset_stage(production: dict) -> bool:
     if isinstance(animation_project, dict) and animation_project.get("image_less_mode") is True:
         return False
     animation_assets = production.get("animation_assets")
-    has_rig_assets = isinstance(animation_assets, dict) and bool(animation_assets)
+    animation_drive_assets = production.get("animation_drive_assets")
+    has_rig_assets = (isinstance(animation_assets, dict) and bool(animation_assets)) or (isinstance(animation_drive_assets, dict) and bool(animation_drive_assets))
     if has_rig_assets:
         return False
     bible = production.get("character_bible")
@@ -44,13 +45,14 @@ def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = Fals
 
     animation_project = production.get("animation_project")
     animation_assets = production.get("animation_assets")
+    animation_drive_assets = production.get("animation_drive_assets")
     has_scenes = (
         isinstance(animation_project, dict)
         and isinstance(animation_project.get("scenes"), list)
         and bool(animation_project["scenes"])
     )
     image_less = has_scenes and animation_project.get("image_less_mode") is True
-    rig_assets = isinstance(animation_assets, dict) and bool(animation_assets)
+    rig_assets = (isinstance(animation_assets, dict) and bool(animation_assets)) or (isinstance(animation_drive_assets, dict) and bool(animation_drive_assets))
 
     if has_scenes and (image_less or rig_assets):
         if image_less and rig_assets:
@@ -63,5 +65,5 @@ def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = Fals
     raise ValueError(
         "No complete owned 2D animation manifest is available. "
         "A scene-image slideshow is disabled; prepare animation_project plus "
-        "animation_assets (or an explicit image_less_mode project) before rendering."
+        "animation_assets / animation_drive_assets (or an explicit image_less_mode project) before rendering."
     )

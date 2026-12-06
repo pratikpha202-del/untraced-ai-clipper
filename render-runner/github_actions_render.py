@@ -12,6 +12,11 @@ from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
+from final_video_qc import run_final_video_qc
+from animation_assets import build_private_character_asset_map
+from untraced_2d_engine.telegram_project_compiler import (
+    TelegramProjectCompileError, compile_telegram_production_project,
+)
 
 
 
@@ -106,7 +111,31 @@ def main() -> dict:
     scenes = sorted(production.get("scenes", []), key=lambda item: int(item.get("scene", 0)))
     voice = project.get("voice") or {}
     animation_project = production.get("animation_project")
+    if animation_project is None and production.get("animation_scene_authoring"):
+        try:
+            animation_project = compile_telegram_production_project(project)
+            production["animation_project"] = animation_project
+        except TelegramProjectCompileError as exc:
+            raise SystemExit("Saved Telegram animation authoring is incomplete: " + str(exc)) from exc
     animation_assets = production.get("animation_assets")
+    animation_drive_assets = production.get("animation_drive_assets")
+    if (animation_project and animation_project.get("image_less_mode") is not True
+            and not animation_assets and animation_drive_assets is None):
+        scene_character_ids = {
+            str(sprite.get("character_id"))
+            for scene in animation_project.get("scenes", [])
+            for sprite in (scene.get("sprites") or [])
+            if isinstance(sprite, dict) and sprite.get("character_id")
+        }
+        if scene_character_ids:
+            try:
+                animation_drive_assets = build_private_character_asset_map(
+                    production.get("character_assets") or {},
+                    character_ids=scene_character_ids,
+                )
+                production["animation_drive_assets"] = animation_drive_assets
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
     try:
         render_mode = resolve_render_mode(production)
     except ValueError as exc:
@@ -145,7 +174,8 @@ def main() -> dict:
             final = root / f"UNTRACED_{aspect.replace(':', 'x')}.mp4"
             if use_owned_2d:
                 rendered = _render_owned_2d(token, animation_project, animation_assets,
-                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect)
+                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
+                                            animation_drive_assets, str(project.get("project_id") or ""), user_id)
                 source = rendered
             else:
                 render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
@@ -162,6 +192,9 @@ def main() -> dict:
             # Every deliverable ends with the same UNTRACED brand identity,
             # composed safely for its own aspect ratio.
             append_brand_end_card(scaled, final, aspect, root)
+            # Delivery is blocked until an independent technical MP4 integrity check passes.
+            technical_qc = run_final_video_qc(final, aspect=aspect)
+            print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
@@ -170,6 +203,7 @@ def main() -> dict:
                 "aspect": aspect,
                 "size_mb": round(size_mb, 2),
                 "drive_file_id": drive_asset["drive_file_id"],
+                "technical_qc": technical_qc,
             }
             # The two user-facing deliverables are independently reviewed:
             # vertical short (9:16) and horizontal YouTube long (16:9).

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   handleCharacterAssetUpload,
   handleCharacterAssetDownload,
+  handleSceneImageDownload,
   handleCharacterAssetStageEvent,
   REQUIRED_CHARACTER_RIG_PARTS
 } from "../src/character_asset_storage.js";
@@ -127,7 +128,85 @@ test("private Drive asset upload refuses any scene image before full QC approval
       scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }]
     }
   };
-  const response = await handleCharacterAssetUpload(await uploadRequest(), env(project));
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0] }),
+    env(project)
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
+});
+
+test("canonical character reference checkpoint is reusable before scene images exist", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-before-scenes", sha256: digest, asset_name: "character_reference" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(await uploadRequest({ bytes }), env(project));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.asset_type, "reference");
+  assert.equal(result.drive_file_id, "drive-reference-before-scenes");
+});
+
+test("compact character reference preview can be checkpointed before scene images exist", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-before-scenes", sha256: "b".repeat(64) },
+          reference_preview: { drive_file_id: "drive-preview-before-scenes", sha256: digest, asset_name: "character_reference_preview" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "reference_preview", name: "character_reference_preview", bytes }),
+    env(project)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.asset_type, "reference_preview");
+  assert.equal(result.drive_file_id, "drive-preview-before-scenes");
+});
+
+test("transparent rig parts remain blocked until scene image QC is complete", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: { [CHARACTER_ID]: { reference: { drive_file_id: "drive-reference-before-scenes" }, rig_parts: {} } }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0] }),
+    env(project)
+  );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
@@ -307,6 +386,94 @@ test("ordinary character asset failures remain retryable and preserve checkpoint
   assert.equal(persisted.production.character_assets[CHARACTER_ID].reference.drive_file_id, "drive-reference-id-123");
 });
 
+test("pre-scene reference completion requires every canonical reference in private Drive", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-id", sha256: "a".repeat(64) },
+          reference_preview: { drive_file_id: "drive-reference-preview-id", sha256: "b".repeat(64) },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return { bind(...values) {
+          if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+          return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+        } };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "references_completed" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal(persisted.production.character_references.status, "ready");
+  assert.equal(persisted.production.character_references.character_count, 1);
+  assert.equal(persisted.production.status, "character_references_ready");
+});
+
+test("pre-scene reference stage pauses at free Neuron quota without paid fallback", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare(sql) { return { bind(...values) {
+      if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+      return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+    } }; } }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "references_quota_exhausted",
+      provider: "Cloudflare Workers AI",
+      quota: { limit_neurons_per_day: 10000, reset_policy: "daily UTC reset" }
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal(persisted.production.character_references.status, "paused_daily_neuron_limit");
+  assert.equal(persisted.production.character_references.paid_fallback, false);
+});
+
+test("pre-scene reference completion refuses to advance when a Drive reference is missing", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: {} }
+  };
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare(sql) { return { bind() { return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) }; } }; } }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "references_completed" })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "canonical_character_references_not_all_checkpointed");
+});
+
 test("completed visual-QC event requires every character pack and marks generation ready", async () => {
   const completePack = {
     status: "ready",
@@ -392,6 +559,47 @@ test("visual QC failure is checkpointed as manual review without automatic retry
   assert.equal(persisted.production.status, "character_assets_manual_review");
 });
 
+test("private scene image download rejects missing authentication", async () => {
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=1"
+  );
+  const response = await handleSceneImageDownload(request, env());
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "unauthorized");
+});
+
+test("private scene image download requires project-wide and per-scene QC approval", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "passed" } },
+    production: { scenes: [{ scene: 1, drive_file_id: "scene-drive-file-id", qc: { status: "pending" } }] }
+  };
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=1",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleSceneImageDownload(request, env(project));
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "scene_image_not_qc_approved_in_private_drive");
+});
+
+test("private scene image download validates scene number before database access", async () => {
+  let touched = false;
+  const testEnv = { RENDER_RUNNER_TOKEN: TOKEN, DB: { prepare() { touched = true; throw new Error("unexpected DB access"); } } };
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=0",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleSceneImageDownload(request, testEnv);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_scene_asset_request");
+  assert.equal(touched, false);
+});
+
 test("private asset download never serves a file absent from the project checkpoint", async () => {
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
@@ -401,4 +609,31 @@ test("private asset download never serves a file absent from the project checkpo
   const response = await handleCharacterAssetDownload(request, env());
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error, "character_asset_not_checkpointed");
+});
+
+test("renderer cannot download a character asset until the complete pack is checkpointed ready", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "in_progress",
+          reference: { drive_file_id: "drive-reference-id" },
+          rig_parts: {},
+          manifest: null
+        }
+      }
+    }
+  };
+  const request = new Request(
+    "https://worker/render-character-asset?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&character_id=" + CHARACTER_ID +
+    "&asset_type=reference&purpose=render",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleCharacterAssetDownload(request, env(project));
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "character_asset_pack_not_qc_approved_for_render");
 });

@@ -4,9 +4,10 @@ import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProdu
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
   const agents = listProductionAgents();
-  assert.equal(agents.length, 12);
+  assert.equal(agents.length, 13);
   assert.ok(agents.some((agent) => agent.id === "script"));
   assert.ok(agents.some((agent) => agent.id === "character"));
+  assert.ok(agents.some((agent) => agent.id === "character_references"));
   assert.ok(agents.some((agent) => agent.id === "scene"));
   assert.ok(agents.some((agent) => agent.id === "qa"));
   assert.ok(agents.some((agent) => agent.id === "image_qc"));
@@ -16,31 +17,41 @@ test("catalog exposes reusable specialist agents for the complete production lif
 
 test("full production plan is generic and preserves specialist dependency order", () => {
   const plan = buildProductionAgentPlan("full");
-  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "scene", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "character_references", "scene", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[1].depends_on, ["voice"]);
   assert.equal(plan[1].agent.id, "character");
   assert.deepEqual(plan[2].depends_on, ["character"]);
-  assert.equal(plan[2].agent.id, "scene");
+  assert.equal(plan[2].agent.id, "character_references");
   assert.equal(plan[2].handler_owns_steps, true);
-  assert.deepEqual(plan[3].depends_on, ["scene"]);
-  assert.deepEqual(plan[4].depends_on, ["flow"]);
-  assert.deepEqual(plan[5].depends_on, ["images"]);
-  assert.equal(plan[5].agent.id, "image_qc");
-  assert.deepEqual(plan[6].depends_on, ["image_qc"]);
+  assert.deepEqual(plan[3].depends_on, ["character_references"]);
+  assert.equal(plan[3].agent.id, "scene");
+  assert.equal(plan[3].handler_owns_steps, true);
+  assert.deepEqual(plan[4].depends_on, ["scene"]);
+  assert.deepEqual(plan[5].depends_on, ["flow"]);
+  assert.deepEqual(plan[6].depends_on, ["images"]);
+  assert.equal(plan[6].agent.id, "image_qc");
+  assert.deepEqual(plan[7].depends_on, ["image_qc"]);
 });
 
 test("resume plans omit completed upstream agents without breaking dependencies", () => {
   const pack = buildProductionAgentPlan("pack");
-  assert.deepEqual(pack.map((task) => task.task_id), ["flow", "images", "image_qc", "render"]);
+  assert.deepEqual(pack.map((task) => task.task_id), ["character", "character_references", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(pack[0].depends_on, []);
+  assert.deepEqual(pack[1].depends_on, ["character"]);
+  assert.deepEqual(pack[2].depends_on, []);
   const images = buildProductionAgentPlan("images");
-  assert.deepEqual(images.map((task) => task.task_id), ["images", "image_qc", "render"]);
+  assert.deepEqual(images.map((task) => task.task_id), ["character", "character_references", "images", "image_qc", "render"]);
   assert.deepEqual(images[0].depends_on, []);
+  assert.deepEqual(images[1].depends_on, ["character"]);
+  assert.deepEqual(images[2].depends_on, []);
   const sceneResume = buildProductionAgentPlan("scene_resume");
-  assert.deepEqual(sceneResume.map((task) => task.task_id), ["scene", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(sceneResume.map((task) => task.task_id), ["character", "character_references", "scene", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(sceneResume[0].depends_on, []);
-  assert.equal(sceneResume[0].handler_owns_steps, true);
-  assert.deepEqual(sceneResume[1].depends_on, ["scene"]);
+  assert.deepEqual(sceneResume[1].depends_on, ["character"]);
+  assert.equal(sceneResume[1].handler_owns_steps, true);
+  assert.deepEqual(sceneResume[2].depends_on, ["character_references"]);
+  assert.equal(sceneResume[2].handler_owns_steps, true);
+  assert.deepEqual(sceneResume[3].depends_on, ["scene"]);
   assert.throws(() => buildProductionAgentPlan("unknown"), /Unknown production plan mode/);
 });
 
@@ -69,12 +80,12 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
     onAgentStatus: async (event) => statuses.push(event.status + ":" + event.agent.id)
   });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.completed, ["voice", "character", "scene", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(result.completed, ["voice", "character", "character_references", "scene", "flow", "images", "image_qc", "render"]);
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
     ["agent-voice", "agent-character", "scene-prompt-1", "agent-flow", "agent-images", "agent-image_qc", "agent-render"]);
   assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
-  assert.equal(statuses.length, 14);
+  assert.equal(statuses.length, 16);
 });
 
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
@@ -87,7 +98,7 @@ test("a failed specialist stops downstream agents and preserves completed checkp
     return task.task_id;
   }]));
   await assert.rejects(runProductionAgentPlan({ plan, step, handlers }), /manifest failure/);
-  assert.deepEqual(called, ["voice", "character", "scene", "flow"]);
+  assert.deepEqual(called, ["voice", "character", "character_references", "scene", "flow"]);
 });
 
 test("agent plan rejects missing handlers and invalid dependency order", async () => {
@@ -101,7 +112,7 @@ test("agent plan rejects missing handlers and invalid dependency order", async (
     runProductionAgentPlan({
       plan: reordered,
       step: { do: async (_, __, fn) => fn() },
-      handlers: { character: async () => true, scene: async () => true, voice: async () => true, flow: async () => true, images: async () => true, image_qc: async () => true, render: async () => true }
+      handlers: { character: async () => true, character_references: async () => true, scene: async () => true, voice: async () => true, flow: async () => true, images: async () => true, image_qc: async () => true, render: async () => true }
     }),
     /unmet or out-of-order dependency/
   );

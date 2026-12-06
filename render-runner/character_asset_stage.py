@@ -14,6 +14,7 @@ from typing import Any
 import requests
 
 from untraced_2d_engine.character_auto_generation import generate_character_asset_packs_from_bible
+from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from untraced_2d_engine.character_rig_qc import CloudflareCharacterRigQC
 
@@ -171,5 +172,67 @@ def generate_character_assets_for_project(
         "storage": "private_google_drive",
         "existing_scene_images_modified": False,
         "images_sent_to_telegram": False,
+        "paid_services_allowed": False,
+    }
+
+
+def generate_character_references_for_project(
+    project: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    session: Any = requests,
+    worker_url: str | None = None,
+    token: str | None = None,
+) -> dict[str, Any]:
+    """Generate and privately checkpoint canonical references before Scene Agent runs.
+
+    Unlike the rig-pack stage, this stage intentionally does not require scene images:
+    the references are inputs to scene-image generation. It never creates rig parts.
+    """
+    if not isinstance(project, dict) or project.get("script", {}).get("status") != "approved":
+        raise CharacterAssetStageError("Only an approved script can start character reference generation.")
+    production = project.get("production") or {}
+    bible = production.get("character_bible")
+    if not isinstance(bible, dict) or not isinstance(bible.get("characters"), list) or not bible["characters"]:
+        raise CharacterAssetStageError("A saved non-empty Character Bible is required.")
+    try:
+        declared_count = int(bible.get("character_count", len(bible["characters"])))
+    except (TypeError, ValueError) as exc:
+        raise CharacterAssetStageError("Character Bible character_count must be an integer.") from exc
+    if declared_count != len(bible["characters"]):
+        raise CharacterAssetStageError("Character Bible character_count does not match its unique character list.")
+
+    project_id = str(project.get("project_id") or "")
+    user_id = str(project.get("owner_user_id") or "")
+    worker = (worker_url or os.environ.get("UNTRACED_WORKER_URL", "")).rstrip("/")
+    runner_token = token or os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not project_id or not user_id:
+        raise CharacterAssetStageError("Project ID and owner user ID are required.")
+    store = PrivateCharacterAssetStore(worker, runner_token, session=session)
+    generator = CloudflareWorkersAIImageGenerator(
+        worker_url=worker, token=runner_token, project_id=project_id,
+        user_id=user_id, session=session,
+    )
+    existing = production.get("character_assets") or {}
+
+    def load_asset(character_id: str, asset_type: str, asset_name: str) -> bytes:
+        return store.download(project_id, user_id, character_id, asset_type, asset_name)
+
+    def save_asset(character_id: str, asset_type: str, asset_name: str, path: Path, info: dict[str, Any]) -> None:
+        store.upload(project_id, user_id, character_id, asset_type, asset_name, path, str(info["sha256"]))
+
+    result = generate_character_references_from_bible(
+        bible, output_dir, image_generator=generator, existing_assets=existing,
+        asset_loader=load_asset, on_asset=save_asset,
+    )
+    if result["status"] == "ready" and len(result["character_references"]) != declared_count:
+        raise CharacterAssetStageError("Not every Character Bible entry has a saved canonical reference.")
+    return {
+        **result,
+        "project_id": project_id,
+        "status": "references_ready" if result["status"] == "ready" else result["status"],
+        "storage": "private_google_drive",
+        "scene_images_required": False,
+        "rig_parts_generated": 0,
         "paid_services_allowed": False,
     }

@@ -62,6 +62,43 @@ def d1_query(base: str, database_id: str, token: str, sql: str, params: list | N
     return results[0] if results else {}
 
 
+def build_render_payload_project(project: dict) -> dict:
+    """Preserve the owned-animation manifest and private rig checkpoints for the renderer.
+
+    The queue must not silently reduce a ready 2D project to scene-image metadata:
+    github_actions_render needs the authored animation project plus its asset maps.
+    """
+    if not isinstance(project, dict):
+        raise ValueError("Render queue project must be an object.")
+    production = project.get("production") or {}
+    if not isinstance(production, dict):
+        raise ValueError("Render queue production data must be an object.")
+    scenes = production.get("scenes") or []
+    if not isinstance(scenes, list):
+        raise ValueError("Production scenes must be a list.")
+    production_payload = {
+        "scenes": [
+            {
+                "scene": scene.get("scene"),
+                "drive_file_id": scene.get("drive_file_id"),
+                "image_file_id": scene.get("image_file_id"),
+            }
+            for scene in scenes if isinstance(scene, dict)
+        ]
+    }
+    # These fields are the hand-off contract consumed by github_actions_render.py.
+    for key in ("animation_project", "animation_assets", "animation_drive_assets", "character_assets"):
+        if key in production:
+            production_payload[key] = production[key]
+    return {
+        "project_id": project.get("project_id"),
+        "owner_user_id": project.get("owner_user_id"),
+        "topic": project.get("topic"),
+        "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
+        "production": production_payload,
+    }
+
+
 def main() -> None:
     account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
     cf_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
@@ -358,18 +395,7 @@ def main() -> None:
         return
 
     payload = {
-        "project": {
-            "project_id": project.get("project_id"),
-            "owner_user_id": project.get("owner_user_id"),
-            "topic": project.get("topic"),
-            "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
-            "production": {
-                "scenes": [
-                    {"scene": scene.get("scene"), "drive_file_id": scene.get("drive_file_id"), "image_file_id": scene.get("image_file_id")}
-                    for scene in (project.get("production") or {}).get("scenes", [])
-                ]
-            },
-        },
+        "project": build_render_payload_project(project),
         "chat_id": chat_id,
         "callback_ref": callback_ref,
         "aspects": ["9:16", "16:9", "4:5"],
