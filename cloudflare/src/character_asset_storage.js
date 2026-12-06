@@ -350,8 +350,16 @@ export async function handleCharacterAssetStageEvent(request, env) {
     Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
     project.production.status = "character_assets_ready";
   } else if (event === "qc_failed") {
+    const characterId = String(body.character_id || body.qc_report?.character_id || "");
+    const pack = project.production.character_assets?.[characterId];
+    if (pack && /^[A-Za-z0-9_-]{1,64}$/.test(characterId)) {
+      pack.status = "manual_review";
+      pack.retryable = false;
+      pack.visual_qc_report = body.qc_report || null;
+    }
     Object.assign(generation, {
       status: "manual_review", retryable: false, paid_fallback: false,
+      character_id: characterId || null,
       visual_qc_report: body.qc_report || null, last_error: String(body.error || "Independent visual QC requires manual review").slice(0, 1200)
     });
     project.production.status = "character_assets_manual_review";
