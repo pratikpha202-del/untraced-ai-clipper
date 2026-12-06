@@ -8,6 +8,7 @@ from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
 from .performance import PerformanceError, sample_performance_pose
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
 from .gait import GaitError, sample_gait
+from .sprite_animation import SpriteAnimationError, sequence_frame_path
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 
@@ -745,6 +746,14 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
+    # A transparent PNG sequence is a real animated sprite source, not a still-frame
+    # slideshow. Explicit expression/state changes take precedence at their timestamps.
+    animation = sprite.get("animation")
+    if animation is not None and not states:
+        try:
+            asset_name = sequence_frame_path(animation, seconds)
+        except SpriteAnimationError as exc:
+            raise EngineError(str(exc)) from exc
     character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     _draw_layer(character_layer, root, asset_name, root_state["x"], root_state["y"],
                 root_state["scale"], root_state["rotation"], root_state["opacity"], asset_cache=asset_cache)
