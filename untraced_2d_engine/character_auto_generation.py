@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Callable
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from .character_asset_pipeline import (
     REQUIRED_CHARACTER_ASSET_PARTS,
@@ -61,6 +61,58 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
     return prompt
 
 
+def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: int = 34) -> Image.Image:
+    """Create a conservative binary alpha matte from a flat, light neutral backdrop.
+
+    Only neutral background connected to the canvas border is removed. This is not
+    semantic segmentation: non-neutral or ambiguous backgrounds fail closed, and
+    the resulting part still requires identity/visual QC before production use.
+    """
+    rgba = image.convert("RGBA")
+    rgb = rgba.convert("RGB")
+    width, height = rgb.size
+    if width < 4 or height < 4:
+        raise CharacterAssetPipelineError("rig part is too small for safe background separation")
+
+    corner_points = ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))
+    corners = [rgb.getpixel(point) for point in corner_points]
+    for color in corners:
+        if min(color) < 150 or max(color) - min(color) > 42:
+            raise CharacterAssetPipelineError(
+                "opaque rig output has no clearly neutral light background; refusing unsafe cutout"
+            )
+    if max(max(abs(corners[i][channel] - corners[j][channel]) for channel in range(3))
+           for i in range(4) for j in range(i + 1, 4)) > 48:
+        raise CharacterAssetPipelineError(
+            "rig background is uneven or ambiguous; refusing automatic background removal"
+        )
+
+    matte_source = rgb.copy()
+    sentinel = (1, 2, 3)
+    for point in corner_points:
+        if matte_source.getpixel(point) != sentinel:
+            ImageDraw.floodfill(matte_source, point, sentinel, thresh=threshold)
+
+    original_pixels = rgb.load()
+    matte_pixels = matte_source.load()
+    alpha = Image.new("L", (width, height), 255)
+    alpha_pixels = alpha.load()
+    removed = 0
+    for y in range(height):
+        for x in range(width):
+            if matte_pixels[x, y] == sentinel:
+                alpha_pixels[x, y] = 0
+                removed += 1
+    total = width * height
+    if removed < max(16, int(total * 0.01)) or removed > int(total * 0.98):
+        raise CharacterAssetPipelineError(
+            "neutral-background separation produced an implausible foreground mask"
+        )
+    output = rgba.copy()
+    output.putalpha(alpha)
+    return output
+
+
 def _write_png(data: bytes, destination: Path, *, require_alpha: bool) -> dict[str, Any]:
     if not isinstance(data, (bytes, bytearray)) or not data:
         raise CharacterAssetPipelineError(f"image generator returned no bytes for {destination.name}")
@@ -75,10 +127,12 @@ def _write_png(data: bytes, destination: Path, *, require_alpha: bool) -> dict[s
             if image.width < 2 or image.height < 2 or image.getchannel("A").getbbox() is None:
                 raise CharacterAssetPipelineError(f"{destination.name} is blank")
             alpha_min, alpha_max = image.getchannel("A").getextrema()
+            if require_alpha and alpha_min == 255:
+                image = _remove_edge_connected_neutral_background(image)
+                alpha_min, alpha_max = image.getchannel("A").getextrema()
             if require_alpha and (alpha_min == 255 or alpha_max == 0):
                 raise CharacterAssetPipelineError(
-                    f"{destination.name} lacks genuine transparent and visible pixels; "
-                    "provider output cannot be accepted as a rig layer"
+                    f"{destination.name} lacks genuine transparent and visible pixels after safe background separation"
                 )
             image.save(destination, format="PNG")
     except CharacterAssetPipelineError:
