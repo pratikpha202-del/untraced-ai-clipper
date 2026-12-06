@@ -885,15 +885,63 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "github_actions_token_missing" };
     }
 
+    const compactCharacterBible = {
+      character_count: bible.characters.length,
+      visual_style: String(bible.visual_style || ""),
+      global_negative_prompt: String(bible.global_negative_prompt || ""),
+      characters: bible.characters.map((character) => ({
+        id: String(character.id || character.character_id || ""),
+        character_id: String(character.character_id || character.id || ""),
+        name: String(character.name || character.display_name || ""),
+        display_name: String(character.display_name || character.name || ""),
+        age_range: character.age_range || "",
+        role: character.role || "",
+        face_and_hair: character.face_and_hair || "",
+        face: character.face || "",
+        hair: character.hair || "",
+        skin_description: character.skin_description || "",
+        skin_tone: character.skin_tone || "",
+        body_and_posture: character.body_and_posture || "",
+        personality_and_expression: character.personality_and_expression || "",
+        fixed_costume: character.fixed_costume || "",
+        outfit: character.outfit || "",
+        palette: character.palette || "",
+        distinctive_details: character.distinctive_details || "",
+        identity_anchors: character.identity_anchors || "",
+        negative_constraints: character.negative_constraints || ""
+      }))
+    };
+    const compactCharacterAssets = {};
+    for (const [characterId, pack] of Object.entries(project.production?.character_assets || {})) {
+      compactCharacterAssets[characterId] = {
+        status: pack.status || "in_progress",
+        reference: pack.reference ? {
+          drive_file_id: pack.reference.drive_file_id,
+          sha256: pack.reference.sha256,
+          mime_type: pack.reference.mime_type
+        } : null,
+        rig_parts: Object.fromEntries(Object.entries(pack.rig_parts || {}).map(([partId, asset]) => [
+          partId, { drive_file_id: asset.drive_file_id, sha256: asset.sha256, mime_type: asset.mime_type }
+        ])),
+        manifest: pack.manifest ? {
+          drive_file_id: pack.manifest.drive_file_id,
+          sha256: pack.manifest.sha256,
+          mime_type: pack.manifest.mime_type
+        } : null
+      };
+    }
     const compactProject = {
       project_id: project.project_id,
       owner_user_id: project.owner_user_id,
       script: { status: project.script?.status },
       images: { qc: { status: project.images?.qc?.status } },
       production: {
-        character_bible: bible,
-        character_assets: project.production?.character_assets || {},
-        character_asset_generation: project.production?.character_asset_generation || {},
+        character_bible: compactCharacterBible,
+        character_assets: compactCharacterAssets,
+        character_asset_generation: {
+          status: characterStatus,
+          character_count: bible.characters.length
+        },
         scenes: (project.production?.scenes || []).map((scene) => ({
           scene: scene.scene,
           drive_file_id: scene.drive_file_id || null,
