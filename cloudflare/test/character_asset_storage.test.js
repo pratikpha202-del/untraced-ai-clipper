@@ -346,6 +346,51 @@ test("completed visual-QC event requires every character pack and marks generati
   assert.equal(persisted.production.status, "character_assets_ready");
 });
 
+test("visual QC failure is checkpointed as manual review without automatic retry", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) {
+              return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            }
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const qcReport = {
+    status: "manual_review", confidence: 0.62,
+    supervisor: "independent_character_visual_qc",
+    defects: ["left hand does not match the canonical reference"],
+    correction_instructions: ["Regenerate left_hand with the canonical reference; preserve sleeve colour."]
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "qc_failed",
+      qc_report: qcReport, error: "Independent visual QC requires manual review."
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "manual_review");
+  assert.equal(persisted.production.character_asset_generation.status, "manual_review");
+  assert.equal(persisted.production.character_asset_generation.retryable, false);
+  assert.deepEqual(persisted.production.character_asset_generation.visual_qc_report, qcReport);
+  assert.equal(persisted.production.status, "character_assets_manual_review");
+});
+
 test("private asset download never serves a file absent from the project checkpoint", async () => {
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
