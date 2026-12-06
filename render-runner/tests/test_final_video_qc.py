@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import sys
 import unittest
+from io import BytesIO
+
+from PIL import Image
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,6 +59,21 @@ class FinalVideoQCTests(unittest.TestCase):
     def test_frame_inspector_rejects_empty_bytes(self):
         with self.assertRaisesRegex(FinalVideoQCError, "Could not sample"):
             inspect_frame_bytes(b"", 1.0)
+
+    def test_frame_inspector_accepts_visible_frame(self):
+        image = Image.new("RGB", (640, 360), (45, 60, 80))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        result = inspect_frame_bytes(buffer.getvalue(), 2.5)
+        self.assertGreater(result["mean_luma"], 0.5)
+        self.assertEqual(result["timestamp_seconds"], 2.5)
+
+    def test_frame_inspector_rejects_all_black_frame(self):
+        image = Image.new("RGB", (640, 360), (0, 0, 0))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        with self.assertRaisesRegex(FinalVideoQCError, "effectively all black"):
+            inspect_frame_bytes(buffer.getvalue(), 3.0)
 
 
 if __name__ == "__main__":
