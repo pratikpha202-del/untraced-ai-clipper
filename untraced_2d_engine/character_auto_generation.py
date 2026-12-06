@@ -233,7 +233,7 @@ def generate_character_asset_pack(
         },
     }
     manifest_path = root / "character_asset_manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     qc = validate_character_asset_pack(manifest_path, root)
     saved_manifest = checkpoint.get("manifest")
     manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
