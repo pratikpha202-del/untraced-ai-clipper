@@ -81,12 +81,14 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator)
 
-    def test_pipeline_rejects_opaque_generated_rig_parts(self):
+    def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
         def generator(*, prompt, reference_image):
             return self.png(transparent=reference_image is None)
         with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(CharacterAssetPipelineError, "genuine transparent"):
-                generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            self.assertTrue(result["qc"]["complete"])
+            with Image.open(Path(temp) / "head.png") as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
     def test_pipeline_requires_locked_bible_and_free_generator(self):
         profile = self.profile()
