@@ -59,7 +59,7 @@ function rigEntries() {
   const ids = [...REQUIRED_CHARACTER_RIG_PARTS, ...anchorIds];
   return ids.map((id) => ({
     id, asset: anchorIds.includes(id) ? "torso.png" : id + ".png",
-    parent: parents[id], x: 0, y: 0, scale: 1, pivot: [0, 0],
+    parent: parents[id], x: 0, y: 0, scale: 1, opacity: 1, pivot: [0, 0],
     ...(anchorIds.includes(id) ? { constraints: { helper_anchor: true } } : {})
   }));
 }
