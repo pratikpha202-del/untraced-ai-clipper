@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from untraced_2d_engine.engine import encode_video, render_project
+from untraced_2d_engine.story_character_bible import derive_story_character_bible
 from untraced_2d_engine.examples.build_pratu_rutuja_college_scene import (
     DURATIONS,
     FPS,
@@ -174,30 +175,50 @@ def build_universal_script_plan(
     scenes = parse_script(raw_script)
     out = Path(output_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
-    speakers = []
-    for scene in scenes:
-        for dialogue in scene["dialogues"]:
-            name = dialogue["speaker"]
-            if name.lower() not in {"narrator", "निवेदक"} and name not in speakers:
-                speakers.append(name)
-    character_bible = (
-        "consistent recurring characters: " + ", ".join(speakers)
-        if speakers else "consistent recurring visual subjects"
+    bible = derive_story_character_bible(raw_script, scenes)
+    character_profiles = bible["characters"]
+    speakers = [item["display_name"] for item in character_profiles]
+    character_by_name = {item["display_name"].casefold(): item for item in character_profiles}
+    character_bible_line = (
+        "LOCKED CANONICAL CAST: " + "; ".join(
+            f"{item['display_name']} (ID: {item['character_id']})" for item in character_profiles
+        ) if character_profiles else "No named on-screen cast detected; use only script-defined subjects."
     )
     for scene in scenes:
         visual = scene["visual"] or scene["title"]
+        scene_names = set()
+        for dialogue in scene["dialogues"]:
+            name = dialogue["speaker"].casefold()
+            if name in character_by_name:
+                scene_names.add(name)
+        scene_text = " ".join([scene["visual"], *(str(item.get("text", "")) for item in scene["dialogues"])]).casefold()
+        for name in character_by_name:
+            if name in scene_text:
+                scene_names.add(name)
+        scene_character_ids = [
+            character_by_name[name]["character_id"] for name in character_by_name if name in scene_names
+        ]
+        scene["character_ids"] = scene_character_ids
         scene["visual_prompt"] = (
-            f"{visual}. {scene['title']}. {character_bible}. {style_suffix}"
+            f"{visual}. {scene['title']}. {character_bible_line}. "
+            f"Use only these story characters in this scene: {', '.join(scene_character_ids) or 'as explicitly described in the scene'}. "
+            "Match each character's canonical generated reference exactly; do not redesign faces, hair, body proportions or base costume. "
+            f"{style_suffix}"
         )
         scene["clip_path"] = f"clips/scene_{scene['scene_number']}.mp4"
         scene["audio_path"] = f"audio/scene_{scene['scene_number']}.wav"
         scene["srt_path"] = "subtitles.srt"
+    bible_path = out / "character_bible.json"
+    bible_path.write_text(json.dumps(bible, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     plan = {
         "resolution": f"{WIDTH}x{HEIGHT}",
         "fps": FPS,
         "scene_count": len(scenes),
+        "character_count": bible["character_count"],
         "duration_seconds": round(sum(scene["duration_sec"] for scene in scenes), 3),
         "characters": speakers,
+        "character_bible": str(bible_path),
+        "character_profiles": character_profiles,
         "scenes": scenes,
     }
     plan_path = out / "scenes_plan.json"
@@ -219,6 +240,8 @@ def build_universal_script_plan(
         "prompts": str(prompts_path),
         "subtitles": str(subtitles_path),
         "scene_count": str(len(scenes)),
+        "character_count": str(bible["character_count"]),
+        "character_bible": str(bible_path),
     }
 
 

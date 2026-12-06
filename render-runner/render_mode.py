@@ -1,5 +1,41 @@
 """Fail-closed selection of UNTRACED render modes."""
 
+from datetime import datetime, timezone
+
+
+def needs_character_asset_stage(production: dict) -> bool:
+    """Return true only when a script-driven character pack can safely precede rig authoring."""
+    if not isinstance(production, dict):
+        return False
+    if isinstance(production.get("production"), dict) and "character_bible" not in production:
+        production = production["production"]
+    animation_project = production.get("animation_project")
+    if isinstance(animation_project, dict) and animation_project.get("image_less_mode") is True:
+        return False
+    animation_assets = production.get("animation_assets")
+    has_rig_assets = isinstance(animation_assets, dict) and bool(animation_assets)
+    if has_rig_assets:
+        return False
+    bible = production.get("character_bible")
+    characters = bible.get("characters") if isinstance(bible, dict) else None
+    generation = production.get("character_asset_generation") or {}
+    if not isinstance(characters, list) or not characters:
+        return False
+    status = str(generation.get("status") or "").lower()
+    if status == "ready":
+        return False
+    if status == "paused_daily_neuron_limit":
+        paused_at = str(generation.get("paused_at") or "")
+        try:
+            paused_date = datetime.fromisoformat(paused_at.replace("Z", "+00:00")).astimezone(timezone.utc).date()
+        except (TypeError, ValueError):
+            # Missing/invalid pause timestamp: fail closed for the current run.
+            return False
+        return paused_date < datetime.now(timezone.utc).date()
+    # in_progress is intentionally resumable: per-file Drive checkpoints prevent
+    # regenerating any already saved reference or rig part after an interrupted run.
+    return True
+
 
 def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = False) -> str:
     """Select an owned animated renderer; legacy still-image rendering is opt-in only."""

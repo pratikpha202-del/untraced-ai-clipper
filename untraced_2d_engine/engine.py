@@ -704,6 +704,11 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
         )
         character_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         for part in rig:
+            constraints = part.get("constraints") or {}
+            if constraints.get("helper_anchor"):
+                # Invisible joint anchors provide true shoulder/hip roots for limb IK.
+                # They inherit parent transforms but are not composited as artwork.
+                continue
             part_id = str(part["id"]); state = transforms[part_id]
             transition = _active_part_transition(part, sprite, part_id, seconds)
             if transition is None:

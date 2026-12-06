@@ -83,7 +83,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const stageMark = (value) => {
     const status = String(value || "").toLowerCase();
     if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
-    if (["generating", "running", "processing", "uploading", "rendering", "publishing"].includes(status)) return "🔵";
+    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit", "awaiting_visual_qc", "manual_review"].includes(status)) return "🔵";
     if (["failed", "error", "stopped"].includes(status)) return "🔴";
     return "⚪";
   };
@@ -91,12 +91,21 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const targetScenes = Number(project?.production?.target_scene_count || scenes || 0);
   const imageCount = Number(project?.images?.generated || 0);
   const imageTotal = Number(project?.images?.total || project?.production?.target_scene_count || 0);
+  const characterProfiles = project?.production?.character_bible?.characters || [];
+  const characterPacks = project?.production?.character_assets || {};
+  const readyCharacters = characterProfiles.filter((character) =>
+    ["structural_ready", "ready"].includes(characterPacks[String(character.character_id || character.id || "")]?.status)
+  ).length;
+  const readyRigParts = characterProfiles.reduce((count, character) =>
+    count + Object.keys(characterPacks[String(character.character_id || character.id || "")]?.rig_parts || {}).length, 0
+  );
   const stages = [
     stageMark(project?.script?.status) + " Script: " + String(project?.script?.status || "pending"),
     stageMark(project?.voice?.status) + " Narration: " + String(project?.voice?.status || "pending"),
     stageMark(project?.production?.status) + " Scene prompts: " + scenes + "/" + targetScenes,
     stageMark(project?.flow?.status) + " Flow manifest: " + String(project?.flow?.status || "pending"),
     stageMark(project?.images?.status) + " Images: " + imageCount + "/" + imageTotal + " (" + String(project?.images?.status || "pending") + ")",
+    stageMark(project?.production?.character_asset_generation?.status) + " Character refs / 16-part rigs: " + readyCharacters + "/" + characterProfiles.length + " characters; " + readyRigParts + "/" + (characterProfiles.length * 16) + " parts",
     stageMark(project?.render?.status) + " Video rendering: " + String(project?.render?.status || "pending"),
     stageMark(project?.publishing?.status || project?.publishing_status) + " Publishing: " + String(project?.publishing?.status || project?.publishing_status || "pending")
   ];
@@ -836,17 +845,249 @@ export async function dispatchApprovedRender(env, update) {
   const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
-    project.status = "images_ready";
-    project.render = {
-      status: "blocked",
-      runner: "owned-2d-animation",
-      queue_reason: "The production pack has scene images but no complete animation_project/animation_assets manifest. Still-image slideshow fallback is disabled.",
-      blocked_at: new Date().toISOString()
+    const bible = project.production?.character_bible;
+    let characterStatus = project.production?.character_asset_generation?.status || "not_started";
+    if (!Array.isArray(bible?.characters) || !bible.characters.length) {
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "owned-2d-animation",
+        queue_reason: "The approved production pack has no saved Character Bible; character identities cannot be generated safely.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 2D animation is blocked: the approved Character Bible is missing. No slideshow fallback and no character images will be invented.");
+      return { status: project.status, blocked: true, reason: "character_bible_missing" };
+    }
+    if (characterStatus === "manual_review") {
+      project.production.status = "character_assets_manual_review";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "independent-character-visual-qc",
+        queue_reason: "The independent visual QC Supervisor could not confidently approve the generated character rig. Saved private Drive checkpoints are preserved; no automatic regeneration will run.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟠 Independent Character Visual QC ला rig मध्ये defects/uncertainty दिसली. सर्व generated files private Drive मध्ये सुरक्षित आहेत. Animation आणि automatic retry थांबवले आहेत; QC report तपासणे आवश्यक आहे.");
+      return { status: project.status, blocked: true, reason: "character_asset_visual_qc_manual_review" };
+    }
+    if (characterStatus === "awaiting_visual_qc") {
+      project.production.status = "character_assets_awaiting_visual_qc";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "independent-character-visual-qc",
+        queue_reason: "Structural rig assets are checkpointed, but the independent visual QC Supervisor has not approved identity, anatomy, outfit consistency and joint alignment.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟠 16-part character rigs private Drive मध्ये structurally तयार आहेत. पण independent Visual QC Supervisor ने face identity, anatomy, outfit आणि joint alignment approve करेपर्यंत animation सुरू होणार नाही.");
+      return { status: project.status, blocked: true, reason: "character_asset_visual_qc_pending" };
+    }
+    if (characterStatus === "ready") {
+      project.production.status = "character_assets_ready";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "owned-2d-animation",
+        queue_reason: "Canonical character references and 16-part rig assets are ready in private Drive. The script-to-animation scene authoring manifest is the next missing stage.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "✅ Character references आणि 16-part rig assets private Drive मध्ये तयार आहेत. पुढचा blocker: प्रत्येक script scene साठी animation project, background plates, character placement आणि keyframes तयार करणे. Slideshow fallback बंदच आहे.");
+      return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
+    }
+    if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
+      const generationRecord = project.production?.character_asset_generation || {};
+      const lastProgressAt = Date.parse(generationRecord.updated_at || generationRecord.queued_at || "");
+      const stale = !Number.isFinite(lastProgressAt) || Date.now() - lastProgressAt > 100 * 60 * 1000;
+      if (!stale) {
+        await sendText(env, chatId,
+          "🧑‍🎨 Character Agent आधीपासून चालू आहे. /status वापरून private Drive checkpoints पाहू शकतोस; duplicate workflow सुरू केलेला नाही.");
+        return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
+      }
+      project.production.character_asset_generation = {
+        ...generationRecord,
+        status: "failed",
+        last_error: "Previous character asset workflow made no checkpoint progress for 100 minutes; retry will resume saved private Drive assets.",
+        retryable: true,
+        stale_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      characterStatus = "failed";
+    }
+
+    const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
+      .bind(String(project.owner_user_id)).first();
+    if (!driveConnection) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "blocked",
+        reason: "private_google_drive_connection_missing"
+      };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "🔴 Character asset generation सुरू होऊ शकत नाही: private Google Drive जोडलेला नाही. आधी /connectdrive पूर्ण कर; assets फक्त तुझ्या private Drive मध्ये save होतील. कोणतीही image Telegram वर पाठवली जाणार नाही.");
+      return { status: project.status, blocked: true, reason: "private_drive_connection_missing" };
+    }
+    const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+    const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+    if (!githubToken) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "blocked",
+        reason: "GITHUB_ACTIONS_TOKEN missing"
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 Character asset generation is blocked: Worker secret GITHUB_ACTIONS_TOKEN with Actions: write permission is missing. No paid service or slideshow fallback will be used.");
+      return { status: project.status, blocked: true, reason: "github_actions_token_missing" };
+    }
+
+    const compactCharacterBible = {
+      character_count: bible.characters.length,
+      visual_style: String(bible.visual_style || ""),
+      global_negative_prompt: String(bible.global_negative_prompt || ""),
+      characters: bible.characters.map((character) => ({
+        id: String(character.id || character.character_id || ""),
+        character_id: String(character.character_id || character.id || ""),
+        name: String(character.name || character.display_name || ""),
+        display_name: String(character.display_name || character.name || ""),
+        age_range: character.age_range || "",
+        role: character.role || "",
+        face_and_hair: character.face_and_hair || "",
+        face: character.face || "",
+        hair: character.hair || "",
+        skin_description: character.skin_description || "",
+        skin_tone: character.skin_tone || "",
+        body_and_posture: character.body_and_posture || "",
+        personality_and_expression: character.personality_and_expression || "",
+        fixed_costume: character.fixed_costume || "",
+        outfit: character.outfit || "",
+        palette: character.palette || "",
+        distinctive_details: character.distinctive_details || "",
+        identity_anchors: character.identity_anchors || "",
+        negative_constraints: character.negative_constraints || ""
+      }))
     };
-    await saveProject(env, project);
+    const compactCharacterAssets = {};
+    for (const [characterId, pack] of Object.entries(project.production?.character_assets || {})) {
+      compactCharacterAssets[characterId] = {
+        status: pack.status || "in_progress",
+        reference: pack.reference ? {
+          drive_file_id: pack.reference.drive_file_id,
+          sha256: pack.reference.sha256,
+          mime_type: pack.reference.mime_type
+        } : null,
+        rig_parts: Object.fromEntries(Object.entries(pack.rig_parts || {}).map(([partId, asset]) => [
+          partId, { drive_file_id: asset.drive_file_id, sha256: asset.sha256, mime_type: asset.mime_type }
+        ])),
+        manifest: pack.manifest ? {
+          drive_file_id: pack.manifest.drive_file_id,
+          sha256: pack.manifest.sha256,
+          mime_type: pack.manifest.mime_type
+        } : null
+      };
+    }
+    const compactProject = {
+      project_id: project.project_id,
+      owner_user_id: project.owner_user_id,
+      script: { status: project.script?.status },
+      images: { qc: { status: project.images?.qc?.status } },
+      production: {
+        character_bible: compactCharacterBible,
+        character_assets: compactCharacterAssets,
+        character_asset_generation: {
+          status: characterStatus,
+          character_count: bible.characters.length
+        },
+        scenes: (project.production?.scenes || []).map((scene) => ({
+          scene: scene.scene,
+          drive_file_id: scene.drive_file_id || null,
+          qc: { status: scene.qc?.status || "pending" }
+        }))
+      }
+    };
+    const payloadJson = JSON.stringify({ project: compactProject });
+    if (payloadJson.length > 60000) throw new Error("Character asset payload is too large for GitHub Actions dispatch.");
+
+    const queuedAt = new Date().toISOString();
+    project.production.character_asset_generation = {
+      ...(project.production.character_asset_generation || {}),
+      status: "queued",
+      queued_at: queuedAt,
+      character_count: bible.characters.length,
+      provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
+      storage: "private_google_drive",
+      paid_services_allowed: false,
+      user_reference_required: false
+    };
+    project.production.status = "character_assets_queued";
+    project.render = {
+      ...(project.render || {}),
+      status: "blocked",
+      runner: "UNTRACED Character Asset Generation workflow",
+      queue_reason: "Character references and transparent rig assets are being generated before animation scene authoring.",
+      blocked_at: queuedAt
+    };
+    project.updated_at = queuedAt;
+    const claimed = await env.DB.prepare(
+      "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
+      "AND json_extract(project_json, '$.script.status') = 'approved' " +
+      "AND json_extract(project_json, '$.images.qc.status') = 'passed' " +
+      "AND COALESCE(json_extract(project_json, '$.production.character_asset_generation.status'), '') NOT IN ('queued', 'generating', 'in_progress', 'ready') " +
+      "AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(project_json, '$.production.scenes')) AS scene_item " +
+      "WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = '' " +
+      "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed') " +
+      "RETURNING project_id"
+    ).bind(queuedAt, JSON.stringify(project), project.project_id).first();
+    if (!claimed?.project_id) {
+      const latest = await getProject(env, project.project_id);
+      const latestStatus = latest?.production?.character_asset_generation?.status || "unknown";
+      await sendText(env, chatId,
+        "⚪ Character asset workflow dispatch केला नाही. दुसरे job active आहे किंवा scene QC checkpoint बदलला आहे (current stage: " + latestStatus + "). /status तपास.");
+      return { status: project.status, skipped: true, reason: "character_asset_stage_already_claimed_or_qc_changed" };
+    }
     await updateProductionProgress(env, update,
-      "🔴 Animation render blocked safely: scene images are ready, but the automatic 2D animation project and character-rig assets are not ready. I will not send another slideshow as an anime film.");
-    return { status: project.status, blocked: true, reason: "owned_2d_animation_manifest_missing" };
+      "🧑‍🎨 Character Agent queued: " + bible.characters.length + " unique characters. Each gets one canonical reference and 16 QC-checked rig PNGs, saved incrementally to private Drive. Existing scene images remain untouched.");
+
+    try {
+      const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-assets.yml/dispatches", {
+        method: "POST",
+        headers: {
+          "accept": "application/vnd.github+json",
+          "authorization": "Bearer " + githubToken,
+          "x-github-api-version": "2022-11-28",
+          "content-type": "application/json",
+          "user-agent": "UNTRACED-Cloudflare-Worker"
+        },
+        body: JSON.stringify({
+          ref: "main",
+          inputs: { project_id: project.project_id, payload: payloadJson }
+        })
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error("Character asset workflow dispatch failed (" + response.status + "): " + detail.slice(0, 400));
+      }
+    } catch (error) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "failed",
+        last_error: String(error?.message || error).slice(0, 500),
+        retryable: true
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 Character asset workflow dispatch failed. Existing Drive files are preserved. Retry /render after checking GitHub Actions configuration.");
+      return { status: project.status, blocked: true, reason: "character_asset_workflow_dispatch_failed" };
+    }
+    return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
@@ -1115,12 +1356,41 @@ async function handleMessage(env, update) {
           (issues ? "\\n  Defects: " + issues : "") +
           (correction ? "\\n  Fix requested: " + correction : "");
       });
+    const characterBible = project.production?.character_bible || {};
+    const characterProfiles = Array.isArray(characterBible.characters) ? characterBible.characters : [];
+    const characterAssets = project.production?.character_assets || {};
+    const characterAssetCount = characterProfiles.filter((character) => {
+      const id = String(character.character_id || character.id || "");
+      return characterAssets[id]?.status === "ready";
+    }).length;
+    const characterRigPartCount = characterProfiles.reduce((total, character) => {
+      const id = String(character.character_id || character.id || "");
+      return total + Object.keys(characterAssets[id]?.rig_parts || {}).length;
+    }, 0);
+    const requiredRigPartCount = characterProfiles.length * 16;
+    const characterAssetStatus = project.production?.character_asset_generation?.status || "not started";
     const blockers = [];
     if (!hasNarrationFile) blockers.push("Narration source file is missing");
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
-    if (scenes.length > 0 && !animationReady) blockers.push("Owned 2D animation manifest/character rig assets are missing; slideshow rendering is disabled.");
+    if (scenes.length > 0 && !animationReady) {
+      if (characterAssetStatus === "manual_review") {
+        blockers.push("Independent visual QC did not confidently approve the character rig; manual review is required and automatic regeneration is paused.");
+        const visualQcReport = project.production?.character_asset_generation?.visual_qc_report || {};
+        if (Array.isArray(visualQcReport.defects) && visualQcReport.defects.length) {
+          blockers.push("Rig QC defects: " + visualQcReport.defects.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
+        }
+        if (Array.isArray(visualQcReport.correction_instructions) && visualQcReport.correction_instructions.length) {
+          blockers.push("Rig QC corrections: " + visualQcReport.correction_instructions.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
+        }
+      }
+      else if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
+      else if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
+      else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
+      else if (characterAssetStatus === "failed") blockers.push("Character asset generation failed; saved private Drive checkpoints are preserved and /render can retry.");
+      else blockers.push("Automatic character references and 16-part rig assets are not ready yet; slideshow rendering is disabled.");
+    }
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
@@ -1129,7 +1399,7 @@ async function handleMessage(env, update) {
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
       if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
-      if (/generat|process|progress|pending|queued|waiting|paused|retry/.test(status)) return "🟠";
+      if (/generat|process|progress|pending|queued|waiting|paused|retry|awaiting_visual_qc|manual_review/.test(status)) return "🟠";
       if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
       return "⚪";
     };
@@ -1151,6 +1421,7 @@ async function handleMessage(env, update) {
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
       "QC detail: pending " + Number(qcCounts.pending || 0) + ", rejected " + Number(qcCounts.rejected || 0) + ", retry pending " + Number(qcCounts.retry_pending || 0) + ", manual review " + Number(qcCounts.manual_review || 0) + ", source unusable " + Number(qcCounts.source_unusable || 0) + ".",
       ...(qcNeedsAttention.length ? ["QC corrections needed:\\n" + qcNeedsAttention.join("\\n")] : []),
+      statusColor(characterAssetStatus) + " Character reference + rig assets: " + characterAssetCount + "/" + characterProfiles.length + (characterAssetStatus === "awaiting_visual_qc" ? " structurally ready" : " characters ready") + "; " + characterRigPartCount + "/" + requiredRigPartCount + " rig parts checkpointed",
       statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),

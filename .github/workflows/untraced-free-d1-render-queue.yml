@@ -2,10 +2,6 @@ name: UNTRACED Free D1 Render Queue
 # Manual recovery queue only. Normal production rendering is started immediately by the Master Agent via workflow_dispatch; no scheduled five-minute polling.
 
 on:
-  push:
-    paths:
-      - ".github/workflows/untraced-free-d1-render-queue.yml"
-      - "render-runner/**"
   workflow_dispatch:
 
 permissions:

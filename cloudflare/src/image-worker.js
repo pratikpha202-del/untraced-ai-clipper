@@ -1,38 +1,165 @@
+function isDailyNeuronLimit(error) {
+  const detail = String(error?.message || error || "");
+  return /used up.*daily free allocation|daily free allocation of 10,000|error\s*4006/i.test(detail);
+}
+
+function quotaResponse(provider) {
+  return Response.json({
+    error: "workers_ai_daily_neuron_limit",
+    provider,
+    quota: { limit_neurons_per_day: 10000, reset_policy: "Cloudflare provider daily reset (documented 00:00 UTC)" }
+  }, { status: 429 });
+}
+
+function imageFailure(error, provider = "Cloudflare Workers AI") {
+  if (isDailyNeuronLimit(error)) {
+    console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", String(error?.message || error).slice(0, 300));
+    return quotaResponse(provider);
+  }
+  console.error("Image Worker AI generation failed", error);
+  return Response.json({ error: "image_generation_failed" }, { status: 502 });
+}
+
+function decodeReferenceImage(value, mimeType) {
+  if (typeof value !== "string" || !value || value.length > 2_000_000) {
+    throw new Error("invalid_reference_image");
+  }
+  if (mimeType !== "image/png") throw new Error("unsupported_reference_image_type");
+  let binary;
+  try { binary = atob(value); } catch { throw new Error("invalid_reference_image"); }
+  if (binary.length < 24 || binary.length > 1_400_000) throw new Error("invalid_reference_image_size");
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!signature.every((byte, index) => bytes[index] === byte) || String.fromCharCode(...bytes.slice(12, 16)) !== "IHDR") {
+    throw new Error("invalid_reference_png");
+  }
+  const width = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16);
+  const height = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20);
+  if (!width || !height || width >= 512 || height >= 512) {
+    throw new Error("reference_image_dimensions_must_be_smaller_than_512x512");
+  }
+  return new Blob([bytes], { type: "image/png" });
+}
+
+function decodeCharacterQcImage(value, mimeType) {
+  if (typeof value !== "string" || value.length < 100 || value.length > 2_000_000) {
+    throw new Error("invalid_character_qc_contact_sheet");
+  }
+  if (mimeType !== "image/jpeg") throw new Error("unsupported_character_qc_image_type");
+  let binary;
+  try { binary = atob(value); } catch { throw new Error("invalid_character_qc_contact_sheet"); }
+  if (binary.length < 4 || binary.length > 1_400_000
+      || binary.charCodeAt(0) !== 0xff || binary.charCodeAt(1) !== 0xd8
+      || binary.charCodeAt(2) !== 0xff || binary.charCodeAt(binary.length - 2) !== 0xff
+      || binary.charCodeAt(binary.length - 1) !== 0xd9) {
+    throw new Error("invalid_character_qc_jpeg");
+  }
+  return "data:image/jpeg;base64," + value;
+}
+
+async function inspectCharacterRig(body, env) {
+  let image;
+  try {
+    image = decodeCharacterQcImage(body.contact_sheet_base64, String(body.mime_type || ""));
+  } catch (error) {
+    return Response.json({ error: String(error?.message || "invalid_character_qc_image") }, { status: 400 });
+  }
+  const characterName = String(body.character_name || "").trim().slice(0, 100);
+  const identitySummary = String(body.identity_summary || "").trim().slice(0, 1600);
+  if (!characterName || !identitySummary) {
+    return Response.json({ error: "character_identity_context_required" }, { status: 400 });
+  }
+  const question = [
+    "You are an independent 2D anime character-rig visual quality inspector.",
+    "Inspect the supplied contact sheet showing the canonical character reference, assembled rig preview, and all 16 separated rig parts.",
+    "Expected locked character identity and appearance:",
+    identitySummary,
+    "Character: " + characterName,
+    "Check exact identity match, face and hair consistency, outfit and palette consistency, anatomy and proportions, joint overlap/alignment, and whether all 16 parts are present and visually usable.",
+    "Do not assume a check passes when it is unclear. If any issue is uncertain, return status manual_review.",
+    "Return ONLY valid JSON with this schema: {\"status\":\"pass\"|\"manual_review\",\"confidence\":0.0,\"checks\":{\"identity_match\":\"pass\"|\"fail\",\"face_hair_consistency\":\"pass\"|\"fail\",\"outfit_palette_consistency\":\"pass\"|\"fail\",\"anatomy_and_proportions\":\"pass\"|\"fail\",\"joint_alignment\":\"pass\"|\"fail\",\"all_parts_present\":\"pass\"|\"fail\"},\"defects\":[\"specific observed issue\"],\"correction_instructions\":[{\"part\":\"exact affected rig part or whole_pack\",\"instruction\":\"specific visual correction needed\"}]}.",
+    "Set status pass, defects [], and correction_instructions [] only when every listed check clearly passes. Otherwise set manual_review, list each observed defect, and give concise actionable correction instructions naming the affected rig part. Confidence must reflect visual certainty."
+  ].join("\n");
+  const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+    task: "query",
+    image,
+    question,
+    reasoning: true,
+    max_tokens: 1100,
+    stream: false
+  });
+  if (typeof result?.answer !== "string" || !result.answer.trim()) {
+    return Response.json({ error: "empty_character_qc_answer" }, { status: 502 });
+  }
+  return Response.json({
+    answer: result.answer,
+    model: "@cf/moondream/moondream3.1-9B-A2B",
+    provider: "Cloudflare Workers AI Moondream 3.1"
+  }, { headers: { "cache-control": "no-store" } });
+}
+
+async function generateWithFluxSchnell(prompt, env) {
+  return env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
+}
+
+async function generateWithFluxKlein(prompt, referenceImage, env) {
+  const form = new FormData();
+  form.set("prompt", prompt);
+  form.set("width", "512");
+  form.set("height", "512");
+  form.set("input_image_0", referenceImage, "character-reference.png");
+  const request = new Request("https://workers-ai-reference-input/", { method: "POST", body: form });
+  return env.AI.run("@cf/black-forest-labs/flux-2-klein-4b", {
+    multipart: {
+      body: request.body,
+      contentType: request.headers.get("content-type")
+    }
+  });
+}
+
 export async function handleImageWorkerRequest(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "POST" || url.pathname !== "/generate") {
+  if (request.method !== "POST" || !["/generate", "/generate-reference", "/inspect-character-rig"].includes(url.pathname)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   let body;
   try { body = await request.json(); }
   catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
-  const prompt = String(body?.prompt || "").trim();
-  if (!prompt || prompt.length > 2048) {
-    return Response.json({ error: "invalid_prompt" }, { status: 400 });
-  }
   if (!env.AI?.run) {
     return Response.json({ error: "workers_ai_unavailable" }, { status: 503 });
   }
+
   try {
-    const result = await env.AI.run("@cf/black-forest-labs/flux-1-schnell", {
-      prompt,
-      steps: 4
-    });
+    if (url.pathname === "/inspect-character-rig") {
+      return await inspectCharacterRig(body, env);
+    }
+    const prompt = String(body?.prompt || "").trim();
+    if (!prompt || prompt.length > 2048) {
+      return Response.json({ error: "invalid_prompt" }, { status: 400 });
+    }
+    let result;
+    if (url.pathname === "/generate-reference") {
+      let referenceImage;
+      try {
+        referenceImage = decodeReferenceImage(body.reference_image_base64, String(body.reference_mime_type || ""));
+      } catch (error) {
+        return Response.json({ error: String(error?.message || "invalid_reference_image") }, { status: 400 });
+      }
+      result = await generateWithFluxKlein(prompt, referenceImage, env);
+    } else {
+      result = await generateWithFluxSchnell(prompt, env);
+    }
     if (!result?.image || typeof result.image !== "string") {
       return Response.json({ error: "empty_image_result" }, { status: 502 });
     }
     return Response.json({ image: result.image });
   } catch (error) {
-    const detail = String(error?.message || error || "");
-    if (/used up.*daily free allocation|daily free allocation of 10,000|error\s*4006/i.test(detail)) {
-      console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", detail.slice(0, 300));
-      return Response.json({
-        error: "workers_ai_daily_neuron_limit",
-        quota: { limit_neurons_per_day: 10000, reset_policy: "Cloudflare provider daily reset (documented 00:00 UTC)" }
-      }, { status: 429 });
-    }
-    console.error("Image Worker AI generation failed", error);
-    return Response.json({ error: "image_generation_failed" }, { status: 502 });
+    return imageFailure(error, url.pathname === "/inspect-character-rig"
+      ? "Cloudflare Workers AI Moondream 3.1"
+      : url.pathname === "/generate-reference"
+        ? "Cloudflare Workers AI FLUX.2 Klein 4B"
+        : "Cloudflare Workers AI FLUX.1 schnell");
   }
 }
 

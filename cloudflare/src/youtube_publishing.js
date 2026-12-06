@@ -116,6 +116,80 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
   return { drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private" };
 }
 
+export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, characterId, assetType, assetName, bytes, mimeType) {
+  if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) {
+    throw new Error("Character asset must be a non-empty file no larger than 15 MB.");
+  }
+  if (!["reference", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
+  const accessToken = await getDriveAccessToken(env, userId);
+  const folderId = await findOrCreatePrivateFolder(accessToken);
+  const safe = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
+  const extension = assetType === "manifest" ? ".json" : ".png";
+  const filename = "UNTRACED_" + safe(projectId) + "_" + safe(characterId) + "_" +
+    safe(assetType) + (assetType === "rig_part" ? "_" + safe(assetName) : "") + extension;
+  const properties = {
+    untraced_project_id: String(projectId),
+    untraced_character_id: String(characterId),
+    untraced_asset_type: String(assetType),
+    untraced_asset_name: String(assetName || assetType),
+    untraced_sha256: await (async () => {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+    })(),
+  };
+  const escapeQuery = (value) => String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\\\'");
+  const query = ["'" + folderId + "' in parents", "trashed = false",
+    ...Object.entries(properties).map(([key, value]) =>
+      "appProperties has { key='" + escapeQuery(key) + "' and value='" + escapeQuery(value) + "' }"
+    )].join(" and ");
+  const existingResponse = await fetch(
+    "https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(query) +
+    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)",
+    { headers: { authorization: "Bearer " + accessToken } }
+  );
+  const existingBody = await existingResponse.json().catch(() => ({}));
+  if (!existingResponse.ok) throw new Error("Private Drive asset checkpoint lookup failed: " + String(existingBody.error?.message || existingResponse.status));
+  const existing = existingBody.files || [];
+  if (existing.length > 1) throw new Error("Private Drive contains duplicate character asset checkpoints; refusing an ambiguous reuse.");
+  if (existing.length === 1) {
+    const match = existing[0];
+    if (match.appProperties?.untraced_sha256 !== properties.untraced_sha256) {
+      throw new Error("Private Drive already contains a different version of this character asset; refusing to overwrite or duplicate it.");
+    }
+    return {
+      drive_file_id: String(match.id), drive_file_name: String(match.name || filename),
+      size_bytes: Number(match.size || bytes.byteLength), mime_type: match.mimeType || mimeType,
+      visibility: "private", reused_existing: true
+    };
+  }
+  const metadata = {
+    name: filename, mimeType, parents: [folderId], appProperties: properties
+  };
+  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer " + accessToken,
+      "content-type": "application/json; charset=UTF-8",
+      "x-upload-content-type": mimeType,
+      "x-upload-content-length": String(bytes.byteLength)
+    },
+    body: JSON.stringify(metadata)
+  });
+  if (!init.ok) throw new Error("Private Drive character asset upload initialization failed: " + (await init.text()).slice(0, 250));
+  const uploadUrl = init.headers.get("location");
+  if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) {
+    throw new Error("Google Drive returned an invalid character asset upload URL.");
+  }
+  const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": mimeType }, body: bytes });
+  const saved = await uploaded.json().catch(() => ({}));
+  if (!uploaded.ok || !saved.id) throw new Error("Private Drive character asset upload failed: " + String(saved.error?.message || uploaded.status));
+  return {
+    drive_file_id: String(saved.id), drive_file_name: filename,
+    size_bytes: Number(saved.size || bytes.byteLength), mime_type: mimeType,
+    visibility: "private"
+  };
+}
+
 export async function downloadPrivateDriveImage(env, userId, fileId) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(fileId || ""))) throw new Error("Private Drive scene image ID is invalid.");
   const accessToken = await getDriveAccessToken(env, userId);

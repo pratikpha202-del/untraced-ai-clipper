@@ -1,0 +1,235 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS, CharacterAssetPipelineError
+from untraced_2d_engine.character_auto_generation import (
+    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs, generate_character_asset_packs_from_bible,
+)
+from untraced_2d_engine.script_to_pipeline import parse_script
+
+
+class AutomaticCharacterGenerationTests(unittest.TestCase):
+    @staticmethod
+    def qc_pass(**kwargs):
+        return {
+            "status": "pass",
+            "confidence": 0.99,
+            "supervisor": "independent_character_visual_qc",
+            "model": "@cf/moondream/moondream3.1-9B-A2B",
+            "checks": {
+                "identity_match": "pass",
+                "face_hair_consistency": "pass",
+                "outfit_palette_consistency": "pass",
+                "anatomy_and_proportions": "pass",
+                "joint_alignment": "pass",
+                "all_parts_present": "pass",
+            },
+            "defects": [],
+            "correction_instructions": [],
+        }
+    def profile(self):
+        return {
+            "character_id": "hero", "identity_lock": True,
+            "description": "young adult anime hero",
+            "face": "soft angular face, dark eyes",
+            "hair": "messy black hair",
+            "skin_description": "warm medium-brown skin",
+            "outfit": {"top": "forest-green overshirt"},
+            "palette": {"hair": "black", "outfit": "forest green"},
+            "identity_anchors": {"eyes": "dark brown"},
+            "negative_constraints": ["no costume changes"],
+        }
+
+    @staticmethod
+    def png(transparent):
+        image = Image.new("RGBA", (24, 24), (0, 0, 0, 0) if transparent else (245, 245, 245, 255))
+        image.paste((30, 90, 50, 255), (5, 5, 19, 19))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def test_reference_prompt_is_derived_from_bible_without_user_reference(self):
+        prompt = build_reference_sheet_prompt(self.profile())
+        self.assertIn("front view", prompt)
+        self.assertIn("forest-green", prompt)
+        self.assertIn("hero", prompt)
+
+    def test_pipeline_generates_reference_then_sixteen_parts_and_manifest(self):
+        calls = []
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertEqual(result["assets_generated"], 16)
+            self.assertEqual(result["generation_calls"], 17)
+            self.assertIsNone(calls[0][1])
+            self.assertEqual(calls[1][1], Path(temp) / "character_reference.png")
+            self.assertTrue(result["qc"]["complete"])
+            self.assertTrue((Path(temp) / "character_asset_manifest.json").is_file())
+            self.assertTrue(all((Path(temp) / f"{part}.png").is_file() for part in REQUIRED_CHARACTER_ASSET_PARTS))
+
+    def test_pipeline_extracts_transparency_from_flat_neutral_rig_background(self):
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=False)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertTrue(result["qc"]["complete"])
+            with Image.open(Path(temp) / "head.png") as part:
+                self.assertEqual(part.mode, "RGBA")
+                alpha_min, alpha_max = part.getchannel("A").getextrema()
+                self.assertEqual(alpha_min, 0)
+                self.assertEqual(alpha_max, 255)
+
+    def test_pipeline_rejects_opaque_non_neutral_background(self):
+        def generator(*, prompt, reference_image):
+            image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
+            image.paste((220, 150, 80, 255), (8, 8, 24, 24))
+            buffer = io.BytesIO()
+            image.save(buffer, format="PNG")
+            return buffer.getvalue()
+
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
+                generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+
+    def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=reference_image is None)
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertTrue(result["qc"]["complete"])
+            with Image.open(Path(temp) / "head.png") as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
+
+    def test_pipeline_requires_locked_bible_and_free_generator(self):
+        profile = self.profile()
+        profile["identity_lock"] = False
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(CharacterAssetPipelineError):
+                generate_character_asset_pack(profile, temp, image_generator=lambda **kwargs: self.png(True))
+            with self.assertRaises(CharacterAssetPipelineError):
+                generate_character_asset_pack(self.profile(), temp, image_generator=None)
+
+
+
+    def test_saved_production_character_bible_generates_dynamic_character_packs(self):
+        bible = {
+            "visual_style": "premium hand-drawn 2D anime",
+            "global_negative_prompt": "no redesign, no costume changes",
+            "characters": [
+                {
+                    "id": "mira", "name": "Mira", "age_range": "young adult",
+                    "role": "student", "face_and_hair": "oval face, long dark hair",
+                    "body_and_posture": "slim build, relaxed posture",
+                    "fixed_costume": "cream kurta and blue jeans",
+                    "distinctive_details": "small silver hair clip"
+                },
+                {
+                    "id": "kabir", "name": "Kabir", "age_range": "young adult",
+                    "role": "friend", "face_and_hair": "square face, short wavy hair",
+                    "body_and_posture": "athletic build",
+                    "fixed_costume": "green overshirt and dark trousers",
+                    "distinctive_details": "right eyebrow scar"
+                }
+            ]
+        }
+        calls = []
+
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_packs_from_bible(bible, temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertEqual(result["character_count"], 2)
+            self.assertEqual(result["generation_calls"], 34)
+            self.assertEqual(len(result["character_packs"]), 2)
+            self.assertTrue(all(item["qc"]["complete"] for item in result["character_packs"]))
+            self.assertIn("cream kurta", calls[0][0])
+            self.assertFalse(result["paid_services_allowed"])
+            self.assertFalse(result["user_reference_required"])
+
+    def test_generation_resumes_drive_checkpointed_parts_without_new_ai_calls(self):
+        saved_bytes = {}
+        checkpoint = {"rig_parts": {}}
+
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=reference_image is not None)
+
+        def save(kind, name, path, info):
+            key = (kind, name)
+            saved_bytes[key] = path.read_bytes()
+            record = {"drive_file_id": "drive-" + kind + "-" + name, "sha256": info["sha256"]}
+            if kind == "reference":
+                checkpoint["reference"] = record
+            elif kind == "rig_part":
+                checkpoint["rig_parts"][name] = record
+            else:
+                checkpoint["manifest"] = record
+
+        with tempfile.TemporaryDirectory() as temp:
+            first = generate_character_asset_pack(
+                self.profile(), Path(temp) / "first", image_generator=generator, on_asset=save, qc_supervisor=self.qc_pass
+            )
+            self.assertEqual(first["generation_calls"], 17)
+            self.assertEqual(len(saved_bytes), 18)
+
+            def load(kind, name):
+                return saved_bytes[(kind, name)]
+
+            def no_generation(**kwargs):
+                raise AssertionError("checkpointed character assets must not be regenerated")
+
+            second = generate_character_asset_pack(
+                self.profile(), Path(temp) / "second", image_generator=no_generation,
+                existing_assets=checkpoint, asset_loader=load, qc_supervisor=self.qc_pass
+            )
+            self.assertEqual(second["generation_calls"], 0)
+            self.assertEqual(second["resumed_assets"], 17)
+            self.assertTrue(second["qc"]["complete"])
+
+    def test_story_generation_creates_one_reference_and_rig_pack_per_detected_character(self):
+        story = """A New Beginning
+Cast: Mira, Kabir
+
+Scene 1: Meeting (0-4 sec)
+Visual: Mira waits near the station.
+Mira: Are you ready?
+
+Scene 2: Arrival (4-8 sec)
+Visual: Kabir arrives at the station.
+Kabir: Yes, let's go.
+
+Scene 3: Departure (8-12 sec)
+Visual: Mira and Kabir walk together.
+Mira: Our story starts now.
+"""
+        scenes = parse_script(story)
+        calls = []
+
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_story_character_asset_packs(
+                story, scenes, temp, image_generator=generator, qc_supervisor=self.qc_pass
+            )
+            self.assertEqual(result["scene_count"], 3)
+            self.assertEqual(result["character_count"], 2)
+            self.assertEqual(len(result["character_packs"]), 2)
+            self.assertEqual(result["generation_calls"], 34)
+            self.assertEqual(len(calls), 34)
+            self.assertFalse(result["user_reference_required"])
+            self.assertFalse(result["paid_services_allowed"])
+            self.assertTrue(all(pack["qc"]["complete"] for pack in result["character_packs"]))
+
+if __name__ == "__main__":
+    unittest.main()
