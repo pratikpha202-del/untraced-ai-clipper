@@ -6,6 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+from untraced_2d_engine.engine import _apply_rig_ik, _resolve_rig_transforms
 from untraced_2d_engine.rig_assembler import (
     RigAssemblyError,
     build_character_rig_layout,
@@ -59,6 +60,19 @@ class RigAssemblerTests(unittest.TestCase):
             qc = validate_assembled_character_rig(manifest_path, root)
             self.assertTrue(qc["complete"])
             self.assertEqual(qc["parts"], 16)
+
+    def test_assembled_rig_resolves_in_the_actual_animation_engine(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self.create_parts(root)
+            layout = build_character_rig_layout("CHAR_01", root)
+            root_state = {"x": 540.0, "y": 600.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
+            resolved = _resolve_rig_transforms(layout["rig"], {}, 0.0, root_state)
+            self.assertEqual(len(resolved), 16)
+            self.assertIn("head", resolved)
+            self.assertIn("left_hand", resolved)
+            motions = _apply_rig_ik(layout["rig"], {}, 0.0, root_state, layout["ik_chains"])
+            self.assertIsInstance(motions, dict)
 
     def test_rejects_missing_rig_layer(self):
         with tempfile.TemporaryDirectory() as temp:
