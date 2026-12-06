@@ -14,7 +14,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from services.video_renderer import render_slideshow
-from animation_assets import safe_asset_destination
+from animation_assets import safe_asset_destination, download_private_drive_character_asset
 from brand_end_card import append_brand_end_card
 from final_video_qc import run_final_video_qc
 from untraced_2d_engine.engine import encode_video, render_project
@@ -33,6 +33,8 @@ class RenderRequest(BaseModel):
     animation_project: dict[str, Any] | None = None
     # Relative asset path -> Telegram file_id (transparent rig parts/backgrounds).
     animation_assets: dict[str, str] | None = None
+    # Relative asset path -> private Drive checkpoint identity and SHA-256.
+    animation_drive_assets: dict[str, dict[str, str]] | None = None
     # Legacy still-image slideshow is disabled unless explicitly enabled for a test/demo.
     allow_legacy_slideshow: bool = False
 
@@ -70,6 +72,7 @@ def _telegram_file(token: str, file_id: str, destination: Path) -> Path:
 def _render_owned_2d(
     token: str, animation_project: dict[str, Any], asset_file_ids: dict[str, str],
     narration_file_id: str, root: Path, aspect: str,
+    private_drive_assets: dict[str, dict[str, str]] | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
@@ -80,12 +83,38 @@ def _render_owned_2d(
             raise ValueError("Image-less mode must not receive image-provider assets.")
         render_project_data = build_image_less_project(animation_project, root)
     else:
-        if not isinstance(asset_file_ids, dict) or not asset_file_ids or len(asset_file_ids) > 250:
-            raise ValueError("animation_assets must map 1–250 relative asset paths to Telegram file IDs.")
-        for relative, file_id in asset_file_ids.items():
+        telegram_assets = asset_file_ids if isinstance(asset_file_ids, dict) else {}
+        drive_assets = private_drive_assets if isinstance(private_drive_assets, dict) else {}
+        if not telegram_assets and not drive_assets:
+            raise ValueError("Owned 2D animation requires Telegram or private Drive animation assets.")
+        if len(telegram_assets) + len(drive_assets) > 250:
+            raise ValueError("Animation asset count cannot exceed 250.")
+        if set(telegram_assets) & set(drive_assets):
+            raise ValueError("An animation asset path cannot be supplied by both Telegram and private Drive.")
+        for relative, file_id in telegram_assets.items():
             if not isinstance(file_id, str) or not file_id.strip():
                 raise ValueError(f"Missing Telegram file ID for animation asset: {relative}")
             _telegram_file(token, file_id, safe_asset_destination(root, relative))
+        if drive_assets:
+            worker_url = os.getenv("UNTRACED_WORKER_URL", "").rstrip("/")
+            runner_token = os.getenv("RENDER_RUNNER_TOKEN", "")
+            project_id = str(animation_project.get("project_id") or "")
+            user_id = str(animation_project.get("owner_user_id") or "")
+            if not worker_url or not runner_token or not project_id or not user_id:
+                raise ValueError("Private Drive animation assets require Worker URL, runner token, project ID and owner ID.")
+            for relative, spec in drive_assets.items():
+                if not isinstance(spec, dict):
+                    raise ValueError(f"Invalid private Drive asset descriptor: {relative}")
+                download_private_drive_character_asset(
+                    worker_url=worker_url, token=runner_token,
+                    project_id=project_id, user_id=user_id,
+                    character_id=str(spec.get("character_id") or ""),
+                    asset_type=str(spec.get("asset_type") or ""),
+                    asset_name=str(spec.get("asset_name") or ""),
+                    expected_sha256=str(spec.get("sha256") or ""),
+                    destination=safe_asset_destination(root, relative),
+                    session=requests,
+                )
 
     narration = _telegram_file(token, narration_file_id, root / "narration.wav")
     project_path = root / "animation_project.json"
@@ -152,7 +181,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         raise HTTPException(status_code=422, detail="Project requires a saved narration voice file ID.")
     if payload.aspect not in {"16:9", "9:16", "4:5"}:
         raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
-    animation_requested = payload.animation_project is not None or payload.animation_assets is not None
+    animation_requested = payload.animation_project is not None or payload.animation_assets is not None or payload.animation_drive_assets is not None
     scenes = sorted(project.get("production", {}).get("scenes", []), key=lambda x: int(x.get("scene", 0)))
     if not animation_requested:
         if not payload.allow_legacy_slideshow:
@@ -163,7 +192,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
     elif payload.animation_project is None or (
-        payload.animation_assets is None and payload.animation_project.get("image_less_mode") is not True
+        payload.animation_assets is None and payload.animation_drive_assets is None and payload.animation_project.get("image_less_mode") is not True
     ):
         raise HTTPException(status_code=422, detail="2D animation requires animation_project and either animation_assets or explicit image_less_mode; no slideshow fallback is allowed.")
     try:
@@ -173,6 +202,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                 output = _render_owned_2d(
                     token, payload.animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
+                    payload.animation_drive_assets,
                 )
                 render_mode = "owned_2d_animation"
                 scene_count = len(payload.animation_project["scenes"])
