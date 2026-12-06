@@ -47,28 +47,33 @@ async function uploadRequest({ type = "reference", name = "character_reference",
 
 function rigEntries() {
   const parents = {
-    torso: null, head: "torso",
-    right_upper_arm: "torso", right_lower_arm: "right_upper_arm", right_hand: "right_lower_arm",
-    left_upper_arm: "torso", left_lower_arm: "left_upper_arm", left_hand: "left_lower_arm",
-    right_upper_leg: "torso", right_lower_leg: "right_upper_leg", right_foot: "right_lower_leg",
-    left_upper_leg: "torso", left_lower_leg: "left_upper_leg", left_foot: "left_lower_leg",
-    eyes: "head", mouth: "head"
+    torso: null, head: "torso", eyes: "head", mouth: "head",
+    left_shoulder_anchor: "torso", right_shoulder_anchor: "torso",
+    left_hip_anchor: "torso", right_hip_anchor: "torso",
+    left_upper_arm: "left_shoulder_anchor", left_lower_arm: "left_upper_arm", left_hand: "left_lower_arm",
+    right_upper_arm: "right_shoulder_anchor", right_lower_arm: "right_upper_arm", right_hand: "right_lower_arm",
+    left_upper_leg: "left_hip_anchor", left_lower_leg: "left_upper_leg", left_foot: "left_lower_leg",
+    right_upper_leg: "right_hip_anchor", right_lower_leg: "right_upper_leg", right_foot: "right_lower_leg"
   };
-  return REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({
-    id, asset: id + ".png", parent: parents[id], x: 0, y: 0, scale: 1, pivot: [0, 0]
+  const anchorIds = ["left_shoulder_anchor", "right_shoulder_anchor", "left_hip_anchor", "right_hip_anchor"];
+  const ids = [...REQUIRED_CHARACTER_RIG_PARTS, ...anchorIds];
+  return ids.map((id) => ({
+    id, asset: anchorIds.includes(id) ? "torso.png" : id + ".png",
+    parent: parents[id], x: 0, y: 0, scale: 1, pivot: [0, 0],
+    ...(anchorIds.includes(id) ? { constraints: { helper_anchor: true } } : {})
   }));
 }
 
 function ikChains() {
   return [
-    { id: "left_arm", root_part: "torso", upper_part: "left_upper_arm", lower_part: "left_lower_arm",
-      upper_length: 50, lower_length: 45, bend_direction: 1, target: { space: "root_local", x: 80, y: 100 } },
-    { id: "right_arm", root_part: "torso", upper_part: "right_upper_arm", lower_part: "right_lower_arm",
-      upper_length: 50, lower_length: 45, bend_direction: -1, target: { space: "root_local", x: -80, y: 100 } },
-    { id: "left_leg", root_part: "torso", upper_part: "left_upper_leg", lower_part: "left_lower_leg",
-      upper_length: 70, lower_length: 65, bend_direction: 1, target: { space: "root_local", x: 25, y: 220 } },
-    { id: "right_leg", root_part: "torso", upper_part: "right_upper_leg", lower_part: "right_lower_leg",
-      upper_length: 70, lower_length: 65, bend_direction: -1, target: { space: "root_local", x: -25, y: 220 } }
+    { id: "left_arm", root_part: "left_shoulder_anchor", upper_part: "left_upper_arm", lower_part: "left_lower_arm",
+      upper_length: 50, lower_length: 45, bend_direction: 1, target: { space: "root_local", x: 0, y: 95 } },
+    { id: "right_arm", root_part: "right_shoulder_anchor", upper_part: "right_upper_arm", lower_part: "right_lower_arm",
+      upper_length: 50, lower_length: 45, bend_direction: -1, target: { space: "root_local", x: 0, y: 95 } },
+    { id: "left_leg", root_part: "left_hip_anchor", upper_part: "left_upper_leg", lower_part: "left_lower_leg",
+      upper_length: 70, lower_length: 65, bend_direction: 1, target: { space: "root_local", x: 0, y: 135 } },
+    { id: "right_leg", root_part: "right_hip_anchor", upper_part: "right_upper_leg", lower_part: "right_lower_leg",
+      upper_length: 70, lower_length: 65, bend_direction: -1, target: { space: "root_local", x: 0, y: 135 } }
   ];
 }
 
@@ -163,7 +168,7 @@ test("manifest reference hash must match the canonical saved reference", async (
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
     rig: rigEntries(),
     ik_chains: ikChains(),
-    rig_layout: { schema_version: 1, visual_qc_required: true },
+    rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
   const bytes = new TextEncoder().encode(JSON.stringify(manifest));
