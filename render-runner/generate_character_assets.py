@@ -58,6 +58,10 @@ def main() -> int:
             result = generate_character_assets_for_project(
                 project, Path(directory) / "character_assets"
             )
+        try:
+            report_event(project_id, user_id, "completed")
+        except Exception as event_error:
+            print("Character assets are saved, but the live Telegram completion update failed: " + str(event_error)[:300], flush=True)
         print(json.dumps({
             "ok": True,
             "project_id": project_id,
