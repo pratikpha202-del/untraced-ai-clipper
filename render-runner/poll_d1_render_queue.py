@@ -8,6 +8,10 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from character_asset_stage import generate_character_assets_for_project
+from render_mode import needs_character_asset_stage
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -216,6 +220,33 @@ def main() -> None:
 
     row = rows[0]
     project = json.loads(row["project_json"])
+    production = project.get("production") or {}
+    animation_project = production.get("animation_project") or {}
+    image_less = isinstance(animation_project, dict) and animation_project.get("image_less_mode") is True
+    has_animation_scenes = isinstance(animation_project.get("scenes"), list) and bool(animation_project["scenes"])
+    has_rig_assets = isinstance(production.get("animation_assets"), dict) and bool(production["animation_assets"])
+
+    if not image_less and (not has_animation_scenes or not has_rig_assets):
+        if needs_character_asset_stage(production):
+            print("Owned 2D rig assets are missing; starting the resumable private-Drive character asset stage.", flush=True)
+            with TemporaryDirectory(prefix="untraced-character-assets-") as directory:
+                result = generate_character_assets_for_project(project, Path(directory) / "character_assets")
+            print(json.dumps({
+                "ok": True, "project_id": row.get("project_id"),
+                "stage": "character_assets", "status": result.get("status"),
+                "character_count": result.get("character_count"),
+                "generation_calls": result.get("generation_calls"),
+                "resumed_assets": sum(int(item.get("resumed_assets", 0)) for item in result.get("character_packs", [])),
+                "private_drive": True, "no_paid_fallback": True,
+            }), flush=True)
+            return
+        print(
+            "Render safely blocked: character packs are complete or unavailable, but the "
+            "script-to-rig animation project/asset manifest is still missing. No slideshow fallback.",
+            flush=True,
+        )
+        return
+
     callback_ref = str(row.get("callback_ref") or "")
     chat_id = int(row.get("user_id") or 0)
     if not callback_ref or not chat_id:
