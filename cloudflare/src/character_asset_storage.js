@@ -109,6 +109,11 @@ export async function handleCharacterAssetUpload(request, env) {
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
       return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
     }
+    const approvedScenes = project.production?.scenes || [];
+    if (!approvedScenes.length || project.images?.qc?.status !== "passed"
+        || approvedScenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+      return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
+    }
     const characters = project.production?.character_bible?.characters || [];
     if (!characters.some((item) => String(item.character_id || item.id || "") === characterId)) {
       return Response.json({ error: "character_not_in_saved_bible" }, { status: 404, headers: noStore });
