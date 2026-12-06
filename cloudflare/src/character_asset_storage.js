@@ -332,7 +332,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   if (event === "quota_exhausted") {
     Object.assign(generation, {
       status: "paused_daily_neuron_limit",
-      provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
+      provider: String(body.provider || quota.provider || "Cloudflare Workers AI"),
       daily_limit_neurons: Number(quota.limit_neurons_per_day || 10000),
       reset_policy: String(quota.reset_policy || "Cloudflare provider daily reset; retry after UTC daily reset"),
       remaining_balance_available: false,
@@ -375,7 +375,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const statusText = event === "quota_exhausted" ? [
     "UNTRACED PRODUCTION",
     "⏸️ Character reference / 2D rig generation paused",
-    "Provider: Cloudflare Workers AI — FLUX.2 Klein 4B",
+    "Provider: " + String(generation.provider || "Cloudflare Workers AI"),
     "Daily free allocation reached: " + String(generation.daily_limit_neurons) + " Neurons/day",
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
