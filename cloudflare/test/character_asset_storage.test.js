@@ -289,9 +289,9 @@ test("ordinary character asset failures remain retryable and preserve checkpoint
   assert.equal(persisted.production.character_assets[CHARACTER_ID].reference.drive_file_id, "drive-reference-id-123");
 });
 
-test("completed event requires every character pack ready and records the milestone", async () => {
+test("structural completion event requires every character pack and leaves visual QC pending", async () => {
   const completePack = {
-    status: "ready",
+    status: "structural_ready",
     reference: { drive_file_id: "drive-reference-id-123" },
     rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((id) => [id, { drive_file_id: "drive-" + id }])),
     manifest: { drive_file_id: "drive-manifest-id" }
@@ -320,13 +320,13 @@ test("completed event requires every character pack ready and records the milest
   const request = new Request("https://worker/internal/character-asset-event", {
     method: "POST",
     headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
-    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "completed" })
+    body: JSON.stringify({ project_id: PROJECT_ID, user_id: USER_ID, event: "structural_complete" })
   });
   const response = await handleCharacterAssetStageEvent(request, eventEnv);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).status, "ready");
-  assert.equal(persisted.production.character_asset_generation.status, "ready");
-  assert.equal(persisted.production.status, "character_assets_ready");
+  assert.equal((await response.json()).status, "awaiting_visual_qc");
+  assert.equal(persisted.production.character_asset_generation.status, "awaiting_visual_qc");
+  assert.equal(persisted.production.status, "character_assets_awaiting_visual_qc");
 });
 
 test("private asset download never serves a file absent from the project checkpoint", async () => {
