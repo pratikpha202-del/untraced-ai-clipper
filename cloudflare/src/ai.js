@@ -104,7 +104,7 @@ export async function generateWithFallback(env, prompt, {
   // Groq's server-side JSON validator has been rejecting otherwise repairable
   // scene outputs with failed_generation errors. Keep local JSON validation as
   // the source of truth and make Groq strict mode an explicit opt-in.
-  groqJsonMode = jsonMode,
+  groqJsonMode = false,
   onWait = async () => {}
 } = {}) {
   const configured = providerOrder(env).filter((provider) =>
