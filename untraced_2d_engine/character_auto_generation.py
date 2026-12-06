@@ -27,8 +27,17 @@ from .character_asset_pipeline import (
 ImageGenerator = Callable[..., bytes]
 
 
+def _fit_prompt_section(value: str, limit: int) -> str:
+    """Bound optional Character Bible text without exceeding provider prompt limits."""
+    text = " ".join(str(value).split())
+    if len(text) <= limit:
+        return text
+    clipped = text[:limit].rsplit(" ", 1)[0].rstrip(" ,;:")
+    return clipped + "…"
+
+
 def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
-    """Create a canonical full-body turnaround prompt from the Character Bible."""
+    """Create a canonical full-body turnaround prompt within the provider's 2048-char limit."""
     if not isinstance(profile, dict):
         raise CharacterAssetPipelineError("character profile must be an object")
     character_id = str(profile.get("character_id") or profile.get("id") or "").strip()
@@ -46,21 +55,29 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
     )
     if not identity:
         raise CharacterAssetPipelineError("profile must contain a usable visual identity description")
-    negatives = _profile_text(profile, "negative_constraints")
-    prompt = (
-        "Create the canonical production character model/reference sheet for a reusable "
-        "2D anime animation. Plain clean light neutral background, no props obscuring the "
-        "body, no text, no labels, no watermark. Show the SAME character in a consistent "
-        "front view, three-quarter view and side view, full body, neutral relaxed anatomical "
-        "pose, hands visible, feet visible, plus a clear face close-up. Keep views on one "
-        "coherent sheet with identical face, eye spacing, hair silhouette, skin tone, "
-        "body proportions, costume construction, accessories and palette. "
-        f"Character ID: {character_id}. LOCKED CANON: {identity}. "
-        "Professional hand-drawn 2D anime model sheet, clean line art, readable shapes, "
-        "consistent construction, production reference quality."
+
+    # Keep the production-critical pose/view instructions intact; trim only the
+    # variable Bible detail fields so long bios cannot fail provider validation.
+    fixed = (
+        "Create the canonical production character model/reference sheet for reusable "
+        "2D anime animation. Plain clean light neutral background, no obscuring props, "
+        "no text, labels or watermark. Show the SAME character in front, three-quarter "
+        "and side views, full body, neutral relaxed anatomical pose, hands and feet visible, "
+        "plus a clear face close-up. Keep identical face, eye spacing, hair silhouette, "
+        "skin tone, body proportions, costume, accessories and palette across views. "
+        "Professional hand-drawn 2D anime model sheet, clean line art, readable shapes."
     )
+    identity_budget = 2048 - len(fixed) - len(f" Character ID: {character_id}. LOCKED CANON: .")
+    identity_budget = max(160, min(identity_budget, 1150))
+    identity = _fit_prompt_section(identity, identity_budget)
+    prompt = f"{fixed} Character ID: {character_id}. LOCKED CANON: {identity}."
+    negatives = _profile_text(profile, "negative_constraints")
     if negatives:
-        prompt += f" Forbidden changes: {negatives}."
+        negative_budget = max(0, 2048 - len(prompt) - len(" Forbidden changes: ."))
+        if negative_budget:
+            prompt += f" Forbidden changes: {_fit_prompt_section(negatives, min(negative_budget, 260))}."
+    if len(prompt) > 2048:
+        prompt = prompt[:2047].rstrip() + "…"
     return prompt
 
 
