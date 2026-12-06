@@ -43,6 +43,13 @@ def _seconds(value: Any, label: str) -> float:
     return number
 
 
+def _stream_duration(stream: dict[str, Any], fallback: float, label: str) -> float:
+    value = stream.get("duration")
+    if value in (None, "", "N/A", "n/a"):
+        return fallback
+    return _seconds(value, label)
+
+
 def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]:
     """Validate streams, dimensions, duration and audio presence from ffprobe JSON."""
     if aspect not in _EXPECTED_ASPECTS:
@@ -67,8 +74,8 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
             f"Final MP4 aspect mismatch: expected {aspect}, received {width}x{height}."
         )
     duration = _seconds(report.get("format", {}).get("duration"), "MP4 duration")
-    video_duration = _seconds(video.get("duration") or duration, "video stream duration")
-    audio_duration = _seconds(audio.get("duration") or duration, "audio stream duration")
+    video_duration = _stream_duration(video, duration, "video stream duration")
+    audio_duration = _stream_duration(audio, duration, "audio stream duration")
     if abs(video_duration - audio_duration) > max(3.0, duration * 0.08):
         raise FinalVideoQCError("Audio and video durations differ beyond the safe tolerance.")
     try:
