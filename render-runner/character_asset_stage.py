@@ -110,6 +110,12 @@ def generate_character_assets_for_project(
     bible = production.get("character_bible")
     if not isinstance(bible, dict) or not isinstance(bible.get("characters"), list) or not bible["characters"]:
         raise CharacterAssetStageError("A saved non-empty Character Bible is required.")
+    try:
+        declared_character_count = int(bible.get("character_count", len(bible["characters"])))
+    except (TypeError, ValueError) as exc:
+        raise CharacterAssetStageError("Character Bible character_count must be an integer.") from exc
+    if declared_character_count != len(bible["characters"]):
+        raise CharacterAssetStageError("Character Bible character_count does not match its unique character list.")
     scenes = production.get("scenes") or []
     if not scenes or any(
         not scene.get("drive_file_id") or (scene.get("qc") or {}).get("status") != "passed"
@@ -150,8 +156,6 @@ def generate_character_assets_for_project(
         bible, root, image_generator=generator, existing_assets=existing,
         asset_loader=load_asset, on_asset=save_asset,
     )
-    if result["character_count"] != int(bible.get("character_count", len(bible["characters"]))):
-        raise CharacterAssetStageError("Generated character pack count does not match the saved Character Bible.")
     if any(not item.get("qc", {}).get("complete") for item in result["character_packs"]):
         raise CharacterAssetStageError("At least one generated character rig pack did not pass strict asset QC.")
     return {
