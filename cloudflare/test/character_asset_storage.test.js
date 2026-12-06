@@ -93,6 +93,34 @@ test("a saved matching asset checkpoint is idempotently reused", async () => {
   assert.equal(result.drive_file_id, "drive-reference-id-123");
 });
 
+test("manifest reference hash must match the canonical saved reference", async () => {
+  const partHash = "a".repeat(64);
+  const checkpoint = {
+    reference: { drive_file_id: "drive-reference-id-123", sha256: "b".repeat(64) },
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((id) => [id, {
+      drive_file_id: "drive-" + id + "-123", sha256: partHash
+    }]))
+  };
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: { [CHARACTER_ID]: checkpoint } }
+  };
+  const manifest = {
+    character_id: CHARACTER_ID, identity_lock: true,
+    reference_sha256: "c".repeat(64),
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
+    generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(manifest));
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "manifest", name: "character_asset_manifest", bytes, mime: "application/json" }),
+    env(project)
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "manifest_reference_hash_does_not_match_saved_reference");
+});
+
 test("manifest cannot be committed before all sixteen rig parts are checkpointed", async () => {
   const manifest = {
     character_id: CHARACTER_ID,
