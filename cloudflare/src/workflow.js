@@ -118,6 +118,11 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             update.auto_supervisor_repair_attempted = true;
             return generateApprovedCharacterStage(this.env, update);
           });
+          // A failed Durable step name is immutable. Give the supervisor's
+          // checkpoint-preserving retry a fresh namespace so it can execute
+          // the same missing scene instead of replaying the exhausted step.
+          update.scene_recovery_nonce = String(event.instanceId || event.id || Date.now())
+            .replace(/[^A-Za-z0-9_-]/g, "").slice(-24) || "supervisor";
           await generateApprovedSceneStage(this.env, update, step);
           currentStage = "Scene timing and Flow manifest (after repair)";
           await step.do("supervisor-after-repair-flow-manifest", {

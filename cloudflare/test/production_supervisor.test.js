@@ -57,5 +57,7 @@ test("classifies Cloudflare subrequest exhaustion as a durable-step sizing issue
   assert.equal(result.category, "worker_subrequest_limit");
   assert.equal(result.recoverable, true);
   assert.equal(result.action, "split_into_durable_attempts");
-  assert.equal(canAutoRepairStage("Scene prompt generation (Scene Agent)", result), false);
+  assert.equal(canAutoRepairStage("Scene prompt generation (Scene Agent)", result), true);
+  assert.equal(canAutoRepairStage("AI scene image generation", result), false);
+  assert.equal(canAutoRepairStage("Cloud video rendering", result), false);
 });

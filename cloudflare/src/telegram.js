@@ -508,7 +508,10 @@ export async function generateApprovedSceneStage(env, update, step) {
     let previousSceneError = null;
     let promptSaved = false;
     for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const attemptResult = await step.do("scene-prompt-" + sceneNo + "-attempt-" + attempt, {
+      const recoverySuffix = update?.scene_recovery_nonce
+        ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
+        : "";
+      const attemptResult = await step.do("scene-prompt-" + sceneNo + "-attempt-" + attempt + recoverySuffix, {
         retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
         timeout: "10 minutes"
       }, async () => {
