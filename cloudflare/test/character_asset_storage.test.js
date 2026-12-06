@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   handleCharacterAssetUpload,
   handleCharacterAssetDownload,
+  handleCharacterAssetStageEvent,
   REQUIRED_CHARACTER_RIG_PARTS
 } from "../src/character_asset_storage.js";
 
@@ -135,6 +136,44 @@ test("manifest cannot be committed before all sixteen rig parts are checkpointed
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "cannot_commit_manifest_before_all_rig_parts");
+});
+
+test("daily free Neuron exhaustion is checkpointed without a paid fallback", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: { [CHARACTER_ID]: { rig_parts: {} } } }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) {
+              return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            }
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "quota_exhausted",
+      quota: { limit_neurons_per_day: 10000, reset_policy: "00:00 UTC" }
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "paused_daily_neuron_limit");
+  assert.equal(persisted.production.character_asset_generation.status, "paused_daily_neuron_limit");
+  assert.equal(persisted.production.character_asset_generation.daily_limit_neurons, 10000);
+  assert.equal(persisted.production.character_asset_generation.paid_fallback, false);
 });
 
 test("private asset download never serves a file absent from the project checkpoint", async () => {
