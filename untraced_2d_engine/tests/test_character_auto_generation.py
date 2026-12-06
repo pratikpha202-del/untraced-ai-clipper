@@ -59,6 +59,21 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         self.assertIn("forest-green", prompt)
         self.assertIn("hero", prompt)
 
+    def test_reference_prompt_stays_within_provider_limit_for_long_character_bible(self):
+        profile = self.profile()
+        profile["description"] = " ".join(["distinctive character description"] * 120)
+        profile["face"] = " ".join(["consistent face and eye details"] * 80)
+        profile["hair"] = " ".join(["recognizable hair silhouette"] * 80)
+        profile["outfit"] = {"costume": " ".join(["fixed costume construction"] * 80)}
+        profile["palette"] = {"colors": " ".join(["stable color palette"] * 60)}
+        profile["identity_anchors"] = {"anchors": " ".join(["visual identity anchor"] * 60)}
+        profile["negative_constraints"] = [" ".join(["never alter identity or costume"] * 100)]
+        prompt = build_reference_sheet_prompt(profile)
+        self.assertLessEqual(len(prompt), 2048)
+        self.assertIn("front", prompt)
+        self.assertIn("LOCKED CANON", prompt)
+        self.assertIn("hero", prompt)
+
     def test_pipeline_generates_reference_then_sixteen_parts_and_manifest(self):
         calls = []
         def generator(*, prompt, reference_image):
