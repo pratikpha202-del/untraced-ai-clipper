@@ -153,9 +153,11 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       }
       console.error("Telegram workflow failed at " + currentStage, finalError);
       let failureSaved = false;
+      let failureProjectId = null;
       try {
         const saved = await markProductionFailure(this.env, update, currentStage, finalError);
         failureSaved = Boolean(saved.saved);
+        failureProjectId = saved.projectId || null;
       } catch (saveError) {
         console.error("Could not persist production failure", saveError);
       }
@@ -169,7 +171,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             const alert = [
               "🚨 UNTRACED AI STUDIO — ERROR ALERT",
               "🔴 Production stopped",
-              "Project: Current project",
+              "Project: " + String(failureProjectId || "Current project"),
               "Stage: " + currentStage,
               "Reason: " + reason,
               savedNote,
