@@ -42,8 +42,10 @@ class SceneAssetWorkflowTests(unittest.TestCase):
                 }],
             }, root)
             self.assertEqual(result["resolved_scenes"][0]["assets"][0]["source"], "licensed_bundle")
-            self.assertEqual(result["resolved_scenes"][0]["assets"][1]["source"], "google_flow_queue")
-            self.assertEqual(len(result["flow_requests"]), 1)
+            self.assertEqual(result["resolved_scenes"][0]["assets"][1]["source"], "engine_motion_queue")
+            self.assertEqual(len(result["flow_requests"]), 0)
+            self.assertEqual(len(result["engine_motion_jobs"]), 1)
+            self.assertEqual(result["engine_motion_jobs"][0]["provider"], "untraced_2d_engine")
             self.assertFalse(result["render_ready"])
 
     def test_unapproved_bundle_is_not_used_and_becomes_flow_gap(self):
@@ -56,6 +58,7 @@ class SceneAssetWorkflowTests(unittest.TestCase):
                 }],
             }, root)
             self.assertEqual(result["flow_requests"][0]["provider"], "google_flow")
+            self.assertTrue(result["flow_requests"][0]["prompt"].startswith("Create one still background image"))
 
     def test_missing_requirement_list_is_not_guessed(self):
         with tempfile.TemporaryDirectory() as tmp:
