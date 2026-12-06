@@ -260,6 +260,31 @@ def main() -> None:
                     "saved_drive_checkpoints_preserved": True,
                 }), flush=True)
                 return
+            except Exception as exc:
+                worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+                render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+                if worker_url and render_token:
+                    try:
+                        failed = request_json(
+                            worker_url + "/internal/character-asset-event", render_token,
+                            method="POST",
+                            payload={
+                                "project_id": str(row.get("project_id") or ""),
+                                "user_id": str(row.get("user_id") or ""),
+                                "event": "failed",
+                                "error": str(exc)[:500],
+                            },
+                        )
+                        print(json.dumps(failed), flush=True)
+                    except RuntimeError as event_error:
+                        print("Could not persist character asset failure: " + str(event_error)[:400], flush=True)
+                print(json.dumps({
+                    "ok": False, "project_id": row.get("project_id"),
+                    "stage": "character_assets", "status": "failed",
+                    "reason": str(exc)[:500], "paid_fallback": False,
+                    "saved_drive_checkpoints_preserved": True,
+                }), flush=True)
+                return
             print(json.dumps({
                 "ok": True, "project_id": row.get("project_id"),
                 "stage": "character_assets", "status": result.get("status"),
