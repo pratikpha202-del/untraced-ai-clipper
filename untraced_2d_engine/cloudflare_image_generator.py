@@ -25,6 +25,11 @@ class WorkersAIGenerationError(RuntimeError):
 class FreeWorkersAIQuotaExceeded(WorkersAIGenerationError):
     """Workers AI's free daily Neuron allocation is exhausted; callers must pause."""
 
+    def __init__(self, message: str, *, quota: dict[str, Any] | None = None, provider: str = "Cloudflare Workers AI") -> None:
+        super().__init__(message)
+        self.quota = quota or {}
+        self.provider = provider
+
     def __init__(self, message: str, quota: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.quota = quota if isinstance(quota, dict) else {
