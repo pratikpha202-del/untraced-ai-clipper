@@ -1,7 +1,9 @@
-"""Remote-first asset delivery with a license-gated download fallback.
+"""Remote-first asset delivery; downloads are opt-in, never the default.
 
-Candidate page URLs must come from the scene asset discovery/search stage. This
-module never crawls arbitrary websites, bypasses logins, or guesses download URLs.
+A source may be used remotely only when it explicitly permits embedding/streaming.
+If remote use is unavailable, the default is to hand the missing motion to the
+UNTRACED engine without downloading or storing third-party media. A separately
+enabled, license-gated ZIP fallback remains available for operators who opt in.
 """
 from __future__ import annotations
 
@@ -15,13 +17,11 @@ from typing import Any, Callable, Iterable
 
 from .asset_bundle_importer import BundleImportError, import_from_page
 
-
-
 ITCH_CC0_RSS_URL = "https://itch.io/game-assets/free/tag-animation/tag-cc0.xml"
 
 
 def discover_itch_cc0_pack_pages(scene_keywords, *, fetcher=None, limit: int = 12) -> list[str]:
-    """Discover candidate pack pages from itch.io's public RSS; licenses are checked later per page."""
+    """Discover candidate pack pages from itch.io public RSS; this grants no license."""
     if limit < 1 or limit > 30:
         raise ValueError("limit must be between 1 and 30")
     keywords = [str(word).strip().lower() for word in scene_keywords if str(word).strip()]
@@ -41,10 +41,7 @@ def discover_itch_cc0_pack_pages(scene_keywords, *, fetcher=None, limit: int = 1
         link = (item.findtext("link") or "").strip()
         parsed = urlparse(link)
         host = (parsed.hostname or "").lower()
-        if parsed.scheme != "https" or not (host == "itch.io" or host.endswith(".itch.io")):
-            continue
-        if not host.endswith(".itch.io") or not parsed.path.strip("/"):
-            continue
+        if parsed.scheme != "https" or not host.endswith(".itch.io") or not parsed.path.strip("/"):
             continue
         text = (title + " " + description).lower()
         score = sum(1 for keyword in keywords if keyword in text)
@@ -64,12 +61,21 @@ def route_asset_delivery(
     max_candidates: int = 8,
     scene_keywords: Iterable[str] = (),
     rss_fetcher=None,
+    allow_download_fallback: bool = False,
 ) -> dict[str, Any]:
-    """Use a permitted remote stream first, otherwise import the first licensed public ZIP."""
+    """Prefer permitted remote media; otherwise use native engine unless downloads are opted in."""
     if remote_result and remote_result.get("status") == "remote_ready":
         url = str(remote_result.get("url") or "").strip()
         if url.startswith("https://") and remote_result.get("embed_permitted") is True:
             return {"status": "remote_ready", "url": url, "storage_mode": "metadata_only"}
+    if not allow_download_fallback:
+        return {
+            "status": "native_engine_or_asset_generation_required",
+            "storage_mode": "no_third_party_media_imported",
+            "download_skipped": True,
+            "reason": "Remote embed/stream is unavailable or not permitted; download fallback is disabled by default.",
+            "attempted": [],
+        }
     if max_candidates < 1 or max_candidates > 25:
         raise ValueError("max_candidates must be between 1 and 25")
     if candidate_pages is None:
