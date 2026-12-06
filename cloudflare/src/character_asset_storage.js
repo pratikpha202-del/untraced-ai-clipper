@@ -1,0 +1,216 @@
+import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+
+export const REQUIRED_CHARACTER_RIG_PARTS = [
+  "head", "torso",
+  "left_upper_arm", "left_lower_arm", "left_hand",
+  "right_upper_arm", "right_lower_arm", "right_hand",
+  "left_upper_leg", "left_lower_leg", "left_foot",
+  "right_upper_leg", "right_lower_leg", "right_foot",
+  "eyes", "mouth"
+];
+
+const noStore = { "cache-control": "no-store" };
+
+async function authorized(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  return Boolean(expected && supplied && supplied === expected);
+}
+
+function validIdentity(projectId, userId, characterId) {
+  return /^[A-Za-z0-9_-]{16,100}$/.test(projectId)
+    && /^[1-9]\\d{0,19}$/.test(userId)
+    && /^[A-Za-z0-9_-]{1,64}$/.test(characterId);
+}
+
+async function digestHex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function validatePng(bytes, requireAlpha) {
+  if (bytes.byteLength < 33) throw new Error("invalid_png");
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!signature.every((value, index) => bytes[index] === value)
+      || String.fromCharCode(...bytes.slice(12, 16)) !== "IHDR") throw new Error("invalid_png");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const width = view.getUint32(16);
+  const height = view.getUint32(20);
+  const colorType = bytes[25];
+  if (!width || !height || width > 4096 || height > 4096) throw new Error("invalid_png_dimensions");
+  if (requireAlpha && colorType !== 4 && colorType !== 6) throw new Error("rig_part_requires_alpha_channel");
+  return { width, height, color_type: colorType };
+}
+
+function assetCheckpoint(project, characterId) {
+  const assets = project.production?.character_assets || {};
+  return assets[characterId] || { rig_parts: {} };
+}
+
+export async function handleCharacterAssetUpload(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const characterId = String(form.get("character_id") || "");
+    const assetType = String(form.get("asset_type") || "");
+    const assetName = String(form.get("asset_name") || "");
+    const declaredSha = String(form.get("sha256") || "").toLowerCase();
+    const file = form.get("file");
+    if (!validIdentity(projectId, userId, characterId)
+        || !["reference", "rig_part", "manifest"].includes(assetType)
+        || !/^[a-f0-9]{64}$/.test(declaredSha)
+        || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
+    }
+    const isManifest = assetType === "manifest";
+    const mimeType = isManifest ? "application/json" : "image/png";
+    const expectedName = assetType === "reference" ? "character_reference"
+      : assetType === "manifest" ? "character_asset_manifest"
+      : assetName;
+    if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
+      return Response.json({ error: "unknown_rig_part" }, { status: 400, headers: noStore });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 15 * 1024 * 1024
+        || String(file.type || "") !== mimeType) {
+      return Response.json({ error: "invalid_character_asset_file" }, { status: 413, headers: noStore });
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const actualSha = await digestHex(bytes);
+    if (actualSha !== declaredSha) return Response.json({ error: "asset_sha256_mismatch" }, { status: 400, headers: noStore });
+    let manifest;
+    if (isManifest) {
+      try { manifest = JSON.parse(new TextDecoder().decode(bytes)); }
+      catch { return Response.json({ error: "invalid_character_asset_manifest" }, { status: 400, headers: noStore }); }
+      const ids = Array.isArray(manifest?.assets) ? manifest.assets.map((item) => String(item?.id || "")) : [];
+      if (manifest?.character_id !== characterId || manifest?.identity_lock !== true
+          || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
+          || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
+          || manifest?.generation_policy?.paid_services_allowed !== false
+          || manifest?.generation_policy?.automatic_paid_fallback !== false) {
+        return Response.json({ error: "incomplete_or_unsafe_character_asset_manifest" }, { status: 409, headers: noStore });
+      }
+    } else {
+      try { validatePng(bytes, assetType === "rig_part"); }
+      catch (error) { return Response.json({ error: String(error?.message || "invalid_png") }, { status: 400, headers: noStore }); }
+    }
+
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+    const project = JSON.parse(row.project_json || "{}");
+    if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
+      return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
+    }
+    const characters = project.production?.character_bible?.characters || [];
+    if (!characters.some((item) => String(item.character_id || item.id || "") === characterId)) {
+      return Response.json({ error: "character_not_in_saved_bible" }, { status: 404, headers: noStore });
+    }
+    project.production = { ...(project.production || {}), character_assets: { ...(project.production?.character_assets || {}) } };
+    const checkpoint = assetCheckpoint(project, characterId);
+    const existing = assetType === "reference" ? checkpoint.reference
+      : assetType === "manifest" ? checkpoint.manifest
+      : checkpoint.rig_parts?.[assetName];
+    if (existing?.drive_file_id) {
+      if (existing.sha256 === actualSha) {
+        return Response.json({ ok: true, reused: true, character_id: characterId, asset_type: assetType, asset_name: expectedName, ...existing }, { headers: noStore });
+      }
+      return Response.json({ error: "character_asset_checkpoint_conflict" }, { status: 409, headers: noStore });
+    }
+    if (isManifest) {
+      const parts = checkpoint.rig_parts || {};
+      if (!checkpoint.reference?.drive_file_id
+          || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !parts[part]?.drive_file_id)) {
+        return Response.json({ error: "cannot_commit_manifest_before_all_rig_parts" }, { status: 409, headers: noStore });
+      }
+      for (const item of manifest.assets) {
+        if (parts[item.id]?.sha256 !== item.sha256) {
+          return Response.json({ error: "manifest_asset_hash_does_not_match_saved_part", asset_name: item.id }, { status: 409, headers: noStore });
+        }
+      }
+    }
+
+    const saved = await uploadPrivateDriveCharacterAsset(
+      env, userId, projectId, characterId, assetType, expectedName, bytes, mimeType
+    );
+    const record = {
+      ...saved, sha256: actualSha, asset_name: expectedName,
+      saved_at: new Date().toISOString()
+    };
+    const updated = {
+      ...checkpoint,
+      rig_parts: { ...(checkpoint.rig_parts || {}) }
+    };
+    if (assetType === "reference") updated.reference = record;
+    else if (assetType === "rig_part") updated.rig_parts[assetName] = record;
+    else updated.manifest = record;
+    const partsComplete = REQUIRED_CHARACTER_RIG_PARTS.every((part) => updated.rig_parts[part]?.drive_file_id);
+    updated.status = updated.reference?.drive_file_id && partsComplete && updated.manifest?.drive_file_id
+      ? "ready" : "in_progress";
+    updated.updated_at = record.saved_at;
+    project.production.character_assets[characterId] = updated;
+    const allCharacters = characters.length > 0 && characters.every((item) => {
+      const id = String(item.character_id || item.id || "");
+      return project.production.character_assets[id]?.status === "ready";
+    });
+    project.production.character_asset_generation = {
+      status: allCharacters ? "ready" : "in_progress",
+      character_count: characters.length,
+      completed_characters: characters.filter((item) => project.production.character_assets[String(item.character_id || item.id || "")]?.status === "ready").length,
+      paid_services_allowed: false,
+      user_reference_required: false,
+      updated_at: record.saved_at
+    };
+    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(record.saved_at, JSON.stringify(project), projectId).run();
+    return Response.json({
+      ok: true, reused: false, project_id: projectId, character_id: characterId,
+      asset_type: assetType, asset_name: expectedName, status: updated.status,
+      character_generation_status: project.production.character_asset_generation.status,
+      ...record
+    }, { headers: noStore });
+  } catch (error) {
+    console.error("Private character asset storage failed", String(error?.message || error).slice(0, 300));
+    return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 500, headers: noStore });
+  }
+}
+
+export async function handleCharacterAssetDownload(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  const url = new URL(request.url);
+  const projectId = String(url.searchParams.get("project_id") || "");
+  const userId = String(url.searchParams.get("user_id") || "");
+  const characterId = String(url.searchParams.get("character_id") || "");
+  const assetType = String(url.searchParams.get("asset_type") || "");
+  const assetName = String(url.searchParams.get("asset_name") || "");
+  if (!validIdentity(projectId, userId, characterId) || !["reference", "rig_part", "manifest"].includes(assetType)) {
+    return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
+  }
+  if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
+    return Response.json({ error: "unknown_rig_part" }, { status: 400, headers: noStore });
+  }
+  const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+  if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+  let project;
+  try { project = JSON.parse(row.project_json || "{}"); }
+  catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
+  const checkpoint = assetCheckpoint(project, characterId);
+  const record = assetType === "reference" ? checkpoint.reference
+    : assetType === "manifest" ? checkpoint.manifest
+    : checkpoint.rig_parts?.[assetName];
+  if (!record?.drive_file_id) return Response.json({ error: "character_asset_not_checkpointed" }, { status: 404, headers: noStore });
+  try {
+    const bytes = await downloadPrivateDriveImage(env, userId, record.drive_file_id);
+    return new Response(bytes, {
+      headers: { ...noStore, "content-type": record.mime_type || (assetType === "manifest" ? "application/json" : "image/png"),
+        "content-length": String(bytes.byteLength), "x-content-sha256": record.sha256 || "" }
+    });
+  } catch (error) {
+    return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
+  }
+}
