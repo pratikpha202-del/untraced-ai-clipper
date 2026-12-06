@@ -91,9 +91,26 @@ export async function handleCharacterAssetUpload(request, env) {
       try { manifest = JSON.parse(new TextDecoder().decode(bytes)); }
       catch { return Response.json({ error: "invalid_character_asset_manifest" }, { status: 400, headers: noStore }); }
       const ids = Array.isArray(manifest?.assets) ? manifest.assets.map((item) => String(item?.id || "")) : [];
+      const rig = Array.isArray(manifest?.rig) ? manifest.rig : [];
+      const rigIds = rig.map((item) => String(item?.id || ""));
+      const rigEntriesValid = rig.length === REQUIRED_CHARACTER_RIG_PARTS.length
+        && REQUIRED_CHARACTER_RIG_PARTS.every((part) => rigIds.includes(part))
+        && rigIds.every((id) => rigIds.filter((candidate) => candidate === id).length === 1)
+        && rig.every((item) => {
+          const parent = item?.parent;
+          const pivot = item?.pivot;
+          return item?.asset === String(item?.id || "") + ".png"
+            && Number.isFinite(Number(item?.x)) && Number.isFinite(Number(item?.y))
+            && Number.isFinite(Number(item?.scale)) && Number(item.scale) > 0
+            && Array.isArray(pivot) && pivot.length === 2
+            && pivot.every((value) => Number.isFinite(Number(value)))
+            && (parent === null || parent === undefined || rigIds.includes(String(parent)));
+        });
       if (manifest?.character_id !== characterId || manifest?.identity_lock !== true
           || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
+          || !rigEntriesValid || manifest?.rig_layout?.schema_version !== 1
+          || manifest?.rig_layout?.visual_qc_required !== true
           || manifest?.generation_policy?.paid_services_allowed !== false
           || manifest?.generation_policy?.automatic_paid_fallback !== false) {
         return Response.json({ error: "incomplete_or_unsafe_character_asset_manifest" }, { status: 409, headers: noStore });
