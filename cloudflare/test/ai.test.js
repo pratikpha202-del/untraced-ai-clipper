@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cooldownFor, groqModelFor, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
+import { cooldownFor, groqModelFor, isProviderConfigured, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
 
 test("includes Groq failed_generation details in actionable provider errors", () => {
   assert.equal(providerErrorMessage({ error: { message: "Failed to generate JSON.", failed_generation: "missing required field" } }, "fallback"), "Failed to generate JSON. | failed_generation: missing required field");
@@ -13,9 +13,28 @@ test("Groq JSON generation uses the supported GPT-OSS replacement, including sta
   assert.equal(groqModelFor({ GROQ_JSON_MODEL: "qwen/qwen3.8-27b" }, true), "qwen/qwen3.8-27b");
 });
 
-test("provider order defaults to Gemini then Groq and removes duplicates", () => {
-  assert.deepEqual(providerOrder({}), ["gemini", "groq"]);
-  assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,gemini,groq,unknown" }), ["groq", "gemini"]);
+test("provider order includes the free fallback adapters and removes duplicates", () => {
+  assert.deepEqual(providerOrder({}), ["gemini", "groq", "openrouter", "sambanova", "cloudflare"]);
+  assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,openrouter,gemini,groq,unknown,sambanova" }), ["groq", "openrouter", "gemini", "sambanova"]);
+});
+
+test("provider configuration requires its own key or Workers AI binding", () => {
+  assert.equal(isProviderConfigured({ GOOGLE_API_KEY: "g" }, "gemini"), true);
+  assert.equal(isProviderConfigured({ GROQ_API_KEY: "g" }, "groq"), true);
+  assert.equal(isProviderConfigured({ OPENROUTER_API_KEY: "o" }, "openrouter"), true);
+  assert.equal(isProviderConfigured({ SAMBANOVA_API_KEY: "s" }, "sambanova"), true);
+  assert.equal(isProviderConfigured({ AI: { run() {} } }, "cloudflare"), true);
+  assert.equal(isProviderConfigured({}, "cloudflare"), false);
+  assert.equal(isProviderConfigured({}, "unknown"), false);
+});
+
+test("OpenRouter refuses paid model IDs even when a key is configured", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const db = { prepare() { return { bind() { return { async first() { return null; }, async run() { return {}; } }; } }; } };
+  await assert.rejects(
+    generateWithFallback({ DB: db, OPENROUTER_API_KEY: "test", OPENROUTER_TEXT_MODEL: "paid-model", AI_PROVIDER_ORDER: "openrouter" }, "test", { maxRetryRounds: 1 }),
+    /restricted to explicitly free models/
+  );
 });
 test("retry delay accepts seconds, HTTP dates, and provider duration strings", () => {
   const now = Date.parse("2026-12-01T00:00:00.000Z");
