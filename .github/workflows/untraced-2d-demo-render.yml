@@ -93,7 +93,8 @@ jobs:
 
   render-demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Full-resolution 60 fps renders are CPU-intensive; allow completion without lowering quality.
+    timeout-minutes: 120
     steps:
       - name: Claim one queued demo from the private Worker
         id: queue
