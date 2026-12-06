@@ -15,6 +15,55 @@ Use reusable, legally compatible art and motion assets to enrich the owned UNTRA
 - [Blender Open Movies](https://studio.blender.org/films/): reusable project assets only where the specific project license permits the intended use. Grease Pencil is optional, not a replacement for hand-drawn 2D assets.
 - VRoid Studio is primarily a 3D character tool. It may be used only for an explicitly approved toon-rendered reference workflow; it is not treated as a true 2D rig source.
 
+## Additional bundle discovery sources
+
+The following sources are approved as **discovery candidates**, not blanket license grants:
+
+- [Kenney](https://kenney.nl/assets): strong first stop for CC0 game-art packs, props, modular parts and UI assets. Verify the license attached to the exact downloaded pack and preserve its source record.
+- [CraftPix freebies](https://craftpix.net/freebies/): candidate 2D character, environment and sprite packs. Freebie terms may differ by pack and may restrict redistribution; verify before ingestion.
+- [GameArt2D freebies](https://www.gameart2d.com/freebies.html): candidate character animations, tilesets and backgrounds. Check the exact pack's license and allowed commercial use.
+- [itch.io 2D game assets](https://itch.io/game-assets/free/tag-2d): search terms include character sprite sheet, modular character, school, modern city, interior and parallax background. Creator-specific license is mandatory.
+- [OpenGameArt](https://opengameart.org/): filter and record the exact CC0, CC-BY or other license per asset.
+- [Freepik](https://www.freepik.com/) and [Vecteezy](https://www.vecteezy.com/): optional discovery sources only. A free download may require attribution or have restrictions on commercial use, modification, redistribution, or use inside a template/asset pack. Do not ingest until the exact license is approved.
+
+No pack is labelled “100% free for every use” based only on the website or search filter. Do not redistribute downloaded packs as a standalone asset library unless the exact license permits it.
+
+## Bundle manifest contract
+
+A bundle is imported as local files plus a manifest; runtime rendering performs no web requests. Each pack must include:
+- pack ID and version;
+- source page URL, creator, exact license identifier, attribution text and review status;
+- per-file relative path, SHA-256 and media type;
+- character IDs and named animation clips (idle, walk, run, talk, jump) with source FPS and either ordered PNG frames or a sprite-sheet grid;
+- background layers with explicit depth, draw order and optional parallax motion;
+- explicit frame dimensions/grid/order; never infer sprite-sheet layout from image aspect ratio.
+
+Example sprite-sheet clip:
+```json
+{
+  "asset": "characters/hero/hero_actions.png",
+  "columns": 6,
+  "rows": 4,
+  "frame_count": 22,
+  "fps": 12,
+  "order": "row_major",
+  "loop": true
+}
+```
+
+Example layered background scene:
+```json
+{
+  "background_layers": [
+    {"asset": "bg/sky.png", "depth": 0.05, "draw_order": 0},
+    {"asset": "bg/buildings.png", "depth": 0.35, "draw_order": 1},
+    {"asset": "bg/road.png", "depth": 0.85, "draw_order": 2}
+  ]
+}
+```
+
+The owned renderer supports transparent PNG sequences, grid-based PNG sprite sheets and separate depth-aware background PNG layers. All paths remain project-root constrained. Character art from a game-style pack is reusable animation material, not automatically a match for the UNTRACED hand-drawn anime visual contract; style/identity QC must approve it before production use.
+
 ## Accepted ingestion formats
 
 1. Transparent PNG frame sequences with stable names and consistent canvas dimensions.
