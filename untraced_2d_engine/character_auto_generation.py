@@ -275,7 +275,7 @@ def generate_character_asset_pack(
         or visual_qc.get("model") != "@cf/moondream/moondream3.1-9B-A2B"
         or visual_qc.get("supervisor") != "independent_character_visual_qc"
         or any(checks.get(name) != "pass" for name in required_visual_checks)
-        or visual_qc.get("defects")):
+        or visual_qc.get("defects") or visual_qc.get("correction_instructions")):
         raise CharacterRigQCError(
             "Independent character visual QC did not meet every required pass condition.",
             {**visual_qc, "status": "manual_review", "confidence": confidence, "character_id": character_id}
