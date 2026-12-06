@@ -604,7 +604,7 @@ export async function generateApprovedSceneStage(env, update, step) {
       " • " + groupScenes.length + " remaining • " + sceneWorkerCount + " parallel workers.");
 
     const outcomes = await mapWithConcurrency(groupScenes, sceneWorkerCount, async (sceneNo) => {
-      const claimToken = crypto.randomUUID();
+      const claimToken = update?.production_lock_owner\n        ? String(update.production_lock_owner).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) + ":scene:" + sceneNo + recoverySuffix\n        : crypto.randomUUID();
       let previousSceneError = null;
       try {
         for (let attempt = 1; attempt <= 3; attempt += 1) {
