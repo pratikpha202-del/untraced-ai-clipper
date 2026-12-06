@@ -47,7 +47,7 @@ function envFor({ owner = USER_ID, project = PROJECT, workerResponse } = {}) {
     }) }; } }; } },
     IMAGE_WORKER: { fetch: async (url, options) => {
       workerCalls.push({ url, body: JSON.parse(options.body) });
-      return workerResponse || Response.json({ answer: "{\\"status\\":\\"pass\\"}" });
+      return workerResponse || Response.json({ answer: '{"status":"pass"}' });
     } }
   };
   return { env, workerCalls };
@@ -77,7 +77,7 @@ test("character visual QC uses only the private Image Worker binding after all c
   assert.equal(workerCalls[0].body.mime_type, "image/jpeg");
   assert.equal(workerCalls[0].body.contact_sheet_base64, "a".repeat(120));
   assert.match(workerCalls[0].body.identity_summary, /long dark hair/);
-  assert.equal((await response.json()).answer, "{\\"status\\":\\"pass\\"}");
+  assert.equal((await response.json()).answer, '{"status":"pass"}');
 });
 
 test("character visual QC refuses incomplete private Drive rig checkpoints", async () => {
