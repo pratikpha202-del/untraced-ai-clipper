@@ -73,6 +73,7 @@ def _render_owned_2d(
     token: str, animation_project: dict[str, Any], asset_file_ids: dict[str, str],
     narration_file_id: str, root: Path, aspect: str,
     private_drive_assets: dict[str, dict[str, str]] | None = None,
+    project_id: str = "", user_id: str = "",
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
@@ -98,8 +99,6 @@ def _render_owned_2d(
         if drive_assets:
             worker_url = os.getenv("UNTRACED_WORKER_URL", "").rstrip("/")
             runner_token = os.getenv("RENDER_RUNNER_TOKEN", "")
-            project_id = str(animation_project.get("project_id") or "")
-            user_id = str(animation_project.get("owner_user_id") or "")
             if not worker_url or not runner_token or not project_id or not user_id:
                 raise ValueError("Private Drive animation assets require Worker URL, runner token, project ID and owner ID.")
             for relative, spec in drive_assets.items():
@@ -203,6 +202,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                     token, payload.animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
                     payload.animation_drive_assets,
+                    str(project.get("project_id") or ""), str(project.get("owner_user_id") or ""),
                 )
                 render_mode = "owned_2d_animation"
                 scene_count = len(payload.animation_project["scenes"])
