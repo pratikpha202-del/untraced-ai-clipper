@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -265,8 +266,10 @@ def _profiles_from_saved_character_bible(character_bible: dict[str, Any]) -> lis
             raise CharacterAssetPipelineError("every saved character must be an object")
         character_id = str(item.get("character_id") or item.get("id") or "").strip()
         display_name = str(item.get("display_name") or item.get("name") or character_id).strip()
-        if not character_id or character_id in seen:
-            raise CharacterAssetPipelineError("saved Character Bible character IDs must be unique and non-empty")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", character_id):
+            raise CharacterAssetPipelineError("saved Character Bible character IDs must be safe ASCII slugs (1–64 characters)")
+        if character_id in seen:
+            raise CharacterAssetPipelineError("saved Character Bible character IDs must be unique")
         seen.add(character_id)
         face_hair = _profile_text(item, "face_and_hair") or _profile_text(item, "face")
         description = " | ".join(value for value in (
