@@ -50,6 +50,14 @@ class FinalVideoQCTests(unittest.TestCase):
         with self.assertRaisesRegex(FinalVideoQCError, "durations differ"):
             validate_probe_report(report, "9:16")
 
+    def test_probe_uses_format_duration_when_stream_duration_is_unavailable(self):
+        report = probe()
+        report["streams"][0]["duration"] = "N/A"
+        report["streams"][1]["duration"] = None
+        result = validate_probe_report(report, "9:16")
+        self.assertEqual(result["video_duration_seconds"], 12.0)
+        self.assertEqual(result["audio_duration_seconds"], 12.0)
+
     def test_probe_rejects_unsupported_frame_rate(self):
         report = probe()
         report["streams"][0]["avg_frame_rate"] = "120/1"
