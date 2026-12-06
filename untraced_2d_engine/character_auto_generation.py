@@ -61,7 +61,7 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
     fixed = (
         "Create the canonical production character model/reference sheet for reusable "
         "2D anime animation. Plain clean light neutral background, no obscuring props, "
-        "no text, labels or watermark. Show the SAME character in front, three-quarter "
+        "no text, labels or watermark. Show the SAME character in front view, three-quarter view "
         "and side views, full body, neutral relaxed anatomical pose, hands and feet visible, "
         "plus a clear face close-up. Keep identical face, eye spacing, hair silhouette, "
         "skin tone, body proportions, costume, accessories and palette across views. "
