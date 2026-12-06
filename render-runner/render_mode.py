@@ -15,7 +15,10 @@ def needs_character_asset_stage(production: dict) -> bool:
     bible = production.get("character_bible")
     characters = bible.get("characters") if isinstance(bible, dict) else None
     generation = production.get("character_asset_generation") or {}
-    return isinstance(characters, list) and bool(characters) and generation.get("status") != "ready"
+    return (
+        isinstance(characters, list) and bool(characters)
+        and generation.get("status") not in {"ready", "queued", "generating"}
+    )
 
 
 def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = False) -> str:
