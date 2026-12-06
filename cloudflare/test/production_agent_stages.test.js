@@ -27,7 +27,7 @@ test("Scene Agent refuses to run without a persisted Character Bible", async () 
     production: { scenes: [] }
   };
   await assert.rejects(
-    generateProductionPack(env, project, async () => {}, { stage: "scenes" }),
+    generateProductionPack(env, project, async () => {}, { stage: "scenes", sceneRange: { start: 1, end: 1 } }),
     /requires the saved Character Agent bible checkpoint/
   );
   assert.equal(env.writes.length, 0);
