@@ -215,6 +215,9 @@ export async function handleCharacterAssetDownload(request, env) {
   let project;
   try { project = JSON.parse(row.project_json || "{}"); }
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
+  if (String(project.owner_user_id || "") !== userId) {
+    return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+  }
   const checkpoint = assetCheckpoint(project, characterId);
   const record = assetType === "reference" ? checkpoint.reference
     : assetType === "manifest" ? checkpoint.manifest
