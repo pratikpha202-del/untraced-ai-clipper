@@ -1183,6 +1183,13 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.generated = scenes.length;
   project.images.total = scenes.length;
   project.images.completed_at = new Date().toISOString();
+  const structuralOnlyCount = scenes.filter((item) => item.qc?.review_mode === "structural_only").length;
+  project.images.qc = {
+    status: "passed", approved: scenes.length, total: scenes.length,
+    review_mode: structuralOnlyCount ? "mixed_or_structural_only" : "vision_ai",
+    structural_only_count: structuralOnlyCount,
+    completed_at: new Date().toISOString()
+  };
   project.status = "images_ready";
   await saveProject(env, project);
   await updateProductionProgress(env, update,
