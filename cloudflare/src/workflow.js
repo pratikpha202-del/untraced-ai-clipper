@@ -168,21 +168,26 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             const savedNote = failureSaved
               ? "Project error saved. Your approved script and generated assets are preserved."
               : "Project error could not be saved; please send /status.";
+            const autoRetryPending = /scene prompt generation/i.test(currentStage) &&
+              /ai providers unavailable|cooling until|rate.?limit|quota exceeded|resource exhausted|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded|http 429/.test(reason.toLowerCase());
             const alert = [
-              "🚨 UNTRACED AI STUDIO — ERROR ALERT",
-              "🔴 Production stopped",
+              "🚨 UNTRACED AI STUDIO — " + (autoRetryPending ? "AUTO-RETRY ALERT" : "ERROR ALERT"),
+              autoRetryPending ? "🟡 Waiting for free AI provider — automatic retry scheduled" : "🔴 Production stopped",
               "Project: " + String(failureProjectId || "Current project"),
               "Stage: " + currentStage,
               "Reason: " + reason,
               savedNote,
-              "Use /status for the latest saved checkpoint. Retry only after the cause is resolved."
+              autoRetryPending
+                ? "Saved scenes and approved assets are preserved. Supervisor checks every 2 minutes and resumes from the next missing scene when a free provider is available. No need to press /produce."
+                : "Use /status for the latest saved checkpoint. Manual review may be required."
             ].join("\n");
-            // Always send a NEW Telegram message for failures. Do not rely on the
-            // editable live-status message, which can be missed or remain stale.
+            // Always send a NEW Telegram message for failures, even when the live
+            // status card is editable. Retryable provider outages are not terminal.
             await sendTelegramText(this.env, chatId, alert);
-            // Also update the live status card so the ongoing status view turns red.
             await updateTelegramProductionProgress(this.env, update,
-              "❌ Production stopped\nStage: " + currentStage + "\nReason: " + reason + "\n" + savedNote);
+              autoRetryPending
+                ? "🟡 WAITING FOR FREE AI PROVIDER — automatic retry is scheduled. Saved checkpoints will be reused.\nStage: " + currentStage + "\nReason: " + reason
+                : "❌ Production stopped\nStage: " + currentStage + "\nReason: " + reason + "\n" + savedNote);
             return { notified: true, separate_error_alert: true };
           });
         } catch (notifyError) {
