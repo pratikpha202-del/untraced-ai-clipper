@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "policy": "Each individual pack must pass exact license inspection; source website name alone never grants permission.",
+  "sources": [
+    {
+      "id": "kenney",
+      "name": "Kenney.nl",
+      "url": "https://kenney.nl/assets",
+      "asset_types": [
+        "characters",
+        "props",
+        "backgrounds",
+        "tilesets",
+        "effects"
+      ],
+      "license_policy": "CC0-1.0 expected; verify the individual pack page",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "gameart2d-freebies",
+      "name": "GameArt2D Freebies",
+      "url": "https://www.gameart2d.com/freebies.html",
+      "asset_types": [
+        "character_sprites",
+        "tilesets",
+        "backgrounds",
+        "gui"
+      ],
+      "license_policy": "Freebies section CC0-1.0; never apply this to paid packs",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "craftpix-freebies",
+      "name": "CraftPix Freebies",
+      "url": "https://craftpix.net/freebies/",
+      "asset_types": [
+        "characters",
+        "props",
+        "backgrounds",
+        "tilesets",
+        "effects"
+      ],
+      "license_policy": "Custom freebie license; do not assume CC0; manual license review/quarantine",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "opengameart",
+      "name": "OpenGameArt",
+      "url": "https://opengameart.org/",
+      "asset_types": [
+        "sprites",
+        "animation_sheets",
+        "backgrounds",
+        "props",
+        "audio"
+      ],
+      "license_policy": "Per-asset mixed license; CC0 or approved CC-BY/OGA-BY only",
+      "import_mode": "per_asset_license_check"
+    },
+    {
+      "id": "itch-assets",
+      "name": "itch.io asset packs",
+      "url": "https://itch.io/game-assets",
+      "asset_types": [
+        "characters",
+        "animation_sheets",
+        "backgrounds",
+        "props",
+        "effects"
+      ],
+      "license_policy": "Per-pack mixed license; exact pack page required",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "noraneko",
+      "name": "Noraneko Games",
+      "url": "https://noranekogames.itch.io/",
+      "asset_types": [
+        "anime_backgrounds",
+        "character_sprites"
+      ],
+      "license_policy": "Reported AI-use restrictions; exclude from AI-assisted image processing/generation workflow unless the exact pack license explicitly permits it",
+      "import_mode": "excluded_from_ai_pipeline_pending_license_review"
+    },
+    {
+      "id": "uncle-mugen-backgrounds",
+      "name": "Uncle Mugen backgrounds (Alte itch.io packs)",
+      "url": "https://alte.itch.io/uncle-mugens-backgrounds",
+      "asset_types": [
+        "visual_novel_backgrounds"
+      ],
+      "license_policy": "Pack page states commercial use and modifications allowed, but custom terms are not an approved SPDX license; quarantine pending manual review",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "uncle-mugen-school",
+      "name": "Uncle Mugen school backgrounds (Alte itch.io pack)",
+      "url": "https://alte.itch.io/uncle-mugens-school",
+      "asset_types": [
+        "school_backgrounds"
+      ],
+      "license_policy": "Pack page states commercial use and modifications allowed, but custom terms are not an approved SPDX license; quarantine pending manual review",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "sutemo",
+      "name": "Sutemo",
+      "url": "https://sutemo.itch.io/",
+      "asset_types": [
+        "anime_character_sprites"
+      ],
+      "license_policy": "Per-pack terms; exact pack page required",
+      "import_mode": "per_pack_license_check"
+    },
+    {
+      "id": "character-creator-2d",
+      "name": "Character Creator 2D",
+      "url": "https://charactercreator.org/",
+      "asset_types": [
+        "modular_character_parts"
+      ],
+      "license_policy": "Check the tool and each exported asset license; no blanket approval",
+      "import_mode": "manual_license_review"
+    },
+    {
+      "id": "openpeeps",
+      "name": "Open Peeps",
+      "url": "https://www.openpeeps.com/",
+      "asset_types": [
+        "modular_character_parts",
+        "poses"
+      ],
+      "license_policy": "CC0 claim to be confirmed from current source terms before importing any downloadable bundle",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "humaaans",
+      "name": "Humaaans",
+      "url": "https://www.humaaans.com/",
+      "asset_types": [
+        "modular_character_parts",
+        "poses"
+      ],
+      "license_policy": "CC0 claim to be confirmed from current source terms before importing any downloadable bundle",
+      "import_mode": "automatic_if_exact_license_and_public_zip"
+    },
+    {
+      "id": "freepik",
+      "name": "Freepik",
+      "url": "https://www.freepik.com/",
+      "asset_types": [
+        "vectors",
+        "backgrounds",
+        "props"
+      ],
+      "license_policy": "Per-asset free license, attribution and AI-use restrictions must be checked",
+      "import_mode": "quarantine_until_exact_terms_review"
+    },
+    {
+      "id": "vecteezy",
+      "name": "Vecteezy",
+      "url": "https://www.vecteezy.com/",
+      "asset_types": [
+        "vectors",
+        "backgrounds",
+        "props"
+      ],
+      "license_policy": "Per-asset free license, attribution and AI-use restrictions must be checked",
+      "import_mode": "quarantine_until_exact_terms_review"
+    }
+  ]
+}
