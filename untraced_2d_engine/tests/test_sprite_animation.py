@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image
 
 from untraced_2d_engine.engine import EngineError, render_project
-from untraced_2d_engine.sprite_animation import SpriteAnimationError, sequence_frame_path
+from untraced_2d_engine.sprite_animation import SpriteAnimationError, sequence_frame_path, sprite_sheet_frame_box
 
 
 class SpriteAnimationTests(unittest.TestCase):
@@ -79,6 +79,58 @@ class SpriteAnimationTests(unittest.TestCase):
             path.write_text(__import__("json").dumps(project), encoding="utf-8")
             with self.assertRaises(EngineError):
                 render_project(path, root / "frames", fps=1)
+
+
+    def test_sprite_sheet_grid_frame_selection_supports_row_and_column_major(self):
+        spec = {"asset": "sheet.png", "columns": 2, "rows": 2, "frame_count": 4, "fps": 2, "loop": False}
+        self.assertEqual(sprite_sheet_frame_box(spec, 0.0, (200, 100)), (0, 0, 100, 50))
+        self.assertEqual(sprite_sheet_frame_box(spec, 0.5, (200, 100)), (100, 0, 200, 50))
+        self.assertEqual(sprite_sheet_frame_box(spec, 1.0, (200, 100)), (0, 50, 100, 100))
+        column_major = {**spec, "order": "column_major"}
+        self.assertEqual(sprite_sheet_frame_box(column_major, 0.5, (200, 100)), (0, 50, 100, 100))
+
+    def test_sprite_sheet_renderer_crops_the_active_cell_at_source_fps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sheet = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+            from PIL import ImageDraw
+            draw = ImageDraw.Draw(sheet)
+            draw.rectangle((0, 0, 99, 49), fill=(255, 0, 0, 255))
+            draw.rectangle((100, 0, 199, 49), fill=(0, 255, 0, 255))
+            draw.rectangle((0, 50, 99, 99), fill=(0, 0, 255, 255))
+            draw.rectangle((100, 50, 199, 99), fill=(255, 255, 0, 255))
+            sheet.save(root / "sheet.png")
+            Image.new("RGBA", (1080, 1920), (8, 8, 8, 255)).save(root / "bg.png")
+            project = {
+                "fps": 4, "aspect_ratio": "9:16",
+                "scenes": [{
+                    "duration": 1, "background": "bg.png",
+                    "sprites": [{
+                        "x": 540, "y": 960, "scale": 1,
+                        "sprite_sheet": {"asset": "sheet.png", "columns": 2, "rows": 2,
+                                         "frame_count": 4, "fps": 2, "loop": True}
+                    }]
+                }]
+            }
+            path = root / "project.json"
+            path.write_text(__import__("json").dumps(project), encoding="utf-8")
+            output = root / "frames"
+            render_project(path, output, fps=4)
+            colors = [
+                Image.open(output / f"frame_{index:06d}.png").convert("RGB").getpixel((540, 960))
+                for index in range(4)
+            ]
+            self.assertEqual(colors, [(255, 0, 0), (255, 0, 0), (0, 255, 0), (0, 255, 0)])
+
+    def test_invalid_sprite_sheet_grid_fails_closed(self):
+        invalid = [
+            {"asset": "sheet.png", "columns": 0, "rows": 2},
+            {"asset": "sheet.png", "columns": 2, "rows": 2, "frame_count": 5},
+            {"asset": "sheet.png", "columns": 2, "rows": 2, "order": "diagonal"},
+        ]
+        for spec in invalid:
+            with self.subTest(spec=spec), self.assertRaises(SpriteAnimationError):
+                sprite_sheet_frame_box(spec, 0, (200, 100))
 
 
 if __name__ == "__main__":
