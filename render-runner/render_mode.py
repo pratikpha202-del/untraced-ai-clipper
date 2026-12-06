@@ -5,6 +5,8 @@ def needs_character_asset_stage(production: dict) -> bool:
     """Return true only when a script-driven character pack can safely precede rig authoring."""
     if not isinstance(production, dict):
         return False
+    if isinstance(production.get("production"), dict) and "character_bible" not in production:
+        production = production["production"]
     animation_project = production.get("animation_project")
     if isinstance(animation_project, dict) and animation_project.get("image_less_mode") is True:
         return False
