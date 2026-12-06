@@ -93,7 +93,6 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
         if matte_source.getpixel(point) != sentinel:
             ImageDraw.floodfill(matte_source, point, sentinel, thresh=threshold)
 
-    original_pixels = rgb.load()
     matte_pixels = matte_source.load()
     alpha = Image.new("L", (width, height), 255)
     alpha_pixels = alpha.load()
