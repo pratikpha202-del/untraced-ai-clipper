@@ -1321,6 +1321,38 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
 
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None, reference_profile: str | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
+    if source.suffix.lower() in {".blend", ".sif", ".sifz"}:
+        from .external_animation_adapters import render_external_animation
+        settings_path = source.with_suffix(source.suffix + ".adapter.json")
+        settings = {}
+        if settings_path.is_file():
+            try:
+                settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            except json.JSONDecodeError as exc:
+                raise EngineError(f"invalid external adapter settings: {exc}") from exc
+        rate = int(fps or settings.get("fps", 24))
+        result = render_external_animation(
+            source, output_dir,
+            adapter_id=settings.get("adapter_id"),
+            fps=rate,
+            start_frame=int(settings.get("start_frame", 1)),
+            end_frame=int(settings.get("end_frame", rate)),
+            timeout_seconds=int(settings.get("timeout_seconds", 900)),
+        )
+        if result.get("status") != "rendered":
+            raise EngineError(
+                f"External animation adapter {result.get('status')}: "
+                f"{result.get('reason') or 'no valid frame sequence'}"
+            )
+        return {
+            "frames": len(result["frames"]), "fps": rate,
+            "duration": round(len(result["frames"]) / rate, 3),
+            "scene_duration_total": round(len(result["frames"]) / rate, 3),
+            "transition": {"type": "cut", "duration_seconds": 0},
+            "width": None, "height": None, "aspect": aspect or "external",
+            "output_dir": str(Path(output_dir).resolve()),
+            "external_adapter": result["adapter"],
+        }
     if not source.is_file(): raise EngineError(f"project JSON not found: {source}")
     try: project = json.loads(source.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc: raise EngineError(f"invalid project JSON: {exc}") from exc
