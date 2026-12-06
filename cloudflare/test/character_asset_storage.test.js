@@ -128,7 +128,10 @@ test("private Drive asset upload refuses any scene image before full QC approval
       scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }]
     }
   };
-  const response = await handleCharacterAssetUpload(await uploadRequest(), env(project));
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0] }),
+    env(project)
+  );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
