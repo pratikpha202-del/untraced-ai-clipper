@@ -686,10 +686,6 @@ export async function generateApprovedImagesStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   const { project, chatId } = context;
-  if ((project.production?.character_bible?.characters || []).length
-      && project.production?.character_references?.status !== "ready") {
-    throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
-  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
     throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
   }
@@ -700,6 +696,10 @@ export async function generateApprovedImagesStage(env, update) {
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
     return { skipped: true, images: scenes.length, status: project.status };
+  }
+  if ((project.production?.character_bible?.characters || []).length
+      && project.production?.character_references?.status !== "ready") {
+    throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
   }
 
   // Keep each Workflow invocation deliberately small. A single Worker invocation
