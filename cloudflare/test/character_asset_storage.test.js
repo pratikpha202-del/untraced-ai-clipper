@@ -187,6 +187,46 @@ test("character asset stage events reject malformed user IDs before touching D1"
   assert.equal((await response.json()).error, "invalid_character_asset_stage_event");
 });
 
+test("ordinary character asset failures remain retryable and preserve checkpoints", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE, character_assets: { [CHARACTER_ID]: {
+      status: "in_progress", reference: { drive_file_id: "drive-reference-id-123" }, rig_parts: {}
+    } } }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) {
+              return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            }
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "failed",
+      error: "temporary network issue"
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "failed");
+  assert.equal(persisted.production.character_asset_generation.retryable, true);
+  assert.equal(persisted.production.character_asset_generation.paid_fallback, false);
+  assert.equal(persisted.production.character_assets[CHARACTER_ID].reference.drive_file_id, "drive-reference-id-123");
+});
+
 test("private asset download never serves a file absent from the project checkpoint", async () => {
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
