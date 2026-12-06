@@ -111,55 +111,78 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
         return [round(x, 3), round(y, 3)]
 
     def entry(part_id: str, *, parent: str | None, x: float, y: float,
-              scale: float, pivot: str, constraints: dict[str, Any] | None = None) -> dict[str, Any]:
+              scale: float, pivot: str, constraints: dict[str, Any] | None = None,
+              asset: str | None = None, pivot_source: str | None = None) -> dict[str, Any]:
         return {
             "id": part_id,
-            "asset": f"{part_id}.png",
+            "asset": asset or f"{part_id}.png",
             "parent": parent,
             "x": round(x, 3),
             "y": round(y, 3),
             "scale": round(scale, 6),
             "rotation": 0,
             "opacity": 1,
-            "pivot": joint(part_id, pivot),
+            "pivot": joint(pivot_source or part_id, pivot),
             **({"constraints": constraints} if constraints else {}),
         }
 
     # Front-facing convention: the character's anatomical left is viewer-right.
+    left_shoulder_x = torso_w * 0.47
+    shoulder_y = -torso_h * 0.34
+    right_hip_x = -torso_w * 0.24
+    left_hip_x = torso_w * 0.24
+    hip_y = torso_h * 0.46
     rig = [
-        entry("right_upper_leg", parent="torso", x=-torso_w * 0.24, y=torso_h * 0.46,
+        # Helper anchors are non-rendering joints. They reuse torso.png but are
+        # skipped by the renderer; children inherit their transform and opacity.
+        entry("right_hip_anchor", parent="torso", x=right_hip_x, y=hip_y, scale=1,
+              pivot="center", asset="torso.png", pivot_source="torso",
+              constraints={"helper_anchor": True}),
+        entry("right_upper_leg", parent="right_hip_anchor", x=0, y=0,
               scale=leg_scales["right_upper_leg"], pivot="top"),
         entry("right_lower_leg", parent="right_upper_leg", x=0, y=geometry["right_upper_leg"]["height"] * leg_scales["right_upper_leg"] * 0.84,
               scale=leg_scales["right_lower_leg"], pivot="top"),
         entry("right_foot", parent="right_lower_leg", x=0, y=geometry["right_lower_leg"]["height"] * leg_scales["right_lower_leg"] * 0.82,
               scale=foot_scales["right_foot"], pivot="top"),
-        entry("left_upper_leg", parent="torso", x=torso_w * 0.24, y=torso_h * 0.46,
+        entry("left_hip_anchor", parent="torso", x=left_hip_x, y=hip_y, scale=1,
+              pivot="center", asset="torso.png", pivot_source="torso",
+              constraints={"helper_anchor": True}),
+        entry("left_upper_leg", parent="left_hip_anchor", x=0, y=0,
               scale=leg_scales["left_upper_leg"], pivot="top"),
         entry("left_lower_leg", parent="left_upper_leg", x=0, y=geometry["left_upper_leg"]["height"] * leg_scales["left_upper_leg"] * 0.84,
               scale=leg_scales["left_lower_leg"], pivot="top"),
         entry("left_foot", parent="left_lower_leg", x=0, y=geometry["left_lower_leg"]["height"] * leg_scales["left_lower_leg"] * 0.82,
               scale=foot_scales["left_foot"], pivot="top"),
-        entry("right_upper_arm", parent="torso", x=-torso_w * 0.47, y=-torso_h * 0.34,
+        entry("right_shoulder_anchor", parent="torso", x=-left_shoulder_x, y=shoulder_y, scale=1,
+              pivot="center", asset="torso.png", pivot_source="torso",
+              constraints={"helper_anchor": True}),
+        entry("right_upper_arm", parent="right_shoulder_anchor", x=0, y=0,
               scale=arm_scales["right_upper_arm"], pivot="top"),
         entry("right_lower_arm", parent="right_upper_arm", x=0, y=geometry["right_upper_arm"]["height"] * arm_scales["right_upper_arm"] * 0.82,
               scale=arm_scales["right_lower_arm"], pivot="top"),
-        entry("left_upper_arm", parent="torso", x=torso_w * 0.47, y=-torso_h * 0.34,
+        entry("right_hand", parent="right_lower_arm", x=0, y=geometry["right_lower_arm"]["height"] * arm_scales["right_lower_arm"] * 0.84,
+              scale=hand_scales["right_hand"], pivot="top"),
+        entry("left_shoulder_anchor", parent="torso", x=left_shoulder_x, y=shoulder_y, scale=1,
+              pivot="center", asset="torso.png", pivot_source="torso",
+              constraints={"helper_anchor": True}),
+        entry("left_upper_arm", parent="left_shoulder_anchor", x=0, y=0,
               scale=arm_scales["left_upper_arm"], pivot="top"),
         entry("left_lower_arm", parent="left_upper_arm", x=0, y=geometry["left_upper_arm"]["height"] * arm_scales["left_upper_arm"] * 0.82,
               scale=arm_scales["left_lower_arm"], pivot="top"),
+        entry("left_hand", parent="left_lower_arm", x=0, y=geometry["left_lower_arm"]["height"] * arm_scales["left_lower_arm"] * 0.84,
+              scale=hand_scales["left_hand"], pivot="top"),
         entry("torso", parent=None, x=0, y=0, scale=1, pivot="center"),
         entry("head", parent="torso", x=0, y=-torso_h * 0.49, scale=head_scale, pivot="bottom",
               constraints={"rigid_head": True, "max_translation_px": 4, "max_rotation_degrees": 6}),
-        entry("right_hand", parent="right_lower_arm", x=0, y=geometry["right_lower_arm"]["height"] * arm_scales["right_lower_arm"] * 0.84,
-              scale=hand_scales["right_hand"], pivot="top"),
-        entry("left_hand", parent="left_lower_arm", x=0, y=geometry["left_lower_arm"]["height"] * arm_scales["left_lower_arm"] * 0.84,
-              scale=hand_scales["left_hand"], pivot="top"),
         entry("eyes", parent="head", x=0, y=-head_h * 0.66, scale=eyes_scale, pivot="center"),
         entry("mouth", parent="head", x=0, y=-head_h * 0.34, scale=mouth_scale, pivot="center"),
     ]
     rig_ids = {item["id"] for item in rig}
-    if rig_ids != set(DEFAULT_REQUIRED_RIG_PARTS):
-        raise RigAssemblyError("assembled rig does not contain the exact required 16 parts")
+    helper_anchor_ids = {
+        "left_shoulder_anchor", "right_shoulder_anchor", "left_hip_anchor", "right_hip_anchor"
+    }
+    if rig_ids != set(DEFAULT_REQUIRED_RIG_PARTS) | helper_anchor_ids:
+        raise RigAssemblyError("assembled rig must contain 16 artwork parts and four invisible joint anchors")
     left_arm_upper = geometry["left_upper_arm"]["height"] * arm_scales["left_upper_arm"] * 0.82
     left_arm_lower = geometry["left_lower_arm"]["height"] * arm_scales["left_lower_arm"] * 0.84
     right_arm_upper = geometry["right_upper_arm"]["height"] * arm_scales["right_upper_arm"] * 0.82
@@ -214,6 +237,7 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
         "rig_layout": {
             "schema_version": 1,
             "method": "front_facing_proportion_heuristic_v1",
+            "helper_anchor_count": 4,
             "source": "16 individually generated transparent PNG layers",
             "torso_bbox": [torso["width"], torso["height"]],
             "head_scale": head_scale,
