@@ -212,6 +212,81 @@ def generate_character_asset_pack(
     return {"manifest_path": str(manifest_path), "reference_image": str(reference_path),
             "assets_generated": len(assets), "qc": qc, "generation_calls": 1 + len(assets)}
 
+def _profiles_from_saved_character_bible(character_bible: dict[str, Any]) -> list[dict[str, Any]]:
+    """Adapt the Cloudflare production Character Bible to the engine's locked profile schema."""
+    if not isinstance(character_bible, dict):
+        raise CharacterAssetPipelineError("saved Character Bible must be an object")
+    characters = character_bible.get("characters")
+    if not isinstance(characters, list):
+        raise CharacterAssetPipelineError("saved Character Bible must contain a characters list")
+    profiles = []
+    seen = set()
+    for item in characters:
+        if not isinstance(item, dict):
+            raise CharacterAssetPipelineError("every saved character must be an object")
+        character_id = str(item.get("character_id") or item.get("id") or "").strip()
+        display_name = str(item.get("display_name") or item.get("name") or character_id).strip()
+        if not character_id or character_id in seen:
+            raise CharacterAssetPipelineError("saved Character Bible character IDs must be unique and non-empty")
+        seen.add(character_id)
+        face_hair = _profile_text(item, "face_and_hair") or _profile_text(item, "face")
+        description = " | ".join(value for value in (
+            _profile_text(item, "age_range"), _profile_text(item, "role"),
+            _profile_text(item, "body_and_posture"), _profile_text(item, "personality_and_expression"),
+        ) if value)
+        outfit = _profile_text(item, "fixed_costume") or _profile_text(item, "outfit")
+        anchors = _profile_text(item, "distinctive_details") or _profile_text(item, "identity_anchors")
+        profile = {
+            "character_id": character_id,
+            "display_name": display_name,
+            "identity_lock": True,
+            "description": description or face_hair or outfit,
+            "face": face_hair,
+            "hair": _profile_text(item, "hair") or face_hair,
+            "skin_description": _profile_text(item, "skin_description") or _profile_text(item, "skin_tone"),
+            "outfit": outfit,
+            "palette": _profile_text(item, "palette") or _profile_text(character_bible, "visual_style"),
+            "identity_anchors": anchors,
+            "visual_design_instruction": _profile_text(character_bible, "visual_style"),
+            "negative_constraints": _profile_text(item, "negative_constraints") or _profile_text(character_bible, "global_negative_prompt"),
+        }
+        if not any(profile[key] for key in ("description", "face", "hair", "outfit", "identity_anchors")):
+            raise CharacterAssetPipelineError(f"saved Character Bible character {character_id} has no visual identity description")
+        profiles.append(profile)
+    return profiles
+
+
+def generate_character_asset_packs_from_bible(
+    character_bible: dict[str, Any],
+    output_dir: str | Path,
+    *,
+    image_generator: ImageGenerator,
+) -> dict[str, Any]:
+    """Generate one canonical reference and a validated 16-part pack per saved story character."""
+    if not callable(image_generator):
+        raise CharacterAssetPipelineError("a configured free image-only generator is required")
+    profiles = _profiles_from_saved_character_bible(character_bible)
+    root = Path(output_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    packs = []
+    for profile in profiles:
+        character_root = root / profile["character_id"]
+        result = generate_character_asset_pack(profile, character_root, image_generator=image_generator)
+        packs.append({
+            "character_id": profile["character_id"],
+            "display_name": profile["display_name"],
+            **result,
+        })
+    return {
+        "status": "generated" if packs else "no_named_characters",
+        "character_count": len(profiles),
+        "character_packs": packs,
+        "generation_calls": sum(pack["generation_calls"] for pack in packs),
+        "paid_services_allowed": False,
+        "user_reference_required": False,
+    }
+
+
 def generate_story_character_asset_packs(
     raw_script: str,
     scenes: list[dict[str, Any]],
