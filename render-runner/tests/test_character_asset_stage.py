@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 from character_asset_stage import (
     CharacterAssetStageError,
     generate_character_assets_for_project,
+    generate_character_references_for_project,
 )
 from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
@@ -218,6 +219,43 @@ class CharacterAssetStageTests(unittest.TestCase):
             )
         self.assertEqual(session.generated, 0)
         self.assertEqual(session.uploaded, {})
+
+    def test_reference_stage_runs_before_scene_images_and_checkpoints_only_reference(self):
+        project = approved_project()
+        project["production"]["scenes"] = []
+        project["images"] = {"qc": {"status": "pending"}}
+        session = FakeSession()
+        first = generate_character_references_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(first["status"], "references_ready")
+        self.assertEqual(first["generation_calls"], 1)
+        self.assertEqual(first["rig_parts_generated"], 0)
+        self.assertEqual(session.generated, 1)
+        self.assertEqual(len(session.uploaded), 1)
+        self.assertIn(("mira", "reference", "character_reference"), session.uploaded)
+        self.assertEqual(session.checkpoints["mira"]["rig_parts"], {})
+
+    def test_reference_stage_resumes_private_drive_checkpoint_without_regeneration(self):
+        project = approved_project()
+        project["production"]["scenes"] = []
+        project["images"] = {"qc": {"status": "pending"}}
+        session = FakeSession()
+        first = generate_character_references_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        project["production"]["character_assets"] = session.checkpoints
+        session.generated = 0
+        second = generate_character_references_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(first["generation_calls"], 1)
+        self.assertEqual(second["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
+        self.assertTrue(second["character_references"][0]["resumed"])
 
     def _tmp_dir(self):
         import tempfile
