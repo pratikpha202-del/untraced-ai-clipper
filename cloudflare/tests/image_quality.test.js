@@ -49,6 +49,16 @@ test("HTTP 524 is treated as a retryable vision provider failure", () => {
   assert.equal(isRetryableVisionStatus(400), false);
 });
 
+function makePngFixture() {
+  const bytes = new Uint8Array(8192);
+  bytes.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a], 0);
+  bytes.set([0x49,0x48,0x44,0x52], 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, 1024);
+  view.setUint32(20, 1024);
+  return bytes;
+}
+
 test("Image QC runs structural checks without a Google key and rejects truncated images", async () => {
   const result = await reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []);
   assert.equal(result.pass, true);
