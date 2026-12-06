@@ -15,9 +15,10 @@ import requests
 
 from character_asset_stage import generate_character_assets_for_project
 from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExceeded
+from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 
 
-def report_event(project_id: str, user_id: str, event: str, *, quota=None, error: str = "") -> dict:
+def report_event(project_id: str, user_id: str, event: str, *, quota=None, provider: str = "", qc_report=None, error: str = "") -> dict:
     worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
     token = os.environ.get("RENDER_RUNNER_TOKEN", "")
     if not worker_url or not token:
@@ -25,6 +26,10 @@ def report_event(project_id: str, user_id: str, event: str, *, quota=None, error
     payload = {"project_id": project_id, "user_id": user_id, "event": event}
     if quota is not None:
         payload["quota"] = quota
+    if provider:
+        payload["provider"] = provider
+    if qc_report is not None:
+        payload["qc_report"] = qc_report
     if error:
         payload["error"] = str(error)[:500]
     response = requests.post(
@@ -59,7 +64,7 @@ def main() -> int:
                 project, Path(directory) / "character_assets"
             )
         try:
-            report_event(project_id, user_id, "structural_complete")
+            report_event(project_id, user_id, "completed")
         except Exception as event_error:
             print("Character assets are saved, but the live Telegram completion update failed: " + str(event_error)[:300], flush=True)
         print(json.dumps({
@@ -75,15 +80,31 @@ def main() -> int:
         }), flush=True)
         return 0
     except FreeWorkersAIQuotaExceeded as exc:
-        state = report_event(project_id, user_id, "quota_exhausted", quota=exc.quota)
+        state = report_event(project_id, user_id, "quota_exhausted", quota=exc.quota, provider=exc.provider)
         print(json.dumps({
             "ok": True,
             "project_id": project_id,
             "status": state.get("status"),
-            "provider": "Cloudflare Workers AI FLUX.2 Klein 4B",
+            "provider": exc.provider,
             "quota": exc.quota,
             "paid_fallback": False,
             "saved_drive_checkpoints_preserved": True,
+        }), flush=True)
+        return 0
+    except CharacterRigQCError as exc:
+        try:
+            state = report_event(project_id, user_id, "qc_failed", qc_report=exc.report, error=str(exc))
+        except Exception as event_error:
+            print("Could not persist visual QC manual-review state: " + str(event_error)[:300], flush=True)
+            raise
+        print(json.dumps({
+            "ok": True,
+            "project_id": project_id,
+            "status": state.get("status"),
+            "qc_report": exc.report,
+            "saved_drive_checkpoints_preserved": True,
+            "animation_blocked": True,
+            "paid_fallback": False,
         }), flush=True)
         return 0
     except Exception as exc:
