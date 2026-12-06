@@ -34,8 +34,8 @@ const TASKS = Object.freeze({
 
 const MODES = Object.freeze({
   full: ["voice", "character", "character_references", "scene", "flow", "images", "image_qc", "render"],
-  pack: ["flow", "images", "image_qc", "render"],
-  images: ["images", "image_qc", "render"],
+  pack: ["character", "character_references", "flow", "images", "image_qc", "render"],
+  images: ["character", "character_references", "images", "image_qc", "render"],
   scene_resume: ["character", "character_references", "scene", "flow", "images", "image_qc", "render"]
 });
 
