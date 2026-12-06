@@ -11,10 +11,10 @@ import io
 import json
 import os
 import re
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
-
-import requests
 from PIL import Image
 
 from untraced_2d_engine.cloudflare_image_generator import (
@@ -44,7 +44,7 @@ class CloudflareCharacterRigQC:
         project_id: str,
         user_id: str,
         timeout: tuple[int, int] = (20, 120),
-        session: Any = requests,
+        session: Any = None,
     ) -> None:
         self.worker_url = (worker_url or os.environ.get("UNTRACED_WORKER_URL", "")).rstrip("/")
         self.token = token or os.environ.get("RENDER_RUNNER_TOKEN", "")
@@ -115,30 +115,41 @@ class CloudflareCharacterRigQC:
             "contact_sheet_base64": base64.b64encode(image_bytes).decode("ascii"),
             "mime_type": "image/jpeg",
         }
+        request_url = self.worker_url + "/internal/inspect-character-rig"
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        status_code = 0
         try:
-            response = self.session.post(
-                self.worker_url + "/internal/inspect-character-rig",
-                headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"},
-                json=payload,
-                timeout=self.timeout,
-            )
-        except requests.RequestException as exc:
+            if self.session is not None:
+                response = self.session.post(request_url, headers=headers, json=payload, timeout=self.timeout)
+                status_code = int(response.status_code)
+                body = response.json()
+            else:
+                request = urllib.request.Request(
+                    request_url, data=json.dumps(payload).encode("utf-8"),
+                    headers=headers, method="POST"
+                )
+                try:
+                    with urllib.request.urlopen(request, timeout=max(self.timeout)) as response:
+                        status_code = int(response.status)
+                        body = json.loads(response.read().decode("utf-8"))
+                except urllib.error.HTTPError as response:
+                    status_code = int(response.code)
+                    body = json.loads(response.read().decode("utf-8") or "{}")
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise WorkersAIGenerationError(f"Private character visual QC request failed: {exc}") from exc
-        try:
-            body = response.json()
         except Exception as exc:
             raise CharacterRigQCError("Private character visual QC returned a non-JSON response.") from exc
-        if response.status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
+        if status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
             raise FreeWorkersAIQuotaExceeded(
                 "Cloudflare Workers AI daily free Neuron allocation exhausted during character visual QC. "
                 "Pause and retry after the provider reset; no paid fallback.",
                 quota=body.get("quota") or {},
                 provider=body.get("provider") or self.MODEL,
             )
-        if not response.ok:
+        if not 200 <= status_code < 300:
             raise WorkersAIGenerationError(
                 "Private character visual QC service returned HTTP "
-                + str(response.status_code) + ": " + str(body.get("error") or "provider_unavailable")
+                + str(status_code) + ": " + str(body.get("error") or "provider_unavailable")
             )
         if not isinstance(body.get("answer"), str) or not body["answer"].strip():
             raise CharacterRigQCError(
