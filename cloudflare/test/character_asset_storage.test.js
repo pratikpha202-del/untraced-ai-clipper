@@ -46,9 +46,16 @@ async function uploadRequest({ type = "reference", name = "character_reference",
 }
 
 function env(project = { owner_user_id: USER_ID, script: { status: "approved" }, production: { character_bible: BIBLE } }, owner = USER_ID) {
+  const savedProject = structuredClone(project);
+  savedProject.images = savedProject.images || { qc: { status: "passed" } };
+  savedProject.images.qc = savedProject.images.qc || { status: "passed" };
+  savedProject.production = savedProject.production || {};
+  savedProject.production.scenes = savedProject.production.scenes || [
+    { scene: 1, drive_file_id: "scene-drive-id", qc: { status: "passed" } }
+  ];
   return {
     RENDER_RUNNER_TOKEN: TOKEN,
-    DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(project) }) }; } }; } }
+    DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }) }; } }; } }
   };
 }
 
