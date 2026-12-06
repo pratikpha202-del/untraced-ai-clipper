@@ -752,9 +752,9 @@ export async function generateApprovedImagesStage(env, update) {
     const characterReferenceInputs = [];
     for (const character of sceneCharacterRecords) {
       const characterId = String(character.character_id || character.id || "");
-      const reference = project.production?.character_assets?.[characterId]?.reference;
+      const reference = project.production?.character_assets?.[characterId]?.reference_preview;
       if (!reference?.drive_file_id) {
-        throw new Error("Scene " + scene.scene + " is blocked: canonical reference for " + (character.name || characterId) + " is missing from private Drive.");
+        throw new Error("Scene " + scene.scene + " is blocked: FLUX.2 reference preview for " + (character.name || characterId) + " is missing from private Drive.");
       }
       const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
       const referenceMimeType = detectImageMimeType(referenceBytes);
