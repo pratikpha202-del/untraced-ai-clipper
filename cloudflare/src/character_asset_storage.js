@@ -108,7 +108,7 @@ export async function handleCharacterAssetUpload(request, env) {
           const pivot = item?.pivot;
           const expectedAsset = isHelperAnchor ? "torso.png" : id + ".png";
           return item?.asset === expectedAsset
-            && (!isHelperAnchor || item?.constraints?.helper_anchor === true)
+            && (!isHelperAnchor || (item?.constraints?.helper_anchor === true && Number(item?.opacity) === 1))
             && Number.isFinite(Number(item?.x)) && Number.isFinite(Number(item?.y))
             && Number.isFinite(Number(item?.scale)) && Number(item.scale) > 0
             && Array.isArray(pivot) && pivot.length === 2
