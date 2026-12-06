@@ -14,12 +14,21 @@ class AssetFallbackRouterTests(unittest.TestCase):
         self.assertEqual(result["status"], "remote_ready")
         self.assertEqual(result["storage_mode"], "metadata_only")
 
-    def test_remote_denied_falls_back_to_first_approved_public_pack(self):
+    def test_remote_denied_defaults_to_native_engine_without_download_or_storage(self):
+        result = route_asset_delivery(
+            {"status": "remote_denied"}, ["https://itch.io/game/example"], tempfile.mkdtemp(),
+            importer=lambda *_: self.fail("downloads are opt-in, not default"),
+        )
+        self.assertEqual(result["status"], "native_engine_or_asset_generation_required")
+        self.assertEqual(result["storage_mode"], "no_third_party_media_imported")
+        self.assertTrue(result["download_skipped"])
+
+    def test_explicit_opt_in_downloads_only_approved_public_pack(self):
         def importer(url, output):
             return {"status": "imported", "path": "/tmp/pack", "manifest": {"license_status": "approved"}}
         result = route_asset_delivery(
             {"status": "remote_denied"}, ["https://itch.io/game/example"],
-            tempfile.mkdtemp(), importer=importer,
+            tempfile.mkdtemp(), importer=importer, allow_download_fallback=True,
         )
         self.assertEqual(result["status"], "downloaded_imported")
         self.assertTrue(result["needs_visual_style_qc"])
@@ -28,11 +37,11 @@ class AssetFallbackRouterTests(unittest.TestCase):
         def importer(url, output):
             raise ValueError("unknown license")
         result = route_asset_delivery(
-            None, ["https://itch.io/game/example"], tempfile.mkdtemp(), importer=importer,
+            None, ["https://itch.io/game/example"], tempfile.mkdtemp(),
+            importer=importer, allow_download_fallback=True,
         )
         self.assertEqual(result["status"], "native_engine_or_asset_generation_required")
         self.assertEqual(result["storage_mode"], "no_third_party_media_imported")
-
 
     def test_public_itch_rss_discovers_matching_pages_but_not_licenses(self):
         feed = b"""<?xml version="1.0"?><rss><channel>
@@ -43,7 +52,7 @@ class AssetFallbackRouterTests(unittest.TestCase):
         pages = discover_itch_cc0_pack_pages(["ghost", "horror"], fetcher=lambda _: feed)
         self.assertEqual(pages, ["https://artist.itch.io/ghost-pack"])
 
-    def test_auto_discovery_then_download_fallback_still_checks_each_page(self):
+    def test_auto_discovery_download_fallback_requires_explicit_opt_in(self):
         feed = b"""<rss><channel><item><title>Haunted house</title><link>https://artist.itch.io/haunted-house</link></item></channel></rss>"""
         calls = []
         def importer(url, output):
@@ -52,12 +61,15 @@ class AssetFallbackRouterTests(unittest.TestCase):
         result = route_asset_delivery(
             {"status": "remote_denied"}, None, tempfile.mkdtemp(),
             scene_keywords=["haunted"], rss_fetcher=lambda _: feed, importer=importer,
+            allow_download_fallback=True,
         )
         self.assertEqual(result["status"], "downloaded_imported")
         self.assertEqual(calls, ["https://artist.itch.io/haunted-house"])
 
-    def test_http_candidate_is_rejected(self):
-        result = route_asset_delivery(None, ["http://example.org/a"], tempfile.mkdtemp())
+    def test_http_candidate_is_rejected_when_downloads_are_opted_in(self):
+        result = route_asset_delivery(
+            None, ["http://example.org/a"], tempfile.mkdtemp(), allow_download_fallback=True,
+        )
         self.assertEqual(result["attempted"][0]["status"], "rejected")
 
 
