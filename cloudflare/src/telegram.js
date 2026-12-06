@@ -1625,7 +1625,7 @@ async function handleMessage(env, update) {
         auto_approved_project: true,
         auto_image_resume: true
       };
-      const workflowId = nextImage ? ("image-batch-" + project.project_id + "-" + Number(nextImage.scene)) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
+      const workflowId = nextImage ? buildImageQcBatchWorkflowId(project.project_id, Number(nextImage.scene), project.updated_at) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, nextImage ? ("🔵 Image QC / Drive migration queued. Continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.") : "🔵 Image QC and render continuation queued. The Master Agent will verify all saved scenes before rendering.");
