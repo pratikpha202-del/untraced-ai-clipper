@@ -1,5 +1,53 @@
 # UNTRACED 2D Scene Engine — Master Gap List
 
+Last updated: 2026-12-06 (active-project implementation audit)
+
+## Current live project audit — 2026-12-06
+
+Active project: `20261205T075421Z-5-friend-12th-class-8a356529`
+
+### Live status supplied by project owner
+- Script approved; narration and narration source ready.
+- Production pack running; 48/48 scene prompts and 48/48 source image files exist.
+- Image QC: 0/48 passed; 47 pending, 1 retry_pending (Scene 1, temporary vision-provider failure); 0 rejected, 0 manual review, 0 source unusable.
+- Character Bible currently identifies 5 characters. Character references/rigs: 0/5 characters ready and 0/80 parts checkpointed.
+- YouTube and private Google Drive are connected.
+- Owned 2D animation is blocked because rig assets and a complete animation project manifest are absent.
+- These live counters are from the owner-provided Telegram `/status`, not a direct D1/Drive query.
+
+### Verified code and deployment state
+- PR #181: per-scene QC defect and correction details in Telegram status — merged, deployed, tests passed.
+- PR #182: unique checkpoint-based QC continuation workflow IDs — merged, deployed, tests passed.
+- PR #183: dynamic Character Bible + canonical reference/16-part rig asset generation workflow — merged; Cloudflare deployment #121 succeeded. Its workflow is connected to the Master Agent render gate and is dispatched only after all scene images pass QC and are in private Drive.
+- PR #184: targeted character-rig part correction retries (maximum three QC attempts) — merged; Python/Cloudflare/render-runner checks passed on PR; main Python test workflow was still running at last audit.
+- PR #185: fixes the manual `/produce` QC-resume workflow ID to use the checkpoint-based helper — merged at `b9d445909e66c78391e2b0750896ce55a1597393`; Cloudflare Worker tests passed and the Cloudflare deployment workflow completed successfully. The main Studio Python test job was still running at last audit.
+- No live scene QC pass, character asset generation, or finished animation render is proven by these repository checks.
+
+### Actual scene-image behavior — important distinction
+- The current image stage first reviews an existing Drive/Telegram scene image. If it passes, the original is reused and migrated/checkpointed in private Drive.
+- If a real visual QC defect is found, the stage generates a new 2D-anime frame using the approved scene prompt and locked Character Bible, with targeted correction instructions and bounded retries.
+- A temporary vision-provider timeout is not treated as a visual defect: the original is preserved and QC is retried later. This avoids spending image quota without evidence that the image is wrong.
+- **Not implemented:** image-to-image anime stylization of the existing scene image. The existing source image is not currently passed as a visual reference to the scene-image generator. A source image that passes QC is reused as-is, even if it is not already in the intended anime style. This does not yet satisfy the requested “use the scene images as references and turn them into our consistent anime” workflow.
+- Scene-image generation currently uses text-to-image FLUX.1 schnell. The separate FLUX.2 Klein reference-input route is currently used for character rig assets, not scene-image stylization.
+
+### Remaining production blockers — ordered
+1. **Scene-image anime reference workflow.** Add a private, free-only image-conditioned scene generation path: use each existing scene image as composition/action/environment reference, while enforcing the approved script and locked five-character designs. Output must be a new coherent 2D anime frame; run independent Image QC; preserve source originals; checkpoint the approved anime output to private Drive. If image-conditioned generation is unavailable or quota is exhausted, pause safely; no paid fallback.
+2. **Resume current 48-scene QC.** Re-run Scene 1 vision review after the temporary provider failure. Complete all 48 scene checks. For genuine defects, generate corrected/new anime frames; for QC PASS, retain the approved result and save it to private Drive. Do not mark images ready until 48/48 pass.
+3. **Generate canonical character references and rig parts.** After the scene QC/Drive gate passes, automatically run the already merged Character Asset workflow for the five script-derived characters: one canonical reference + 16 transparent PNG parts each (80 total), private Drive checkpoints and independent visual QC. Apply targeted part-only retries; unresolved issues go to manual review.
+4. **Compile a complete animation project from the approved story and generated assets.** Existing `script_compiler.py` compiles a fully authored shot plan; `script_to_pipeline.py` can parse a script and produce a generic prompt/scene plan in `--plan-only` mode. These are not yet an automatic compiler from this Telegram project's saved Character Bible, 48 scene prompts/images and rig manifests into renderer-ready `animation_project` + `animation_assets`. The six-scene Pratu/Rutuja pipeline is a separate specialized example, not the universal production compiler.
+5. **Connect compiler output to the production render gate.** `dispatchApprovedRender` correctly refuses slideshow fallback and requires animation scenes plus rig assets (or explicit image-less mode). The production workflow still needs to create, validate, persist and attach the animation manifest/assets automatically before dispatch.
+6. **Independent final MP4 QC and repair loop.** Add frame sampling and review for identity drift, anatomy, motion continuity, flicker, camera/occlusion, narration timing, lip-sync and audio. Failed scenes should be corrected selectively and rerendered; require approval after bounded retries.
+7. **Production observability.** Extend Telegram status with per-scene anime-reference generation, image QC, private Drive checkpoint, character-reference/rig-part, animation-manifest, render and final-video-QC states. Keep the single edited progress message and milestone notifications.
+
+### Do not mark complete until
+- 48/48 approved anime scene frames are QC-passed and saved in private Drive.
+- 5/5 canonical character references and 80/80 required rig parts are QC-passed and checkpointed.
+- Renderer-ready animation manifest and all asset references validate for all scenes.
+- Actual non-slideshow 2D MP4 is rendered and independently QC-reviewed.
+- No paid APIs, billing activation, credits or paid fallback are introduced.
+
+---
+
 Last updated: 2026-12-05 (production blocker audit appended)
 
 ## Latest realism pass (PR branch `feat/realism-scene-rendering-v1`)
