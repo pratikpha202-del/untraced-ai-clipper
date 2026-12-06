@@ -83,7 +83,43 @@ def _validate_sprites(sprites: Any, number: int) -> list[dict[str, Any]]:
             raise TelegramProjectCompileError(f"{label} scale must be positive.")
         if "opacity" in sprite and not 0 <= float(sprite["opacity"]) <= 1:
             raise TelegramProjectCompileError(f"{label} opacity must be between 0 and 1.")
+        if "depth" in sprite:
+            _finite_number(sprite["depth"], f"{label} depth", minimum=0, maximum=1)
     return sprites
+
+
+def _validate_motion_tracks(tracks: Any, number: int, duration: float) -> None:
+    if tracks is None:
+        return
+    if not isinstance(tracks, list):
+        raise TelegramProjectCompileError(f"Scene {number} motion_tracks must be a list.")
+    for track_index, track in enumerate(tracks, 1):
+        label = f"Scene {number} motion track {track_index}"
+        if not isinstance(track, dict):
+            raise TelegramProjectCompileError(f"{label} must be an object.")
+        if not isinstance(track.get("target"), str) or not track["target"].strip():
+            raise TelegramProjectCompileError(f"{label} requires a target.")
+        keyframes = track.get("keyframes")
+        if not isinstance(keyframes, list) or not keyframes:
+            raise TelegramProjectCompileError(f"{label} requires keyframes.")
+        previous_time = -1.0
+        for frame_index, frame in enumerate(keyframes, 1):
+            frame_label = f"{label} keyframe {frame_index}"
+            if not isinstance(frame, dict):
+                raise TelegramProjectCompileError(f"{frame_label} must be an object.")
+            time = _finite_number(frame.get("time"), f"{frame_label} time", minimum=0)
+            if time <= previous_time or time > duration:
+                raise TelegramProjectCompileError(
+                    f"{label} keyframe times must be strictly increasing within the scene."
+                )
+            previous_time = time
+            for key in ("x", "y", "rotation", "scale", "opacity"):
+                if key in frame:
+                    _finite_number(frame[key], f"{frame_label} {key}")
+            if "scale" in frame and float(frame["scale"]) <= 0:
+                raise TelegramProjectCompileError(f"{frame_label} scale must be positive.")
+            if "opacity" in frame and not 0 <= float(frame["opacity"]) <= 1:
+                raise TelegramProjectCompileError(f"{frame_label} opacity must be between 0 and 1.")
 
 
 def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, Any]:
@@ -163,6 +199,7 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
 
         _validate_background(authored_scene, number)
         sprites = _validate_sprites(authored_scene.get("sprites", []), number)
+        _validate_motion_tracks(authored_scene.get("motion_tracks"), number, duration)
         plate_source = authored_scene.get("background_source")
         if sprites and plate_source == "full_scene_image":
             raise TelegramProjectCompileError(
