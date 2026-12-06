@@ -618,7 +618,7 @@ export async function generateApprovedSceneStage(env, update, step) {
               if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
               const alreadySaved = (batchContext.project.production?.scenes || [])
                 .some((scene) => Number(scene.scene) === sceneNo && scene.image_prompt);
-              if (alreadySaved) return { saved: true, alreadySaved: true, scene: null };
+              if (alreadySaved) return { saved: true, alreadySaved: true, scene: null, claimToken };
               try {
                 const updated = await generateProductionPack(
                   env,
@@ -634,7 +634,7 @@ export async function generateApprovedSceneStage(env, update, step) {
                 );
                 const scene = (updated.production?.scenes || []).find((item) => Number(item.scene) === sceneNo && item.image_prompt);
                 if (!scene) throw new Error("Scene Agent returned without a durable scene prompt for scene " + sceneNo + ".");
-                return { saved: true, scene };
+                return { saved: true, scene, claimToken };
               } catch (error) {
                 if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
                   return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
@@ -643,7 +643,7 @@ export async function generateApprovedSceneStage(env, update, step) {
               }
             }
           );
-          if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken };
+          if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
           if (attemptResult?.claimed === false) {
             const latest = await approvedProjectContext(env, update);
             const existing = (latest?.project.production?.scenes || [])
