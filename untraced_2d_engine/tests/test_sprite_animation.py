@@ -50,18 +50,19 @@ class SpriteAnimationTests(unittest.TestCase):
                     "background": "red.png",
                     "sprites": [{
                         "x": 540, "y": 960, "scale": 1,
-                        "animation": {"frames": ["red.png", "blue.png"], "fps": 1, "loop": True},
+                        "animation": {"frames": ["red.png", "blue.png"], "fps": 2, "loop": True},
                     }],
                 }],
             }
             project_path = root / "project.json"
             project_path.write_text(__import__("json").dumps(project), encoding="utf-8")
             output = root / "frames"
-            result = render_project(project_path, output, fps=2)
-            self.assertEqual(result["frames"], 2)
+            result = render_project(project_path, output, fps=4)
+            self.assertEqual(result["frames"], 4)
             first = Image.open(output / "frame_000000.png").convert("RGB").getpixel((540, 960))
-            second = Image.open(output / "frame_000001.png").convert("RGB").getpixel((540, 960))
-            self.assertNotEqual(first, second)
+            second = Image.open(output / "frame_000002.png").convert("RGB").getpixel((540, 960))
+            self.assertEqual(first, (255, 0, 0))
+            self.assertEqual(second, (0, 0, 255))
 
     def test_animation_path_still_obeys_project_root_guard(self):
         with tempfile.TemporaryDirectory() as directory:
