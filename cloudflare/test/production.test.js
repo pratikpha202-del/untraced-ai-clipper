@@ -35,7 +35,7 @@ test("builds a bounded corrective instruction after invalid scene JSON", () => {
   const instruction = buildSceneRetryInstruction(new Error("AI returned malformed scene batch JSON."), 2, 3);
   assert.match(instruction, /attempt 2\/3/);
   assert.match(instruction, /malformed scene batch JSON/);
-  assert.match(instruction, /Return JSON only/);
+  assert.match(instruction, /Output JSON only/);
   assert.match(instruction, /non-empty image_prompt/);
   assert.ok(instruction.length < 1200);
 });
