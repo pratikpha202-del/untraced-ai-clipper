@@ -36,6 +36,8 @@ ALLOWED_HOSTS = {
     "opengameart.org", "www.opengameart.org", "freepik.com", "www.freepik.com",
     "vecteezy.com", "www.vecteezy.com", "humaaans.com", "www.humaaans.com",
     "openpeeps.com", "www.openpeeps.com",
+    "charactercreator.org", "www.charactercreator.org",
+    "lemmasoft.renai.us",
 }
 AUTO_APPROVED_LICENSES = {"CC0-1.0", "CC-BY-3.0", "CC-BY-4.0", "OGA-BY-3.0", "OGA-BY-4.0"}
 
@@ -79,7 +81,7 @@ def _host(url: str) -> str:
     if parsed.scheme != "https" or not parsed.hostname:
         raise BundleImportError("Only HTTPS source and download URLs are accepted.")
     host = parsed.hostname.lower()
-    if host not in ALLOWED_HOSTS and not host.endswith(".itch.zone"):
+    if host not in ALLOWED_HOSTS and not host.endswith(".itch.zone") and not host.endswith(".itch.io"):
         raise BundleImportError(f"Source host is not allow-listed: {host}")
     return host
 
