@@ -923,7 +923,24 @@ export async function dispatchApprovedRender(env, update) {
       queue_reason: "Character references and transparent rig assets are being generated before animation scene authoring.",
       blocked_at: queuedAt
     };
-    await saveProject(env, project);
+    project.updated_at = queuedAt;
+    const claimed = await env.DB.prepare(
+      "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
+      "AND json_extract(project_json, '$.script.status') = 'approved' " +
+      "AND json_extract(project_json, '$.images.qc.status') = 'passed' " +
+      "AND COALESCE(json_extract(project_json, '$.production.character_asset_generation.status'), '') NOT IN ('queued', 'generating', 'in_progress', 'ready') " +
+      "AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(project_json, '$.production.scenes')) AS scene_item " +
+      "WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = '' " +
+      "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed') " +
+      "RETURNING project_id"
+    ).bind(queuedAt, JSON.stringify(project), project.project_id).first();
+    if (!claimed?.project_id) {
+      const latest = await getProject(env, project.project_id);
+      const latestStatus = latest?.production?.character_asset_generation?.status || "unknown";
+      await updateProductionProgress(env, update,
+        "⚪ Character asset generation was not dispatched because another job is active or the scene QC checkpoint changed (current stage: " + latestStatus + ").");
+      return { status: project.status, skipped: true, reason: "character_asset_stage_already_claimed_or_qc_changed" };
+    }
     await updateProductionProgress(env, update,
       "🧑‍🎨 Character Agent queued: " + bible.characters.length + " unique characters. Each gets one canonical reference and 16 QC-checked rig PNGs, saved incrementally to private Drive. Existing scene images remain untouched.");
 
