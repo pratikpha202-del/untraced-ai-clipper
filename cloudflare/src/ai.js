@@ -101,6 +101,10 @@ export async function generateWithFallback(env, prompt, {
   maxAutoWaitMs = 300000,
   maxRetryRounds = 8,
   jsonMode = false,
+  // Groq's server-side JSON validator has been rejecting otherwise repairable
+  // scene outputs with failed_generation errors. Keep local JSON validation as
+  // the source of truth and make Groq strict mode an explicit opt-in.
+  groqJsonMode = jsonMode,
   onWait = async () => {}
 } = {}) {
   const configured = providerOrder(env).filter((provider) =>
@@ -125,7 +129,7 @@ export async function generateWithFallback(env, prompt, {
       try {
         const result = provider === "gemini"
           ? await callGemini(env, prompt, maxOutputTokens, jsonMode)
-          : await callGroq(env, prompt, maxOutputTokens, jsonMode);
+          : await callGroq(env, prompt, maxOutputTokens, groqJsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
           error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
