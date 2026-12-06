@@ -312,7 +312,7 @@ export async function handleSceneImageDownload(request, env) {
   const projectId = String(url.searchParams.get("project_id") || "");
   const userId = String(url.searchParams.get("user_id") || "");
   const sceneNumber = Number(url.searchParams.get("scene"));
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
       || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000) {
     return Response.json({ error: "invalid_scene_asset_request" }, { status: 400, headers: noStore });
   }
