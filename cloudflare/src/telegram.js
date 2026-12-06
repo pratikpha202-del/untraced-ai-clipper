@@ -1,7 +1,7 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
-import { reviewGeneratedImage } from "./image_quality.js";
+import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
@@ -711,13 +711,107 @@ export async function generateApprovedImagesStage(env, update) {
           await saveProject(env, project);
           const correction = sourceReview.correction_prompt || sourceReview.issues.join("; ");
           prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the same character identity, outfit, palette and scene: " + correction).slice(0, 2048);
+
+          // First repair a rejected source as an image-to-image anime stylization.
+          // The original source remains checkpointed; a new Drive file is created
+          // only after the stylized frame independently passes Image QC.
+          const stylizeReservation = await env.DB.prepare(
+            "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
+          ).bind(usageDate, new Date().toISOString()).first();
+          if (!stylizeReservation) {
+            project.images.status = "paused_daily_free_limit";
+            project.images.generated = generated;
+            project.images.total = scenes.length;
+            project.status = "images_generating";
+            await saveProject(env, project);
+            await updateProductionProgress(env, update,
+              "⏸️ Free daily image limit reached before scene-reference repair. Original scene image preserved; no paid fallback.");
+            return { status: project.status, generated, total: scenes.length, paused: true, source_preserved: true };
+          }
+          let referenceBase64 = "";
+          for (const byte of sourceBytes) referenceBase64 += String.fromCharCode(byte);
+          const referenceMimeType = detectImageMimeType(sourceBytes);
+          const stylizePrompt = [
+            "Transform the supplied source frame into a premium hand-drawn 2D anime film keyframe.",
+            "Preserve the exact original scene composition, camera angle, framing, character count, character positions, action, expressions, wardrobe, colour identity, props and background layout.",
+            "Do not add, remove, duplicate or reposition characters or objects. Do not redesign locked faces, hair or costumes.",
+            "Correct only the following observed visual defects while preserving all unaffected content: " + correction,
+            basePrompt
+          ].join(" ").slice(0, 2048);
+          const stylizeResponse = await env.IMAGE_WORKER.fetch("https://image-worker/stylize-scene", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              prompt: stylizePrompt,
+              reference_image_base64: btoa(referenceBase64),
+              reference_mime_type: referenceMimeType
+            })
+          });
+          let stylizeResult;
+          try { stylizeResult = await stylizeResponse.json(); }
+          catch { throw new Error("Image Worker returned an unreadable scene-stylization response."); }
+          if (!stylizeResponse.ok || !stylizeResult?.image || typeof stylizeResult.image !== "string") {
+            if (stylizeResponse.status === 429 && stylizeResult?.error === "workers_ai_daily_neuron_limit") {
+              project.images.status = "paused_daily_neuron_limit";
+              project.images.generated = generated;
+              project.images.total = scenes.length;
+              project.images.neuron_quota = {
+                status: "exhausted", provider: "Cloudflare Workers AI",
+                limit_neurons_per_day: Number(stylizeResult?.quota?.limit_neurons_per_day) || 10000,
+                reset_policy: String(stylizeResult?.quota?.reset_policy || "Cloudflare daily free allocation reset"),
+                detected_at: new Date().toISOString()
+              };
+              project.status = "images_generating";
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED during scene-reference repair. Original image preserved; no paid fallback. Supervisor will retry after reset.");
+              return { status: project.status, generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
+            }
+            scene.qc = {
+              status: "retry_pending", attempt: 1,
+              issues: ["Temporary scene-reference stylization provider failure; original image preserved."],
+              last_error: String(stylizeResult?.error || stylizeResponse.status).slice(0, 300),
+              retry_after_supervisor: true, checked_at: new Date().toISOString(), source: sourceType
+            };
+            project.status = "images_generating";
+            await saveProject(env, project);
+            await updateProductionProgress(env, update,
+              "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
+            return { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
+          }
+          const stylizedBinary = atob(stylizeResult.image);
+          const stylizedBytes = Uint8Array.from(stylizedBinary, (char) => char.charCodeAt(0));
+          const stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
+          attemptsUsed = 2;
+          if (stylizedReview.pass) {
+            acceptedBytes = stylizedBytes;
+            acceptedReview = stylizedReview;
+            acceptedFromDrive = false;
+            scene.source_image_checkpoint = {
+              type: sourceType,
+              drive_file_id: sourceType === "private_google_drive" ? selectedSource.file_id : null,
+              telegram_file_id: sourceType === "telegram" ? selectedSource.file_id : null,
+              preserved_at: new Date().toISOString()
+            };
+          } else {
+            scene.qc = {
+              status: "rejected", attempt: 2, issues: stylizedReview.issues,
+              confidence: stylizedReview.confidence, checked_at: new Date().toISOString(),
+              source: "flux_2_klein_scene_stylization"
+            };
+            const stylizeCorrection = stylizedReview.correction_prompt || stylizedReview.issues.join("; ");
+            prompt = (basePrompt + " CORRECTION REQUIRED — fix only these QC defects while preserving the locked character identity and approved scene: " + stylizeCorrection).slice(0, 2048);
+            await saveProject(env, project);
+          }
           await updateProductionProgress(env, update,
-            "🛠️ Existing " + (sourceType === "private_google_drive" ? "Drive" : "Telegram") + " scene image " + scene.scene + " failed QC; regenerating with targeted corrections.");
+            acceptedBytes
+              ? "🎨 Scene " + scene.scene + " was anime-stylized from its original reference and passed Image QC; original source checkpoint preserved."
+              : "🛠️ Scene-reference stylization for scene " + scene.scene + " failed independent QC; attempting bounded fresh generation.");
         }
       }
     }
 
-    for (let attempt = attemptsUsed ? 2 : 1; !acceptedBytes && attempt <= 3; attempt += 1) {
+    for (let attempt = attemptsUsed + 1; !acceptedBytes && attempt <= 3; attempt += 1) {
       attemptsUsed = attempt;
       const reservation = await env.DB.prepare(
         "INSERT INTO ai_image_daily_usage (usage_date, image_count, updated_at) VALUES (?, 1, ?) ON CONFLICT(usage_date) DO UPDATE SET image_count = image_count + 1, updated_at = excluded.updated_at WHERE image_count < 100 RETURNING image_count"
