@@ -177,6 +177,7 @@ test("manifest reference hash must match the canonical saved reference", async (
 
 test("manifest cannot be committed before all sixteen rig parts are checkpointed", async () => {
   const manifest = {
+    schema_version: 2,
     character_id: CHARACTER_ID,
     identity_lock: true,
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: "a".repeat(64) })),
