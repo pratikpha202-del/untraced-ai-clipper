@@ -304,6 +304,43 @@ export async function handleCharacterAssetDownload(request, env) {
   }
 }
 
+export async function handleSceneImageDownload(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "GET") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  const url = new URL(request.url);
+  const projectId = String(url.searchParams.get("project_id") || "");
+  const userId = String(url.searchParams.get("user_id") || "");
+  const sceneNumber = Number(url.searchParams.get("scene"));
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+      || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000) {
+    return Response.json({ error: "invalid_scene_asset_request" }, { status: 400, headers: noStore });
+  }
+  const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+  if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+  let project;
+  try { project = JSON.parse(row.project_json || "{}"); }
+  catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
+  if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved"
+      || project.images?.qc?.status !== "passed") {
+    return Response.json({ error: "project_not_approved_for_scene_asset_download" }, { status: 409, headers: noStore });
+  }
+  const scenes = project.production?.scenes || [];
+  const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
+  if (!scene || scene.qc?.status !== "passed" || !scene.drive_file_id) {
+    return Response.json({ error: "scene_image_not_qc_approved_in_private_drive" }, { status: 404, headers: noStore });
+  }
+  try {
+    const bytes = await downloadPrivateDriveImage(env, userId, scene.drive_file_id);
+    return new Response(bytes, {
+      headers: { ...noStore, "content-type": "application/octet-stream",
+        "content-length": String(bytes.byteLength), "x-scene-number": String(sceneNumber) }
+    });
+  } catch (error) {
+    return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
+  }
+}
+
 export async function handleCharacterAssetStageEvent(request, env) {
   if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
   if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
