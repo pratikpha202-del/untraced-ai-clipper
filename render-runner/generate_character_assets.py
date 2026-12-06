@@ -59,7 +59,7 @@ def main() -> int:
                 project, Path(directory) / "character_assets"
             )
         try:
-            report_event(project_id, user_id, "completed")
+            report_event(project_id, user_id, "structural_complete")
         except Exception as event_error:
             print("Character assets are saved, but the live Telegram completion update failed: " + str(event_error)[:300], flush=True)
         print(json.dumps({
