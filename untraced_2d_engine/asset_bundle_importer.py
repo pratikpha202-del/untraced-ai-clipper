@@ -37,7 +37,7 @@ ALLOWED_HOSTS = {
     "vecteezy.com", "www.vecteezy.com", "humaaans.com", "www.humaaans.com",
     "openpeeps.com", "www.openpeeps.com",
     "charactercreator.org", "www.charactercreator.org",
-    "lemmasoft.renai.us", "spritecanvas.com", "www.spritecanvas.com",\n    "github.com", "www.github.com", "codeload.github.com", "raw.githubusercontent.com",
+    "lemmasoft.renai.us", "spritecanvas.com", "www.spritecanvas.com", "github.com", "www.github.com", "codeload.github.com", "raw.githubusercontent.com",
 }
 AUTO_APPROVED_LICENSES = {"CC0-1.0", "CC-BY-3.0", "CC-BY-4.0", "OGA-BY-3.0", "OGA-BY-4.0"}
 
