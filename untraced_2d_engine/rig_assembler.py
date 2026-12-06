@@ -193,36 +193,32 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
     right_leg_lower = geometry["right_lower_leg"]["height"] * leg_scales["right_lower_leg"] * 0.82
     ik_chains = [
         {
-            "id": "left_arm", "root_part": "torso", "upper_part": "left_upper_arm",
+            "id": "left_arm", "root_part": "left_shoulder_anchor", "upper_part": "left_upper_arm",
             "lower_part": "left_lower_arm", "upper_length": round(left_arm_upper, 3),
             "lower_length": round(left_arm_lower, 3), "bend_direction": 1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": round(torso_w * 0.47 + left_arm_upper + left_arm_lower, 3),
-                       "y": round(-torso_h * 0.34 + left_arm_upper + left_arm_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round(left_arm_upper + left_arm_lower, 3)}
         },
         {
-            "id": "right_arm", "root_part": "torso", "upper_part": "right_upper_arm",
+            "id": "right_arm", "root_part": "right_shoulder_anchor", "upper_part": "right_upper_arm",
             "lower_part": "right_lower_arm", "upper_length": round(right_arm_upper, 3),
             "lower_length": round(right_arm_lower, 3), "bend_direction": -1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": round(-torso_w * 0.47 - right_arm_upper - right_arm_lower, 3),
-                       "y": round(-torso_h * 0.34 + right_arm_upper + right_arm_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round(right_arm_upper + right_arm_lower, 3)}
         },
         {
-            "id": "left_leg", "root_part": "torso", "upper_part": "left_upper_leg",
+            "id": "left_leg", "root_part": "left_hip_anchor", "upper_part": "left_upper_leg",
             "lower_part": "left_lower_leg", "upper_length": round(left_leg_upper, 3),
             "lower_length": round(left_leg_lower, 3), "bend_direction": 1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": round(torso_w * 0.24, 3),
-                       "y": round(torso_h * 0.46 + left_leg_upper + left_leg_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round(left_leg_upper + left_leg_lower, 3)}
         },
         {
-            "id": "right_leg", "root_part": "torso", "upper_part": "right_upper_leg",
+            "id": "right_leg", "root_part": "right_hip_anchor", "upper_part": "right_upper_leg",
             "lower_part": "right_lower_leg", "upper_length": round(right_leg_upper, 3),
             "lower_length": round(right_leg_lower, 3), "bend_direction": -1,
             "upper_bind_angle": 90, "lower_bind_angle": 90,
-            "target": {"space": "root_local", "x": round(-torso_w * 0.24, 3),
-                       "y": round(torso_h * 0.46 + right_leg_upper + right_leg_lower, 3)}
+            "target": {"space": "root_local", "x": 0, "y": round(right_leg_upper + right_leg_lower, 3)}
         }
     ]
     try:
