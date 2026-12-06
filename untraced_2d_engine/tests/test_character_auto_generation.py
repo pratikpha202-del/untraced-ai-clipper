@@ -145,7 +145,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         def generator(*, prompt, reference_image):
             return self.png(transparent=reference_image is not None)
 
-        def save(character_id, kind, name, path, info):
+        def save(kind, name, path, info):
             key = (kind, name)
             saved_bytes[key] = path.read_bytes()
             record = {"drive_file_id": "drive-" + kind + "-" + name, "sha256": info["sha256"]}
