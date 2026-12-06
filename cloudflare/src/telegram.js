@@ -1247,7 +1247,12 @@ async function handleMessage(env, update) {
     if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
-    if (scenes.length > 0 && !animationReady) blockers.push("Owned 2D animation manifest/character rig assets are missing; slideshow rendering is disabled.");
+    if (scenes.length > 0 && !animationReady) {
+      if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
+      else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
+      else if (characterAssetStatus === "failed") blockers.push("Character asset generation failed; saved private Drive checkpoints are preserved and /render can retry.");
+      else blockers.push("Automatic character references and 16-part rig assets are not ready yet; slideshow rendering is disabled.");
+    }
     if (!youtubeConnection) blockers.push("YouTube connection missing");
     if (!driveConnection) blockers.push("Private Drive connection missing");
     const renderStatus = project.render?.status || "not started";
