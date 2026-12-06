@@ -63,6 +63,57 @@ function retryDelayFromHeaders(response, attempt, baseDelayMs) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function imageDimensions(bytes, mimeType) {
+  if (mimeType === "image/png") {
+    if (bytes.byteLength < 24 || String.fromCharCode(...bytes.slice(12, 16)) !== "IHDR") return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { width: view.getUint32(16), height: view.getUint32(20) };
+  }
+  if (mimeType === "image/jpeg") {
+    let offset = 2;
+    while (offset + 9 < bytes.length) {
+      if (bytes[offset] !== 0xff) { offset += 1; continue; }
+      const marker = bytes[offset + 1];
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+      const length = (bytes[offset + 2] << 8) | bytes[offset + 3];
+      if (length < 2 || offset + 2 + length > bytes.length) return null;
+      if ([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)) {
+        return { height: (bytes[offset + 5] << 8) | bytes[offset + 6], width: (bytes[offset + 7] << 8) | bytes[offset + 8] };
+      }
+      offset += 2 + length;
+    }
+  }
+  if (mimeType === "image/webp" && bytes.byteLength >= 30
+      && String.fromCharCode(...bytes.slice(12, 16)) === "VP8X") {
+    const read24 = (at) => bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16);
+    return { width: read24(24) + 1, height: read24(27) + 1 };
+  }
+  return null;
+}
+
+export function buildStructuralImageReview(imageBytes) {
+  const mimeType = detectImageMimeType(imageBytes);
+  if (imageBytes.byteLength < 8192) throw new Error("Structural Image QC rejected an unusually small or truncated image.");
+  const dimensions = imageDimensions(imageBytes, mimeType);
+  if (!dimensions || dimensions.width < 320 || dimensions.height < 320
+      || dimensions.width > 4096 || dimensions.height > 4096) {
+    throw new Error("Structural Image QC could not verify acceptable image dimensions.");
+  }
+  return {
+    pass: true,
+    issues: [],
+    correction_prompt: "",
+    confidence: 0.75,
+    review_mode: "structural_only",
+    visual_review_skipped: true
+  };
+}
+
+function isQuotaExhaustion(error) {
+  return Number(error?.httpStatus || error?.status || 0) === 429
+    && /quota|resource exhausted|rate.?limit|limit reached|exceeded/i.test(String(error?.message || ""));
+}
+
 export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = [], options = {}) {
   if (!env.GOOGLE_API_KEY) {
     throw new Error("Image QC is fail-closed: GOOGLE_API_KEY is required for visual inspection.");
