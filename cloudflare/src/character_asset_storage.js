@@ -99,7 +99,7 @@ export async function handleCharacterAssetUpload(request, env) {
       catch (error) { return Response.json({ error: String(error?.message || "invalid_png") }, { status: 400, headers: noStore }); }
     }
 
-    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    const row = await env.DB.prepare("SELECT user_id, status, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
     const project = JSON.parse(row.project_json || "{}");
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
@@ -175,7 +175,7 @@ export async function handleCharacterAssetUpload(request, env) {
       project.status = "character_assets_ready";
     }
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
-      .bind(project.status || String(row.user_id), record.saved_at, JSON.stringify(project), projectId).run();
+      .bind(project.status || row.status, record.saved_at, JSON.stringify(project), projectId).run();
     return Response.json({
       ok: true, reused: false, project_id: projectId, character_id: characterId,
       asset_type: assetType, asset_name: expectedName, status: updated.status,
