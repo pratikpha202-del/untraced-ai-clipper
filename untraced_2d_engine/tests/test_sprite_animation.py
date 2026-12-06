@@ -185,3 +185,12 @@ class SpriteAnimationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_sprite_sheet_rejects_non_divisible_source_dimensions(self):
+        with self.assertRaises(SpriteAnimationError):
+            sprite_sheet_frame_box(
+                {"asset": "sheet.png", "columns": 3, "rows": 2, "frame_count": 6},
+                0.0,
+                (200, 100),
+            )

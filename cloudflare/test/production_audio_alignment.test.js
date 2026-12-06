@@ -100,3 +100,15 @@ test("production manifest labels weighted timing as an estimate when alignment i
   assert.equal(manifest.audio_timing_source, "estimated_narration_weighted");
   assert.equal(manifest.scenes[0].timing_source, "estimated_narration_weighted");
 });
+
+
+test("word alignment normalizes Unicode punctuation without losing accented words", () => {
+  const timed = allocateSceneTimingsFromWordTimestamps([
+    { scene: 1, narration_beat: "Café, door!" }
+  ], [
+    { word: "Café", start: 0.1, end: 0.3 },
+    { word: "door!", start: 0.31, end: 0.6 }
+  ], 1);
+  assert.equal(timed[0].start_seconds, 0.1);
+  assert.equal(timed[0].end_seconds, 0.6);
+});
