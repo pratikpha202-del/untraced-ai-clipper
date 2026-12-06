@@ -24,9 +24,10 @@ def _display_name(value: Any) -> str:
 
 def _character_id(name: str, index: int) -> str:
     normalized = unicodedata.normalize("NFKD", name.casefold())
-    slug = "".join(ch if ch.isalnum() else "-" for ch in normalized)
+    ascii_name = normalized.encode("ascii", "ignore").decode("ascii")
+    slug = "".join(ch if ch.isalnum() else "-" for ch in ascii_name)
     slug = re.sub(r"-+", "-", slug).strip("-")
-    return slug or f"character-{index:03d}"
+    return slug[:64] or f"character-{index:03d}"
 
 
 def _is_narrator(name: str) -> bool:
