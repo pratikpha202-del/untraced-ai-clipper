@@ -40,12 +40,15 @@ class RigAssemblerTests(unittest.TestCase):
             layout = build_character_rig_layout("CHAR_01", root)
             self.assertEqual(layout["character_id"], "CHAR_01")
             self.assertTrue(layout["identity_lock"])
-            self.assertEqual(len(layout["rig"]), 16)
+            self.assertEqual(len(layout["rig"]), 20)
             self.assertEqual(len(layout["ik_chains"]), 4)
+            self.assertEqual(layout["rig_layout"]["helper_anchor_count"], 4)
             by_id = {part["id"]: part for part in layout["rig"]}
+            self.assertEqual(by_id["left_upper_arm"]["parent"], "left_shoulder_anchor")
             self.assertEqual(by_id["left_lower_arm"]["parent"], "left_upper_arm")
             self.assertEqual(by_id["left_hand"]["parent"], "left_lower_arm")
             self.assertEqual(by_id["head"]["parent"], "torso")
+            self.assertTrue(by_id["left_shoulder_anchor"]["constraints"]["helper_anchor"])
             self.assertEqual(by_id["eyes"]["parent"], "head")
             self.assertTrue(all(part["asset"] == part["id"] + ".png" for part in layout["rig"]))
             manifest = {
