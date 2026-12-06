@@ -361,7 +361,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed"].includes(event)) {
+      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed", "references_quota_exhausted"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -416,6 +416,21 @@ export async function handleCharacterAssetStageEvent(request, env) {
       failed_at: now
     };
     project.production.status = "character_references_failed";
+  } else if (event === "references_quota_exhausted") {
+    const referenceQuota = body.quota && typeof body.quota === "object" ? body.quota : {};
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "paused_daily_neuron_limit",
+      provider: String(body.provider || "Cloudflare Workers AI"),
+      daily_limit_neurons: Number(referenceQuota.limit_neurons_per_day || 10000),
+      reset_policy: String(referenceQuota.reset_policy || "Cloudflare provider daily reset"),
+      retry_after: "next provider daily reset",
+      paid_fallback: false,
+      retryable: true,
+      last_error: String(body.error || "Daily free Neuron allocation exhausted").slice(0, 500),
+      paused_at: now
+    };
+    project.production.status = "character_references_paused_daily_neuron_limit";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
@@ -458,6 +473,11 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "🔴 Canonical character reference generation stopped safely",
     "Reason: " + String(project.production.character_references?.last_error || "Unknown error"),
     "Saved private Drive checkpoints are preserved. No paid fallback."
+  ].join("\n") : event === "references_quota_exhausted" ? [
+    "UNTRACED PRODUCTION",
+    "⏸️ Canonical character references paused at the free daily Neuron limit",
+    "Provider: " + String(project.production.character_references?.provider || "Cloudflare Workers AI"),
+    "Retry: after the provider's next daily reset. Saved private Drive checkpoints are preserved; no paid fallback."
   ].join("\n") : event === "quota_exhausted" ? [
     "UNTRACED PRODUCTION",
     "⏸️ Character reference / 2D rig generation paused",
