@@ -14,7 +14,7 @@ test("Groq JSON generation uses the supported GPT-OSS replacement, including sta
 });
 
 test("provider order includes the free fallback adapters and removes duplicates", () => {
-  assert.deepEqual(providerOrder({}), ["gemini", "groq", "openrouter", "sambanova", "cloudflare"]);
+  assert.deepEqual(providerOrder({}), ["gemini", "groq", "cloudflare", "openrouter"]);
   assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,openrouter,gemini,groq,unknown,sambanova" }), ["groq", "openrouter", "gemini", "sambanova"]);
 });
 
