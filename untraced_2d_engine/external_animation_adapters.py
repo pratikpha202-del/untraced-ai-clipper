@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Sequence
@@ -122,31 +123,44 @@ def render_external_animation(
             "adapter_unavailable", selected,
             reason=f"{spec.executable} is not installed; use the UNTRACED native engine or install the free tool.",
         ))
-    command = build_command(selected, executable, project, output, fps, start_frame, end_frame)
-    try:
-        completed = runner(
-            command, check=False, capture_output=True, text=True,
-            timeout=timeout_seconds, shell=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        return asdict(AdapterResult(
-            "timeout", selected, reason=f"External render exceeded {timeout_seconds} seconds."
-        ))
-    except OSError as exc:
-        return asdict(AdapterResult("adapter_failed", selected, reason=str(exc)))
-    if completed.returncode != 0:
-        detail = (completed.stderr or completed.stdout or "External renderer failed").strip()
-        return asdict(AdapterResult("adapter_failed", selected, reason=detail[-2000:]))
-    frames = tuple(sorted(
-        str(path) for path in output.glob("*.png")
-        if path.is_file() and path.stat().st_size > 0
-    ))
-    if not frames:
+    existing_frames = list(output.glob("frame_*.png"))
+    if existing_frames:
         return asdict(AdapterResult(
             "adapter_failed", selected,
-            reason="Renderer exited successfully but produced no PNG frame sequence.",
+            reason="Output folder already contains frame_*.png files; use a clean output folder.",
         ))
-    return asdict(AdapterResult("rendered", selected, frames=frames))
+    with tempfile.TemporaryDirectory(prefix=".untraced-adapter-", dir=output) as raw_dir:
+        raw_output = Path(raw_dir)
+        command = build_command(selected, executable, project, raw_output, fps, start_frame, end_frame)
+        try:
+            completed = runner(
+                command, check=False, capture_output=True, text=True,
+                timeout=timeout_seconds, shell=False,
+            )
+        except subprocess.TimeoutExpired:
+            return asdict(AdapterResult(
+                "timeout", selected, reason=f"External render exceeded {timeout_seconds} seconds."
+            ))
+        except OSError as exc:
+            return asdict(AdapterResult("adapter_failed", selected, reason=str(exc)))
+        if completed.returncode != 0:
+            detail = (completed.stderr or completed.stdout or "External renderer failed").strip()
+            return asdict(AdapterResult("adapter_failed", selected, reason=detail[-2000:]))
+        raw_frames = sorted(
+            path for path in raw_output.glob("*.png")
+            if path.is_file() and path.stat().st_size > 0
+        )
+        if not raw_frames:
+            return asdict(AdapterResult(
+                "adapter_failed", selected,
+                reason="Renderer exited successfully but produced no PNG frame sequence.",
+            ))
+        normalized = []
+        for index, frame in enumerate(raw_frames):
+            target = output / f"frame_{index:06d}.png"
+            shutil.copyfile(frame, target)
+            normalized.append(str(target))
+    return asdict(AdapterResult("rendered", selected, frames=tuple(normalized)))
 
 
 def adapter_manifest(result: dict, *, fps: int) -> dict:
@@ -158,7 +172,7 @@ def adapter_manifest(result: dict, *, fps: int) -> dict:
         "source_adapter": result["adapter"],
         "fps": int(fps),
         "frame_count": len(result["frames"]),
-        "frames": list(result["frames"]),
+        "frames": [Path(item).name for item in result["frames"]],
         "format": "png_sequence",
         "license_note": "The project author remains responsible for rights to source artwork.",
     }
