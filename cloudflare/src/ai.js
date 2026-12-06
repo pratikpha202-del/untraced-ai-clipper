@@ -5,7 +5,7 @@ const SAMBANOVA_API = "https://api.sambanova.ai/v1/chat/completions";
 const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova", "cloudflare"];
 
 export function providerOrder(env = {}) {
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter,sambanova,cloudflare")
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,cloudflare,openrouter")
     .split(",").map((v) => v.trim().toLowerCase())
     .filter((v) => SUPPORTED_PROVIDERS.includes(v));
   return [...new Set(configured)];
