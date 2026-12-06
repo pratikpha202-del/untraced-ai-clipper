@@ -157,6 +157,7 @@ test("manifest reference hash must match the canonical saved reference", async (
     production: { character_bible: BIBLE, character_assets: { [CHARACTER_ID]: checkpoint } }
   };
   const manifest = {
+    schema_version: 2,
     character_id: CHARACTER_ID, identity_lock: true,
     reference_sha256: "c".repeat(64),
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
