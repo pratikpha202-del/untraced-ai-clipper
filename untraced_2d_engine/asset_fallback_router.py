@@ -5,7 +5,9 @@ module never crawls arbitrary websites, bypasses logins, or guesses download URL
 """
 from __future__ import annotations
 
+from itertools import islice
 from pathlib import Path
+import zipfile
 from typing import Any, Callable, Iterable
 
 from .asset_bundle_importer import BundleImportError, import_from_page
@@ -27,7 +29,7 @@ def route_asset_delivery(
     if max_candidates < 1 or max_candidates > 25:
         raise ValueError("max_candidates must be between 1 and 25")
     attempted: list[dict[str, str]] = []
-    for page in list(candidate_pages)[:max_candidates]:
+    for page in islice(candidate_pages, max_candidates):
         if not isinstance(page, str) or not page.startswith("https://"):
             attempted.append({"url": str(page), "status": "rejected", "reason": "Only explicit HTTPS pack pages are accepted."})
             continue
@@ -45,7 +47,7 @@ def route_asset_delivery(
                 "needs_visual_style_qc": True,
                 "attempted": attempted,
             }
-        except (BundleImportError, OSError, ValueError) as exc:
+        except (BundleImportError, OSError, ValueError, zipfile.BadZipFile) as exc:
             attempted.append({"url": page, "status": "blocked", "reason": str(exc)[:500]})
     return {
         "status": "native_engine_or_asset_generation_required",
