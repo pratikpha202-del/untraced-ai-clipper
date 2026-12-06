@@ -713,9 +713,39 @@ export async function generateApprovedImagesStage(env, update) {
 
   for (const scene of batch) {
     const bible = project.production?.character_bible || {};
-    const characters = (bible.characters || []).filter((character) =>
-      (scene.characters || []).includes(character.id) || (scene.characters || []).includes(character.name)
-    ).map((character) => [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", "));
+    const sceneCharacterNames = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
+    let sceneCharacterRecords = (bible.characters || []).filter((character) =>
+      sceneCharacterNames.includes(String(character.id || "")) || sceneCharacterNames.includes(String(character.name || ""))
+    );
+    if (!sceneCharacterRecords.length && (bible.characters || []).length <= 4) {
+      sceneCharacterRecords = bible.characters || [];
+    }
+    if (sceneCharacterRecords.length > 4) {
+      throw new Error("Scene " + scene.scene + " uses more than four locked characters; split the shot before reference-guided image generation.");
+    }
+    const characters = sceneCharacterRecords.map((character) =>
+      [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
+    );
+    const characterReferenceInputs = [];
+    for (const character of sceneCharacterRecords) {
+      const characterId = String(character.character_id || character.id || "");
+      const reference = project.production?.character_assets?.[characterId]?.reference;
+      if (!reference?.drive_file_id) {
+        throw new Error("Scene " + scene.scene + " is blocked: canonical reference for " + (character.name || characterId) + " is missing from private Drive.");
+      }
+      const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
+      const referenceMimeType = detectImageMimeType(referenceBytes);
+      if (referenceMimeType !== "image/png") {
+        throw new Error("Canonical character reference for " + (character.name || characterId) + " is not a verified PNG.");
+      }
+      let referenceBinary = "";
+      for (const byte of referenceBytes) referenceBinary += String.fromCharCode(byte);
+      characterReferenceInputs.push({
+        character_id: characterId,
+        image_base64: btoa(referenceBinary),
+        mime_type: referenceMimeType
+      });
+    }
     const basePrompt = [
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
       bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
@@ -938,11 +968,17 @@ export async function generateApprovedImagesStage(env, update) {
         return { status: project.status, generated, total: scenes.length, paused: true };
       }
 
-      const imageResponse = await env.IMAGE_WORKER.fetch("https://image-worker/generate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ prompt })
-      });
+      const hasCharacterReferences = characterReferenceInputs.length > 0;
+      const imageResponse = await env.IMAGE_WORKER.fetch(
+        hasCharacterReferences ? "https://image-worker/generate-references" : "https://image-worker/generate",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(hasCharacterReferences
+            ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })) }
+            : { prompt })
+        }
+      );
       let result;
       try { result = await imageResponse.json(); }
       catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
