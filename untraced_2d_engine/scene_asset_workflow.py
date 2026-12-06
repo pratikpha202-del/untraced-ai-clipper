@@ -124,15 +124,16 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
             tags = need.get("tags")
             if role not in {"background", "character", "prop", "animation"} or not isinstance(tags, list) or not tags:
                 raise SceneAssetWorkflowError(f"scene {index} requirement {need_index} needs a supported role and non-empty tags")
-            candidate = _best(clips if role == "animation" else images, [str(tag) for tag in tags])
-            if candidate and role != "animation":
+            if role == "animation":
+                pool = clips
+            else:
                 expected = {
                     "background": "background_candidate",
                     "character": "character_or_animation_candidate",
                     "prop": "image_candidate",
                 }[role]
-                if candidate.get("role") != expected:
-                    candidate = None
+                pool = [item for item in images if item.get("role") == expected]
+            candidate = _best(pool, [str(tag) for tag in tags])
             if candidate:
                 if candidate.get("attribution_required") and candidate.get("attribution_text"):
                     attribution.add(candidate["attribution_text"])
