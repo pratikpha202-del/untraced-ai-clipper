@@ -86,51 +86,19 @@ async function updateProductionProgress(env, update, text, projectContext = null
   }
   const savedStatus = project?.telegram_status || {};
   const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
-  const state = /failed|stopped|error/i.test(detail) ? "🔴 FAILED / STOPPED"
-    : /complete|ready|approved/i.test(detail) ? "🟢 UPDATE"
-    : /pending|waiting|paused/i.test(detail) ? "⚪ WAITING"
+  const state = /failed|stopped|error/i.test(detail) ? "🔴 NEEDS ATTENTION"
+    : /complete|ready|approved/i.test(detail) ? "🟢 COMPLETED"
+    : /pending|waiting|paused/i.test(detail) ? "🟡 WAITING"
     : "🔵 WORKING";
-  const stageMark = (value) => {
-    const status = String(value || "").toLowerCase();
-    if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
-    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit", "awaiting_visual_qc", "manual_review"].includes(status)) return "🔵";
-    if (["failed", "error", "stopped"].includes(status)) return "🔴";
-    return "⚪";
-  };
-  const scenes = Number(project?.production?.scene_count || project?.production?.scenes?.length || 0);
-  const targetScenes = Number(project?.production?.target_scene_count || scenes || 0);
-  const imageCount = Number(project?.images?.generated || 0);
-  const imageTotal = Number(project?.images?.total || project?.production?.target_scene_count || 0);
-  const characterProfiles = project?.production?.character_bible?.characters || [];
-  const characterPacks = project?.production?.character_assets || {};
-  const readyCharacters = characterProfiles.filter((character) =>
-    ["structural_ready", "ready"].includes(characterPacks[String(character.character_id || character.id || "")]?.status)
-  ).length;
-  const readyRigParts = characterProfiles.reduce((count, character) =>
-    count + Object.keys(characterPacks[String(character.character_id || character.id || "")]?.rig_parts || {}).length, 0
-  );
-  const stages = [
-    stageMark(project?.script?.status) + " Script: " + String(project?.script?.status || "pending"),
-    stageMark(project?.voice?.status) + " Narration: " + String(project?.voice?.status || "pending"),
-    stageMark(project?.production?.status) + " Scene prompts: " + scenes + "/" + targetScenes,
-    stageMark(project?.flow?.status) + " Flow manifest: " + String(project?.flow?.status || "pending"),
-    stageMark(project?.images?.status) + " Images: " + imageCount + "/" + imageTotal + " (" + String(project?.images?.status || "pending") + ")",
-    stageMark(project?.production?.character_asset_generation?.status) + " Character refs / 16-part rigs: " + readyCharacters + "/" + characterProfiles.length + " characters; " + readyRigParts + "/" + (characterProfiles.length * 16) + " parts",
-    stageMark(project?.render?.status) + " Video rendering: " + String(project?.render?.status || "pending"),
-    stageMark(project?.publishing?.status || project?.publishing_status) + " Publishing: " + String(project?.publishing?.status || project?.publishing_status || "pending")
-  ];
+  // Keep the live Telegram status focused on the one activity currently running.
+  // Completed, pending, and future pipeline stages stay hidden until they become active.
   const body = [
     "🎬 UNTRACED AI STUDIO",
     state,
     "Project: " + String(project?.topic || project?.project_id || "Production"),
     "",
-    ...stages,
-    "",
-    "CURRENT ACTIVITY",
-    detail,
-    "",
-    "Project stage: " + String(project?.status || "starting").replaceAll("_", " "),
-    "Last activity: " + new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC"
+    "CURRENT WORK",
+    detail
   ].join("\n").slice(0, 3500);
   if (!chatId) return;
   let activeMessageId = messageId;
@@ -149,7 +117,14 @@ async function updateProductionProgress(env, update, text, projectContext = null
     activeMessageId = Number(sent?.message_id || 0);
   }
   if (project && activeMessageId) {
-    project.telegram_status = { chat_id: chatId, message_id: activeMessageId, updated_at: new Date().toISOString() };
+    project.telegram_status = {
+      ...savedStatus,
+      chat_id: chatId,
+      message_id: activeMessageId,
+      current_work: detail,
+      state,
+      updated_at: new Date().toISOString()
+    };
     // Update only project_json: telemetry must not refresh projects.updated_at and hide stale jobs from recovery.
     await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?").bind(JSON.stringify(project), project.project_id).run();
   }
@@ -1423,115 +1398,22 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "UNTRACED STATUS\nNo project found yet. Send /start to create one.");
       return;
     }
-    const error = project.last_production_error || project.production?.last_error || (project.render?.status === "failed" ? { stage: "Video render", message: project.render.error || "Render failed", failed_at: project.render.failed_at } : null);
-    const images = project.images ? String(project.images.generated || 0) + "/" + String(project.images.total || 0) : "not started";
-    const scenes = project.production?.scenes || [];
-    const scenesWithFiles = scenes.filter((scene) => Boolean(scene.drive_file_id || scene.image_file_id || scene.storage?.file_id)).length;
-    const scenesQcPassed = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
-    const hasNarrationFile = Boolean(project.voice?.file_id || project.voice?.drive_file_id || project.voice?.storage?.file_id);
-    const [youtubeConnection, driveConnection] = await Promise.all([
-      env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
-      env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
-    ]);
-    const missingSceneFiles = Math.max(0, scenes.length - scenesWithFiles);
-    const qcPending = Math.max(0, scenes.length - scenesQcPassed);
-    const qcCounts = scenes.reduce((counts, scene) => {
-      const status = String(scene.qc?.status || "pending").toLowerCase();
-      counts[status] = (counts[status] || 0) + 1;
-      return counts;
-    }, {});
-    const qcNeedsAttention = scenes
-      .filter((scene) => ["rejected", "retry_pending", "manual_review", "source_unusable"].includes(String(scene.qc?.status || "").toLowerCase()))
-      .sort((a, b) => Number(a.scene) - Number(b.scene))
-      .slice(0, 6)
-      .map((scene) => {
-        const qc = scene.qc || {};
-        const issues = Array.isArray(qc.issues) ? qc.issues.slice(0, 3).join("; ") : String(qc.issues || "");
-        const correction = String(qc.correction_prompt || "").slice(0, 260);
-        const attempt = Number(qc.attempts || qc.attempt || 0);
-        return "Scene " + scene.scene + " — " + String(qc.status || "pending") +
-          (attempt ? " (attempt " + attempt + "/3)" : "") +
-          (issues ? "\\n  Defects: " + issues : "") +
-          (correction ? "\\n  Fix requested: " + correction : "");
-      });
-    const characterBible = project.production?.character_bible || {};
-    const characterProfiles = Array.isArray(characterBible.characters) ? characterBible.characters : [];
-    const characterAssets = project.production?.character_assets || {};
-    const characterAssetCount = characterProfiles.filter((character) => {
-      const id = String(character.character_id || character.id || "");
-      return characterAssets[id]?.status === "ready";
-    }).length;
-    const characterRigPartCount = characterProfiles.reduce((total, character) => {
-      const id = String(character.character_id || character.id || "");
-      return total + Object.keys(characterAssets[id]?.rig_parts || {}).length;
-    }, 0);
-    const requiredRigPartCount = characterProfiles.length * 16;
-    const characterAssetStatus = project.production?.character_asset_generation?.status || "not started";
-    const blockers = [];
-    if (!hasNarrationFile) blockers.push("Narration source file is missing");
-    if (missingSceneFiles > 0) blockers.push("Scene source files: " + missingSceneFiles + " missing; " + scenesWithFiles + "/" + scenes.length + " ready");
-    if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
-    const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
-    if (scenes.length > 0 && !animationReady) {
-      if (characterAssetStatus === "manual_review") {
-        blockers.push("Independent visual QC did not confidently approve the character rig; manual review is required and automatic regeneration is paused.");
-        const visualQcReport = project.production?.character_asset_generation?.visual_qc_report || {};
-        if (Array.isArray(visualQcReport.defects) && visualQcReport.defects.length) {
-          blockers.push("Rig QC defects: " + visualQcReport.defects.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
-        }
-        if (Array.isArray(visualQcReport.correction_instructions) && visualQcReport.correction_instructions.length) {
-          blockers.push("Rig QC corrections: " + visualQcReport.correction_instructions.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
-        }
-      }
-      else if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
-      else if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
-      else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
-      else if (characterAssetStatus === "failed") blockers.push("Character asset generation failed; saved private Drive checkpoints are preserved and /render can retry.");
-      else blockers.push("Automatic character references and 16-part rig assets are not ready yet; slideshow rendering is disabled.");
-    }
-    if (!youtubeConnection) blockers.push("YouTube connection missing");
-    if (!driveConnection) blockers.push("Private Drive connection missing");
-    const renderStatus = project.render?.status || "not started";
-    if ((renderStatus === "queued" || renderStatus === "blocked") && !env.GITHUB_ACTIONS_TOKEN) blockers.push("Event-driven render dispatch needs Worker secret GITHUB_ACTIONS_TOKEN (fine-grained GitHub token with Actions: write).");
-    const imageProgressStatus = project.images?.status || (Number(project.images?.generated || 0) < Number(project.images?.total || scenes.length) ? "generating" : (project.images ? "ready" : "not started"));
-    const statusColor = (value) => {
-      const status = String(value || "").toLowerCase();
-      if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
-      if (/generat|process|progress|pending|queued|waiting|paused|retry|awaiting_visual_qc|manual_review/.test(status)) return "🟠";
-      if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
-      return "⚪";
-    };
+    const saved = project.telegram_status || {};
+    const error = project.last_production_error || project.production?.last_error ||
+      (project.render?.status === "failed" ? { stage: "Video render", message: project.render.error || "Render failed" } : null);
+    const currentWork = String(saved.current_work || "").trim() ||
+      (error ? String(error.stage || "Production") + ": " + String(error.message || "Needs attention") :
+        "Waiting for the next production task.");
+    const state = error ? "🔴 NEEDS ATTENTION" : String(saved.state || "🔵 WORKING");
     const lines = [
-      "UNTRACED PROJECT STATUS",
-      "Project: " + project.project_id,
-      statusColor(project.status) + " Current status: " + project.status,
-      statusColor(project.script?.status) + " Script: " + (project.script?.status || "not created"),
-      statusColor(project.voice?.status) + " Narration: " + (project.voice?.status || "not started"),
-      statusColor(hasNarrationFile ? "available" : "missing") + " Narration source file: " + (hasNarrationFile ? "available" : "MISSING"),
-      statusColor(project.production?.status) + " Production pack: " + String(project.production?.status || "not started"),
-      statusColor(scenes.length && scenes.length === Number(project.production?.target_scene_count || scenes.length) ? "complete" : "pending") + " Scene prompts: " + scenes.length + "/" + Number(project.production?.target_scene_count || scenes.length || 0),
-      statusColor(imageProgressStatus) + " Scene images: " + images,
-      (project.images?.neuron_quota?.status === "exhausted" || imageProgressStatus === "paused_daily_neuron_limit")
-        ? "⏸️ Cloudflare Workers AI Neurons: DAILY FREE LIMIT REACHED (" + Number(project.images?.neuron_quota?.limit_neurons_per_day || 10000).toLocaleString("en-US") + "/day). Generation paused; no paid fallback. Retry scheduled after daily reset."
-        : project.images?.neuron_quota?.status === "retrying_after_reset"
-          ? "🟠 Cloudflare Workers AI Neurons: previous daily limit reached; testing availability after reset. If still exhausted, generation pauses again."
-          : "ℹ️ Cloudflare Workers AI Neurons: no exhaustion error reported (live remaining balance is not exposed to this bot).",
-      statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
-      "QC detail: pending " + Number(qcCounts.pending || 0) + ", rejected " + Number(qcCounts.rejected || 0) + ", retry pending " + Number(qcCounts.retry_pending || 0) + ", manual review " + Number(qcCounts.manual_review || 0) + ", source unusable " + Number(qcCounts.source_unusable || 0) + ".",
-      ...(qcNeedsAttention.length ? ["QC corrections needed:\\n" + qcNeedsAttention.join("\\n")] : []),
-      statusColor(characterAssetStatus) + " Character reference + rig assets: " + characterAssetCount + "/" + characterProfiles.length + (characterAssetStatus === "awaiting_visual_qc" ? " structurally ready" : " characters ready") + "; " + characterRigPartCount + "/" + requiredRigPartCount + " rig parts checkpointed",
-      statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
-      statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
-      statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
-      statusColor(driveConnection ? "connected" : "missing") + " Private Google Drive: " + (driveConnection ? "connected" : "not connected"),
-      statusColor(renderStatus) + " Video render: " + renderStatus,
+      "🎬 UNTRACED AI STUDIO",
+      state,
+      "Project: " + String(project.topic || project.project_id || "Production"),
       "",
-      "LEGEND: 🟢 COMPLETED  🟠 WORKING / PENDING  🔴 ERROR / BLOCKED  ⚪ NOT STARTED"
+      "CURRENT WORK",
+      currentWork
     ];
-    if (blockers.length) lines.push("🔴 RENDER BLOCKERS\n- " + blockers.join("\n- "));
-    else if (renderStatus === "queued") lines.push("🟠 Queue: " + String(project.render?.queue_reason || "waiting for render dispatch") + ".");
-    if (error) lines.push("🔴 LAST ERROR\nStage: " + error.stage + "\nReason: " + error.message + "\nTime: " + error.failed_at);
-    else lines.push("🟢 Last production error: none");
+    if (saved.updated_at) lines.push("", "Updated: " + saved.updated_at);
     await sendText(env, chatId, lines.join("\n"));
     return;
   }

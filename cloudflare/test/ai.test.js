@@ -128,3 +128,31 @@ test("requests strict JSON output from Groq when JSON mode is enabled", async ()
     assert.equal(requestBody.temperature, 0.35);
   } finally { globalThis.fetch = originalFetch; }
 });
+
+
+test("scene JSON mode keeps Groq's JSON model but bypasses its flaky server-side validator", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = { prepare() { return { bind(...values) { return {
+    async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
+    async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
+  }; } }; } };
+  const originalFetch = globalThis.fetch;
+  let requestBody;
+  globalThis.fetch = async (_url, options) => {
+    requestBody = JSON.parse(options.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'prefix {"scenes":[{"scene":21,"image_prompt":"A cinematic frame"}]} suffix' } }], usage: { prompt_tokens: 5, completion_tokens: 12, total_tokens: 17 } }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback(
+      { DB: db, GROQ_API_KEY: "test", GROQ_JSON_MODEL: "openai/gpt-oss-120b", AI_PROVIDER_ORDER: "groq" },
+      "Return one JSON object",
+      { jsonMode: true, groqJsonMode: false, maxOutputTokens: 200 }
+    );
+    assert.match(result.text, /"scene":21/);
+    assert.equal(requestBody.model, "openai/gpt-oss-120b");
+    assert.equal(requestBody.response_format, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
