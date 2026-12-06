@@ -24,9 +24,10 @@ class ReferenceOnlyGenerationTests(unittest.TestCase):
         }
 
     @staticmethod
-    def png():
-        image = Image.new("RGBA", (32, 32), (245, 245, 245, 255))
-        image.paste((30, 80, 150, 255), (6, 6, 26, 26))
+    def png(size=32):
+        image = Image.new("RGBA", (size, size), (245, 245, 245, 255))
+        inset = max(2, size // 5)
+        image.paste((30, 80, 150, 255), (inset, inset, size - inset, size - inset))
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         return buffer.getvalue()
@@ -68,6 +69,16 @@ class ReferenceOnlyGenerationTests(unittest.TestCase):
             self.assertEqual(restored.read_bytes(), data)
         self.assertEqual(result["generation_calls"], 0)
         self.assertTrue(result["character_references"][0]["resumed"])
+
+    def test_generated_reference_is_normalized_below_512px_for_scene_inputs(self):
+        large_png = self.png(640)
+        with tempfile.TemporaryDirectory() as directory:
+            result = generate_character_references_from_bible(
+                self.bible, Path(directory), image_generator=lambda **kwargs: large_png
+            )
+        reference = result["character_references"][0]["reference"]
+        self.assertEqual(reference["width"], 448)
+        self.assertEqual(reference["height"], 448)
 
     def test_resume_rejects_hash_mismatch(self):
         record = {"drive_file_id": "private-drive-reference", "sha256": "0" * 64}
