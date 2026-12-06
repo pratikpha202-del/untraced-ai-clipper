@@ -162,6 +162,7 @@ class CloudflareCharacterRigQC:
             and confidence >= self.MIN_CONFIDENCE
             and all(checks.get(name) == "pass" for name in required_checks)
             and not report.get("defects")
+            and not report.get("correction_instructions")
         )
         normalized = {
             **report,
