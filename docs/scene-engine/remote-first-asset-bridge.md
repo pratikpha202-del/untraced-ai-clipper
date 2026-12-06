@@ -18,13 +18,20 @@ A website cannot be commanded to generate or play an animation merely because UN
 4. Inspect the exact asset page, creator, license, attribution and AI/commercial-use terms.
 5. Probe remote embed/stream only when explicitly allowed by provider policy and browser/network rules.
 6. If a permitted remote stream exists, reference its original URL with expiry/revalidation metadata; do not copy its bytes into project storage.
-7. Otherwise hand off to the source page for the user or use the UNTRACED native animation engine to create the required motion.
-8. Block the scene if neither route meets quality and rights checks. Never substitute a still image or slideshow.
+7. If remote use is unavailable, discover candidate pages from the public itch.io CC0 animation RSS feed using scene keywords. RSS is discovery only, not proof of a license.
+8. Attempt public ZIP import from at most eight exact candidate pack pages. The importer checks the individual page license, public ZIP link, archive safety, file hashes and image validity. Only CC0/approved attribution licenses pass; unknown/custom terms remain blocked or quarantined.
+9. Imported packs enter the local project asset bundle and must still pass visual-style/identity QC and explicit scene mapping before production use.
+10. If no pack passes, use the UNTRACED native engine or queue only a zero-credit still-image task. Block the scene if neither route meets quality and rights checks. Never substitute a still image or slideshow.
 
 Persist only compact metadata: source/asset URL, creator, pack identifier, license evidence, attribution, capability status, expiry/check time and scene mapping. Do not persist third-party image/video bytes. User-authorized API credentials must be least-privilege secrets and never appear in manifests or logs.
 
 ## itch.io implementation boundary
 The public RSS feed can discover new asset pages. The OAuth API can access scoped account metadata and upload/download operations after explicit user authorization. Since those upload endpoints transfer files, they are disabled in this no-download mode. No remote render/animation endpoint is documented, so the engine must not claim to execute animation on itch.io.
 
-## Automated local animation adapters\nThe owned engine now dispatches existing `.blend`, `.sif` and `.sifz` project files to installed Blender or Synfig CLI adapters. Both export PNG sequences only; the engine validates non-empty frames and normalizes names to its own `frame_000000.png` contract so the standard encoder can consume them. Tool absence, unsupported project types, nonzero exit, missing frames and timeouts return terminal statuses rather than indefinite pending jobs. OpenToonz, Krita and Pencil2D remain manual handoffs until their headless CLI/export contracts are verified.\n\nA `.adapter.json` sidecar may set `adapter_id`, `fps`, `start_frame`, `end_frame` and `timeout_seconds`. Never place credentials in the sidecar.\n\n## No-pending-workflow requirement
+## Automated local animation adapters
+The owned engine dispatches existing `.blend`, `.sif` and `.sifz` project files to installed Blender or Synfig CLI adapters. Both export PNG sequences only; the engine validates non-empty frames and normalizes names to its own `frame_000000.png` contract so the standard encoder can consume them. Tool absence, unsupported project types, nonzero exit, missing frames and timeouts return terminal statuses rather than indefinite pending jobs. OpenToonz, Krita and Pencil2D remain manual handoffs until their headless CLI/export contracts are verified.
+
+A `.adapter.json` sidecar may set `adapter_id`, `fps`, `start_frame`, `end_frame` and `timeout_seconds`. Never place credentials in the sidecar.
+
+## No-pending-workflow requirement
 The pipeline must not leave a production job waiting indefinitely on an unsupported provider. Each adapter returns one terminal result: remote_ready, user_handoff_required, native_engine_fallback, license_blocked, or unsupported. A bounded timeout and retry budget is mandatory; unsupported sources terminate cleanly and route to the native engine or a clear blocked status. This is a job-state contract, not a promise that every third-party service will always be available.
