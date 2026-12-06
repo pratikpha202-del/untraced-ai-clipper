@@ -153,7 +153,7 @@ export function allocateSceneTimings(scenes, audioDurationSeconds) {
     const start_seconds = cursor;
     const end_seconds = index === scenes.length - 1 ? duration : cursor + duration * weights[index] / totalWeight;
     cursor = end_seconds;
-    return { ...scene, start_seconds: Number(start_seconds.toFixed(3)), end_seconds: Number(end_seconds.toFixed(3)), duration_seconds: Number((end_seconds - start_seconds).toFixed(3)) };
+    return { ...scene, start_seconds: Number(start_seconds.toFixed(3)), end_seconds: Number(end_seconds.toFixed(3)), duration_seconds: Number((end_seconds - start_seconds).toFixed(3)), timing_source: "estimated_narration_weighted" };
   });
 }
 
@@ -519,13 +519,23 @@ export function buildFlowManifest(project) {
   if (mapped.some((scene) => !Number.isInteger(scene.scene) || !scene.prompt.trim())) {
     throw new Error("A saved scene has an invalid number or empty image prompt.");
   }
+  const audioDuration = Number(project?.voice?.duration_seconds || 0);
+  const wordTimestamps = project?.voice?.word_timestamps || project?.voice?.alignment?.word_timestamps || null;
+  const timedScenes = audioDuration > 0
+    ? (Array.isArray(wordTimestamps) && wordTimestamps.length
+      ? allocateSceneTimingsFromWordTimestamps(mapped, wordTimestamps, audioDuration)
+      : allocateSceneTimings(mapped, audioDuration))
+    : mapped;
   return {
     project_id: project.project_id,
     topic: project.topic,
     created_at: new Date().toISOString(),
     character_bible: bible,
-    audio_duration_seconds: Number(project?.voice?.duration_seconds || 0) || null,
-    scenes: Number(project?.voice?.duration_seconds || 0) > 0 ? allocateSceneTimings(mapped, Number(project.voice.duration_seconds)) : mapped,
+    audio_duration_seconds: audioDuration > 0 ? audioDuration : null,
+    audio_timing_source: audioDuration > 0
+      ? (Array.isArray(wordTimestamps) && wordTimestamps.length ? "word_level_forced_alignment" : "estimated_narration_weighted")
+      : "not_available",
+    scenes: timedScenes,
     status: "assets_pending",
     render_mode: "owned_2d_anime_animation",
     visual_style_contract: {
