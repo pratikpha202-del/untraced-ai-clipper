@@ -3,17 +3,18 @@ function isDailyNeuronLimit(error) {
   return /used up.*daily free allocation|daily free allocation of 10,000|error\s*4006/i.test(detail);
 }
 
-function quotaResponse() {
+function quotaResponse(provider) {
   return Response.json({
     error: "workers_ai_daily_neuron_limit",
+    provider,
     quota: { limit_neurons_per_day: 10000, reset_policy: "Cloudflare provider daily reset (documented 00:00 UTC)" }
   }, { status: 429 });
 }
 
-function imageFailure(error) {
+function imageFailure(error, provider = "Cloudflare Workers AI") {
   if (isDailyNeuronLimit(error)) {
     console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", String(error?.message || error).slice(0, 300));
-    return quotaResponse();
+    return quotaResponse(provider);
   }
   console.error("Image Worker AI generation failed", error);
   return Response.json({ error: "image_generation_failed" }, { status: 502 });
@@ -94,7 +95,7 @@ async function inspectCharacterRig(body, env) {
   return Response.json({
     answer: result.answer,
     model: "@cf/moondream/moondream3.1-9B-A2B",
-    provider: "Cloudflare Workers AI"
+    provider: "Cloudflare Workers AI Moondream 3.1"
   }, { headers: { "cache-control": "no-store" } });
 }
 
@@ -154,7 +155,11 @@ export async function handleImageWorkerRequest(request, env) {
     }
     return Response.json({ image: result.image });
   } catch (error) {
-    return imageFailure(error);
+    return imageFailure(error, url.pathname === "/inspect-character-rig"
+      ? "Cloudflare Workers AI Moondream 3.1"
+      : url.pathname === "/generate-reference"
+        ? "Cloudflare Workers AI FLUX.2 Klein 4B"
+        : "Cloudflare Workers AI FLUX.1 schnell");
   }
 }
 
