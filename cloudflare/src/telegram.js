@@ -721,8 +721,17 @@ export async function generateApprovedImagesStage(env, update) {
     let sceneCharacterRecords = (bible.characters || []).filter((character) =>
       sceneCharacterNames.includes(String(character.id || "")) || sceneCharacterNames.includes(String(character.name || ""))
     );
+    const unmatchedSceneCharacters = sceneCharacterNames.filter((name) =>
+      !(bible.characters || []).some((character) => name === String(character.id || "") || name === String(character.name || ""))
+    );
+    if (unmatchedSceneCharacters.length) {
+      throw new Error("Scene " + scene.scene + " references characters missing from the Character Bible: " + unmatchedSceneCharacters.join(", "));
+    }
     if (!sceneCharacterRecords.length && (bible.characters || []).length <= 4) {
       sceneCharacterRecords = bible.characters || [];
+    }
+    if (!sceneCharacterRecords.length && (bible.characters || []).length > 4) {
+      throw new Error("Scene " + scene.scene + " must identify its characters before reference-guided image generation.");
     }
     if (sceneCharacterRecords.length > 4) {
       throw new Error("Scene " + scene.scene + " uses more than four locked characters; split the shot before reference-guided image generation.");
@@ -754,6 +763,7 @@ export async function generateApprovedImagesStage(env, update) {
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
       bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
       characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
+      characterReferenceInputs.length ? "CANONICAL REFERENCE SHEETS: use every attached reference image as the authoritative design for its corresponding character. Preserve facial identity, hair silhouette, skin tone, proportions, costume, accessories and palette; do not invent alternate designs." : "",
       "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
       scene.location || "",
       scene.image_prompt || "",
