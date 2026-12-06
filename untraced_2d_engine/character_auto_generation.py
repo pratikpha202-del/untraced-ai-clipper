@@ -37,7 +37,7 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
         f"{label}: {value}" for label, key in (
             ("Description", "description"), ("Face", "face"), ("Hair", "hair"),
             ("Skin", "skin_description"), ("Outfit", "outfit"),
-            ("Palette", "palette"), ("Identity anchors", "identity_anchors"),
+            ("Palette", "palette"), ("Identity anchors", "identity_anchors"),\n            ("Visual design direction", "visual_design_instruction"),
         ) if (value := _profile_text(profile, key))
     )
     if not identity:
@@ -157,3 +157,48 @@ def generate_character_asset_pack(
     qc = validate_character_asset_pack(manifest_path, root)
     return {"manifest_path": str(manifest_path), "reference_image": str(reference_path),
             "assets_generated": len(assets), "qc": qc, "generation_calls": 1 + len(assets)}
+
+def generate_story_character_asset_packs(
+    raw_script: str,
+    scenes: list[dict[str, Any]],
+    output_dir: str | Path,
+    *,
+    image_generator: ImageGenerator,
+) -> dict[str, Any]:
+    """Generate one canonical reference and a 16-part rig pack for every story character.
+
+    Cast and scene totals come from this script's parsed content. There is no fixed
+    48-scene assumption and no user-supplied reference image. The same canonical
+    reference is passed to every rig-part generation call for that character.
+    """
+    from .story_character_bible import derive_story_character_bible
+
+    if not callable(image_generator):
+        raise CharacterAssetPipelineError("a configured free image-only generator is required")
+    bible = derive_story_character_bible(raw_script, scenes)
+    root = Path(output_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    bible_path = root / "character_bible.json"
+    bible_path.write_text(json.dumps(bible, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+
+    packs = []
+    for profile in bible["characters"]:
+        character_root = root / profile["character_id"]
+        result = generate_character_asset_pack(
+            profile, character_root, image_generator=image_generator
+        )
+        packs.append({
+            "character_id": profile["character_id"],
+            "display_name": profile["display_name"],
+            **result,
+        })
+    return {
+        "status": "generated" if packs else "no_named_characters",
+        "scene_count": bible["scene_count"],
+        "character_count": bible["character_count"],
+        "character_bible": str(bible_path),
+        "character_packs": packs,
+        "generation_calls": sum(pack["generation_calls"] for pack in packs),
+        "paid_services_allowed": False,
+        "user_reference_required": False,
+    }
