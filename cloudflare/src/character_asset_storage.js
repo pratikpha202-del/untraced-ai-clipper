@@ -137,7 +137,8 @@ export async function handleCharacterAssetUpload(request, env) {
         && visualQc.supervisor === "independent_character_visual_qc"
         && visualQc.model === "@cf/moondream/moondream3.1-9B-A2B"
         && requiredVisualChecks.every((check) => visualQc.checks?.[check] === "pass")
-        && Array.isArray(visualQc.defects) && visualQc.defects.length === 0;
+        && Array.isArray(visualQc.defects) && visualQc.defects.length === 0
+        && (!Array.isArray(visualQc.correction_instructions) || visualQc.correction_instructions.length === 0);
       const chainRoots = {
         left_arm: "left_shoulder_anchor", right_arm: "right_shoulder_anchor",
         left_leg: "left_hip_anchor", right_leg: "right_hip_anchor"
