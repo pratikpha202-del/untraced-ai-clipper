@@ -2,10 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleImageWorkerRequest } from "../src/image-worker.js";
 
+const REFERENCE_PNG = "iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAJ0lEQVR4nO3NMQEAAAjDMMC/52ECvlRA00lSj83nHAAAAAAAAOCuBRctBCzRpB8qAAAAAElFTkSuQmCC";
 const jsonRequest = (path, body) => new Request("https://image-worker" + path, {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify(body)
+});
+const referenceBody = (extra = {}) => ({
+  prompt: "Keep the same anime character identity",
+  reference_image_base64: REFERENCE_PNG,
+  reference_mime_type: "image/png",
+  ...extra
 });
 
 test("image worker rejects requests outside its internal generation endpoints", async () => {
@@ -34,16 +41,14 @@ test("image worker preserves the existing FLUX Schnell scene-image route", async
   assert.deepEqual(await response.json(), { image: "base64-image" });
 });
 
-test("reference generation sends the canonical image as multipart input to FLUX.2 Klein", async () => {
+test("reference generation sends the canonical PNG as multipart input to FLUX.2 Klein", async () => {
   let model, options;
-  const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", {
-    prompt: "Keep the same anime character identity",
-    reference_image_base64: btoa("small-png-fixture"),
-    reference_mime_type: "image/png"
-  }), { AI: { run: async (...args) => {
-    [model, options] = args;
-    return { image: "generated-image" };
-  } } });
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", referenceBody()), {
+    AI: { run: async (...args) => {
+      [model, options] = args;
+      return { image: "generated-image" };
+    } }
+  });
   assert.equal(response.status, 200);
   assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
   assert.equal(options.multipart.contentType.startsWith("multipart/form-data; boundary="), true);
@@ -56,26 +61,35 @@ test("reference generation sends the canonical image as multipart input to FLUX.
   assert.equal(form.get("height"), "512");
   const reference = form.get("input_image_0");
   assert.equal(reference.type, "image/png");
-  assert.equal(await reference.text(), "small-png-fixture");
+  assert.equal(await reference.text(), atob(REFERENCE_PNG).split("").map(c => c.charCodeAt(0)).map(n => String.fromCharCode(n)).join(""));
   assert.deepEqual(await response.json(), { image: "generated-image" });
 });
 
-test("reference generation rejects missing or unsupported reference images before provider use", async () => {
+test("reference generation rejects unsupported or malformed images before provider use", async () => {
   let called = false;
-  const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", {
-    prompt: "Keep character identity",
-    reference_image_base64: "abc",
-    reference_mime_type: "image/gif"
-  }), { AI: { run: async () => { called = true; return { image: "x" }; } } });
-  assert.equal(response.status, 400);
+  for (const body of [
+    referenceBody({ reference_mime_type: "image/gif" }),
+    referenceBody({ reference_image_base64: btoa("not-png") })
+  ]) {
+    const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", body), {
+      AI: { run: async () => { called = true; return { image: "x" }; } }
+    });
+    assert.equal(response.status, 400);
+  }
   assert.equal(called, false);
+});
+
+test("reference generation rejects dimensions at or above the documented 512px limit", async () => {
+  const tooWidePng = REFERENCE_PNG.replace("AAAAABgAAAAY", "AAACAAAAAAAY");
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", referenceBody({
+    reference_image_base64: tooWidePng
+  })), { AI: { run: async () => ({ image: "x" }) } });
+  assert.equal(response.status, 400);
 });
 
 test("both generation routes return the dedicated free Neuron exhaustion pause signal", async () => {
   for (const path of ["/generate", "/generate-reference"]) {
-    const body = path === "/generate"
-      ? { prompt: "A scene" }
-      : { prompt: "A rig part", reference_image_base64: btoa("ref"), reference_mime_type: "image/png" };
+    const body = path === "/generate" ? { prompt: "A scene" } : referenceBody({ prompt: "A rig part" });
     const response = await handleImageWorkerRequest(jsonRequest(path, body), {
       AI: { run: async () => { throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons"); } }
     });
