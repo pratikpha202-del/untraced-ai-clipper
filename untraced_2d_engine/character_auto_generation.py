@@ -354,6 +354,7 @@ def generate_character_asset_pack(
     qc = validate_character_asset_pack(manifest_path, root)
     rig_qc = validate_assembled_character_rig(manifest_path, root)
     qc["rig_manifest"] = rig_qc
+    qc["visual_qc"] = visual_qc
     qc["complete"] = bool(qc.get("complete") and rig_qc.get("complete"))
     saved_manifest = checkpoint.get("manifest")
     manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
