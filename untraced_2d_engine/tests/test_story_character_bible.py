@@ -47,6 +47,8 @@ class StoryCharacterBibleTests(unittest.TestCase):
             bible = json.loads(Path(plan["character_bible"]).read_text(encoding="utf-8"))
             self.assertEqual(plan["scene_count"], 2)
             self.assertEqual(plan["character_count"], 3)
+            self.assertEqual(result["character_count"], "3")
+            self.assertEqual(result["scene_count"], "2")
             self.assertEqual(len(plan["scenes"]), 2)
             self.assertEqual(bible["character_count"], 3)
             self.assertTrue(all("character_ids" in scene for scene in plan["scenes"]))
