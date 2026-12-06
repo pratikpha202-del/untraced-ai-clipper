@@ -836,17 +836,131 @@ export async function dispatchApprovedRender(env, update) {
   const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
-    project.status = "images_ready";
+    const bible = project.production?.character_bible;
+    const characterStatus = project.production?.character_asset_generation?.status || "not_started";
+    if (!Array.isArray(bible?.characters) || !bible.characters.length) {
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "owned-2d-animation",
+        queue_reason: "The approved production pack has no saved Character Bible; character identities cannot be generated safely.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 2D animation is blocked: the approved Character Bible is missing. No slideshow fallback and no character images will be invented.");
+      return { status: project.status, blocked: true, reason: "character_bible_missing" };
+    }
+    if (characterStatus === "ready") {
+      project.production.status = "character_assets_ready";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "owned-2d-animation",
+        queue_reason: "Canonical character references and 16-part rig assets are ready in private Drive. The script-to-animation scene authoring manifest is the next missing stage.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "✅ Character references आणि 16-part rig assets private Drive मध्ये तयार आहेत. पुढचा blocker: प्रत्येक script scene साठी animation project, background plates, character placement आणि keyframes तयार करणे. Slideshow fallback बंदच आहे.");
+      return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
+    }
+    if (characterStatus === "queued" || characterStatus === "generating") {
+      await updateProductionProgress(env, update,
+        "🧑‍🎨 Character Agent: canonical references आणि 16 rig parts private Drive मध्ये तयार करत आहे. आधीचे checkpoints सुरक्षित आहेत; duplicate generation dispatch करणार नाही.");
+      return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
+    }
+
+    const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+    const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+    if (!githubToken) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "blocked",
+        reason: "GITHUB_ACTIONS_TOKEN missing"
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 Character asset generation is blocked: Worker secret GITHUB_ACTIONS_TOKEN with Actions: write permission is missing. No paid service or slideshow fallback will be used.");
+      return { status: project.status, blocked: true, reason: "github_actions_token_missing" };
+    }
+
+    const compactProject = {
+      project_id: project.project_id,
+      owner_user_id: project.owner_user_id,
+      script: { status: project.script?.status },
+      images: { qc: { status: project.images?.qc?.status } },
+      production: {
+        character_bible: bible,
+        character_assets: project.production?.character_assets || {},
+        character_asset_generation: project.production?.character_asset_generation || {},
+        scenes: (project.production?.scenes || []).map((scene) => ({
+          scene: scene.scene,
+          drive_file_id: scene.drive_file_id || null,
+          qc: { status: scene.qc?.status || "pending" }
+        }))
+      }
+    };
+    const payloadJson = JSON.stringify({ project: compactProject });
+    if (payloadJson.length > 60000) throw new Error("Character asset payload is too large for GitHub Actions dispatch.");
+
+    const queuedAt = new Date().toISOString();
+    project.production.character_asset_generation = {
+      ...(project.production.character_asset_generation || {}),
+      status: "queued",
+      queued_at: queuedAt,
+      character_count: bible.characters.length,
+      provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
+      storage: "private_google_drive",
+      paid_services_allowed: false,
+      user_reference_required: false
+    };
+    project.production.status = "character_assets_queued";
     project.render = {
+      ...(project.render || {}),
       status: "blocked",
-      runner: "owned-2d-animation",
-      queue_reason: "The production pack has scene images but no complete animation_project/animation_assets manifest. Still-image slideshow fallback is disabled.",
-      blocked_at: new Date().toISOString()
+      runner: "UNTRACED Character Asset Generation workflow",
+      queue_reason: "Character references and transparent rig assets are being generated before animation scene authoring.",
+      blocked_at: queuedAt
     };
     await saveProject(env, project);
     await updateProductionProgress(env, update,
-      "🔴 Animation render blocked safely: scene images are ready, but the automatic 2D animation project and character-rig assets are not ready. I will not send another slideshow as an anime film.");
-    return { status: project.status, blocked: true, reason: "owned_2d_animation_manifest_missing" };
+      "🧑‍🎨 Character Agent queued: " + bible.characters.length + " unique characters. Each gets one canonical reference and 16 QC-checked rig PNGs, saved incrementally to private Drive. Existing scene images remain untouched.");
+
+    try {
+      const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-assets.yml/dispatches", {
+        method: "POST",
+        headers: {
+          "accept": "application/vnd.github+json",
+          "authorization": "Bearer " + githubToken,
+          "x-github-api-version": "2022-11-28",
+          "content-type": "application/json",
+          "user-agent": "UNTRACED-Cloudflare-Worker"
+        },
+        body: JSON.stringify({
+          ref: "main",
+          inputs: { project_id: project.project_id, payload: payloadJson }
+        })
+      });
+      if (!response.ok) {
+        const detail = await response.text();
+        throw new Error("Character asset workflow dispatch failed (" + response.status + "): " + detail.slice(0, 400));
+      }
+    } catch (error) {
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "failed",
+        last_error: String(error?.message || error).slice(0, 500),
+        retryable: true
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🔴 Character asset workflow dispatch failed. Existing Drive files are preserved. Retry /render after checking GitHub Actions configuration.");
+      return { status: project.status, blocked: true, reason: "character_asset_workflow_dispatch_failed" };
+    }
+    await updateProductionProgress(env, update,
+      "☁️ Character Asset workflow started on the free GitHub runner. Each completed PNG is checkpointed in private Drive; no scene image is regenerated or sent to Telegram.");
+    return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
