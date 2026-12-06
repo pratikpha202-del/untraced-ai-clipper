@@ -135,10 +135,15 @@ class CloudflareCharacterRigQC:
                 quota=body.get("quota") or {},
                 provider=body.get("provider") or self.MODEL,
             )
-        if not response.ok or not isinstance(body.get("answer"), str):
+        if not response.ok:
+            raise WorkersAIGenerationError(
+                "Private character visual QC service returned HTTP "
+                + str(response.status_code) + ": " + str(body.get("error") or "provider_unavailable")
+            )
+        if not isinstance(body.get("answer"), str) or not body["answer"].strip():
             raise CharacterRigQCError(
-                "Private character visual QC failed: " + str(body.get("error") or response.status_code),
-                {"status": "manual_review", "defects": [str(body.get("error") or response.status_code)]},
+                "Private character visual QC returned an empty answer; manual review is required.",
+                {"status": "manual_review", "defects": ["empty_model_answer"]},
             )
 
         report = self._parse_answer(body["answer"])
