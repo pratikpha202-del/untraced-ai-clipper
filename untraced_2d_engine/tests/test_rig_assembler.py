@@ -72,7 +72,7 @@ class RigAssemblerTests(unittest.TestCase):
             layout = build_character_rig_layout("CHAR_01", root)
             root_state = {"x": 540.0, "y": 600.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
             resolved = _resolve_rig_transforms(layout["rig"], {}, 0.0, root_state)
-            self.assertEqual(len(resolved), 16)
+            self.assertEqual(len(resolved), 20)
             self.assertIn("head", resolved)
             self.assertIn("left_hand", resolved)
             motions = _apply_rig_ik(layout["rig"], {}, 0.0, root_state, layout["ik_chains"])
