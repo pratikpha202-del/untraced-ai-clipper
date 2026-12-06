@@ -171,7 +171,7 @@ export async function handleImageWorkerRequest(request, env) {
         return Response.json({ error: String(error?.message || "invalid_character_reference") }, { status: 400 });
       }
       result = await generateWithFluxKlein(prompt, referenceImages, env);
-    } else if (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene") {
+    } else if (url.pathname === "/generate-reference" || url.pathname === "/generate-references" || url.pathname === "/stylize-scene") {
       let referenceImage;
       if (url.pathname === "/stylize-scene") {
         try { referenceImage = decodeSceneReferenceImage(body.reference_image_base64, String(body.reference_mime_type || "")); }
