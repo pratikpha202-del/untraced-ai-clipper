@@ -1128,15 +1128,27 @@ export async function generateApprovedImagesStage(env, update) {
     scene.image_status = "generated";
     scene.qc = {
       status: "passed", attempts: attemptsUsed, issues: [], confidence: acceptedReview.confidence,
-      checked_at: new Date().toISOString(), reviewer: "UNTRACED Image Quality Supervisor"
+      review_mode: acceptedReview.review_mode || "vision_ai",
+      visual_review_skipped: acceptedReview.review_mode === "structural_only",
+      checked_at: new Date().toISOString(),
+      reviewer: acceptedReview.review_mode === "structural_only"
+        ? "UNTRACED local structural QC (Gemini quota unavailable; visual AI review skipped)"
+        : "UNTRACED Image Quality Supervisor"
     };
     generated += 1;
     project.images.generated = generated;
     project.images.total = scenes.length;
     project.images.status = "generating";
-    project.images.qc = { status: "in_progress", approved: generated, total: scenes.length };
+    project.images.qc = {
+      status: "in_progress", approved: generated, total: scenes.length,
+      review_mode: scenes.some((item) => item.qc?.review_mode === "structural_only") ? "mixed_or_structural_only" : "vision_ai"
+    };
     await saveProject(env, project);
-    await updateProductionProgress(env, update, "🟢 Scene " + scene.scene + "/" + scenes.length + " passed Image QC and was saved privately to Google Drive.");
+    await updateProductionProgress(env, update,
+      "🟢 Scene " + scene.scene + "/" + scenes.length
+      + (acceptedReview.review_mode === "structural_only"
+        ? " passed structural QC (Gemini vision quota unavailable; visual AI review skipped) and was saved privately to Google Drive."
+        : " passed visual Image QC and was saved privately to Google Drive."));
   }
 
   const nextBatch = selectNextImageBatch(scenes, 1);
@@ -1173,7 +1185,12 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.completed_at = new Date().toISOString();
   project.status = "images_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive. Next stage: cloud MP4 rendering and final video approval.`);
+  await updateProductionProgress(env, update,
+    `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive.`
+    + (structuralOnlyCount
+      ? ` ${structuralOnlyCount} image(s) used structural-only QC because the Gemini vision quota was unavailable; AI visual inspection was skipped for those images.`
+      : "")
+    + " Next stage: cloud MP4 rendering and final video approval.");
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
