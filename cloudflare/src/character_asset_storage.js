@@ -235,8 +235,9 @@ export async function handleCharacterAssetStageEvent(request, env) {
   catch { return Response.json({ error: "invalid_json" }, { status: 400, headers: noStore }); }
   const projectId = String(body?.project_id || "");
   const userId = String(body?.user_id || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || body?.event !== "quota_exhausted") {
+  const event = String(body?.event || "");
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+      || !["quota_exhausted", "failed"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -246,42 +247,57 @@ export async function handleCharacterAssetStageEvent(request, env) {
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
   if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved"
       || !project.production?.character_bible?.characters?.length) {
-    return Response.json({ error: "project_not_ready_for_character_asset_pause" }, { status: 409, headers: noStore });
+    return Response.json({ error: "project_not_ready_for_character_asset_event" }, { status: 409, headers: noStore });
   }
   const now = new Date().toISOString();
   const quota = body.quota && typeof body.quota === "object" ? body.quota : {};
-  project.production.character_asset_generation = {
-    ...(project.production.character_asset_generation || {}),
-    status: "paused_daily_neuron_limit",
-    provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
-    daily_limit_neurons: Number(quota.limit_neurons_per_day || 10000),
-    reset_policy: String(quota.reset_policy || "Cloudflare provider daily reset; retry after UTC daily reset"),
-    remaining_balance_available: false,
-    usage_detail: "Provider does not expose the live remaining Neuron balance to this workflow.",
-    paused_at: now,
-    retry_after: "next provider daily reset",
-    paid_fallback: false
-  };
+  const generation = { ...(project.production.character_asset_generation || {}) };
+  if (event === "quota_exhausted") {
+    Object.assign(generation, {
+      status: "paused_daily_neuron_limit",
+      provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
+      daily_limit_neurons: Number(quota.limit_neurons_per_day || 10000),
+      reset_policy: String(quota.reset_policy || "Cloudflare provider daily reset; retry after UTC daily reset"),
+      remaining_balance_available: false,
+      usage_detail: "Provider does not expose the live remaining Neuron balance to this workflow.",
+      paused_at: now,
+      retry_after: "next provider daily reset",
+      paid_fallback: false
+    });
+  } else {
+    Object.assign(generation, {
+      status: "failed",
+      failed_at: now,
+      last_error: String(body.error || "Character asset workflow failed").slice(0, 500),
+      retryable: true,
+      paid_fallback: false
+    });
+  }
+  project.production.character_asset_generation = generation;
   project.updated_at = now;
   await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
     .bind(now, JSON.stringify(project), projectId).run();
 
   const chatId = Number(project.telegram_status?.chat_id || userId);
   const messageId = Number(project.telegram_status?.message_id || 0);
-  const statusText = [
+  const statusText = event === "quota_exhausted" ? [
     "UNTRACED PRODUCTION",
     "⏸️ Character reference / 2D rig generation paused",
     "Provider: Cloudflare Workers AI — FLUX.2 Klein 4B",
-    "Daily free allocation reached: " + String(project.production.character_asset_generation.daily_limit_neurons) + " Neurons/day",
+    "Daily free allocation reached: " + String(generation.daily_limit_neurons) + " Neurons/day",
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
-  ].join("\n");
+  ].join("\\n") : [
+    "UNTRACED PRODUCTION",
+    "🔴 Character reference / 2D rig generation stopped safely",
+    "Reason: " + generation.last_error,
+    "Already checkpointed private Drive assets are preserved.",
+    "Retry with /render after checking the issue. No paid fallback."
+  ].join("\\n");
   if (env.TELEGRAM_BOT_TOKEN && Number.isSafeInteger(chatId) && chatId > 0) {
     try {
-      const endpoint = messageId
-        ? "editMessageText"
-        : "sendMessage";
+      const endpoint = messageId ? "editMessageText" : "sendMessage";
       const payload = messageId
         ? { chat_id: chatId, message_id: messageId, text: statusText }
         : { chat_id: chatId, text: statusText };
@@ -289,19 +305,20 @@ export async function handleCharacterAssetStageEvent(request, env) {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload)
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) console.warn("Character asset quota status update failed", result.description || response.status);
+      if (!response.ok || !result.ok) console.warn("Character asset stage Telegram status update failed", result.description || response.status);
       else if (!messageId && result.result?.message_id) {
         project.telegram_status = { chat_id: chatId, message_id: result.result.message_id, updated_at: now };
         await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?")
           .bind(JSON.stringify(project), projectId).run();
       }
     } catch (error) {
-      console.warn("Character asset quota Telegram notification failed", String(error?.message || error).slice(0, 200));
+      console.warn("Character asset stage Telegram notification failed", String(error?.message || error).slice(0, 200));
     }
   }
   return Response.json({
-    ok: true, project_id: projectId, status: "paused_daily_neuron_limit",
-    daily_limit_neurons: project.production.character_asset_generation.daily_limit_neurons,
-    retry_after: "next provider daily reset", paid_fallback: false
+    ok: true, project_id: projectId, status: generation.status,
+    daily_limit_neurons: generation.daily_limit_neurons || null,
+    retry_after: generation.retry_after || "manual /render retry",
+    paid_fallback: false
   }, { headers: noStore });
 }
