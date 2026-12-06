@@ -1,0 +1,169 @@
+import base64
+import io
+import sys
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "render-runner"))
+
+from character_asset_stage import (
+    CharacterAssetStageError,
+    generate_character_assets_for_project,
+)
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+
+
+class FakeResponse:
+    def __init__(self, *, status=200, body=None, content=b"", headers=None):
+        self.status_code = status
+        self.ok = 200 <= status < 300
+        self._body = body or {}
+        self.content = content
+        self.headers = headers or {}
+
+    def json(self):
+        return self._body
+
+
+class FakeSession:
+    def __init__(self):
+        self.generated = 0
+        self.uploaded = {}
+        self.checkpoints = {}
+        self.calls = []
+
+    @staticmethod
+    def png(transparent):
+        image = Image.new("RGBA", (48, 48), (245, 245, 245, 255))
+        if transparent:
+            image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+            image.paste((35, 90, 160, 255), (8, 8, 40, 40))
+        else:
+            image.paste((35, 90, 160, 255), (8, 8, 40, 40))
+        output = io.BytesIO()
+        image.save(output, format="PNG")
+        return output.getvalue()
+
+    def post(self, url, *, headers=None, json=None, data=None, files=None, timeout=None):
+        self.calls.append((url, data))
+        if url.endswith("/internal/generate-character-asset"):
+            self.generated += 1
+            reference_mode = "reference_image_base64" in json
+            image = self.png(transparent=reference_mode)
+            return FakeResponse(body={"image": base64.b64encode(image).decode("ascii")})
+        if url.endswith("/internal/character-asset"):
+            stream = files["file"][1]
+            content = stream.read()
+            kind = data["asset_type"]
+            name = data["asset_name"]
+            char_id = data["character_id"]
+            self.uploaded[(char_id, kind, name)] = content
+            record = {
+                "drive_file_id": "drive-" + char_id + "-" + kind + "-" + name,
+                "sha256": data["sha256"],
+                "asset_name": name,
+                "mime_type": "application/json" if kind == "manifest" else "image/png",
+            }
+            checkpoint = self.checkpoints.setdefault(char_id, {"rig_parts": {}})
+            if kind == "reference":
+                checkpoint["reference"] = record
+            elif kind == "rig_part":
+                checkpoint["rig_parts"][name] = record
+            else:
+                checkpoint["manifest"] = record
+            return FakeResponse(body={"ok": True, **record})
+        raise AssertionError("Unexpected POST URL: " + url)
+
+    def get(self, url, *, headers=None, params=None, timeout=None):
+        self.calls.append((url, params))
+        key = (params["character_id"], params["asset_type"], params.get("asset_name") or (
+            "character_reference" if params["asset_type"] == "reference" else "character_asset_manifest"
+        ))
+        content = self.uploaded.get(key)
+        if content is None:
+            return FakeResponse(status=404, body={"error": "missing"})
+        return FakeResponse(content=content)
+
+
+def approved_project():
+    return {
+        "project_id": "project_1234567890123456",
+        "owner_user_id": "123456789",
+        "script": {"status": "approved"},
+        "images": {"qc": {"status": "passed"}},
+        "production": {
+            "character_bible": {
+                "character_count": 1,
+                "visual_style": "premium hand-drawn 2D anime",
+                "characters": [{
+                    "id": "mira", "name": "Mira", "age_range": "young adult",
+                    "role": "student", "face_and_hair": "oval face, long dark hair",
+                    "body_and_posture": "slim build", "fixed_costume": "cream kurta",
+                    "distinctive_details": "silver hair clip"
+                }]
+            },
+            "scenes": [{"scene": 1, "drive_file_id": "existing-scene-drive-id", "qc": {"status": "passed"}}]
+        }
+    }
+
+
+class CharacterAssetStageTests(unittest.TestCase):
+    def test_stage_generates_and_checkpoints_each_character_file_privately(self):
+        session = FakeSession()
+        result = generate_character_assets_for_project(
+            approved_project(), Path(self._tmp_dir()),
+            session=session, worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["character_count"], 1)
+        self.assertEqual(result["generation_calls"], 17)
+        self.assertEqual(session.generated, 17)
+        self.assertEqual(len(session.uploaded), 18)
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
+        self.assertEqual(result["storage"], "private_google_drive")
+        self.assertFalse(result["images_sent_to_telegram"])
+        self.assertFalse(result["paid_services_allowed"])
+
+    def test_stage_resumes_checkpointed_assets_without_regeneration(self):
+        session = FakeSession()
+        project = approved_project()
+        with __import__("tempfile").TemporaryDirectory() as temp:
+            first = generate_character_assets_for_project(
+                project, Path(temp) / "first", session=session,
+                worker_url="https://worker.example", token="runner-token"
+            )
+            project["production"]["character_assets"] = session.checkpoints
+            session.generated = 0
+            second = generate_character_assets_for_project(
+                project, Path(temp) / "second", session=session,
+                worker_url="https://worker.example", token="runner-token"
+            )
+        self.assertEqual(first["generation_calls"], 17)
+        self.assertEqual(second["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(second["character_packs"][0]["resumed_assets"], 17)
+
+    def test_stage_waits_for_every_existing_scene_image_qc_pass(self):
+        project = approved_project()
+        project["production"]["scenes"][0]["qc"]["status"] = "pending"
+        session = FakeSession()
+        with self.assertRaisesRegex(CharacterAssetStageError, "every existing scene image"):
+            generate_character_assets_for_project(
+                project, Path(self._tmp_dir()), session=session,
+                worker_url="https://worker.example", token="runner-token"
+            )
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(session.uploaded, {})
+
+    def _tmp_dir(self):
+        import tempfile
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        return directory.name
+
+
+if __name__ == "__main__":
+    unittest.main()
