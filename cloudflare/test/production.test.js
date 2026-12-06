@@ -1,6 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
+
+test("selects the first missing scene as a single durable prompt checkpoint", () => {
+  const scenes = [
+    { scene: 1, image_prompt: "saved 1" },
+    { scene: 2, image_prompt: "saved 2" },
+    { scene: 4, image_prompt: "saved 4" },
+    { scene: 5, image_prompt: "saved 5" }
+  ];
+  assert.deepEqual(selectNextScenePromptBatch(scenes, 80), { start: 3, end: 3 });
+  assert.deepEqual(selectNextScenePromptBatch(scenes, 80, 8), { start: 3, end: 3 });
+  assert.equal(selectNextScenePromptBatch([...scenes, { scene: 3, image_prompt: "saved 3" }], 5), null);
+});
 
 test("normalizes model scene-number drift using requested ordered batch positions", () => {
   const normalized = normalizeSceneBatch({
