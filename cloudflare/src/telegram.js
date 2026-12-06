@@ -3,7 +3,7 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, buildImageQcBatchWorkflowId } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -744,7 +744,7 @@ export async function generateApprovedImagesStage(env, update) {
     let queued = false;
     try {
       await env.TELEGRAM_WORKFLOW.create({
-        id: "image-batch-" + project.project_id + "-" + nextScene,
+        id: buildImageQcBatchWorkflowId(project.project_id, nextScene, project.updated_at),
         params: { update: continuation }
       });
       queued = true;

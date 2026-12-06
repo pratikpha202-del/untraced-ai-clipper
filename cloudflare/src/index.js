@@ -1,6 +1,7 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder } from "./ai.js";
+import { buildImageQcResumeWorkflowId } from "./production.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
@@ -152,7 +153,7 @@ export default {
     // Require a stale project checkpoint to avoid competing with a live workflow.
     // Manual-review scenes are deliberately excluded from automatic retries.
     const pendingImageQcRetries = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes') AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '') AND COALESCE(json_extract(scene.value, '$.qc.status'), 'pending') IN ('pending', 'retry_pending', 'rejected', 'source_unusable') AND (json_extract(scene.value, '$.qc.checked_at') IS NULL OR julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-10 minutes'))) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes') AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '') AND COALESCE(json_extract(scene.value, '$.qc.status'), 'pending') IN ('pending', 'retry_pending', 'rejected', 'source_unusable') AND (json_extract(scene.value, '$.qc.checked_at') IS NULL OR julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-10 minutes'))) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of pendingImageQcRetries.results || []) {
       if (!row.ref) continue;
@@ -166,11 +167,11 @@ export default {
           data: "approve:" + row.ref
         }
       };
-      // A 45-minute bucket deduplicates scheduled ticks and avoids overlapping retries.
-      const bucket = Math.floor(Date.now() / 2700000);
+      // Tie recovery to the persisted checkpoint. A later failed retry saves a new
+      // updated_at value and therefore gets a fresh ID without overlapping this checkpoint.
       try {
         await env.TELEGRAM_WORKFLOW.create({
-          id: "resume-image-qc-" + row.project_id + "-" + bucket,
+          id: buildImageQcResumeWorkflowId(row.project_id, row.checkpoint_updated_at),
           params: { update }
         });
       } catch (error) {
