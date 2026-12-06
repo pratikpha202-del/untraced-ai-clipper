@@ -51,6 +51,10 @@ export async function handleCharacterAssetUpload(request, env) {
   if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
   if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
   if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 16 * 1024 * 1024) {
+    return Response.json({ error: "character_asset_request_too_large" }, { status: 413, headers: noStore });
+  }
 
   try {
     const form = await request.formData();
