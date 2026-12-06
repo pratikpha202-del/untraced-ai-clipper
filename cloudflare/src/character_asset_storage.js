@@ -361,7 +361,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed", "completed", "qc_failed"].includes(event)) {
+      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -396,6 +396,26 @@ export async function handleCharacterAssetStageEvent(request, env) {
     if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
     Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
     project.production.status = "character_assets_ready";
+  } else if (event === "references_completed") {
+    const characters = project.production.character_bible.characters;
+    const assets = project.production.character_assets || {};
+    const allReferencesSaved = characters.every((item) => {
+      const id = String(item.character_id || item.id || "");
+      return Boolean(assets[id]?.reference?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(assets[id].reference.sha256 || "")));
+    });
+    if (!allReferencesSaved) return Response.json({ error: "canonical_character_references_not_all_checkpointed" }, { status: 409, headers: noStore });
+    project.production.character_references = {
+      status: "ready", character_count: characters.length, completed_at: now,
+      storage: "private_google_drive", rig_parts_generated: 0
+    };
+    project.production.status = "character_references_ready";
+  } else if (event === "references_failed") {
+    project.production.character_references = {
+      ...(project.production.character_references || {}), status: "failed", retryable: true,
+      last_error: String(body.error || "Canonical character reference generation failed").slice(0, 500),
+      failed_at: now
+    };
+    project.production.status = "character_references_failed";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
@@ -427,7 +447,18 @@ export async function handleCharacterAssetStageEvent(request, env) {
 
   const chatId = Number(project.telegram_status?.chat_id || userId);
   const messageId = Number(project.telegram_status?.message_id || 0);
-  const statusText = event === "quota_exhausted" ? [
+  const statusText = event === "references_completed" ? [
+    "UNTRACED PRODUCTION",
+    "🟢 Canonical 2D anime character references saved",
+    "All Character Bible references are verified and checkpointed in private Google Drive.",
+    "Rig parts are intentionally deferred until scene images pass QC.",
+    "Next stage: Scene Agent and reference-guided scene image generation. No paid fallback."
+  ].join("\n") : event === "references_failed" ? [
+    "UNTRACED PRODUCTION",
+    "🔴 Canonical character reference generation stopped safely",
+    "Reason: " + String(project.production.character_references?.last_error || "Unknown error"),
+    "Saved private Drive checkpoints are preserved. No paid fallback."
+  ].join("\n") : event === "quota_exhausted" ? [
     "UNTRACED PRODUCTION",
     "⏸️ Character reference / 2D rig generation paused",
     "Provider: " + String(generation.provider || "Cloudflare Workers AI"),
