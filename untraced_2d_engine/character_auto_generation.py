@@ -245,16 +245,22 @@ def generate_character_asset_pack(
         rig_layout = build_character_rig_layout(character_id, root)
     except RigAssemblyError as exc:
         raise CharacterAssetPipelineError(f"generated 16-part pack could not be assembled into a renderer rig: {exc}") from exc
-    visual_qc = qc_supervisor(
-        profile=profile,
-        reference_path=reference_path,
-        asset_root=root,
-        rig_layout=rig_layout,
-    )
+    try:
+        visual_qc = qc_supervisor(
+            profile=profile,
+            reference_path=reference_path,
+            asset_root=root,
+            rig_layout=rig_layout,
+        )
+    except CharacterRigQCError as exc:
+        raise CharacterRigQCError(
+            str(exc),
+            {**(exc.report or {}), "character_id": character_id}
+        ) from exc
     if not isinstance(visual_qc, dict) or visual_qc.get("status") != "pass":
         raise CharacterRigQCError(
             "Independent character visual QC did not approve the assembled rig.",
-            visual_qc if isinstance(visual_qc, dict) else {"status": "manual_review", "defects": ["invalid_qc_report"]}
+            {**visual_qc, "character_id": character_id} if isinstance(visual_qc, dict) else {"status": "manual_review", "character_id": character_id, "defects": ["invalid_qc_report"]}
         )
     try:
         confidence = float(visual_qc.get("confidence", 0))
@@ -272,7 +278,7 @@ def generate_character_asset_pack(
         or visual_qc.get("defects")):
         raise CharacterRigQCError(
             "Independent character visual QC did not meet every required pass condition.",
-            {**visual_qc, "status": "manual_review", "confidence": confidence}
+            {**visual_qc, "status": "manual_review", "confidence": confidence, "character_id": character_id}
         )
     visual_qc = {**visual_qc, "status": "passed", "confidence": confidence}
     manifest = {
