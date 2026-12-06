@@ -23,6 +23,8 @@ def _finite_number(value: Any, label: str, *, minimum: float | None = None,
     if not math.isfinite(number):
         raise TelegramProjectCompileError(f"{label} must be finite.")
     if minimum is not None and number < minimum:
+        if "duration" in label.lower() and number <= 0:
+            raise TelegramProjectCompileError(f"{label} must be positive.")
         raise TelegramProjectCompileError(f"{label} is below its allowed minimum.")
     if maximum is not None and number > maximum:
         raise TelegramProjectCompileError(f"{label} exceeds its allowed maximum.")
