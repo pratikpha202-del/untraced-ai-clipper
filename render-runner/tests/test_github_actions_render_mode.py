@@ -45,6 +45,28 @@ class RenderModeTests(unittest.TestCase):
                 "animation_assets": {"hero.png": "file-id"},
             })
 
+    def test_private_drive_rig_assets_select_owned_renderer(self):
+        self.assertEqual(
+            resolve_render_mode({
+                "animation_required": True,
+                "animation_project": {"scenes": [{"duration": 6, "sprites": []}]},
+                "animation_drive_assets": {
+                    "characters/mira/head.png": {
+                        "character_id": "mira", "asset_type": "rig_part",
+                        "asset_name": "head", "sha256": "a" * 64,
+                    }
+                },
+            }),
+            "owned_2d_animation",
+        )
+
+    def test_image_less_manifest_rejects_private_drive_assets(self):
+        with self.assertRaisesRegex(ValueError, "must not include external rig assets"):
+            resolve_render_mode({
+                "animation_project": {"image_less_mode": True, "scenes": [{"duration": 6}]},
+                "animation_drive_assets": {"hero.png": {"character_id": "mira"}},
+            })
+
     def test_character_bible_without_rig_assets_enters_asset_generation_stage(self):
         self.assertTrue(needs_character_asset_stage({
             "character_bible": {"characters": [{"id": "mira"}]},
