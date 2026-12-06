@@ -108,6 +108,7 @@ def main() -> dict:
     voice = project.get("voice") or {}
     animation_project = production.get("animation_project")
     animation_assets = production.get("animation_assets")
+    animation_drive_assets = production.get("animation_drive_assets")
     try:
         render_mode = resolve_render_mode(production)
     except ValueError as exc:
@@ -146,7 +147,8 @@ def main() -> dict:
             final = root / f"UNTRACED_{aspect.replace(':', 'x')}.mp4"
             if use_owned_2d:
                 rendered = _render_owned_2d(token, animation_project, animation_assets,
-                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect)
+                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
+                                            animation_drive_assets, str(project.get("project_id") or ""), user_id)
                 source = rendered
             else:
                 render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
