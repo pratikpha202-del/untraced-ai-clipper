@@ -12,7 +12,7 @@ function mockClaimsDb() {
           return {
             async run() {
               if (sql.includes("INSERT INTO scene_prompt_claims")) {
-                const [projectId, sceneNumber, token, status, lease, updated, now] = values;
+                const [projectId, sceneNumber, token, lease, updated, now] = values;
                 const key = projectId + ":" + sceneNumber;
                 const current = rows.get(key);
                 if (!current) rows.set(key, { claim_token: token, status, lease_expires_at: lease, updated_at: updated });
