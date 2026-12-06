@@ -27,8 +27,9 @@ def _normalize_reference_png(path: Path) -> dict[str, Any]:
     with Image.open(path) as source:
         source.load()
         image = source.convert("RGBA")
-        image.thumbnail((448, 448), Image.Resampling.LANCZOS)
-        image.save(path, format="PNG", optimize=True)
+        if image.width > 448 or image.height > 448:
+            image.thumbnail((448, 448), Image.Resampling.LANCZOS)
+            image.save(path, format="PNG", optimize=True)
     data = path.read_bytes()
     with Image.open(path) as check:
         check.load()
@@ -86,7 +87,7 @@ def generate_character_references_from_bible(
                     image = source.convert("RGBA")
                     if image.getchannel("A").getbbox() is None:
                         raise CharacterAssetPipelineError(f"saved reference for {character_id} is blank")
-                    image.save(destination, format="PNG")
+                    destination.write_bytes(data)
             except CharacterAssetPipelineError:
                 raise
             except Exception as exc:
