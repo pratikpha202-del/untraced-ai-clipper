@@ -3,7 +3,7 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -577,76 +577,139 @@ export async function generateApprovedSceneStage(env, update, step) {
   project.status = "scene_generating";
   project.production = { ...(project.production || {}), status: "generating", scene_status: "generating", target_scene_count: target };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎬 Scene Agent: generating one scene prompt per durable checkpoint; saved scenes will be reused.");
+  await updateProductionProgress(env, update, "🎬 Scene Agent: two parallel workers will generate distinct scene prompts; each scene is atomically claimed and checkpointed.");
+
+  const sceneGroupSize = 6;
+  const sceneWorkerCount = 2;
+  const recoverySuffix = update?.scene_recovery_nonce
+    ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
+    : "";
 
   while (true) {
     context = await approvedProjectContext(env, update);
     if (!context) throw new Error("Approved project disappeared while Scene Agent was checkpointing.");
     project = context.project;
-    const next = selectNextScenePromptBatch(project.production?.scenes || [], target, 1);
-    if (!next) break;
+    const saved = new Set((project.production?.scenes || [])
+      .filter((scene) => scene?.image_prompt)
+      .map((scene) => Number(scene.scene)));
+    const firstMissing = Array.from({ length: target }, (_, index) => index + 1).find((sceneNo) => !saved.has(sceneNo));
+    if (!firstMissing) break;
+    const groupNumber = Math.floor((firstMissing - 1) / sceneGroupSize) + 1;
+    const groupStart = (groupNumber - 1) * sceneGroupSize + 1;
+    const groupEnd = Math.min(target, groupStart + sceneGroupSize - 1);
+    const groupScenes = Array.from({ length: groupEnd - groupStart + 1 }, (_, index) => groupStart + index)
+      .filter((sceneNo) => !saved.has(sceneNo));
+    await updateProductionProgress(env, update,
+      "🎬 Scene Group " + groupNumber + " • scenes " + groupStart + "-" + groupEnd +
+      " • " + groupScenes.length + " remaining • " + sceneWorkerCount + " parallel workers.");
 
-    const sceneNo = next.start;
-    let previousSceneError = null;
-    let promptSaved = false;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const recoverySuffix = update?.scene_recovery_nonce
-        ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
-        : "";
-      const attemptResult = await step.do("scene-prompt-" + sceneNo + "-attempt-" + attempt + recoverySuffix, {
-        retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
-        timeout: "10 minutes"
-      }, async () => {
-        const batchContext = await approvedProjectContext(env, update);
-        if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
-        try {
-          const updated = await generateProductionPack(
-            env,
-            batchContext.project,
-            (message) => /Visual prompts ready:/.test(String(message))
-              ? updateProductionProgress(env, update, "🎬 " + message)
-              : Promise.resolve(),
-            {
-              stage: "scenes",
-              sceneRange: { start: sceneNo, end: sceneNo },
-              sceneAttempt: attempt,
-              previousSceneError
+    const outcomes = await mapWithConcurrency(groupScenes, sceneWorkerCount, async (sceneNo) => {
+      const claimToken = update?.production_lock_owner
+        ? String(update.production_lock_owner).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 80) + ":scene:" + sceneNo + recoverySuffix
+        : crypto.randomUUID();
+      let previousSceneError = null;
+      try {
+        for (let attempt = 1; attempt <= 3; attempt += 1) {
+          const attemptResult = await step.do(
+            "scene-prompt-" + sceneNo + "-attempt-" + attempt + recoverySuffix,
+            { retries: { limit: 1, delay: "20 seconds", backoff: "exponential" }, timeout: "10 minutes" },
+            async () => {
+              const acquired = await claimScenePrompt(env.DB, project.project_id, sceneNo, claimToken);
+              if (!acquired) return { claimed: false };
+              const batchContext = await approvedProjectContext(env, update);
+              if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
+              const alreadySaved = (batchContext.project.production?.scenes || [])
+                .some((scene) => Number(scene.scene) === sceneNo && scene.image_prompt);
+              if (alreadySaved) return { saved: true, alreadySaved: true, scene: null, claimToken };
+              try {
+                const updated = await generateProductionPack(
+                  env,
+                  batchContext.project,
+                  async () => {},
+                  {
+                    stage: "scenes",
+                    sceneRange: { start: sceneNo, end: sceneNo },
+                    sceneAttempt: attempt,
+                    previousSceneError,
+                    persistSceneCheckpoint: false
+                  }
+                );
+                const scene = (updated.production?.scenes || []).find((item) => Number(item.scene) === sceneNo && item.image_prompt);
+                if (!scene) throw new Error("Scene Agent returned without a durable scene prompt for scene " + sceneNo + ".");
+                return { saved: true, scene, claimToken };
+              } catch (error) {
+                if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
+                  return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
+                }
+                throw error;
+              }
             }
           );
-          await saveProject(env, updated);
-          return { saved: true, scene: sceneNo, scene_count: updated.production?.scene_count || 0, status: updated.status };
-        } catch (error) {
-          if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
-            return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
+          if (update?.production_lock_owner) {
+            const lockAlive = await heartbeatProductionWorkflowLock(
+              env.DB, project.project_id, update.production_lock_owner, "parallel scene " + sceneNo
+            );
+            if (!lockAlive) throw new Error("Production workflow lock was lost during parallel scene generation.");
           }
-          throw error;
+          if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
+          if (attemptResult?.claimed === false) {
+            const latest = await approvedProjectContext(env, update);
+            const existing = (latest?.project.production?.scenes || [])
+              .find((scene) => Number(scene.scene) === sceneNo && scene.image_prompt);
+            if (existing) return { sceneNo, scene: existing, claimToken, alreadySaved: true };
+            throw new Error("Scene " + sceneNo + " is already claimed by another active worker; duplicate generation was prevented.");
+          }
+          previousSceneError = attemptResult?.validation_error || "Scene prompt validation failed.";
         }
-      });
-      if (attemptResult?.saved) {
-        promptSaved = true;
-        break;
+        throw new Error("Scene " + sceneNo + " failed validation after 3 durable attempts. Saved scenes are preserved. Last validation: " + String(previousSceneError || "unknown validation error"));
+      } catch (error) {
+        await releaseScenePromptClaim(env.DB, project.project_id, sceneNo, claimToken);
+        return { sceneNo, claimToken, error };
       }
-      previousSceneError = attemptResult?.validation_error || "Scene prompt validation failed.";
+    });
+
+    const successful = outcomes.filter((outcome) => !outcome.error);
+    if (successful.length) {
+      context = await approvedProjectContext(env, update);
+      if (!context) throw new Error("Approved project disappeared before the parallel scene checkpoint.");
+      project = context.project;
+      const merged = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+      for (const outcome of successful) {
+        if (outcome.scene?.image_prompt) merged.set(outcome.sceneNo, outcome.scene);
+      }
+      project.production = {
+        ...(project.production || {}),
+        scenes: [...merged.values()].sort((a, b) => Number(a.scene) - Number(b.scene)),
+        scene_count: merged.size,
+        target_scene_count: target,
+        status: "generating",
+        scene_status: "generating"
+      };
+      project.status = "scene_generating";
+      await saveProject(env, project);
+      for (const outcome of successful) {
+        await completeScenePromptClaim(env.DB, project.project_id, outcome.sceneNo, outcome.claimToken);
+      }
       await updateProductionProgress(env, update,
-        "🟠 Scene " + sceneNo + " validation failed; the next bounded durable repair attempt will run. (" + attempt + "/3)");
+        "✅ Scene Group " + groupNumber + " checkpoint saved • " + project.production.scene_count + "/" + target +
+        " prompts • no duplicate scene claims.");
     }
-    if (!promptSaved) {
-      throw new Error("Scene " + sceneNo + " failed validation after 3 separate durable attempts. Saved scene prompts are preserved. Last validation: " + String(previousSceneError || "unknown validation error"));
-    }
+    const failed = outcomes.find((outcome) => outcome.error);
+    if (failed) throw failed.error;
   }
 
   context = await approvedProjectContext(env, update);
   if (!context) throw new Error("Approved project is unavailable after Scene Agent completion.");
   project = context.project;
-  const count = project.production?.scenes?.length || 0;
-  const complete = count >= target && Array.from({ length: target }, (_, index) => index + 1)
-    .every((sceneNo) => (project.production?.scenes || []).some((scene) => Number(scene.scene) === sceneNo && scene.image_prompt));
-  if (!complete) throw new Error("Scene Agent checkpoint loop stopped early: " + count + "/" + target + " prompts saved.");
-  project.production = { ...(project.production || {}), scene_count: count, target_scene_count: target, scene_status: "ready", status: "ready" };
+  const scenes = project.production?.scenes || [];
+  const complete = Array.from({ length: target }, (_, index) => index + 1)
+    .every((sceneNo) => scenes.some((scene) => Number(scene.scene) === sceneNo && scene.image_prompt));
+  if (!complete) throw new Error("Scene Agent checkpoint loop stopped early: " + scenes.length + "/" + target + " prompts saved.");
+  project.production = { ...(project.production || {}), scene_count: scenes.length, target_scene_count: target, scene_status: "ready", status: "ready" };
   project.status = "production_pack_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, `✅ Scene Agent saved prompts: ${count}/${target}. Every scene prompt is checkpointed.`);
-  return { scenes: count, status: project.status };
+  await updateProductionProgress(env, update, "✅ Scene Agent saved prompts: " + scenes.length + "/" + target + ". Two-worker generation and atomic checkpoints completed.");
+  return { scenes: scenes.length, status: project.status, workers: sceneWorkerCount };
 }
 
 export async function generateApprovedProductionStage(env, update) {
