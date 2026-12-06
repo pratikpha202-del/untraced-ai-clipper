@@ -66,7 +66,7 @@ export async function handleCharacterAssetUpload(request, env) {
     const declaredSha = String(form.get("sha256") || "").toLowerCase();
     const file = form.get("file");
     if (!validIdentity(projectId, userId, characterId)
-        || !["reference", "rig_part", "manifest"].includes(assetType)
+        || !["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)
         || !/^[a-f0-9]{64}$/.test(declaredSha)
         || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
@@ -74,6 +74,7 @@ export async function handleCharacterAssetUpload(request, env) {
     const isManifest = assetType === "manifest";
     const mimeType = isManifest ? "application/json" : "image/png";
     const expectedName = assetType === "reference" ? "character_reference"
+      : assetType === "reference_preview" ? "character_reference_preview"
       : assetType === "manifest" ? "character_asset_manifest"
       : assetName;
     if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
@@ -187,7 +188,7 @@ export async function handleCharacterAssetUpload(request, env) {
     const sceneImagesApproved = approvedScenes.length > 0
       && project.images?.qc?.status === "passed"
       && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
-    if (assetType !== "reference" && !sceneImagesApproved) {
+    if (assetType !== "reference" && assetType !== "reference_preview" && !sceneImagesApproved) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
     const characters = project.production?.character_bible?.characters || [];
@@ -197,6 +198,7 @@ export async function handleCharacterAssetUpload(request, env) {
     project.production = { ...(project.production || {}), character_assets: { ...(project.production?.character_assets || {}) } };
     const checkpoint = assetCheckpoint(project, characterId);
     const existing = assetType === "reference" ? checkpoint.reference
+      : assetType === "reference_preview" ? checkpoint.reference_preview
       : assetType === "manifest" ? checkpoint.manifest
       : checkpoint.rig_parts?.[assetName];
     if (existing?.drive_file_id) {
@@ -236,6 +238,7 @@ export async function handleCharacterAssetUpload(request, env) {
       rig_parts: { ...(checkpoint.rig_parts || {}) }
     };
     if (assetType === "reference") updated.reference = record;
+    else if (assetType === "reference_preview") updated.reference_preview = record;
     else if (assetType === "rig_part") updated.rig_parts[assetName] = record;
     else updated.manifest = record;
     const partsComplete = REQUIRED_CHARACTER_RIG_PARTS.every((part) => updated.rig_parts[part]?.drive_file_id);
@@ -280,7 +283,7 @@ export async function handleCharacterAssetDownload(request, env) {
   const characterId = String(url.searchParams.get("character_id") || "");
   const assetType = String(url.searchParams.get("asset_type") || "");
   const assetName = String(url.searchParams.get("asset_name") || "");
-  if (!validIdentity(projectId, userId, characterId) || !["reference", "rig_part", "manifest"].includes(assetType)) {
+  if (!validIdentity(projectId, userId, characterId) || !["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) {
     return Response.json({ error: "invalid_character_asset_request" }, { status: 400, headers: noStore });
   }
   if (assetType === "rig_part" && !REQUIRED_CHARACTER_RIG_PARTS.includes(assetName)) {
@@ -299,6 +302,7 @@ export async function handleCharacterAssetDownload(request, env) {
     return Response.json({ error: "character_asset_pack_not_qc_approved_for_render" }, { status: 409, headers: noStore });
   }
   const record = assetType === "reference" ? checkpoint.reference
+    : assetType === "reference_preview" ? checkpoint.reference_preview
     : assetType === "manifest" ? checkpoint.manifest
     : checkpoint.rig_parts?.[assetName];
   if (!record?.drive_file_id) return Response.json({ error: "character_asset_not_checkpointed" }, { status: 404, headers: noStore });
