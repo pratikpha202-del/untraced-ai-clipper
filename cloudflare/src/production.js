@@ -553,7 +553,7 @@ export function buildFlowManifest(project) {
 
 function normalizeAlignedWord(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase()
-    .replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
 }
 
 /**
@@ -596,7 +596,7 @@ export function allocateSceneTimingsFromWordTimestamps(scenes, wordTimestamps, a
     if (!source && scene?.narration_required !== false) {
       throw new Error("Scene " + (index + 1) + " is missing narration text for word alignment.");
     }
-    const tokens = source.split(/\\s+/).map(normalizeAlignedWord).filter(Boolean);
+    const tokens = source.split(/\s+/).map(normalizeAlignedWord).filter(Boolean);
     if (!tokens.length) {
       const silentStart = Number(scene?.start_seconds);
       const silentEnd = Number(scene?.end_seconds);
