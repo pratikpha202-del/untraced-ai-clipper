@@ -115,3 +115,60 @@ test("image worker does not misclassify unrelated provider errors as free Neuron
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), { error: "image_generation_failed" });
 });
+
+test("character rig visual QC uses the free Workers AI Moondream vision model", async () => {
+  const jpeg = new Uint8Array(120);
+  jpeg[0] = 0xff; jpeg[1] = 0xd8; jpeg[2] = 0xff;
+  jpeg[118] = 0xff; jpeg[119] = 0xd9;
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-character-rig", {
+    contact_sheet_base64: btoa(String.fromCharCode(...jpeg)),
+    mime_type: "image/jpeg",
+    character_name: "Mira",
+    identity_summary: "Long dark hair; cream kurta; silver hair clip"
+  }), {
+    AI: { run: async (...args) => {
+      [model, options] = args;
+      return { answer: "{\\"status\\":\\"pass\\"}" };
+    } }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(model, "@cf/moondream/moondream3.1-9B-A2B");
+  assert.equal(options.task, "query");
+  assert.equal(options.image.startsWith("data:image/jpeg;base64,"), true);
+  assert.match(options.question, /joint overlap\/alignment/);
+  assert.equal(options.reasoning, true);
+  assert.deepEqual(await response.json(), {
+    answer: "{\\"status\\":\\"pass\\"}",
+    model: "@cf/moondream/moondream3.1-9B-A2B",
+    provider: "Cloudflare Workers AI"
+  });
+});
+
+test("character rig visual QC rejects malformed contact sheets before provider use", async () => {
+  let called = false;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-character-rig", {
+    contact_sheet_base64: btoa("not-a-jpeg".padEnd(120, "x")),
+    mime_type: "image/jpeg",
+    character_name: "Mira",
+    identity_summary: "Locked identity"
+  }), { AI: { run: async () => { called = true; return { answer: "{}" }; } } });
+  assert.equal(response.status, 400);
+  assert.equal(called, false);
+});
+
+test("character rig visual QC pauses at the daily free Neuron limit without fallback", async () => {
+  const jpeg = new Uint8Array(120);
+  jpeg[0] = 0xff; jpeg[1] = 0xd8; jpeg[2] = 0xff;
+  jpeg[118] = 0xff; jpeg[119] = 0xd9;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-character-rig", {
+    contact_sheet_base64: btoa(String.fromCharCode(...jpeg)),
+    mime_type: "image/jpeg",
+    character_name: "Mira",
+    identity_summary: "Locked identity"
+  }), {
+    AI: { run: async () => { throw new Error("you have used up your daily free allocation of 10,000 neurons"); } }
+  });
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "workers_ai_daily_neuron_limit");
+});
