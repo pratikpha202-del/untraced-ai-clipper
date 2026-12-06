@@ -162,6 +162,36 @@ test("canonical character reference checkpoint is reusable before scene images e
   assert.equal(result.drive_file_id, "drive-reference-before-scenes");
 });
 
+test("compact character reference preview can be checkpointed before scene images exist", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [],
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-before-scenes", sha256: "b".repeat(64) },
+          reference_preview: { drive_file_id: "drive-preview-before-scenes", sha256: digest, asset_name: "character_reference_preview" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "reference_preview", name: "character_reference_preview", bytes }),
+    env(project)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.asset_type, "reference_preview");
+  assert.equal(result.drive_file_id, "drive-preview-before-scenes");
+});
+
 test("transparent rig parts remain blocked until scene image QC is complete", async () => {
   const project = {
     owner_user_id: USER_ID,
