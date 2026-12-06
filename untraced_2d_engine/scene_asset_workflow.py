@@ -1,0 +1,179 @@
+"""Scene-by-scene asset-first planning with Google Flow gap requests.
+
+Only explicitly QC-approved animation clips are reused. Missing requirements become
+Flow request records; this module never silently substitutes a still image or a
+different image provider.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import re
+from typing import Any
+
+APPROVED_LICENSES = {"CC0-1.0", "CC-BY-3.0", "CC-BY-4.0", "OGA-BY-3.0", "OGA-BY-4.0"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+
+
+class SceneAssetWorkflowError(ValueError):
+    """Invalid scene requirements or unsafe asset metadata."""
+
+
+def _digest(path: Path) -> str:
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.hexdigest()
+
+
+def _safe_asset(bundle_root: Path, relative: str) -> Path:
+    rel = Path(relative)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise SceneAssetWorkflowError(f"unsafe asset path: {relative}")
+    path = (bundle_root / rel).resolve()
+    if bundle_root.resolve() not in path.parents or not path.is_file():
+        raise SceneAssetWorkflowError(f"missing or escaped asset: {relative}")
+    return path
+
+
+def _load_catalog(assets_root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    images: list[dict[str, Any]] = []
+    clips: list[dict[str, Any]] = []
+    for manifest_path in sorted(assets_root.glob("bundles/**/untraced_bundle_manifest.json")):
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        license_id = str(manifest.get("license_id", ""))
+        if manifest.get("license_status") != "approved" or license_id not in APPROVED_LICENSES:
+            continue
+        root = manifest_path.parent.resolve()
+        for entry in manifest.get("files", []):
+            relative = str(entry.get("path", ""))
+            path = _safe_asset(root, relative)
+            if _digest(path) != entry.get("sha256"):
+                raise SceneAssetWorkflowError(f"asset hash mismatch: {relative}")
+            if path.suffix.lower() not in IMAGE_SUFFIXES:
+                continue
+            images.append({
+                "path": str(path), "relative_path": path.relative_to(assets_root).as_posix(),
+                "filename": path.name, "role": entry.get("role_candidate", "image_candidate"),
+                "tags": sorted(set(re.findall(r"[a-z0-9]+", relative.lower()))),
+                "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
+                "attribution_required": bool(manifest.get("attribution_required")),
+            })
+        # Clips are authored/QC metadata, never inferred from filenames or sprite-sheet geometry.
+        for clip_id, clip in (manifest.get("animation_clips") or {}).items():
+            if not isinstance(clip, dict) or clip.get("qc_status") != "approved":
+                continue
+            frames = clip.get("frames")
+            fps = clip.get("fps")
+            if not isinstance(frames, list) or not frames or not isinstance(fps, (int, float)) or fps <= 0:
+                continue
+            safe_frames = [_safe_asset(root, str(frame)) for frame in frames]
+            clips.append({
+                "clip_id": str(clip_id), "path": [str(frame) for frame in safe_frames],
+                "tags": sorted(set(re.findall(r"[a-z0-9]+", " ".join([str(clip_id), *map(str, clip.get("tags", []))]).lower()))),
+                "fps": fps, "loop": bool(clip.get("loop", False)),
+                "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
+                "attribution_required": bool(manifest.get("attribution_required")),
+            })
+    return images, clips
+
+
+def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None:
+    wanted = {str(tag).lower() for tag in tags}
+    scored = [(len(wanted.intersection(item.get("tags", []))), item) for item in items]
+    scored = [(score, item) for score, item in scored if score > 0]
+    if not scored:
+        return None
+    score = max(value for value, _ in scored)
+    winners = [item for value, item in scored if value == score]
+    if len(winners) != 1:
+        raise SceneAssetWorkflowError(
+            "ambiguous asset match; add a more specific tag or explicit asset path: "
+            + ", ".join(str(item.get("relative_path") or item.get("clip_id")) for item in winners[:8])
+        )
+    return dict(winners[0])
+
+
+def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[str, Any]:
+    """Resolve each scene from licensed packs first; queue only the gaps for Google Flow.
+
+    Each scene must declare assets_needed as objects with role and tags. Supported
+    roles: background, character, prop, animation. A missing asset becomes a Flow
+    prompt request; it is not replaced by a static image or a paid provider.
+    """
+    if not isinstance(script, dict) or not isinstance(script.get("scenes"), list) or not script["scenes"]:
+        raise SceneAssetWorkflowError("script must contain a non-empty scenes list")
+    root = Path(assets_root).expanduser().resolve()
+    images, clips = _load_catalog(root)
+    resolved_scenes = []
+    flow_requests = []
+    attribution = set()
+    for index, scene in enumerate(script["scenes"], 1):
+        if not isinstance(scene, dict):
+            raise SceneAssetWorkflowError(f"scene {index} must be an object")
+        needs = scene.get("assets_needed")
+        if not isinstance(needs, list) or not needs:
+            raise SceneAssetWorkflowError(f"scene {index} must declare assets_needed; do not guess from script prose")
+        resolved = []
+        for need_index, need in enumerate(needs, 1):
+            if not isinstance(need, dict):
+                raise SceneAssetWorkflowError(f"scene {index} asset requirement {need_index} must be an object")
+            role = str(need.get("role", ""))
+            tags = need.get("tags")
+            if role not in {"background", "character", "prop", "animation"} or not isinstance(tags, list) or not tags:
+                raise SceneAssetWorkflowError(f"scene {index} requirement {need_index} needs a supported role and non-empty tags")
+            candidate = _best(clips if role == "animation" else images, [str(tag) for tag in tags])
+            if candidate and role != "animation":
+                expected = {
+                    "background": "background_candidate",
+                    "character": "character_or_animation_candidate",
+                    "prop": "image_candidate",
+                }[role]
+                if candidate.get("role") != expected:
+                    candidate = None
+            if candidate:
+                if candidate.get("attribution_required") and candidate.get("attribution_text"):
+                    attribution.add(candidate["attribution_text"])
+                resolved.append({"role": role, "source": "licensed_bundle", "asset": candidate})
+                continue
+            request = {
+                "request_id": f"scene-{index:03d}-asset-{need_index:02d}",
+                "provider": "google_flow",
+                "status": "queued_for_flow",
+                "scene_number": index,
+                "role": role,
+                "tags": [str(tag) for tag in tags],
+                "scene_description": str(scene.get("description", "")),
+                "visual_style": str(script.get("visual_style", "consistent 2D anime")),
+                "aspect_ratio": str(script.get("aspect_ratio", "9:16")),
+                "duration_seconds": need.get("duration_seconds"),
+                "character_reference_id": need.get("character_reference_id"),
+                "motion_brief": need.get("motion_brief", ""),
+                "prompt": (
+                    f"Create a {role} for scene {index} of a {script.get('story_type', 'story')}. "
+                    f"Scene: {scene.get('description', '')}. Required visual details: {', '.join(map(str, tags))}. "
+                    f"Style: {script.get('visual_style', 'consistent 2D anime')}. "
+                    "Maintain supplied canonical character references and continuity. "
+                    "Do not add captions, logos, or unrelated characters."
+                ),
+            }
+            flow_requests.append(request)
+            resolved.append({"role": role, "source": "google_flow_queue", "request_id": request["request_id"]})
+        resolved_scenes.append({
+            "scene_number": index, "description": str(scene.get("description", "")),
+            "assets": resolved, "status": "ready" if all(item["source"] == "licensed_bundle" for item in resolved) else "waiting_for_flow",
+        })
+    return {
+        "schema_version": 1, "strategy": "licensed_assets_first_google_flow_for_gaps",
+        "scene_count": len(resolved_scenes), "resolved_scenes": resolved_scenes,
+        "flow_requests": flow_requests, "attribution": sorted(attribution),
+        "render_ready": not flow_requests,
+        "notes": [
+            "Only exact-license, hash-verified assets from approved bundle manifests are reused.",
+            "Animation clips must have explicit QC-approved frame lists and FPS in their bundle manifest.",
+            "Missing requirements are queued for Google Flow; no paid image provider or slideshow fallback is used.",
+            "This planner creates Flow request records; a connected desktop Flow worker must execute and report them before rendering.",
+        ],
+    }
