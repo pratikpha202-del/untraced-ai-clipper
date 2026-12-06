@@ -751,16 +751,28 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
             if _num(candidate.get("time"), "state time", 0) <= seconds: active = candidate
             else: break
         asset_name = str(active.get("asset", character_assets.get(str(active.get("expression")), asset_name) if character_id else asset_name))
+    # Named pack clips (idle/walk/run/talk/jump) resolve through the character
+    # registry. A scene may override the selected clip; explicit state tracks
+    # remain higher priority for expression changes.
+    clip_name = sprite.get("clip")
+    clip_spec = None
+    if clip_name is not None:
+        clips = character.get("animation_clips", {}) if character_id else {}
+        if not isinstance(clips, dict) or clip_name not in clips:
+            raise EngineError(f"character {character_id} has no animation clip: {clip_name}")
+        clip_spec = clips[clip_name]
+        if not isinstance(clip_spec, dict):
+            raise EngineError(f"character animation clip {clip_name} must be an object")
     # A transparent PNG sequence is a real animated sprite source, not a still-frame
     # slideshow. Explicit expression/state changes take precedence at their timestamps.
-    animation = sprite.get("animation")
+    animation = sprite.get("animation") or (clip_spec if clip_spec and "frames" in clip_spec else None)
     if animation is not None and not states:
         try:
             asset_name = sequence_frame_path(animation, seconds)
         except SpriteAnimationError as exc:
             raise EngineError(str(exc)) from exc
     crop_box = None
-    sprite_sheet = sprite.get("sprite_sheet")
+    sprite_sheet = sprite.get("sprite_sheet") or (clip_spec.get("sprite_sheet") if clip_spec else None)
     if sprite_sheet is not None and not states and animation is None:
         try:
             sheet_name = str(sprite_sheet.get("asset", ""))
