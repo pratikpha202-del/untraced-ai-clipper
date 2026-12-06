@@ -62,10 +62,15 @@ class CloudflareWorkersAIImageGenerator:
         try:
             with Image.open(source_path) as source:
                 image = source.convert("RGBA")
-                image.thumbnail((511, 511), Image.Resampling.LANCZOS)
-                buffer = io.BytesIO()
-                image.save(buffer, format="PNG", optimize=True)
-                data = buffer.getvalue()
+                data = b""
+                for edge in (448, 384, 320, 256):
+                    candidate = image.copy()
+                    candidate.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+                    buffer = io.BytesIO()
+                    candidate.save(buffer, format="PNG", optimize=True)
+                    data = buffer.getvalue()
+                    if len(data) <= 1_400_000:
+                        break
         except Exception as exc:
             raise WorkersAIGenerationError(f"Canonical reference PNG could not be prepared: {exc}") from exc
         if not data:
