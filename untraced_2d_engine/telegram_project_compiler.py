@@ -122,6 +122,38 @@ def _validate_motion_tracks(tracks: Any, number: int, duration: float) -> None:
                 raise TelegramProjectCompileError(f"{frame_label} opacity must be between 0 and 1.")
 
 
+def _attach_motion_tracks(scene: dict[str, Any], number: int) -> None:
+    tracks = scene.get("motion_tracks") or []
+    sprites = scene.get("sprites") or []
+    by_target: dict[str, dict[str, Any]] = {}
+    for sprite in sprites:
+        for identifier in (sprite.get("id"), sprite.get("character_id")):
+            if isinstance(identifier, str) and identifier.strip():
+                if identifier in by_target and by_target[identifier] is not sprite:
+                    raise TelegramProjectCompileError(
+                        f"Scene {number} has ambiguous sprite target {identifier}."
+                    )
+                by_target[identifier] = sprite
+    for track in tracks:
+        target = track["target"]
+        sprite = by_target.get(target)
+        if sprite is None:
+            raise TelegramProjectCompileError(
+                f"Scene {number} motion track target {target} does not resolve to a sprite id or character_id."
+            )
+        if sprite.get("keyframes"):
+            raise TelegramProjectCompileError(
+                f"Scene {number} sprite {target} already has keyframes; use one motion source."
+            )
+        sprite["keyframes"] = track["keyframes"]
+        if "easing" in track:
+            if track["easing"] not in {"linear", "smoothstep"}:
+                raise TelegramProjectCompileError(
+                    f"Scene {number} motion track easing must be linear or smoothstep."
+                )
+            sprite["easing"] = track["easing"]
+
+
 def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, Any]:
     """Build a renderer manifest from saved Telegram scenes and authored visuals.
 
@@ -200,6 +232,8 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
         _validate_background(authored_scene, number)
         sprites = _validate_sprites(authored_scene.get("sprites", []), number)
         _validate_motion_tracks(authored_scene.get("motion_tracks"), number, duration)
+        # Resolve motion to the keyframes consumed by the owned renderer.
+        _attach_motion_tracks(authored_scene, number)
         plate_source = authored_scene.get("background_source")
         if sprites and plate_source == "full_scene_image":
             raise TelegramProjectCompileError(
