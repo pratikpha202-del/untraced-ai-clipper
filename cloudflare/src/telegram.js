@@ -860,6 +860,20 @@ export async function dispatchApprovedRender(env, update) {
         "🔴 2D animation is blocked: the approved Character Bible is missing. No slideshow fallback and no character images will be invented.");
       return { status: project.status, blocked: true, reason: "character_bible_missing" };
     }
+    if (characterStatus === "awaiting_visual_qc") {
+      project.production.status = "character_assets_awaiting_visual_qc";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "independent-character-visual-qc",
+        queue_reason: "Structural rig assets are checkpointed, but the independent visual QC Supervisor has not approved identity, anatomy, outfit consistency and joint alignment.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟠 16-part character rigs private Drive मध्ये structurally तयार आहेत. पण independent Visual QC Supervisor ने face identity, anatomy, outfit आणि joint alignment approve करेपर्यंत animation सुरू होणार नाही.");
+      return { status: project.status, blocked: true, reason: "character_asset_visual_qc_pending" };
+    }
     if (characterStatus === "ready") {
       project.production.status = "character_assets_ready";
       project.render = {
@@ -1347,7 +1361,8 @@ async function handleMessage(env, update) {
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
     if (scenes.length > 0 && !animationReady) {
-      if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
+      if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
+      else if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
       else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
       else if (characterAssetStatus === "failed") blockers.push("Character asset generation failed; saved private Drive checkpoints are preserved and /render can retry.");
       else blockers.push("Automatic character references and 16-part rig assets are not ready yet; slideshow rendering is disabled.");
@@ -1360,7 +1375,7 @@ async function handleMessage(env, update) {
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
       if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
-      if (/generat|process|progress|pending|queued|waiting|paused|retry/.test(status)) return "🟠";
+      if (/generat|process|progress|pending|queued|waiting|paused|retry|awaiting_visual_qc/.test(status)) return "🟠";
       if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
       return "⚪";
     };
@@ -1382,7 +1397,7 @@ async function handleMessage(env, update) {
       statusColor(qcPending === 0 && scenes.length > 0 ? "ready" : "pending") + " Image QC: " + scenesQcPassed + "/" + scenes.length + " passed",
       "QC detail: pending " + Number(qcCounts.pending || 0) + ", rejected " + Number(qcCounts.rejected || 0) + ", retry pending " + Number(qcCounts.retry_pending || 0) + ", manual review " + Number(qcCounts.manual_review || 0) + ", source unusable " + Number(qcCounts.source_unusable || 0) + ".",
       ...(qcNeedsAttention.length ? ["QC corrections needed:\\n" + qcNeedsAttention.join("\\n")] : []),
-      statusColor(characterAssetStatus) + " Character reference + rig assets: " + characterAssetCount + "/" + characterProfiles.length + " characters ready; " + characterRigPartCount + "/" + requiredRigPartCount + " rig parts checkpointed",
+      statusColor(characterAssetStatus) + " Character reference + rig assets: " + characterAssetCount + "/" + characterProfiles.length + (characterAssetStatus === "awaiting_visual_qc" ? " structurally ready" : " characters ready") + "; " + characterRigPartCount + "/" + requiredRigPartCount + " rig parts checkpointed",
       statusColor(animationReady ? "ready" : "blocked") + " Owned 2D animation: " + (animationReady ? "manifest ready" : "NOT READY — rig assets missing"),
       statusColor(missingSceneFiles === 0 && scenes.length > 0 ? "complete" : (scenesWithFiles > 0 ? "generating" : "missing")) + " Scene source files: " + scenesWithFiles + "/" + scenes.length + " ready",
       statusColor(youtubeConnection ? "connected" : "missing") + " YouTube: " + (youtubeConnection ? "connected" : "not connected"),
