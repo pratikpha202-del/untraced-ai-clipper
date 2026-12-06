@@ -68,6 +68,38 @@ test("reference generation sends the canonical PNG as multipart input to FLUX.2 
   assert.deepEqual(await response.json(), { image: "generated-image" });
 });
 
+test("scene stylization passes the original PNG reference to FLUX.2 Klein", async () => {
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/stylize-scene", referenceBody({
+    prompt: "Restyle as a hand-drawn 2D anime frame; preserve scene composition",
+  })), { AI: { run: async (...args) => { [model, options] = args; return { image: "anime-frame" }; } } });
+  assert.equal(response.status, 200);
+  assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
+  const multipart = await new Response(options.multipart.body, {
+    headers: { "content-type": options.multipart.contentType }
+  }).formData();
+  assert.equal(multipart.get("prompt"), "Restyle as a hand-drawn 2D anime frame; preserve scene composition");
+  const reference = multipart.get("input_image_0");
+  assert.equal(reference.type, "image/png");
+  assert.equal(btoa(String.fromCharCode(...new Uint8Array(await reference.arrayBuffer()))), REFERENCE_PNG);
+  assert.deepEqual(await response.json(), { image: "anime-frame" });
+});
+
+test("scene stylization rejects MIME/signature mismatch and oversized inputs before provider use", async () => {
+  let called = false;
+  for (const body of [
+    referenceBody({ reference_mime_type: "image/gif" }),
+    referenceBody({ reference_mime_type: "image/jpeg" }),
+    referenceBody({ reference_image_base64: "A".repeat(8_000_001) }),
+  ]) {
+    const response = await handleImageWorkerRequest(jsonRequest("/stylize-scene", body), {
+      AI: { run: async () => { called = true; return { image: "x" }; } }
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(called, false);
+});
+
 test("reference generation rejects unsupported or malformed images before provider use", async () => {
   let called = false;
   for (const body of [
@@ -98,8 +130,8 @@ test("reference generation rejects dimensions at or above the documented 512px l
 });
 
 test("both generation routes return the dedicated free Neuron exhaustion pause signal", async () => {
-  for (const path of ["/generate", "/generate-reference"]) {
-    const body = path === "/generate" ? { prompt: "A scene" } : referenceBody({ prompt: "A rig part" });
+  for (const path of ["/generate", "/generate-reference", "/stylize-scene"]) {
+    const body = path === "/generate" ? { prompt: "A scene" } : referenceBody({ prompt: path === "/stylize-scene" ? "Anime stylization" : "A rig part" });
     const response = await handleImageWorkerRequest(jsonRequest(path, body), {
       AI: { run: async () => { throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons"); } }
     });
