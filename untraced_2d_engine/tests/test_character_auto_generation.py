@@ -6,7 +6,10 @@ from pathlib import Path
 from PIL import Image
 
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS, CharacterAssetPipelineError
-from untraced_2d_engine.character_auto_generation import build_reference_sheet_prompt, generate_character_asset_pack
+from untraced_2d_engine.character_auto_generation import (
+    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs,
+)
+from untraced_2d_engine.script_to_pipeline import parse_script
 
 
 class AutomaticCharacterGenerationTests(unittest.TestCase):
@@ -69,6 +72,43 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             with self.assertRaises(CharacterAssetPipelineError):
                 generate_character_asset_pack(self.profile(), temp, image_generator=None)
 
+
+
+    def test_story_generation_creates_one_reference_and_rig_pack_per_detected_character(self):
+        story = """A New Beginning
+Cast: Mira, Kabir
+
+Scene 1: Meeting (0-4 sec)
+Visual: Mira waits near the station.
+Mira: Are you ready?
+
+Scene 2: Arrival (4-8 sec)
+Visual: Kabir arrives at the station.
+Kabir: Yes, let's go.
+
+Scene 3: Departure (8-12 sec)
+Visual: Mira and Kabir walk together.
+Mira: Our story starts now.
+"""
+        scenes = parse_script(story)
+        calls = []
+
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_story_character_asset_packs(
+                story, scenes, temp, image_generator=generator
+            )
+            self.assertEqual(result["scene_count"], 3)
+            self.assertEqual(result["character_count"], 2)
+            self.assertEqual(len(result["character_packs"]), 2)
+            self.assertEqual(result["generation_calls"], 34)
+            self.assertEqual(len(calls), 34)
+            self.assertFalse(result["user_reference_required"])
+            self.assertFalse(result["paid_services_allowed"])
+            self.assertTrue(all(pack["qc"]["complete"] for pack in result["character_packs"]))
 
 if __name__ == "__main__":
     unittest.main()
