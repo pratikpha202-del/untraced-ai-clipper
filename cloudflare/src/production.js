@@ -310,7 +310,6 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
   let checkpointQueue = Promise.resolve();
   await mapWithConcurrency(batches, batchConcurrency, async ({ start: batchStart, end: batchEnd }) => {
     let parsed = null;
-    let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
     const attempt = Math.max(1, Math.min(3, Math.floor(Number(sceneAttempt) || 1)));
     const retryNote = attempt === 1 ? "" : buildSceneRetryInstruction(
@@ -321,7 +320,7 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     await onProgress(attempt === 1
       ? `Generating scene ${batchStart} prompt (durable attempt ${attempt}/3)…`
       : `Repairing scene ${batchStart} JSON (durable attempt ${attempt}/3)…`);
-        const result = await generateWithFallback(env,
+    const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
