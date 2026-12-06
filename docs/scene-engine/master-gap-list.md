@@ -4,7 +4,8 @@ PR #196 is merged to `main` as `4053ce6a609c7d95b0da09fe3ddf60345c1d7c1c`, and i
 
 ## Implemented in PR #197 so far
 - Hardened the saved-Telegram-project compiler with strict background plate/layer structure, sprite reference/depth, camera keyframe timing, unique authored scene ID, transition, finite timing, and bounded motion-track validation.
-- Added regression coverage for invalid background depth, sprites with no renderable source, camera and motion keyframes beyond scene duration, non-monotonic motion, and duplicate authored scene IDs.
+- Motion tracks are now resolved by sprite ID/character ID and compiled into the per-sprite `keyframes` contract consumed by the owned renderer; unresolved/ambiguous targets and competing keyframe sources fail closed.
+- Added regression coverage for invalid background depth, sprites with no renderable source, camera and motion keyframes beyond scene duration, non-monotonic motion, unresolved motion targets, competing motion sources, and duplicate authored scene IDs.
 - CI is running; results are not yet accepted as passing until every required check completes.
 
 ## Still open in this follow-up
