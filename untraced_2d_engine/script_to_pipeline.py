@@ -208,7 +208,7 @@ def build_universal_script_plan(
         scene["audio_path"] = f"audio/scene_{scene['scene_number']}.wav"
         scene["srt_path"] = "subtitles.srt"
     bible_path = out / "character_bible.json"
-    bible_path.write_text(json.dumps(bible, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    bible_path.write_text(json.dumps(bible, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     plan = {
         "resolution": f"{WIDTH}x{HEIGHT}",
         "fps": FPS,
