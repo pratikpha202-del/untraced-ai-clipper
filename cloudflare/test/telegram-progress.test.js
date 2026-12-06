@@ -57,13 +57,13 @@ test("Telegram production status shows only current work and replaces it at the 
     await updateTelegramProductionProgress(mock.env, update, "Scene prompts complete: 80/80");
     assert.equal(mock.edits.length, 1);
     assert.match(mock.edits[0].text, /CURRENT WORK\\nScene prompts complete: 80\\/80/);
-    assert.doesNotMatch(mock.edits[0].text, /Images:|Character rigs:|Video render:/);
+    assert.ok(!/Images:|Character rigs:|Video render:/.test(mock.edits[0].text));
     assert.equal(mock.project.telegram_status.current_work, "Scene prompts complete: 80/80");
 
     await updateTelegramProductionProgress(mock.env, update, "Image QC: checking scene 1/80");
     assert.equal(mock.edits.length, 2);
     assert.match(mock.edits[1].text, /CURRENT WORK\\nImage QC: checking scene 1\\/80/);
-    assert.doesNotMatch(mock.edits[1].text, /Scene prompts complete/);
+    assert.ok(!mock.edits[1].text.includes("Scene prompts complete"));
     assert.equal(mock.project.telegram_status.current_work, "Image QC: checking scene 1/80");
   } finally {
     mock.restore();
