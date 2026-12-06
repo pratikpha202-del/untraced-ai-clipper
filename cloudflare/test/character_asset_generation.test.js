@@ -7,7 +7,8 @@ const PROJECT_ID = "project_1234567890123456";
 const USER_ID = "123456789";
 const PROJECT = {
   script: { status: "approved" },
-  production: { scenes: [{ scene: 1, prompt: "A scene" }] }
+  images: { qc: { status: "passed" } },
+  production: { scenes: [{ scene: 1, prompt: "A scene", drive_file_id: "scene-drive-id", qc: { status: "passed" } }] }
 };
 function request(body, token = TOKEN) {
   return new Request("https://worker/internal/generate-character-asset", {
