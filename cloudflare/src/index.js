@@ -6,6 +6,7 @@ import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
+import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -254,6 +255,7 @@ export default {
       if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/internal/generate-character-asset") return handleCharacterAssetGenerationRequest(request, env);
     if (request.method === "POST" && url.pathname === "/internal/auto-publish") {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
