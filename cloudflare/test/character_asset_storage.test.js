@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   handleCharacterAssetUpload,
   handleCharacterAssetDownload,
+  handleSceneImageDownload,
   handleCharacterAssetStageEvent,
   REQUIRED_CHARACTER_RIG_PARTS
 } from "../src/character_asset_storage.js";
@@ -390,6 +391,47 @@ test("visual QC failure is checkpointed as manual review without automatic retry
   assert.equal(persisted.production.character_asset_generation.retryable, false);
   assert.deepEqual(persisted.production.character_asset_generation.visual_qc_report, qcReport);
   assert.equal(persisted.production.status, "character_assets_manual_review");
+});
+
+test("private scene image download rejects missing authentication", async () => {
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=1"
+  );
+  const response = await handleSceneImageDownload(request, env());
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "unauthorized");
+});
+
+test("private scene image download requires project-wide and per-scene QC approval", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "passed" } },
+    production: { scenes: [{ scene: 1, drive_file_id: "scene-drive-file-id", qc: { status: "pending" } }] }
+  };
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=1",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleSceneImageDownload(request, env(project));
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "scene_image_not_qc_approved_in_private_drive");
+});
+
+test("private scene image download validates scene number before database access", async () => {
+  let touched = false;
+  const testEnv = { RENDER_RUNNER_TOKEN: TOKEN, DB: { prepare() { touched = true; throw new Error("unexpected DB access"); } } };
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=0",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleSceneImageDownload(request, testEnv);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_scene_asset_request");
+  assert.equal(touched, false);
 });
 
 test("private asset download never serves a file absent from the project checkpoint", async () => {
