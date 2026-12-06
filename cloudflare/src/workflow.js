@@ -166,14 +166,22 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             const savedNote = failureSaved
               ? "Project error saved. Your approved script and generated assets are preserved."
               : "Project error could not be saved; please send /status.";
-            if (update.callback_query) {
-              await updateTelegramProductionProgress(this.env, update,
-                "❌ Production stopped\nStage: " + currentStage + "\nReason: " + reason + "\n" + savedNote);
-            } else {
-              await sendTelegramText(this.env, chatId,
-                "UNTRACED could not complete the request.\nStage: " + currentStage + "\nReason: " + reason);
-            }
-            return { notified: true };
+            const alert = [
+              "🚨 UNTRACED AI STUDIO — ERROR ALERT",
+              "🔴 Production stopped",
+              "Project: " + String(update.callback_query?.message?.text || update.project_topic || "Current project").slice(0, 120),
+              "Stage: " + currentStage,
+              "Reason: " + reason,
+              savedNote,
+              "Use /status for the latest saved checkpoint. Retry only after the cause is resolved."
+            ].join("\n");
+            // Always send a NEW Telegram message for failures. Do not rely on the
+            // editable live-status message, which can be missed or remain stale.
+            await sendTelegramText(this.env, chatId, alert);
+            // Also update the live status card so the ongoing status view turns red.
+            await updateTelegramProductionProgress(this.env, update,
+              "❌ Production stopped\nStage: " + currentStage + "\nReason: " + reason + "\n" + savedNote);
+            return { notified: true, separate_error_alert: true };
           });
         } catch (notifyError) {
           console.error("Could not notify Telegram user", notifyError);
