@@ -37,8 +37,11 @@ export async function handleCharacterAssetGenerationRequest(request, env) {
   let project;
   try { project = JSON.parse(row.project_json || "{}"); }
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409 }); }
-  if (project.script?.status !== "approved" || !Array.isArray(project.production?.scenes) || !project.production.scenes.length) {
-    return Response.json({ error: "project_not_ready_for_character_asset_generation" }, { status: 409 });
+  const approvedScenes = project.production?.scenes || [];
+  if (project.script?.status !== "approved" || !Array.isArray(approvedScenes) || !approvedScenes.length
+      || project.images?.qc?.status !== "passed"
+      || approvedScenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+    return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409 });
   }
 
   const route = reference === undefined ? "/generate" : "/generate-reference";
