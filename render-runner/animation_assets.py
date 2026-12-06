@@ -81,3 +81,116 @@ def download_private_drive_character_asset(
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(content)
     return destination
+
+
+
+def build_private_character_asset_map(character_assets: dict, *, character_ids: set[str] | None = None) -> dict[str, dict[str, str]]:
+    """Build renderer descriptors only from complete, privately checkpointed rig packs."""
+    from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+
+    if not isinstance(character_assets, dict):
+        raise ValueError("Saved private character asset checkpoints are required.")
+    selected = character_ids if character_ids is not None else set(character_assets)
+    if not selected:
+        raise ValueError("At least one scene-referenced character rig is required.")
+    result: dict[str, dict[str, str]] = {}
+    for character_id in sorted(selected):
+        if not isinstance(character_id, str) or not character_id or len(character_id) > 64:
+            raise ValueError("Scene character IDs must be non-empty safe identifiers.")
+        pack = character_assets.get(character_id)
+        if not isinstance(pack, dict) or pack.get("status") != "ready":
+            raise ValueError(f"Character rig {character_id} is not fully checkpointed and QC-ready.")
+        reference = pack.get("reference") or {}
+        manifest = pack.get("manifest") or {}
+        parts = pack.get("rig_parts") or {}
+        if not reference.get("drive_file_id") or not manifest.get("drive_file_id"):
+            raise ValueError(f"Character rig {character_id} is missing its private reference or manifest checkpoint.")
+        entries = [
+            ("reference", "character_reference", reference, "character_reference.png"),
+            ("manifest", "character_asset_manifest", manifest, "character_asset_manifest.json"),
+        ]
+        for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
+            record = parts.get(part_id) if isinstance(parts, dict) else None
+            if not isinstance(record, dict) or not record.get("drive_file_id"):
+                raise ValueError(f"Character rig {character_id} is missing private part checkpoint {part_id}.")
+            entries.append(("rig_part", part_id, record, part_id + ".png"))
+        for asset_type, asset_name, record, filename in entries:
+            digest = str(record.get("sha256") or "")
+            if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+                raise ValueError(f"Character rig {character_id} has an invalid SHA-256 checkpoint for {asset_name}.")
+            relative = f"characters/{character_id}/{filename}"
+            if relative in result:
+                raise ValueError("Private character asset path collision.")
+            result[relative] = {
+                "character_id": character_id,
+                "asset_type": asset_type,
+                "asset_name": asset_name,
+                "sha256": digest,
+            }
+    if len(result) > 250:
+        raise ValueError("Private character asset count exceeds the 250-file render limit.")
+    return result
+
+
+def attach_private_character_manifests(
+    animation_project: dict,
+    private_drive_assets: dict[str, dict[str, str]],
+    asset_root: Path,
+) -> dict:
+    """Attach verified QC-passed private rig manifests to the owned renderer project."""
+    import copy
+    import json
+
+    if not isinstance(animation_project, dict):
+        raise ValueError("Animation project must be an object.")
+    project = copy.deepcopy(animation_project)
+    characters = dict(project.get("characters") or {})
+    manifest_descriptors = [
+        (relative, spec) for relative, spec in private_drive_assets.items()
+        if isinstance(spec, dict) and spec.get("asset_type") == "manifest"
+    ]
+    for relative, spec in manifest_descriptors:
+        character_id = str(spec.get("character_id") or "")
+        manifest_path = safe_asset_destination(asset_root, relative)
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise ValueError(f"Character {character_id} private rig manifest could not be parsed.") from exc
+        if (not isinstance(manifest, dict) or manifest.get("character_id") != character_id
+                or manifest.get("identity_lock") is not True
+                or (manifest.get("visual_qc") or {}).get("status") != "passed"
+                or not isinstance(manifest.get("rig"), list) or not manifest["rig"]
+                or not isinstance(manifest.get("ik_chains"), list)):
+            raise ValueError(f"Character {character_id} manifest is not a QC-approved locked rig.")
+        expected_parts = {item.get("id"): item for item in manifest.get("assets", []) if isinstance(item, dict)}
+        rig = copy.deepcopy(manifest["rig"])
+        for part in rig:
+            part_id = str(part.get("id") or "")
+            if (part_id not in expected_parts or not part.get("asset")
+                    or Path(str(part["asset"])).name != expected_parts[part_id].get("filename")):
+                raise ValueError(f"Character {character_id} rig part {part_id} does not match its manifest asset.")
+            asset_path = f"characters/{character_id}/{expected_parts[part_id]['filename']}"
+            descriptor = private_drive_assets.get(asset_path)
+            if (not isinstance(descriptor, dict) or descriptor.get("character_id") != character_id
+                    or descriptor.get("asset_type") != "rig_part"
+                    or descriptor.get("asset_name") != part_id
+                    or descriptor.get("sha256") != expected_parts[part_id].get("sha256")):
+                raise ValueError(f"Character {character_id} rig part {part_id} is missing its verified Drive descriptor.")
+            part["asset"] = asset_path
+        characters[character_id] = {
+            "display_name": character_id,
+            "identity_lock": True,
+            "rig": rig,
+            "ik_chains": copy.deepcopy(manifest["ik_chains"]),
+        }
+    used_ids = {
+        str(sprite.get("character_id"))
+        for scene in project.get("scenes", [])
+        for sprite in (scene.get("sprites") or [])
+        if isinstance(sprite, dict) and sprite.get("character_id")
+    }
+    missing = sorted(used_ids - set(characters))
+    if missing:
+        raise ValueError("Animation scenes reference characters without a verified private rig: " + ", ".join(missing))
+    project["characters"] = characters
+    return project
