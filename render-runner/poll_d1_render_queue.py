@@ -10,12 +10,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "render-runner"))
+
 from character_asset_stage import generate_character_assets_for_project
 from render_mode import needs_character_asset_stage
 from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExceeded
-
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 
 def request_json(url: str, token: str, method: str = "GET", payload: dict | None = None) -> dict:
