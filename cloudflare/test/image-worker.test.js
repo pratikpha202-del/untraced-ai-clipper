@@ -129,7 +129,7 @@ test("character rig visual QC uses the free Workers AI Moondream vision model", 
   }), {
     AI: { run: async (...args) => {
       [model, options] = args;
-      return { answer: "{\\"status\\":\\"pass\\"}" };
+      return { answer: '{"status":"pass"}' };
     } }
   });
   assert.equal(response.status, 200);
@@ -139,7 +139,7 @@ test("character rig visual QC uses the free Workers AI Moondream vision model", 
   assert.match(options.question, /joint overlap\/alignment/);
   assert.equal(options.reasoning, true);
   assert.deepEqual(await response.json(), {
-    answer: "{\\"status\\":\\"pass\\"}",
+    answer: '{"status":"pass"}',
     model: "@cf/moondream/moondream3.1-9B-A2B",
     provider: "Cloudflare Workers AI"
   });
@@ -152,7 +152,7 @@ test("character rig visual QC rejects malformed contact sheets before provider u
     mime_type: "image/jpeg",
     character_name: "Mira",
     identity_summary: "Locked identity"
-  }), { AI: { run: async () => { called = true; return { answer: "{}" }; } } });
+      return { answer: '{"status":"pass"}' };
   assert.equal(response.status, 400);
   assert.equal(called, false);
 });
