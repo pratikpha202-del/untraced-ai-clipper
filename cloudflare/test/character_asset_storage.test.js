@@ -69,6 +69,21 @@ test("private character asset storage verifies project ownership", async () => {
   assert.equal(response.status, 403);
 });
 
+test("private Drive asset upload refuses any scene image before full QC approval", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "in_progress" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }]
+    }
+  };
+  const response = await handleCharacterAssetUpload(await uploadRequest(), env(project));
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
+});
+
 test("rig parts require a PNG with an alpha channel", async () => {
   const response = await handleCharacterAssetUpload(
     await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], bytes: png(2) }),
