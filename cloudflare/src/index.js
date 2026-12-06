@@ -81,10 +81,13 @@ export default {
     // a slow scene be mistaken for an incomplete character pack or run two scene
     // workflows concurrently. The per-project lease is the final admission guard.
     const staleScenes = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('scene_generating', 'production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.production.scene_status') = 'generating' AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', '-35 minutes') AND COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) < 2 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('scene_generating', 'production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.production.scene_status') = 'generating' AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', '-8 minutes') AND COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) < 6 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of staleScenes.results || []) {
       if (!row.ref) continue;
+      // Provider cooldowns are not project failures. Wait for at least one configured
+      // free provider to become eligible before queuing a scene retry or consuming budget.
+      if (!(await hasAvailableFreeTextProvider(env))) continue;
       const userId = String(row.user_id);
       const update = {
         auto_approved_project: true,
@@ -95,7 +98,7 @@ export default {
           data: "approve:" + row.ref
         }
       };
-      const bucket = Math.floor(Date.now() / 2100000);
+      const bucket = Math.floor(Date.now() / 480000);
       let queuedOrAlreadyQueued = false;
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: "resume-scenes-" + row.project_id + "-" + bucket, params: { update } });
