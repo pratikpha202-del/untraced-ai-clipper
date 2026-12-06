@@ -93,6 +93,7 @@ export async function handleCharacterAssetUpload(request, env) {
       const ids = Array.isArray(manifest?.assets) ? manifest.assets.map((item) => String(item?.id || "")) : [];
       const rig = Array.isArray(manifest?.rig) ? manifest.rig : [];
       const rigIds = rig.map((item) => String(item?.id || ""));
+      const rigById = Object.fromEntries(rig.map((item) => [String(item?.id || ""), item]));
       const rigEntriesValid = rig.length === REQUIRED_CHARACTER_RIG_PARTS.length
         && REQUIRED_CHARACTER_RIG_PARTS.every((part) => rigIds.includes(part))
         && rigIds.every((id) => rigIds.filter((candidate) => candidate === id).length === 1)
@@ -106,10 +107,27 @@ export async function handleCharacterAssetUpload(request, env) {
             && pivot.every((value) => Number.isFinite(Number(value)))
             && (parent === null || parent === undefined || rigIds.includes(String(parent)));
         });
+      const chains = Array.isArray(manifest?.ik_chains) ? manifest.ik_chains : [];
+      const requiredChains = ["left_arm", "right_arm", "left_leg", "right_leg"];
+      const ikChainsValid = chains.length === requiredChains.length
+        && requiredChains.every((id) => chains.some((chain) => chain?.id === id))
+        && chains.every((chain) => {
+          const upper = rigById[String(chain?.upper_part || "")];
+          const lower = rigById[String(chain?.lower_part || "")];
+          return chain?.root_part === "torso"
+            && upper?.parent === "torso"
+            && lower?.parent === chain.upper_part
+            && Number.isFinite(Number(chain?.upper_length)) && Number(chain.upper_length) > 0
+            && Number.isFinite(Number(chain?.lower_length)) && Number(chain.lower_length) > 0
+            && [-1, 1].includes(chain?.bend_direction)
+            && chain?.target?.space === "root_local"
+            && Number.isFinite(Number(chain?.target?.x))
+            && Number.isFinite(Number(chain?.target?.y));
+        });
       if (manifest?.character_id !== characterId || manifest?.identity_lock !== true
           || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
-          || !rigEntriesValid || manifest?.rig_layout?.schema_version !== 1
+          || !rigEntriesValid || !ikChainsValid || manifest?.rig_layout?.schema_version !== 1
           || manifest?.rig_layout?.visual_qc_required !== true
           || manifest?.generation_policy?.paid_services_allowed !== false
           || manifest?.generation_policy?.automatic_paid_fallback !== false) {
