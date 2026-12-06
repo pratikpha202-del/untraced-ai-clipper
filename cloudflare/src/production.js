@@ -303,8 +303,8 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     let parsed = null;
     let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
-    for (let attempt = 1; attempt <= 2; attempt += 1) {
-      const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/2.`;
+    for (let attempt = 1; attempt <= 1; attempt += 1) {
+      const retryNote = "";
       try {
         const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
@@ -328,42 +328,9 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
       }
     }
     if (!parsed) {
-      // Isolate a malformed batch into one-scene requests; saved checkpoints remain untouched.
-      await onProgress("Batch " + batchStart + "-" + batchEnd + " needs repair; retrying its scenes individually…");
-      const repaired = [];
-      for (let sceneNo = batchStart; sceneNo <= batchEnd; sceneNo += 1) {
-        const excerpt = scriptExcerptForScenes(script, sceneNo, sceneNo, targetSceneCount);
-        let repairedScene = null;
-        let sceneError = null;
-        for (let repairAttempt = 1; repairAttempt <= 2; repairAttempt += 1) {
-          try {
-            const repairPrompt =
-              "You are a senior storyboard artist repairing exactly ONE missing scene prompt in an existing 2D anime film production. " +
-              "Return one JSON object only with schema: {\"scenes\":[{\"scene\":" + sceneNo +
-              ",\"narration_beat\":\"verbatim narration from excerpt\",\"characters\":[\"CHAR_01\"],\"location\":\"LOC_01\"," +
-              "\"image_prompt\":\"55-75 word standalone cinematic hand-drawn 2D anime keyframe prompt consistent with the locked bible\"," +
-              "\"negative_prompt\":\"...\"}]}. Return exactly one scene. Its image_prompt must be specific, visual, and non-empty. Do not invent story events.\n" +
-              "TOPIC: " + topic + "\nTOTAL SCENES: " + targetSceneCount + "\nSCENE NUMBER: " + sceneNo +
-              "\nAPPROVED NARRATION EXCERPT:\n" + excerpt + "\nLOCKED CHARACTER BIBLE:\n" + JSON.stringify(characterBible) +
-              (repairAttempt > 1 ? "\nYour previous response failed validation. Return a fresh valid JSON object with one non-empty image_prompt." : "");
-            const repairResult = await generateWithFallback(env, repairPrompt, { maxOutputTokens: 1400, jsonMode: true, maxRetryRounds: 1, maxAutoWaitMs: 0 });
-            const repairCandidate = parseJson(repairResult.text, "scene " + sceneNo + " repair");
-            const rows = Array.isArray(repairCandidate.scenes) ? repairCandidate.scenes : (repairCandidate.scene ? [repairCandidate.scene] : []);
-            repairedScene = normalizeSceneBatch({ scenes: rows }, sceneNo, sceneNo, script, targetSceneCount).scenes[0];
-            break;
-          } catch (error) {
-            sceneError = error;
-          }
-        }
-        if (!repairedScene) {
-          throw new Error("Scene " + sceneNo + " could not be repaired after 2 individual attempts: " +
-            (sceneError?.message || lastBatchError?.message || "unknown response error") +
-            ". Existing saved scenes are preserved; retry /produce to continue.");
-        }
-        repaired.push(repairedScene);
-        await onProgress("Repaired scene " + sceneNo + " individually (" + (sceneNo - batchStart + 1) + "/" + (batchEnd - batchStart + 1) + ").");
-      }
-      parsed = { scenes: repaired };
+      throw new Error("Scene " + batchStart + " prompt failed validation: " +
+        (lastBatchError?.message || "unknown response error") +
+        ". Existing saved prompts are preserved; the Durable Workflow will retry this scene.");
     }
 
     checkpointQueue = checkpointQueue.then(async () => {
