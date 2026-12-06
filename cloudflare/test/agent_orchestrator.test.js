@@ -35,11 +35,15 @@ test("full production plan is generic and preserves specialist dependency order"
 
 test("resume plans omit completed upstream agents without breaking dependencies", () => {
   const pack = buildProductionAgentPlan("pack");
-  assert.deepEqual(pack.map((task) => task.task_id), ["flow", "images", "image_qc", "render"]);
+  assert.deepEqual(pack.map((task) => task.task_id), ["character", "character_references", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(pack[0].depends_on, []);
+  assert.deepEqual(pack[1].depends_on, ["character"]);
+  assert.deepEqual(pack[2].depends_on, []);
   const images = buildProductionAgentPlan("images");
-  assert.deepEqual(images.map((task) => task.task_id), ["images", "image_qc", "render"]);
+  assert.deepEqual(images.map((task) => task.task_id), ["character", "character_references", "images", "image_qc", "render"]);
   assert.deepEqual(images[0].depends_on, []);
+  assert.deepEqual(images[1].depends_on, ["character"]);
+  assert.deepEqual(images[2].depends_on, []);
   const sceneResume = buildProductionAgentPlan("scene_resume");
   assert.deepEqual(sceneResume.map((task) => task.task_id), ["character", "character_references", "scene", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(sceneResume[0].depends_on, []);
