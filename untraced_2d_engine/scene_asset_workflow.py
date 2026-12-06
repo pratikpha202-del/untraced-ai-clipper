@@ -165,7 +165,8 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
             request = {
                 "request_id": f"scene-{index:03d}-image-{need_index:02d}",
                 "provider": "google_flow",
-                "status": "queued_for_flow",
+                "status": "queued_waiting_for_zero_credit_image_access",
+                "cost_policy": "zero_credit_only",
                 "scene_number": index,
                 "role": role,
                 "tags": [str(tag) for tag in tags],
@@ -198,9 +199,10 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
         "notes": [
             "Only exact-license, hash-verified assets from approved bundle manifests are reused.",
             "Animation clips must have explicit QC-approved frame lists and FPS in their bundle manifest.",
-            "Google Flow requests are still-image-only; Flow video or animation generation is never called and consumes no video credits.",
+            "Google Flow is still-image-only; no video or animation generation is ever requested.",
+            "Flow image requests are held until an explicitly zero-credit/free route is available; the planner never spends credits or starts paid generation.",
             "Missing motion clips are queued for the owned UNTRACED 2D engine, which must author rig keyframes and render the animation.",
-            "Missing still images are queued for Google Flow; a connected desktop Flow image worker must execute and report them before rendering.",
+            "Missing still images may use Google Flow only when it can be accessed without consuming credits; otherwise they remain queued for a free approved asset or image source.",
             "No paid image provider or slideshow fallback is used.",
         ],
     }
