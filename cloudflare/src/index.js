@@ -35,7 +35,7 @@ export default {
     // Retries are bounded and reuse the saved character bible, scene prompts,
     // approved script and narration. No publishing or approval state is changed.
     const staleProduction = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', CASE WHEN p.status = 'production_pack_generating' THEN '-12 minutes' ELSE '-5 minutes' END) AND COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) < 2 ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', CASE WHEN p.status = 'production_pack_generating' THEN '-12 minutes' ELSE '-5 minutes' END) AND COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) < 2 AND COALESCE(json_extract(p.project_json, '$.production.scene_status'), '') != 'generating' AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of staleProduction.results || []) {
       if (!row.ref) continue;
@@ -77,8 +77,45 @@ export default {
         ).bind(retryAt, row.status, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
       }
     }
+    // Scene prompt recovery is separate from Character Bible recovery. Never let
+    // a slow scene be mistaken for an incomplete character pack or run two scene
+    // workflows concurrently. The per-project lease is the final admission guard.
+    const staleScenes = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.scene_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('scene_generating', 'production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.production.scene_status') = 'generating' AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', '-35 minutes') AND COALESCE(json_extract(p.project_json, '$.supervisor.scene_retry_count'), 0) < 2 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of staleScenes.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_scene_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      const bucket = Math.floor(Date.now() / 2100000);
+      let queuedOrAlreadyQueued = false;
+      try {
+        await env.TELEGRAM_WORKFLOW.create({ id: "resume-scenes-" + row.project_id + "-" + bucket, params: { update } });
+        queuedOrAlreadyQueued = true;
+      } catch (error) {
+        if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          queuedOrAlreadyQueued = true;
+        } else {
+          console.error("Could not resume stale scene generation", row.project_id, error);
+        }
+      }
+      if (queuedOrAlreadyQueued) {
+        const retryAt = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.scene_retry_count', COALESCE(json_extract(project_json, '$.supervisor.scene_retry_count'), 0) + 1, '$.supervisor.last_scene_retry_at', ?), updated_at = ? WHERE project_id = ? AND status = ? AND COALESCE(json_extract(project_json, '$.supervisor.scene_retry_count'), 0) = ? AND json_extract(project_json, '$.production.scene_status') = 'generating'"
+        ).bind(retryAt, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
+      }
+    }
     const result = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of result.results || []) {
       const userId = String(row.user_id);
@@ -101,7 +138,7 @@ export default {
     // Resume projects whose narration and scene prompts are already ready but whose
     // Flow/image stages were never started (for example, after an interrupted approval workflow).
     const readyPacks = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status IN ('production_pack_ready', 'flow_assets_pending') AND json_extract(p.project_json, '$.script.status') = 'approved' AND json_extract(p.project_json, '$.voice.status') = 'ready' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status IN ('production_pack_ready', 'flow_assets_pending') AND json_extract(p.project_json, '$.script.status') = 'approved' AND json_extract(p.project_json, '$.voice.status') = 'ready' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of readyPacks.results || []) {
       if (!row.ref) continue;
@@ -127,7 +164,7 @@ export default {
     // Recover interrupted image generation as well as projects paused at the free daily cap.
     // A long stale threshold avoids starting a duplicate workflow while a healthy image batch is running.
     const stalledImages = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-45 minutes')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-45 minutes')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of stalledImages.results || []) {
       if (!row.ref) continue;
@@ -156,7 +193,7 @@ export default {
     // Require a stale project checkpoint to avoid competing with a live workflow.
     // Manual-review scenes are deliberately excluded from automatic retries.
     const pendingImageQcRetries = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes') AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '') AND COALESCE(json_extract(scene.value, '$.qc.status'), 'pending') IN ('pending', 'retry_pending', 'rejected', 'source_unusable') AND (json_extract(scene.value, '$.qc.checked_at') IS NULL OR julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-10 minutes'))) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes') AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '') AND COALESCE(json_extract(scene.value, '$.qc.status'), 'pending') IN ('pending', 'retry_pending', 'rejected', 'source_unusable') AND (json_extract(scene.value, '$.qc.checked_at') IS NULL OR julianday(json_extract(scene.value, '$.qc.checked_at')) < julianday('now', '-10 minutes'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of pendingImageQcRetries.results || []) {
       if (!row.ref) continue;
@@ -190,7 +227,7 @@ export default {
     // Supervisor; it never resets the production pack or generates replacement images
     // unless QC actually rejects a source image.
     const rejectedImageQc = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'video_rejected' AND json_extract(p.project_json, '$.script.status') = 'approved' AND COALESCE(json_extract(p.project_json, '$.render.feedback_request.status'), '') != 'awaiting_text' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '') AND (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' OR COALESCE(json_extract(scene.value, '$.qc.status'), '') != 'passed')) AND julianday(p.updated_at) < julianday('now', '-5 minutes') ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'video_rejected' AND json_extract(p.project_json, '$.script.status') = 'approved' AND COALESCE(json_extract(p.project_json, '$.render.feedback_request.status'), '') != 'awaiting_text' AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND EXISTS (SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene WHERE (COALESCE(json_extract(scene.value, '$.image_file_id'), '') != '' OR COALESCE(json_extract(scene.value, '$.drive_file_id'), '') != '') AND (COALESCE(json_extract(scene.value, '$.drive_file_id'), '') = '' OR COALESCE(json_extract(scene.value, '$.qc.status'), '') != 'passed')) AND julianday(p.updated_at) < julianday('now', '-5 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of rejectedImageQc.results || []) {
       if (!row.ref) continue;
@@ -221,7 +258,7 @@ export default {
     // Repair legacy images_ready projects whose narration was sent to Telegram
     // without persisting the Telegram audio file_id required by the free render runner.
     const missingVoiceFiles = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_ready' AND json_extract(p.project_json, '$.script.status') = 'approved' AND (json_extract(p.project_json, '$.voice.file_id') IS NULL OR json_extract(p.project_json, '$.voice.file_id') = '') AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_ready' AND json_extract(p.project_json, '$.script.status') = 'approved' AND (json_extract(p.project_json, '$.voice.file_id') IS NULL OR json_extract(p.project_json, '$.voice.file_id') = '') AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0 AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of missingVoiceFiles.results || []) {
       if (!row.ref) continue;
