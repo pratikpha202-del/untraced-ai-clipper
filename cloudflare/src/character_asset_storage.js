@@ -236,7 +236,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const projectId = String(body?.project_id || "");
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
       || !["quota_exhausted", "failed"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
@@ -288,13 +288,13 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
-  ].join("\\n") : [
+  ].join("\n") : [
     "UNTRACED PRODUCTION",
     "🔴 Character reference / 2D rig generation stopped safely",
     "Reason: " + generation.last_error,
     "Already checkpointed private Drive assets are preserved.",
     "Retry with /render after checking the issue. No paid fallback."
-  ].join("\\n");
+  ].join("\n");
   if (env.TELEGRAM_BOT_TOKEN && Number.isSafeInteger(chatId) && chatId > 0) {
     try {
       const endpoint = messageId ? "editMessageText" : "sendMessage";
