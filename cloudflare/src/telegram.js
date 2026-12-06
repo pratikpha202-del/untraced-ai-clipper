@@ -643,6 +643,12 @@ export async function generateApprovedSceneStage(env, update, step) {
               }
             }
           );
+          if (update?.production_lock_owner) {
+            const lockAlive = await heartbeatProductionWorkflowLock(
+              env.DB, project.project_id, update.production_lock_owner, "parallel scene " + sceneNo
+            );
+            if (!lockAlive) throw new Error("Production workflow lock was lost during parallel scene generation.");
+          }
           if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
           if (attemptResult?.claimed === false) {
             const latest = await approvedProjectContext(env, update);
@@ -652,8 +658,6 @@ export async function generateApprovedSceneStage(env, update, step) {
             throw new Error("Scene " + sceneNo + " is already claimed by another active worker; duplicate generation was prevented.");
           }
           previousSceneError = attemptResult?.validation_error || "Scene prompt validation failed.";
-          await updateProductionProgress(env, update,
-            "🟠 Scene " + sceneNo + " validation failed; bounded repair attempt " + attempt + "/3.");
         }
         throw new Error("Scene " + sceneNo + " failed validation after 3 durable attempts. Saved scenes are preserved. Last validation: " + String(previousSceneError || "unknown validation error"));
       } catch (error) {
