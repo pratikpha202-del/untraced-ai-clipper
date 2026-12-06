@@ -107,6 +107,14 @@ export async function handleCharacterAssetUpload(request, env) {
             && pivot.every((value) => Number.isFinite(Number(value)))
             && (parent === null || parent === undefined || rigIds.includes(String(parent)));
         });
+      const expectedParents = {
+        torso: null, head: "torso", eyes: "head", mouth: "head",
+        left_upper_arm: "torso", left_lower_arm: "left_upper_arm", left_hand: "left_lower_arm",
+        right_upper_arm: "torso", right_lower_arm: "right_upper_arm", right_hand: "right_lower_arm",
+        left_upper_leg: "torso", left_lower_leg: "left_upper_leg", left_foot: "left_lower_leg",
+        right_upper_leg: "torso", right_lower_leg: "right_upper_leg", right_foot: "right_lower_leg"
+      };
+      const hierarchyValid = Object.entries(expectedParents).every(([id, parent]) => rigById[id]?.parent === parent);
       const chains = Array.isArray(manifest?.ik_chains) ? manifest.ik_chains : [];
       const requiredChains = ["left_arm", "right_arm", "left_leg", "right_leg"];
       const ikChainsValid = chains.length === requiredChains.length
@@ -127,7 +135,7 @@ export async function handleCharacterAssetUpload(request, env) {
       if (manifest?.character_id !== characterId || manifest?.identity_lock !== true
           || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
-          || !rigEntriesValid || !ikChainsValid || manifest?.rig_layout?.schema_version !== 1
+          || !rigEntriesValid || !hierarchyValid || !ikChainsValid || manifest?.rig_layout?.schema_version !== 1
           || manifest?.rig_layout?.visual_qc_required !== true
           || manifest?.generation_policy?.paid_services_allowed !== false
           || manifest?.generation_policy?.automatic_paid_fallback !== false) {
