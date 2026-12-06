@@ -136,6 +136,45 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertFalse(result["paid_services_allowed"])
             self.assertFalse(result["user_reference_required"])
 
+    def test_generation_resumes_drive_checkpointed_parts_without_new_ai_calls(self):
+        saved_bytes = {}
+        checkpoint = {"rig_parts": {}}
+
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=reference_image is not None)
+
+        def save(character_id, kind, name, path, info):
+            key = (kind, name)
+            saved_bytes[key] = path.read_bytes()
+            record = {"drive_file_id": "drive-" + kind + "-" + name, "sha256": info["sha256"]}
+            if kind == "reference":
+                checkpoint["reference"] = record
+            elif kind == "rig_part":
+                checkpoint["rig_parts"][name] = record
+            else:
+                checkpoint["manifest"] = record
+
+        with tempfile.TemporaryDirectory() as temp:
+            first = generate_character_asset_pack(
+                self.profile(), Path(temp) / "first", image_generator=generator, on_asset=save
+            )
+            self.assertEqual(first["generation_calls"], 17)
+            self.assertEqual(len(saved_bytes), 18)
+
+            def load(kind, name):
+                return saved_bytes[(kind, name)]
+
+            def no_generation(**kwargs):
+                raise AssertionError("checkpointed character assets must not be regenerated")
+
+            second = generate_character_asset_pack(
+                self.profile(), Path(temp) / "second", image_generator=no_generation,
+                existing_assets=checkpoint, asset_loader=load
+            )
+            self.assertEqual(second["generation_calls"], 0)
+            self.assertEqual(second["resumed_assets"], 17)
+            self.assertTrue(second["qc"]["complete"])
+
     def test_story_generation_creates_one_reference_and_rig_pack_per_detected_character(self):
         story = """A New Beginning
 Cast: Mira, Kabir
