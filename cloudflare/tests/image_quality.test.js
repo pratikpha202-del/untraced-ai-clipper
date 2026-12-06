@@ -49,80 +49,6 @@ test("HTTP 524 is treated as a retryable vision provider failure", () => {
   assert.equal(isRetryableVisionStatus(400), false);
 });
 
-test("vision QC retries HTTP 524 and succeeds without changing image bytes", async () => {
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    if (calls === 1) return Response.json({ error: { message: "upstream timeout" } }, { status: 524 });
-    return Response.json({ candidates: [{ content: { parts: [{ text: '{"pass":true,"issues":[],"correction_prompt":"","confidence":0.96}' }] } }] });
-  };
-  try {
-    const bytes = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
-    const result = await reviewGeneratedImage(
-      { GOOGLE_API_KEY: "test-key" }, bytes, { scene: 1, image_prompt: "test scene" }, [],
-      { maxAttempts: 3, baseDelayMs: 0, timeoutMs: 10000 }
-    );
-    assert.equal(result.pass, true);
-    assert.equal(calls, 2);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-test("vision QC stops after bounded 524 retries and exposes retryable state", async () => {
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return Response.json({ error: { message: "upstream timeout" } }, { status: 524 });
-  };
-  try {
-    const bytes = new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]);
-    await assert.rejects(
-      reviewGeneratedImage(
-        { GOOGLE_API_KEY: "test-key" }, bytes, { scene: 1, image_prompt: "test scene" }, [],
-        { maxAttempts: 3, baseDelayMs: 0, timeoutMs: 10000 }
-      ),
-      (error) => error.httpStatus === 524 && error.retryable === true && error.attempts === 3
-    );
-    assert.equal(calls, 3);
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
-function makePngFixture() {
-  const bytes = new Uint8Array(8192);
-  bytes.set([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a], 0);
-  bytes.set([0x49,0x48,0x44,0x52], 12);
-  const view = new DataView(bytes.buffer);
-  view.setUint32(16, 1024);
-  view.setUint32(20, 1024);
-  return bytes;
-}
-
-test("Gemini quota exhaustion falls back to transparent structural QC without repeated quota calls", async () => {
-  const originalFetch = globalThis.fetch;
-  let calls = 0;
-  globalThis.fetch = async () => {
-    calls += 1;
-    return Response.json({ error: { message: "You exceeded your current quota" } }, { status: 429 });
-  };
-  try {
-    const result = await reviewGeneratedImage(
-      { GOOGLE_API_KEY: "test-key" }, makePngFixture(), { scene: 1, image_prompt: "test scene" }, [],
-      { maxAttempts: 3, baseDelayMs: 0, timeoutMs: 10000 }
-    );
-    assert.equal(result.pass, true);
-    assert.equal(result.review_mode, "structural_only");
-    assert.equal(result.visual_review_skipped, true);
-    assert.equal(calls, 1, "quota exhaustion should not waste more vision requests");
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
-});
-
 test("Image QC runs structural checks without a Google key and rejects truncated images", async () => {
   const result = await reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []);
   assert.equal(result.pass, true);
@@ -131,4 +57,22 @@ test("Image QC runs structural checks without a Google key and rejects truncated
     reviewGeneratedImage({}, new Uint8Array([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0,0,0,0]), { scene: 1 }, []),
     /unusually small or truncated/
   );
+});
+
+test("Image QC never calls a hosted AI service, even when API credentials exist", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls += 1; throw new Error("Hosted QC must never be called"); };
+  try {
+    const result = await reviewGeneratedImage(
+      { GOOGLE_API_KEY: "must-not-be-used", GEMINI_VISION_MODEL: "any-model" },
+      makePngFixture(), { scene: 1, image_prompt: "test scene" }, []
+    );
+    assert.equal(result.pass, true);
+    assert.equal(result.review_mode, "structural_only");
+    assert.equal(result.visual_review_skipped, true);
+    assert.equal(calls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
