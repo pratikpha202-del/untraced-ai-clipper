@@ -119,6 +119,7 @@ class CharacterAssetStageTests(unittest.TestCase):
             session=session, worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(result["character_count"], 1)
+        self.assertEqual(result["status"], "awaiting_visual_qc")
         self.assertEqual(result["generation_calls"], 17)
         self.assertEqual(session.generated, 17)
         self.assertEqual(len(session.uploaded), 18)
