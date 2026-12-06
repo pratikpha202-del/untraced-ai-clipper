@@ -202,7 +202,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
   return { scenes };
 }
 export function buildSceneRetryInstruction(error, attempt, maxAttempts = 3) {
-  const detail = String(error?.message || error || "invalid scene JSON").replace(/\\s+/g, " ").slice(0, 280);
+  const detail = String(error?.message || error || "invalid scene JSON").replace(/\s+/g, " ").slice(0, 280);
   return `
 SCENE JSON REPAIR REQUIRED (attempt ${attempt}/${maxAttempts}).
 The previous response was rejected: ${detail}
