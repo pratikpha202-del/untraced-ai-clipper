@@ -169,7 +169,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             const alert = [
               "🚨 UNTRACED AI STUDIO — ERROR ALERT",
               "🔴 Production stopped",
-              "Project: " + String(update.callback_query?.message?.text || update.project_topic || "Current project").slice(0, 120),
+              "Project: Current project",
               "Stage: " + currentStage,
               "Reason: " + reason,
               savedNote,
