@@ -237,7 +237,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed"].includes(event)) {
+      || !["quota_exhausted", "failed", "completed"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -264,6 +264,14 @@ export async function handleCharacterAssetStageEvent(request, env) {
       retry_after: "next provider daily reset",
       paid_fallback: false
     });
+    project.production.status = "character_assets_paused_daily_neuron_limit";
+  } else if (event === "completed") {
+    const characters = project.production.character_bible.characters;
+    const packs = project.production.character_assets || {};
+    const allReady = characters.every((item) => packs[String(item.character_id || item.id || "")]?.status === "ready");
+    if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
+    Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
+    project.production.status = "character_assets_ready";
   } else {
     Object.assign(generation, {
       status: "failed",
@@ -272,11 +280,9 @@ export async function handleCharacterAssetStageEvent(request, env) {
       retryable: true,
       paid_fallback: false
     });
+    project.production.status = "character_assets_failed";
   }
   project.production.character_asset_generation = generation;
-  project.production.status = event === "quota_exhausted"
-    ? "character_assets_paused_daily_neuron_limit"
-    : "character_assets_failed";
   project.updated_at = now;
   await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
     .bind(now, JSON.stringify(project), projectId).run();
@@ -291,6 +297,13 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
+  ].join("\n") : event === "completed" ? [
+    "UNTRACED PRODUCTION",
+    "🟢 Character references and 16-part rig assets completed",
+    "All character packs passed PNG, alpha and manifest hash validation.",
+    "Assets saved in the owner's private Google Drive.",
+    "Next stage: script-to-animation scene authoring, backgrounds, placement and keyframes.",
+    "Existing scene images were not modified. No paid fallback."
   ].join("\n") : [
     "UNTRACED PRODUCTION",
     "🔴 Character reference / 2D rig generation stopped safely",
