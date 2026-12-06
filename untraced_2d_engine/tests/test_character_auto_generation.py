@@ -7,7 +7,7 @@ from PIL import Image
 
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS, CharacterAssetPipelineError
 from untraced_2d_engine.character_auto_generation import (
-    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs,
+    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs, generate_character_asset_packs_from_bible,
 )
 from untraced_2d_engine.script_to_pipeline import parse_script
 
@@ -98,6 +98,43 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 generate_character_asset_pack(self.profile(), temp, image_generator=None)
 
 
+
+    def test_saved_production_character_bible_generates_dynamic_character_packs(self):
+        bible = {
+            "visual_style": "premium hand-drawn 2D anime",
+            "global_negative_prompt": "no redesign, no costume changes",
+            "characters": [
+                {
+                    "id": "mira", "name": "Mira", "age_range": "young adult",
+                    "role": "student", "face_and_hair": "oval face, long dark hair",
+                    "body_and_posture": "slim build, relaxed posture",
+                    "fixed_costume": "cream kurta and blue jeans",
+                    "distinctive_details": "small silver hair clip"
+                },
+                {
+                    "id": "kabir", "name": "Kabir", "age_range": "young adult",
+                    "role": "friend", "face_and_hair": "square face, short wavy hair",
+                    "body_and_posture": "athletic build",
+                    "fixed_costume": "green overshirt and dark trousers",
+                    "distinctive_details": "right eyebrow scar"
+                }
+            ]
+        }
+        calls = []
+
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_packs_from_bible(bible, temp, image_generator=generator)
+            self.assertEqual(result["character_count"], 2)
+            self.assertEqual(result["generation_calls"], 34)
+            self.assertEqual(len(result["character_packs"]), 2)
+            self.assertTrue(all(item["qc"]["complete"] for item in result["character_packs"]))
+            self.assertIn("Mira", calls[0][0])
+            self.assertFalse(result["paid_services_allowed"])
+            self.assertFalse(result["user_reference_required"])
 
     def test_story_generation_creates_one_reference_and_rig_pack_per_detected_character(self):
         story = """A New Beginning
