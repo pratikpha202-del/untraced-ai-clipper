@@ -170,8 +170,12 @@ export async function handleCharacterAssetUpload(request, env) {
       user_reference_required: false,
       updated_at: record.saved_at
     };
-    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
-      .bind(record.saved_at, JSON.stringify(project), projectId).run();
+    if (allCharacters) {
+      project.production.status = "character_assets_ready";
+      project.status = "character_assets_ready";
+    }
+    await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.status || String(row.user_id), record.saved_at, JSON.stringify(project), projectId).run();
     return Response.json({
       ok: true, reused: false, project_id: projectId, character_id: characterId,
       asset_type: assetType, asset_name: expectedName, status: updated.status,
