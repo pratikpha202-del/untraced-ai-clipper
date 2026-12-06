@@ -2,6 +2,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from PIL import Image
@@ -59,6 +60,61 @@ class SceneAssetWorkflowTests(unittest.TestCase):
             }, root)
             self.assertEqual(result["flow_requests"][0]["provider"], "google_flow")
             self.assertTrue(result["flow_requests"][0]["prompt"].startswith("Create one still background image"))
+
+
+    def test_missing_background_uses_download_only_when_explicitly_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            def fallback(remote, candidates, output, **kwargs):
+                self.assertTrue(kwargs["allow_download_fallback"])
+                self.assertEqual(kwargs["required_role"], "background")
+                self.assertEqual(kwargs["required_tags"], ["haunted", "room"])
+                self._bundle(root, "background/haunted_room.png", "background_candidate")
+                return {"status": "downloaded_imported", "path": str(root / "bundles" / "sample")}
+            with patch("untraced_2d_engine.scene_asset_workflow.route_asset_delivery", side_effect=fallback):
+                result = plan_scene_assets({
+                    "story_type": "horror", "scenes": [{
+                        "description": "Empty haunted room",
+                        "assets_needed": [{"role": "background", "tags": ["haunted", "room"]}],
+                    }],
+                }, root, allow_download_fallback=True)
+            self.assertEqual(result["resolved_scenes"][0]["assets"][0]["source"], "licensed_bundle")
+            self.assertEqual(result["asset_fallbacks"][0]["result"]["status"], "downloaded_imported")
+            self.assertEqual(result["flow_requests"], [])
+
+    def test_download_is_not_attempted_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            with patch("untraced_2d_engine.scene_asset_workflow.route_asset_delivery") as route:
+                result = plan_scene_assets({
+                    "scenes": [{
+                        "description": "A room",
+                        "assets_needed": [{"role": "background", "tags": ["room"]}],
+                    }],
+                }, root)
+            route.assert_not_called()
+            self.assertEqual(result["flow_requests"][0]["provider"], "google_flow")
+            self.assertEqual(result["asset_fallbacks"], [])
+
+    def test_permitted_remote_asset_is_handoff_not_false_render_ready(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            with patch("untraced_2d_engine.scene_asset_workflow.route_asset_delivery",
+                       return_value={"status": "remote_ready", "url": "https://cdn.example.org/room.png"}):
+                result = plan_scene_assets({
+                    "scenes": [{
+                        "description": "A room",
+                        "assets_needed": [{
+                            "role": "background", "tags": ["room"],
+                            "remote_result": {"status": "remote_ready", "url": "https://cdn.example.org/room.png",
+                                              "embed_permitted": True},
+                        }],
+                    }],
+                }, root)
+            self.assertEqual(result["resolved_scenes"][0]["status"], "waiting_for_remote_renderer")
+            self.assertEqual(result["remote_handoffs"][0]["url"], "https://cdn.example.org/room.png")
+            self.assertFalse(result["render_ready"])
+            self.assertEqual(result["flow_requests"], [])
 
     def test_missing_requirement_list_is_not_guessed(self):
         with tempfile.TemporaryDirectory() as tmp:
