@@ -29,6 +29,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 "all_parts_present": "pass",
             },
             "defects": [],
+            "correction_instructions": [],
         }
     def profile(self):
         return {
