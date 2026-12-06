@@ -25,7 +25,7 @@ export function classifyProductionError(error) {
 // and numbered prompts are reused. Do not retry image generation/render here;
 // those stages can consume quota or create external side effects.
 export function canAutoRepairStage(stage, diagnosis) {
-  return stage === "Character and scene preparation" &&
+  return /^(Character and scene preparation|Scene prompt generation(?: \\(Scene Agent\\))?)$/i.test(String(stage || "")) &&
     diagnosis?.recoverable === true &&
-    ["transient_provider", "invalid_provider_output", "rate_limited"].includes(diagnosis.category);
+    ["transient_provider", "invalid_provider_output", "rate_limited", "worker_subrequest_limit"].includes(diagnosis.category);
 }
