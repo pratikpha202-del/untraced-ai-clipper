@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from untraced_2d_engine.rig_authoring import (
     DEFAULT_REQUIRED_RIG_PARTS,
@@ -248,3 +248,118 @@ def validate_assembled_character_rig(manifest_path: str | Path, asset_root: str 
         return validate_character_rig_manifest(manifest_path, asset_root)
     except RigAuthoringError as exc:
         raise RigAssemblyError(str(exc)) from exc
+
+def render_character_rig_preview(
+    character_id: str,
+    asset_root: str | Path,
+    rig_layout: dict[str, Any],
+    output_path: str | Path,
+    *,
+    canvas_size: tuple[int, int] = (512, 768),
+) -> Path:
+    """Render a neutral-pose preview through the production animation engine."""
+    root = Path(asset_root).expanduser().resolve()
+    output = Path(output_path).expanduser().resolve()
+    geometry = {part_id: _part_geometry(root, part_id) for part_id in DEFAULT_REQUIRED_RIG_PARTS}
+    rig = rig_layout.get("rig") or []
+    by_id = {str(part.get("id")): part for part in rig}
+    torso = geometry["torso"]
+    head_height = geometry["head"]["height"] * float(by_id["head"]["scale"])
+    torso_height = torso["height"]
+    leg_height = max(
+        geometry[side + "_upper_leg"]["height"] * float(by_id[side + "_upper_leg"]["scale"])
+        + geometry[side + "_lower_leg"]["height"] * float(by_id[side + "_lower_leg"]["scale"])
+        + geometry[side + "_foot"]["height"] * float(by_id[side + "_foot"]["scale"])
+        for side in ("left", "right")
+    )
+    arm_width = max(
+        geometry[side + "_upper_arm"]["width"] * float(by_id[side + "_upper_arm"]["scale"])
+        + geometry[side + "_lower_arm"]["width"] * float(by_id[side + "_lower_arm"]["scale"])
+        + geometry[side + "_hand"]["width"] * float(by_id[side + "_hand"]["scale"])
+        for side in ("left", "right")
+    )
+    total_height = head_height + torso_height * 0.95 + leg_height
+    total_width = torso["width"] + arm_width * 2
+    width, height = canvas_size
+    sprite_scale = min((width * 0.78) / max(total_width, 1), (height * 0.78) / max(total_height, 1))
+    top_offset = head_height + torso_height * 0.49
+    root_y = (height - total_height * sprite_scale) / 2 + top_offset * sprite_scale
+    canvas = Image.new("RGBA", canvas_size, (255, 255, 255, 0))
+    sprite = {
+        "character_id": character_id,
+        "x": width / 2,
+        "y": root_y,
+        "scale": sprite_scale,
+        "rotation": 0,
+        "opacity": 1,
+    }
+    characters = {
+        character_id: {
+            "identity_lock": True,
+            "rig": rig,
+            "ik_chains": rig_layout.get("ik_chains") or [],
+        }
+    }
+    try:
+        from untraced_2d_engine.engine import _draw
+        _draw(canvas, root, sprite, 0.0, characters)
+    except Exception as exc:
+        raise RigAssemblyError(f"animation engine could not render the assembled character rig preview: {exc}") from exc
+    output.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(output, format="PNG", optimize=True)
+    return output
+
+
+def build_character_rig_qc_contact_sheet(
+    character_id: str,
+    reference_path: str | Path,
+    asset_root: str | Path,
+    rig_layout: dict[str, Any],
+    output_path: str | Path,
+) -> Path:
+    """Build one private QC sheet: canonical reference, assembled rig, and all 16 parts."""
+    root = Path(asset_root).expanduser().resolve()
+    output = Path(output_path).expanduser().resolve()
+    preview_path = root / "rig_preview.png"
+    render_character_rig_preview(character_id, root, rig_layout, preview_path)
+    sheet = Image.new("RGB", (1024, 1024), (248, 248, 248))
+    draw = ImageDraw.Draw(sheet)
+    font = ImageFont.load_default()
+
+    panels = [
+        ("CANONICAL REFERENCE", Path(reference_path), (0, 0, 512, 512)),
+        ("ASSEMBLED 2D RIG PREVIEW", preview_path, (512, 0, 1024, 512)),
+    ]
+    for label, image_path, (left, top, right, bottom) in panels:
+        draw.rectangle((left, top, right - 1, bottom - 1), outline=(80, 80, 80), width=2)
+        draw.text((left + 10, top + 8), label, fill=(15, 15, 15), font=font)
+        with Image.open(image_path) as source:
+            image = source.convert("RGBA")
+            image.thumbnail((480, 450), Image.Resampling.LANCZOS)
+            x = left + (512 - image.width) // 2
+            y = top + 34 + (450 - image.height) // 2
+            sheet.paste(image, (x, y), image)
+
+    part_order = sorted(DEFAULT_REQUIRED_RIG_PARTS)
+    cell_width, cell_height = 256, 128
+    for index, part_id in enumerate(part_order):
+        column, row = index % 4, index // 4
+        left, top = column * cell_width, 512 + row * cell_height
+        right, bottom = left + cell_width, top + cell_height
+        draw.rectangle((left, top, right - 1, bottom - 1), outline=(120, 120, 120), width=1)
+        path = root / f"{part_id}.png"
+        with Image.open(path) as source:
+            image = source.convert("RGBA")
+            bbox = image.getchannel("A").getbbox()
+            if bbox:
+                image = image.crop(bbox)
+            image.thumbnail((220, 92), Image.Resampling.LANCZOS)
+            x = left + (cell_width - image.width) // 2
+            y = top + 5 + (92 - image.height) // 2
+            sheet.paste(image, (x, y), image)
+        draw.text((left + 8, bottom - 20), part_id, fill=(15, 15, 15), font=font)
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(output, format="PNG", optimize=True)
+    return output
+
