@@ -83,7 +83,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const stageMark = (value) => {
     const status = String(value || "").toLowerCase();
     if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
-    if (["generating", "running", "processing", "uploading", "rendering", "publishing"].includes(status)) return "🔵";
+    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit"].includes(status)) return "🔵";
     if (["failed", "error", "stopped"].includes(status)) return "🔴";
     return "⚪";
   };
@@ -91,12 +91,21 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const targetScenes = Number(project?.production?.target_scene_count || scenes || 0);
   const imageCount = Number(project?.images?.generated || 0);
   const imageTotal = Number(project?.images?.total || project?.production?.target_scene_count || 0);
+  const characterProfiles = project?.production?.character_bible?.characters || [];
+  const characterPacks = project?.production?.character_assets || {};
+  const readyCharacters = characterProfiles.filter((character) =>
+    characterPacks[String(character.character_id || character.id || "")]?.status === "ready"
+  ).length;
+  const readyRigParts = characterProfiles.reduce((count, character) =>
+    count + Object.keys(characterPacks[String(character.character_id || character.id || "")]?.rig_parts || {}).length, 0
+  );
   const stages = [
     stageMark(project?.script?.status) + " Script: " + String(project?.script?.status || "pending"),
     stageMark(project?.voice?.status) + " Narration: " + String(project?.voice?.status || "pending"),
     stageMark(project?.production?.status) + " Scene prompts: " + scenes + "/" + targetScenes,
     stageMark(project?.flow?.status) + " Flow manifest: " + String(project?.flow?.status || "pending"),
     stageMark(project?.images?.status) + " Images: " + imageCount + "/" + imageTotal + " (" + String(project?.images?.status || "pending") + ")",
+    stageMark(project?.production?.character_asset_generation?.status) + " Character refs / 16-part rigs: " + readyCharacters + "/" + characterProfiles.length + " characters; " + readyRigParts + "/" + (characterProfiles.length * 16) + " parts",
     stageMark(project?.render?.status) + " Video rendering: " + String(project?.render?.status || "pending"),
     stageMark(project?.publishing?.status || project?.publishing_status) + " Publishing: " + String(project?.publishing?.status || project?.publishing_status || "pending")
   ];
