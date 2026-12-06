@@ -130,8 +130,11 @@ test("reference generation rejects dimensions at or above the documented 512px l
 });
 
 test("both generation routes return the dedicated free Neuron exhaustion pause signal", async () => {
-  for (const path of ["/generate", "/generate-reference", "/stylize-scene"]) {
-    const body = path === "/generate" ? { prompt: "A scene" } : referenceBody({ prompt: path === "/stylize-scene" ? "Anime stylization" : "A rig part" });
+  for (const path of ["/generate", "/generate-reference", "/generate-references", "/stylize-scene"]) {
+    const body = path === "/generate" ? { prompt: "A scene" }
+      : path === "/generate-references"
+        ? { prompt: "A multi-character scene", reference_images: [{ image_base64: REFERENCE_PNG, mime_type: "image/png" }] }
+        : referenceBody({ prompt: path === "/stylize-scene" ? "Anime stylization" : "A rig part" });
     const response = await handleImageWorkerRequest(jsonRequest(path, body), {
       AI: { run: async () => { throw new Error("AiError: you have used up your daily free allocation of 10,000 neurons"); } }
     });
