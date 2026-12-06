@@ -108,6 +108,40 @@ export function scriptExcerptForScenes(script, startScene, endScene, totalScenes
   return sentences.slice(start, end).join(' ');
 }
 
+// Extract approved screenplay structure locally before provider-dependent visual prompting.
+// Explicit scene headings are authoritative; otherwise narration is split at sentence boundaries.
+export function extractScriptScenes(script, fallbackSceneCount = null) {
+  const source = String(script || "").replace(/\\r/g, "").trim();
+  if (!source) throw new Error("Approved narration script is empty; scenes cannot be extracted.");
+  const headingPattern = /^(?:scene\\s*#?\\s*\\d+\\b.*|(?:int\\.?|ext\\.?|interior\\b|exterior\\b).{0,180}|(?:दृश्य|सीन)\\s*#?\\s*\\d+\\b.*)$/i;
+  const groups = []; let currentHeading = ""; let currentLines = []; let foundHeading = false;
+  const flush = () => { const text = currentLines.join("\\n").trim(); if (text) groups.push({ heading: currentHeading, text }); currentLines = []; };
+  for (const line of source.split("\\n")) {
+    const trimmed = line.trim();
+    if (trimmed && headingPattern.test(trimmed)) { foundHeading = true; flush(); currentHeading = trimmed; }
+    else currentLines.push(line);
+  }
+  flush();
+  if (foundHeading && groups.length) return groups.slice(0, 200).map((group, index) => ({ scene: index + 1, heading: group.heading || ("Scene " + (index + 1)), text: group.text, extraction_method: "explicit_screenplay_headings" }));
+  const sentences = source.split(/(?<=[.!?।])\\s+/).map((part) => part.trim()).filter(Boolean);
+  if (!sentences.length) return [{ scene: 1, heading: "Scene 1", text: source, extraction_method: "single_narration_beat" }];
+  const requested = Math.max(1, Math.min(200, Math.floor(Number(fallbackSceneCount) || 1)));
+  const count = Math.min(requested, sentences.length);
+  const totalWords = sentences.reduce((sum, sentence) => sum + sentence.split(/\\s+/).filter(Boolean).length, 0);
+  const output = []; let cursor = 0; let wordsLeft = totalWords;
+  for (let index = 0; index < count; index += 1) {
+    const groupsLeft = count - index; const targetWords = wordsLeft / groupsLeft;
+    const start = cursor; let groupWords = 0;
+    while (cursor < sentences.length - (groupsLeft - 1)) {
+      const nextWords = sentences[cursor].split(/\\s+/).filter(Boolean).length;
+      if (cursor > start && groupWords >= targetWords) break;
+      groupWords += nextWords; cursor += 1;
+    }
+    output.push({ scene: index + 1, heading: "Narration beat " + (index + 1), text: sentences.slice(start, cursor).join(" "), extraction_method: "deterministic_narration_beats" });
+    wordsLeft -= groupWords;
+  }
+  return output;
+}
 export function allocateSceneTimings(scenes, audioDurationSeconds) {
   if (!Array.isArray(scenes) || !scenes.length) throw new Error('At least one scene is required for timing.');
   const duration = Number(audioDurationSeconds);
@@ -215,7 +249,12 @@ export async function generateProductionPack(env, project, onProgress = async ()
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
   const topic = project.topic;
-  const targetSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
+  const estimatedSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
+  const newlyExtractedScenes = extractScriptScenes(script, estimatedSceneCount);
+  const savedExtraction = project.production?.scene_extraction;
+  const extractedScenes = savedExtraction?.status === "ready" && Array.isArray(savedExtraction.scenes) && savedExtraction.scenes.length === newlyExtractedScenes.length ? savedExtraction.scenes : newlyExtractedScenes;
+  const targetSceneCount = extractedScenes.length;
+  const sceneExtraction = { status: "ready", source: "approved_script", method: extractedScenes[0]?.extraction_method || "saved_checkpoint", scenes: extractedScenes.map((scene, index) => ({ scene: index + 1, heading: String(scene.heading || ("Scene " + (index + 1))), text: String(scene.text || ""), extraction_method: String(scene.extraction_method || extractedScenes[0]?.extraction_method || "saved_checkpoint") })) };
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
     .filter((scene) => Number.isInteger(Number(scene.scene)) && Number(scene.scene) <= targetSceneCount && scene.image_prompt)
@@ -225,6 +264,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
     project.production = {
       ...(project.production || {}),
       character_bible: characterBible,
+      scene_extraction: sceneExtraction,
       scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
       scene_count: scenesByNumber.size,
       target_scene_count: targetSceneCount,
@@ -237,6 +277,9 @@ export async function generateProductionPack(env, project, onProgress = async ()
   };
 
   if (stage === "scenes" && !characterBible) throw new Error("Scene Agent requires the saved Character Agent bible checkpoint.");
+
+  // Save extraction before Gemini/Groq calls so provider outages never lose this stage.
+  await persistProgress();
 
   if (!characterBible) {
     let bibleError = null;
@@ -324,7 +367,7 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
-${scriptExcerptForScenes(script, batchStart, batchEnd)}
+${extractedScenes.slice(batchStart - 1, batchEnd).map((scene) => scene.text).join("\n\n")}
 
 LOCKED CHARACTER BIBLE:
 ${JSON.stringify(characterBible)}
@@ -484,5 +527,15 @@ export function buildFlowManifest(project) {
     audio_duration_seconds: Number(project?.voice?.duration_seconds || 0) || null,
     scenes: Number(project?.voice?.duration_seconds || 0) > 0 ? allocateSceneTimings(mapped, Number(project.voice.duration_seconds)) : mapped,
     status: "assets_pending",
+    render_mode: "owned_2d_anime_animation",
+    visual_style_contract: {
+      image_style: "hand_drawn_2d_anime_film",
+      animation_required: true,
+      use_scene_images_as_reference_art_not_static_slides: true,
+      slideshow_fallback: false,
+      required_per_scene: ["approved_2d_keyframe", "character_rig_assets", "background_layers", "character_placement", "motion_tracks", "camera_keyframes", "transition", "audio_timing"],
+      character_identity_lock: true,
+      audio_dialogue_lip_sync: "phoneme_or_viseme_timed_when_dialogue_is_present"
+    }
   };
 }
