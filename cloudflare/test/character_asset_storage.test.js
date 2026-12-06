@@ -444,3 +444,30 @@ test("private asset download never serves a file absent from the project checkpo
   assert.equal(response.status, 404);
   assert.equal((await response.json()).error, "character_asset_not_checkpointed");
 });
+
+test("renderer cannot download a character asset until the complete pack is checkpointed ready", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "in_progress",
+          reference: { drive_file_id: "drive-reference-id" },
+          rig_parts: {},
+          manifest: null
+        }
+      }
+    }
+  };
+  const request = new Request(
+    "https://worker/render-character-asset?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&character_id=" + CHARACTER_ID +
+    "&asset_type=reference&purpose=render",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleCharacterAssetDownload(request, env(project));
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "character_asset_pack_not_qc_approved_for_render");
+});
