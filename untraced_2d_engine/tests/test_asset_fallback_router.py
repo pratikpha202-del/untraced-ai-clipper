@@ -33,6 +33,24 @@ class AssetFallbackRouterTests(unittest.TestCase):
         self.assertEqual(result["status"], "downloaded_imported")
         self.assertTrue(result["needs_visual_style_qc"])
 
+
+    def test_download_fallback_requires_role_and_tag_match(self):
+        def importer(url, output):
+            return {
+                "status": "imported", "path": "/tmp/pack",
+                "manifest": {"license_status": "approved", "files": [
+                    {"path": "background/forest.png", "role_candidate": "background_candidate"},
+                    {"path": "characters/hero_walk.png", "role_candidate": "character_or_animation_candidate"},
+                ]},
+            }
+        result = route_asset_delivery(
+            {"status": "remote_denied"}, ["https://artist.itch.io/forest-pack"],
+            tempfile.mkdtemp(), importer=importer, allow_download_fallback=True,
+            required_role="background", required_tags=["forest"],
+        )
+        self.assertEqual(result["status"], "downloaded_imported")
+        self.assertEqual(result["matched_files"][0]["path"], "background/forest.png")
+
     def test_failed_license_gate_moves_to_native_engine_not_pending(self):
         def importer(url, output):
             raise ValueError("unknown license")
