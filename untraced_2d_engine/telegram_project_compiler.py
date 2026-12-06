@@ -1,8 +1,8 @@
 """Compile saved Telegram production checkpoints into the owned 2D renderer contract.
 
-This adapter is deliberately deterministic: it joins approved narration/timing
-checkpoints to independently authored backgrounds and character placements.
-It never treats a full scene image as a background plate or invents missing art.
+This adapter is deterministic and fail-closed. It joins approved narration/timing
+checkpoints to independently authored backgrounds and character placements; it
+never invents artwork or treats a full-scene image as a clean background plate.
 """
 from __future__ import annotations
 
@@ -14,8 +14,78 @@ class TelegramProjectCompileError(ValueError):
     """Saved Telegram project is not ready for owned 2D scene rendering."""
 
 
+def _finite_number(value: Any, label: str, *, minimum: float | None = None,
+                   maximum: float | None = None) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise TelegramProjectCompileError(f"{label} must be numeric.") from exc
+    if not math.isfinite(number):
+        raise TelegramProjectCompileError(f"{label} must be finite.")
+    if minimum is not None and number < minimum:
+        raise TelegramProjectCompileError(f"{label} is below its allowed minimum.")
+    if maximum is not None and number > maximum:
+        raise TelegramProjectCompileError(f"{label} exceeds its allowed maximum.")
+    return number
+
+
+def _validate_background(scene: dict[str, Any], number: int) -> None:
+    background = scene.get("background")
+    layers = scene.get("background_layers")
+    if background is not None and (not isinstance(background, str) or not background.strip()):
+        raise TelegramProjectCompileError(f"Scene {number} background must be a non-empty asset path.")
+    if layers is not None:
+        if not isinstance(layers, list):
+            raise TelegramProjectCompileError(f"Scene {number} background_layers must be a list.")
+        if not layers:
+            raise TelegramProjectCompileError(f"Scene {number} background_layers cannot be empty.")
+        for index, layer in enumerate(layers, 1):
+            label = f"Scene {number} background layer {index}"
+            if not isinstance(layer, dict) or not isinstance(layer.get("asset"), str) or not layer["asset"].strip():
+                raise TelegramProjectCompileError(f"{label} requires a non-empty asset path.")
+            _finite_number(layer.get("depth", 0.5), f"{label} depth", minimum=0, maximum=1)
+            if "opacity" in layer:
+                _finite_number(layer["opacity"], f"{label} opacity", minimum=0, maximum=1)
+            if "scale" in layer:
+                _finite_number(layer["scale"], f"{label} scale", minimum=0.000001)
+    if not background and not layers:
+        raise TelegramProjectCompileError(
+            f"Scene {number} is missing an independently authored background plate."
+        )
+
+
+def _validate_sprites(sprites: Any, number: int) -> list[dict[str, Any]]:
+    if not isinstance(sprites, list):
+        raise TelegramProjectCompileError(f"Scene {number} sprites must be a list.")
+    for index, sprite in enumerate(sprites, 1):
+        label = f"Scene {number} sprite {index}"
+        if not isinstance(sprite, dict):
+            raise TelegramProjectCompileError(f"{label} must be an object.")
+        character_id = sprite.get("character_id")
+        asset = sprite.get("asset")
+        rig = sprite.get("rig")
+        if character_id is not None and (not isinstance(character_id, str) or not character_id.strip()):
+            raise TelegramProjectCompileError(f"{label} character_id must be non-empty text.")
+        if asset is not None and (not isinstance(asset, str) or not asset.strip()):
+            raise TelegramProjectCompileError(f"{label} asset must be a non-empty path.")
+        if rig is not None and not isinstance(rig, list):
+            raise TelegramProjectCompileError(f"{label} rig must be a list.")
+        if not character_id and not asset and not rig:
+            raise TelegramProjectCompileError(
+                f"{label} must reference a character_id, asset, or rig."
+            )
+        for key in ("x", "y", "scale", "rotation", "opacity"):
+            if key in sprite:
+                _finite_number(sprite[key], f"{label} {key}")
+        if "scale" in sprite and float(sprite["scale"]) <= 0:
+            raise TelegramProjectCompileError(f"{label} scale must be positive.")
+        if "opacity" in sprite and not 0 <= float(sprite["opacity"]) <= 1:
+            raise TelegramProjectCompileError(f"{label} opacity must be between 0 and 1.")
+    return sprites
+
+
 def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, Any]:
-    """Build a renderer manifest from saved production scenes + scene authoring.
+    """Build a renderer manifest from saved Telegram scenes and authored visuals.
 
     Required production fields:
       scenes: ordered narration/timing checkpoints (scene, narration_beat,
@@ -59,12 +129,17 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
         checkpoint_map[number] = item
 
     authored_map: dict[int, dict[str, Any]] = {}
+    seen_ids: set[str] = set()
     for item in authored:
         if not isinstance(item, dict):
             raise TelegramProjectCompileError("Authored animation scene must be an object.")
         number = scene_number(item, "Authored")
         if number in authored_map:
             raise TelegramProjectCompileError(f"Duplicate authored animation scene: {number}.")
+        scene_id = str(item.get("id") or f"scene-{number:03d}").strip()
+        if not scene_id or scene_id in seen_ids:
+            raise TelegramProjectCompileError(f"Authored scene {number} has a missing or duplicate id.")
+        seen_ids.add(scene_id)
         authored_map[number] = item
 
     if set(checkpoint_map) != set(authored_map):
@@ -79,30 +154,38 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
             raise TelegramProjectCompileError(f"Scene {number} has no saved narration beat.")
         duration = authored_scene.get("duration", checkpoint.get("duration"))
         if duration is None and checkpoint.get("start_time") is not None and checkpoint.get("end_time") is not None:
-            try:
-                duration = float(checkpoint["end_time"]) - float(checkpoint["start_time"])
-            except (TypeError, ValueError) as exc:
-                raise TelegramProjectCompileError(f"Scene {number} has invalid saved timing.") from exc
-        try:
-            duration = float(duration)
-        except (TypeError, ValueError) as exc:
-            raise TelegramProjectCompileError(f"Scene {number} is missing a valid duration checkpoint.") from exc
-        if not math.isfinite(duration) or duration <= 0:
-            raise TelegramProjectCompileError(f"Scene {number} duration must be positive and finite.")
+            start = _finite_number(checkpoint["start_time"], f"Scene {number} start time", minimum=0)
+            end = _finite_number(checkpoint["end_time"], f"Scene {number} end time", minimum=0)
+            duration = end - start
+        duration = _finite_number(duration, f"Scene {number} duration", minimum=0.000001)
 
-        background = authored_scene.get("background")
-        background_layers = authored_scene.get("background_layers")
-        if not background and not background_layers:
-            raise TelegramProjectCompileError(f"Scene {number} is missing an independently authored background plate.")
-        sprites = authored_scene.get("sprites", [])
-        if not isinstance(sprites, list):
-            raise TelegramProjectCompileError(f"Scene {number} sprites must be a list.")
-        # Explicitly reject using a complete scene image as a plate when a
-        # character rig is also overlaid; that duplicates the character.
-        scene_image = checkpoint.get("image_file_id")
+        _validate_background(authored_scene, number)
+        sprites = _validate_sprites(authored_scene.get("sprites", []), number)
         plate_source = authored_scene.get("background_source")
         if sprites and plate_source == "full_scene_image":
-            raise TelegramProjectCompileError(f"Scene {number} cannot overlay character rigs on a full-scene image.")
+            raise TelegramProjectCompileError(
+                f"Scene {number} cannot overlay character rigs on a full-scene image."
+            )
+        camera = authored_scene.get("camera")
+        if camera is not None and not isinstance(camera, dict):
+            raise TelegramProjectCompileError(f"Scene {number} camera must be an object.")
+        if isinstance(camera, dict):
+            if "zoom" in camera:
+                _finite_number(camera["zoom"], f"Scene {number} camera zoom", minimum=0.5, maximum=4)
+            keyframes = camera.get("keyframes", [])
+            if not isinstance(keyframes, list):
+                raise TelegramProjectCompileError(f"Scene {number} camera keyframes must be a list.")
+            previous_time = -1.0
+            for index, keyframe in enumerate(keyframes, 1):
+                if not isinstance(keyframe, dict):
+                    raise TelegramProjectCompileError(f"Scene {number} camera keyframe {index} must be an object.")
+                time = _finite_number(keyframe.get("time"), f"Scene {number} camera keyframe time", minimum=0)
+                if time <= previous_time or time > duration:
+                    raise TelegramProjectCompileError(
+                        f"Scene {number} camera keyframe times must be strictly increasing within the scene."
+                    )
+                previous_time = time
+
         compiled = {
             key: value for key, value in authored_scene.items()
             if key not in {"scene", "duration", "background_source"}
@@ -113,10 +196,6 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
             "narration": narration,
             "sprites": sprites,
         })
-        if background:
-            compiled["background"] = background
-        if background_layers:
-            compiled["background_layers"] = background_layers
         scenes.append(compiled)
 
     try:
@@ -128,17 +207,23 @@ def compile_telegram_production_project(project: dict[str, Any]) -> dict[str, An
     title = str(authoring.get("title") or project.get("topic") or "UNTRACED story").strip()
     if not title:
         raise TelegramProjectCompileError("Animation project title cannot be empty.")
+    transition = authoring.get("transition") or {"type": "cut", "duration": 0}
+    if not isinstance(transition, dict) or transition.get("type", "cut") not in {"cut", "crossfade"}:
+        raise TelegramProjectCompileError("Animation transition must be cut or crossfade.")
+    if "duration" in transition:
+        _finite_number(transition["duration"], "Transition duration", minimum=0)
     return {
         "title": title,
         "fps": fps,
         "characters": authoring.get("characters") or {},
         "character_registry": authoring.get("character_registry") or [],
         "scenes": scenes,
-        "transition": authoring.get("transition") or {"type": "cut", "duration": 0},
+        "transition": transition,
         "script_metadata": {
-            "compiler": "telegram-production-checkpoint-bridge-v1",
+            "compiler": "telegram-production-checkpoint-bridge-v2",
             "narration_preserved": True,
             "scene_count": len(scenes),
             "source": "saved_telegram_production_checkpoints",
+            "visual_contract_validated": True,
         },
     }
