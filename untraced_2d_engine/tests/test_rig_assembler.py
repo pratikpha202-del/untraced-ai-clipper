@@ -40,6 +40,7 @@ class RigAssemblerTests(unittest.TestCase):
             self.assertEqual(layout["character_id"], "CHAR_01")
             self.assertTrue(layout["identity_lock"])
             self.assertEqual(len(layout["rig"]), 16)
+            self.assertEqual(len(layout["ik_chains"]), 4)
             by_id = {part["id"]: part for part in layout["rig"]}
             self.assertEqual(by_id["left_lower_arm"]["parent"], "left_upper_arm")
             self.assertEqual(by_id["left_hand"]["parent"], "left_lower_arm")
@@ -50,6 +51,7 @@ class RigAssemblerTests(unittest.TestCase):
                 "character_id": "CHAR_01",
                 "identity_lock": True,
                 "rig": layout["rig"],
+                "ik_chains": layout["ik_chains"],
                 "rig_layout": layout["rig_layout"],
             }
             manifest_path = root / "character_asset_manifest.json"
