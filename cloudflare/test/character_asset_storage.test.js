@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  handleCharacterAssetUpload,
+  handleCharacterAssetDownload,
+  REQUIRED_CHARACTER_RIG_PARTS
+} from "../src/character_asset_storage.js";
+
+const TOKEN = "test-private-runner-token";
+const PROJECT_ID = "project_1234567890123456";
+const USER_ID = "123456789";
+const CHARACTER_ID = "mira";
+const BIBLE = { characters: [{ id: CHARACTER_ID, name: "Mira" }] };
+
+function png(colorType = 6) {
+  const bytes = new Uint8Array(33);
+  bytes.set([137, 80, 78, 71, 13, 10, 26, 10], 0);
+  bytes.set([0, 0, 0, 13], 8);
+  bytes.set([73, 72, 68, 82], 12);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, 128);
+  view.setUint32(20, 128);
+  bytes[24] = 8;
+  bytes[25] = colorType;
+  return bytes;
+}
+
+async function sha(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function uploadRequest({ type = "reference", name = "character_reference", bytes = png(), mime = "image/png", token = TOKEN } = {}) {
+  const form = new FormData();
+  form.set("project_id", PROJECT_ID);
+  form.set("user_id", USER_ID);
+  form.set("character_id", CHARACTER_ID);
+  form.set("asset_type", type);
+  form.set("asset_name", name);
+  form.set("sha256", await sha(bytes));
+  form.set("file", new File([bytes], name + (type === "manifest" ? ".json" : ".png"), { type: mime }));
+  return new Request("https://worker/internal/character-asset", {
+    method: "POST", headers: { authorization: token ? "Bearer " + token : "" }, body: form
+  });
+}
+
+function env(project = { owner_user_id: USER_ID, script: { status: "approved" }, production: { character_bible: BIBLE } }, owner = USER_ID) {
+  return {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(project) }) }; } }; } }
+  };
+}
+
+test("private character asset storage rejects unauthenticated uploads", async () => {
+  const response = await handleCharacterAssetUpload(await uploadRequest({ token: "" }), env());
+  assert.equal(response.status, 401);
+});
+
+test("private character asset storage verifies project ownership", async () => {
+  const response = await handleCharacterAssetUpload(await uploadRequest(), env(undefined, "987654321"));
+  assert.equal(response.status, 403);
+});
+
+test("rig parts require a PNG with an alpha channel", async () => {
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], bytes: png(2) }),
+    env()
+  );
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "rig_part_requires_alpha_channel");
+});
+
+test("a saved matching asset checkpoint is idempotently reused", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-id-123", sha256: digest, asset_name: "character_reference" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(await uploadRequest({ bytes }), env(project));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.drive_file_id, "drive-reference-id-123");
+});
+
+test("manifest cannot be committed before all sixteen rig parts are checkpointed", async () => {
+  const manifest = {
+    character_id: CHARACTER_ID,
+    identity_lock: true,
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, sha256: "a".repeat(64) })),
+    generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(manifest));
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "manifest", name: "character_asset_manifest", bytes, mime: "application/json" }),
+    env()
+  );
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "cannot_commit_manifest_before_all_rig_parts");
+});
+
+test("private asset download never serves a file absent from the project checkpoint", async () => {
+  const request = new Request(
+    "https://worker/render-character-asset?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&character_id=" + CHARACTER_ID +
+    "&asset_type=reference"
+  , { headers: { authorization: "Bearer " + TOKEN } });
+  const response = await handleCharacterAssetDownload(request, env());
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "character_asset_not_checkpointed");
+});
