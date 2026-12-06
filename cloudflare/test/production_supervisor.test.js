@@ -61,3 +61,11 @@ test("classifies Cloudflare subrequest exhaustion as a durable-step sizing issue
   assert.equal(canAutoRepairStage("AI scene image generation", result), false);
   assert.equal(canAutoRepairStage("Cloud video rendering", result), false);
 });
+
+
+test("classifies Groq failed_generation JSON rejection as a safe Scene Agent repair", () => {
+  const result = classifyProductionError(new Error('Groq HTTP 400 | failed_generation: json_validate_failed'));
+  assert.equal(result.category, "invalid_provider_output");
+  assert.equal(result.recoverable, true);
+  assert.equal(canAutoRepairStage("Scene prompt generation (Scene Agent)", result), true);
+});
