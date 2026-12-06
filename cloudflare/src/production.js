@@ -539,3 +539,83 @@ export function buildFlowManifest(project) {
     }
   };
 }
+
+
+function normalizeAlignedWord(value) {
+  return String(value || "").normalize("NFKC").toLocaleLowerCase()
+    .replace(/^[^\\p{L}\\p{N}]+|[^\\p{L}\\p{N}]+$/gu, "");
+}
+
+/**
+ * Use externally forced-aligned word timestamps when available.
+ * This function does not invent alignment: every narration token must match
+ * the aligned transcript in order, otherwise callers must keep the project
+ * blocked or use the explicitly marked estimated-timing fallback.
+ */
+export function allocateSceneTimingsFromWordTimestamps(scenes, wordTimestamps, audioDurationSeconds) {
+  if (!Array.isArray(scenes) || !scenes.length) {
+    throw new Error("At least one scene is required for word-aligned timing.");
+  }
+  if (!Array.isArray(wordTimestamps) || !wordTimestamps.length) {
+    throw new Error("Word-level alignment timestamps are required.");
+  }
+  const duration = Number(audioDurationSeconds);
+  if (!Number.isFinite(duration) || duration <= 0) {
+    throw new Error("Audio duration must be a positive number.");
+  }
+
+  const aligned = wordTimestamps.map((entry, index) => {
+    if (!entry || typeof entry !== "object") throw new Error("Aligned word " + (index + 1) + " is invalid.");
+    const word = normalizeAlignedWord(entry.word ?? entry.text);
+    const start = Number(entry.start_seconds ?? entry.start);
+    const end = Number(entry.end_seconds ?? entry.end);
+    if (!word || !Number.isFinite(start) || !Number.isFinite(end) ||
+        start < 0 || end <= start || end > duration + 0.05) {
+      throw new Error("Aligned word " + (index + 1) + " has invalid text or timestamps.");
+    }
+    if (index && start < Number(wordTimestamps[index - 1].end_seconds ?? wordTimestamps[index - 1].end) - 0.001) {
+      throw new Error("Word-level alignment timestamps must be chronological and non-overlapping.");
+    }
+    return { word, start_seconds: start, end_seconds: end };
+  });
+
+  let cursor = 0;
+  const timed = scenes.map((scene, index) => {
+    const source = String(scene?.narration_beat || scene?.narration_text || "").trim();
+    if (!source && scene?.narration_required !== false) {
+      throw new Error("Scene " + (index + 1) + " is missing narration text for word alignment.");
+    }
+    const tokens = source.split(/\\s+/).map(normalizeAlignedWord).filter(Boolean);
+    if (!tokens.length) {
+      return { ...scene, start_seconds: index ? timed[index - 1].end_seconds : 0,
+        end_seconds: index ? timed[index - 1].end_seconds : 0, duration_seconds: 0,
+        timing_source: "word_level_forced_alignment_no_narration" };
+    }
+    let first = -1;
+    for (let start = cursor; start <= aligned.length - tokens.length; start += 1) {
+      if (tokens.every((token, offset) => aligned[start + offset].word === token)) {
+        first = start;
+        break;
+      }
+    }
+    if (first < 0) {
+      throw new Error("Scene " + (scene?.scene || index + 1) +
+        " narration could not be matched to the aligned audio transcript; refusing estimated lip-sync timing.");
+    }
+    const last = first + tokens.length - 1;
+    const start_seconds = aligned[first].start_seconds;
+    const end_seconds = aligned[last].end_seconds;
+    if (index && start_seconds < timed[index - 1].end_seconds - 0.001) {
+      throw new Error("Scene word-aligned intervals overlap or are out of order.");
+    }
+    cursor = last + 1;
+    return {
+      ...scene,
+      start_seconds: Number(start_seconds.toFixed(3)),
+      end_seconds: Number(end_seconds.toFixed(3)),
+      duration_seconds: Number((end_seconds - start_seconds).toFixed(3)),
+      timing_source: "word_level_forced_alignment"
+    };
+  });
+  return timed;
+}
