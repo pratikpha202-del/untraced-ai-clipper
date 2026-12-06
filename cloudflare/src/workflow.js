@@ -2,7 +2,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLock, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -62,6 +62,10 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           character: async () => {
             currentStage = "Character Bible generation (Character Agent)";
             return generateApprovedCharacterStage(this.env, update);
+          },
+          character_references: async ({ step: referenceStep }) => {
+            currentStage = "Canonical 2D anime character references (Character Reference Agent)";
+            return generateApprovedCharacterReferencesStage(this.env, update, referenceStep);
           },
           scene: async ({ step: sceneStep }) => {
             currentStage = "Scene prompt generation (Scene Agent)";
