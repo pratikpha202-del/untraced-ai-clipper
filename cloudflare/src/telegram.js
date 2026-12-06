@@ -518,7 +518,9 @@ export async function generateApprovedSceneStage(env, update, step) {
           const updated = await generateProductionPack(
             env,
             batchContext.project,
-            (message) => updateProductionProgress(env, update, "🎬 " + message),
+            (message) => /Visual prompts ready:/.test(String(message))
+              ? updateProductionProgress(env, update, "🎬 " + message)
+              : Promise.resolve(),
             {
               stage: "scenes",
               sceneRange: { start: sceneNo, end: sceneNo },
