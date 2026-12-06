@@ -14,9 +14,10 @@ if str(ROOT) not in sys.path:
 import requests
 
 from character_asset_stage import generate_character_references_for_project
+from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExceeded
 
 
-def report(project_id: str, user_id: str, event: str, error: str = "") -> None:
+def report(project_id: str, user_id: str, event: str, error: str = "", quota=None, provider: str = "") -> None:
     worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
     token = os.environ.get("RENDER_RUNNER_TOKEN", "")
     if not worker or not token:
@@ -24,7 +25,10 @@ def report(project_id: str, user_id: str, event: str, error: str = "") -> None:
     response = requests.post(
         worker + "/internal/character-asset-event",
         headers={"Authorization": "Bearer " + token},
-        json={"project_id": project_id, "user_id": user_id, "event": event, "error": error[:500]},
+        json={
+            "project_id": project_id, "user_id": user_id, "event": event,
+            "error": error[:500], "quota": quota or {}, "provider": provider,
+        },
         timeout=(15, 45),
     )
     body = response.json()
@@ -54,6 +58,16 @@ def main() -> int:
             "generation_calls": result["generation_calls"],
             "storage": "private_google_drive", "rig_parts_generated": 0,
             "paid_fallback": False,
+        }), flush=True)
+        return 0
+    except FreeWorkersAIQuotaExceeded as exc:
+        report(project_id, user_id, "references_quota_exhausted",
+               str(exc), quota=exc.quota, provider=exc.provider)
+        print(json.dumps({
+            "ok": True, "project_id": project_id,
+            "status": "paused_daily_neuron_limit",
+            "provider": exc.provider, "quota": exc.quota,
+            "paid_fallback": False, "saved_drive_checkpoints_preserved": True,
         }), flush=True)
         return 0
     except Exception as exc:
