@@ -83,7 +83,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   const stageMark = (value) => {
     const status = String(value || "").toLowerCase();
     if (["ready", "approved", "complete", "completed", "published", "manifest_prepared", "manifest_sent"].includes(status)) return "🟢";
-    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit", "awaiting_visual_qc"].includes(status)) return "🔵";
+    if (["generating", "running", "processing", "uploading", "rendering", "publishing", "queued", "in_progress", "paused_daily_neuron_limit", "awaiting_visual_qc", "manual_review"].includes(status)) return "🔵";
     if (["failed", "error", "stopped"].includes(status)) return "🔴";
     return "⚪";
   };
@@ -860,6 +860,20 @@ export async function dispatchApprovedRender(env, update) {
         "🔴 2D animation is blocked: the approved Character Bible is missing. No slideshow fallback and no character images will be invented.");
       return { status: project.status, blocked: true, reason: "character_bible_missing" };
     }
+    if (characterStatus === "manual_review") {
+      project.production.status = "character_assets_manual_review";
+      project.render = {
+        ...(project.render || {}),
+        status: "blocked",
+        runner: "independent-character-visual-qc",
+        queue_reason: "The independent visual QC Supervisor could not confidently approve the generated character rig. Saved private Drive checkpoints are preserved; no automatic regeneration will run.",
+        blocked_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟠 Independent Character Visual QC ला rig मध्ये defects/uncertainty दिसली. सर्व generated files private Drive मध्ये सुरक्षित आहेत. Animation आणि automatic retry थांबवले आहेत; QC report तपासणे आवश्यक आहे.");
+      return { status: project.status, blocked: true, reason: "character_asset_visual_qc_manual_review" };
+    }
     if (characterStatus === "awaiting_visual_qc") {
       project.production.status = "character_assets_awaiting_visual_qc";
       project.render = {
@@ -1361,7 +1375,8 @@ async function handleMessage(env, update) {
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
     if (scenes.length > 0 && !animationReady) {
-      if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
+      if (characterAssetStatus === "manual_review") blockers.push("Independent visual QC did not confidently approve the character rig; manual review is required and automatic regeneration is paused.");
+      else if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
       else if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
       else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
       else if (characterAssetStatus === "failed") blockers.push("Character asset generation failed; saved private Drive checkpoints are preserved and /render can retry.");
@@ -1375,7 +1390,7 @@ async function handleMessage(env, update) {
     const statusColor = (value) => {
       const status = String(value || "").toLowerCase();
       if (/fail|error|blocked|missing|stopped/.test(status)) return "🔴";
-      if (/generat|process|progress|pending|queued|waiting|paused|retry|awaiting_visual_qc/.test(status)) return "🟠";
+      if (/generat|process|progress|pending|queued|waiting|paused|retry|awaiting_visual_qc|manual_review/.test(status)) return "🟠";
       if (/ready|approved|complete|connected|available|success|done/.test(status)) return "🟢";
       return "⚪";
     };
