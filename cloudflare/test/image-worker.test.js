@@ -141,7 +141,7 @@ test("character rig visual QC uses the free Workers AI Moondream vision model", 
   assert.deepEqual(await response.json(), {
     answer: '{"status":"pass"}',
     model: "@cf/moondream/moondream3.1-9B-A2B",
-    provider: "Cloudflare Workers AI"
+    provider: "Cloudflare Workers AI Moondream 3.1"
   });
 });
 
