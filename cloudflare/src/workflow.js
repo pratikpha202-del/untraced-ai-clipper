@@ -42,9 +42,9 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             currentStage = "Character Bible generation (Character Agent)";
             return generateApprovedCharacterStage(this.env, update);
           },
-          scene: async () => {
+          scene: async ({ step: sceneStep }) => {
             currentStage = "Scene prompt generation (Scene Agent)";
-            return generateApprovedSceneStage(this.env, update);
+            return generateApprovedSceneStage(this.env, update, sceneStep);
           },
           flow: async () => {
             currentStage = "Scene timing and Flow manifest (Flow Agent)";
@@ -84,10 +84,14 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         try {
           await updateTelegramProductionProgress(this.env, update,
             "🛠️ Supervisor detected " + diagnosis.category + ". Reusing saved checkpoints and repairing the scene-production stage (one safe retry)…");
-          await step.do("supervisor-safe-repair-scene-production", async () => {
+          await step.do("supervisor-safe-repair-character-stage", {
+            retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
+            timeout: "1 hour"
+          }, async () => {
             update.auto_supervisor_repair_attempted = true;
-            return generateApprovedProductionStage(this.env, update);
+            return generateApprovedCharacterStage(this.env, update);
           });
+          await generateApprovedSceneStage(this.env, update, step);
           currentStage = "Scene timing and Flow manifest (after repair)";
           await step.do("supervisor-after-repair-flow-manifest", {
             retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
