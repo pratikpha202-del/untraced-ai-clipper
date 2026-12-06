@@ -78,8 +78,8 @@ async function inspectCharacterRig(body, env) {
     "Character: " + characterName,
     "Check exact identity match, face and hair consistency, outfit and palette consistency, anatomy and proportions, joint overlap/alignment, and whether all 16 parts are present and visually usable.",
     "Do not assume a check passes when it is unclear. If any issue is uncertain, return status manual_review.",
-    "Return ONLY valid JSON with this schema: {\"status\":\"pass\"|\"manual_review\",\"confidence\":0.0,\"checks\":{\"identity_match\":\"pass\"|\"fail\",\"face_hair_consistency\":\"pass\"|\"fail\",\"outfit_palette_consistency\":\"pass\"|\"fail\",\"anatomy_and_proportions\":\"pass\"|\"fail\",\"joint_alignment\":\"pass\"|\"fail\",\"all_parts_present\":\"pass\"|\"fail\"},\"defects\":[\"specific observed issue\"]}.",
-    "Set status pass and defects [] only when every listed check clearly passes. Confidence must reflect visual certainty."
+    "Return ONLY valid JSON with this schema: {\"status\":\"pass\"|\"manual_review\",\"confidence\":0.0,\"checks\":{\"identity_match\":\"pass\"|\"fail\",\"face_hair_consistency\":\"pass\"|\"fail\",\"outfit_palette_consistency\":\"pass\"|\"fail\",\"anatomy_and_proportions\":\"pass\"|\"fail\",\"joint_alignment\":\"pass\"|\"fail\",\"all_parts_present\":\"pass\"|\"fail\"},\"defects\":[\"specific observed issue\"],\"correction_instructions\":[{\"part\":\"exact affected rig part or whole_pack\",\"instruction\":\"specific visual correction needed\"}]}.",
+    "Set status pass, defects [], and correction_instructions [] only when every listed check clearly passes. Otherwise set manual_review, list each observed defect, and give concise actionable correction instructions naming the affected rig part. Confidence must reflect visual certainty."
   ].join("\n");
   const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
     task: "query",
