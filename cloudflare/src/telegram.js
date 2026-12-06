@@ -865,7 +865,7 @@ export async function dispatchApprovedRender(env, update) {
         "✅ Character references आणि 16-part rig assets private Drive मध्ये तयार आहेत. पुढचा blocker: प्रत्येक script scene साठी animation project, background plates, character placement आणि keyframes तयार करणे. Slideshow fallback बंदच आहे.");
       return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
     }
-    if (characterStatus === "queued" || characterStatus === "generating") {
+    if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
       await updateProductionProgress(env, update,
         "🧑‍🎨 Character Agent: canonical references आणि 16 rig parts private Drive मध्ये तयार करत आहे. आधीचे checkpoints सुरक्षित आहेत; duplicate generation dispatch करणार नाही.");
       return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
