@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from untraced_2d_engine.engine import render_project
 from untraced_2d_engine.external_animation_adapters import (
@@ -66,7 +66,7 @@ class ExternalAnimationAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "scene.blend"
             project.write_bytes(b"blend")
-            with unittest.mock.patch(
+            with patch(
                 "untraced_2d_engine.external_animation_adapters.render_external_animation",
                 return_value={"status": "rendered", "adapter": "blender-grease-pencil",
                               "frames": [str(Path(tmp) / "out" / "frame_000000.png")]}
