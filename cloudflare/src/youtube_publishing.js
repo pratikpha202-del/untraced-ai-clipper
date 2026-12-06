@@ -127,14 +127,43 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
   const extension = assetType === "manifest" ? ".json" : ".png";
   const filename = "UNTRACED_" + safe(projectId) + "_" + safe(characterId) + "_" +
     safe(assetType) + (assetType === "rig_part" ? "_" + safe(assetName) : "") + extension;
-  const metadata = {
-    name: filename, mimeType, parents: [folderId],
-    appProperties: {
-      untraced_project_id: String(projectId),
-      untraced_character_id: String(characterId),
-      untraced_asset_type: String(assetType),
-      untraced_asset_name: String(assetName || assetType),
+  const properties = {
+    untraced_project_id: String(projectId),
+    untraced_character_id: String(characterId),
+    untraced_asset_type: String(assetType),
+    untraced_asset_name: String(assetName || assetType),
+    untraced_sha256: await (async () => {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+    })(),
+  };
+  const escapeQuery = (value) => String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\\\'");
+  const query = ["'" + folderId + "' in parents", "trashed = false",
+    ...Object.entries(properties).map(([key, value]) =>
+      "appProperties has { key='" + escapeQuery(key) + "' and value='" + escapeQuery(value) + "' }"
+    )].join(" and ");
+  const existingResponse = await fetch(
+    "https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(query) +
+    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)",
+    { headers: { authorization: "Bearer " + accessToken } }
+  );
+  const existingBody = await existingResponse.json().catch(() => ({}));
+  if (!existingResponse.ok) throw new Error("Private Drive asset checkpoint lookup failed: " + String(existingBody.error?.message || existingResponse.status));
+  const existing = existingBody.files || [];
+  if (existing.length > 1) throw new Error("Private Drive contains duplicate character asset checkpoints; refusing an ambiguous reuse.");
+  if (existing.length === 1) {
+    const match = existing[0];
+    if (match.appProperties?.untraced_sha256 !== properties.untraced_sha256) {
+      throw new Error("Private Drive already contains a different version of this character asset; refusing to overwrite or duplicate it.");
     }
+    return {
+      drive_file_id: String(match.id), drive_file_name: String(match.name || filename),
+      size_bytes: Number(match.size || bytes.byteLength), mime_type: match.mimeType || mimeType,
+      visibility: "private", reused_existing: true
+    };
+  }
+  const metadata = {
+    name: filename, mimeType, parents: [folderId], appProperties: properties
   };
   const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
     method: "POST",
