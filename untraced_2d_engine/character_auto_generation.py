@@ -37,7 +37,8 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
         f"{label}: {value}" for label, key in (
             ("Description", "description"), ("Face", "face"), ("Hair", "hair"),
             ("Skin", "skin_description"), ("Outfit", "outfit"),
-            ("Palette", "palette"), ("Identity anchors", "identity_anchors"),\n            ("Visual design direction", "visual_design_instruction"),
+            ("Palette", "palette"), ("Identity anchors", "identity_anchors"),
+            ("Visual design direction", "visual_design_instruction"),
         ) if (value := _profile_text(profile, key))
     )
     if not identity:
