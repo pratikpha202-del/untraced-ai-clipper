@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -230,4 +230,34 @@ test("falls back to sentence-safe narration beats and preserves every sentence o
 
 test("rejects an empty approved script during extraction", () => {
   assert.throws(() => extractScriptScenes("   ", 5), /script is empty/);
+});
+
+
+test("builds compact per-scene character context and keeps exact identity details for mentioned characters", () => {
+  const context = buildSceneCharacterContext({
+    visual_style: "cinematic 2D anime",
+    global_negative_prompt: "no text",
+    characters: [
+      { id: "CHAR_01", name: "Emma", age_range: "young adult", face_and_hair: "oval face, long black hair", body_and_posture: "slim", fixed_costume: "blue coat", distinctive_details: "silver pendant", voice_profile: { voice_id: "VOICE_01" } },
+      { id: "CHAR_02", name: "Maya", face_and_hair: "short brown hair", fixed_costume: "red jacket", voice_profile: { voice_id: "VOICE_02" } }
+    ],
+    locations: [{ id: "LOC_01", name: "Old House", fixed_visual_details: "rain-dark stone walls" }]
+  }, "Emma enters the old house.");
+  assert.deepEqual(context.characters.map((character) => character.id), ["CHAR_01"]);
+  assert.equal(context.characters[0].fixed_costume, "blue coat");
+  assert.equal(context.characters[0].distinctive_details, "silver pendant");
+  assert.equal("voice_profile" in context.characters[0], false);
+  assert.equal(context.locations[0].name, "Old House");
+});
+
+test("uses compact identity summaries when a narration beat does not name a character", () => {
+  const context = buildSceneCharacterContext({
+    characters: [
+      { id: "CHAR_01", name: "Emma", face_and_hair: "long black hair ".repeat(20), fixed_costume: "blue coat ".repeat(20) },
+      { id: "CHAR_02", name: "Maya", face_and_hair: "short brown hair", fixed_costume: "red jacket" }
+    ]
+  }, "The door slowly opens by itself.");
+  assert.equal(context.characters.length, 2);
+  assert.ok(context.characters[0].face_and_hair.length <= 100);
+  assert.ok(context.characters[0].fixed_costume.length <= 100);
 });
