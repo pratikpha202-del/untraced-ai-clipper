@@ -3,6 +3,8 @@ name: UNTRACED Free D1 Render Queue
 
 on:
   push:
+    branches:
+      - main
     paths:
       - ".github/workflows/untraced-free-d1-render-queue.yml"
       - "render-runner/**"
