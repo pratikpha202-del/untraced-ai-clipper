@@ -13,6 +13,7 @@ import requests
 from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
 from final_video_qc import run_final_video_qc
+from animation_assets import build_private_character_asset_map
 
 
 
@@ -109,6 +110,23 @@ def main() -> dict:
     animation_project = production.get("animation_project")
     animation_assets = production.get("animation_assets")
     animation_drive_assets = production.get("animation_drive_assets")
+    if (animation_project and animation_project.get("image_less_mode") is not True
+            and not animation_assets and animation_drive_assets is None):
+        scene_character_ids = {
+            str(sprite.get("character_id"))
+            for scene in animation_project.get("scenes", [])
+            for sprite in (scene.get("sprites") or [])
+            if isinstance(sprite, dict) and sprite.get("character_id")
+        }
+        if scene_character_ids:
+            try:
+                animation_drive_assets = build_private_character_asset_map(
+                    production.get("character_assets") or {},
+                    character_ids=scene_character_ids,
+                )
+                production["animation_drive_assets"] = animation_drive_assets
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from exc
     try:
         render_mode = resolve_render_mode(production)
     except ValueError as exc:
