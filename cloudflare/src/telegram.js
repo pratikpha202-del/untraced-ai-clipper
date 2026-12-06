@@ -751,7 +751,20 @@ export async function generateApprovedImagesStage(env, update) {
           try { stylizeResult = await stylizeResponse.json(); }
           catch { throw new Error("Image Worker returned an unreadable scene-stylization response."); }
           if (!stylizeResponse.ok || !stylizeResult?.image || typeof stylizeResult.image !== "string") {
-            if (stylizeResponse.status === 429 && stylizeResult?.error === "workers_ai_daily_neuron_limit") {
+            if (stylizeResponse.status === 400) {
+              // A source format/size rejected by the reference endpoint is not
+              // a transient provider outage. Fall through to the bounded text
+              // generation repair using the same approved scene prompt.
+              scene.qc = {
+                status: "stylization_input_rejected", attempt: 1,
+                issues: ["Source image could not be accepted by the reference stylization endpoint; preserving source and using bounded prompt-based repair."],
+                last_error: String(stylizeResult?.error || "invalid_reference_input").slice(0, 240),
+                checked_at: new Date().toISOString(), source: sourceType
+              };
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "🟠 Scene " + scene.scene + " reference format was not accepted; original preserved. Switching to bounded prompt-based image repair.");
+            } else if (stylizeResponse.status === 429 && stylizeResult?.error === "workers_ai_daily_neuron_limit") {
               project.images.status = "paused_daily_neuron_limit";
               project.images.generated = generated;
               project.images.total = scenes.length;
@@ -778,7 +791,9 @@ export async function generateApprovedImagesStage(env, update) {
             await updateProductionProgress(env, update,
               "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
             return { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
+            }
           }
+          if (stylizeResponse.ok && stylizeResult?.image && typeof stylizeResult.image === "string") {
           const stylizedBinary = atob(stylizeResult.image);
           const stylizedBytes = Uint8Array.from(stylizedBinary, (char) => char.charCodeAt(0));
           const stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
@@ -807,6 +822,7 @@ export async function generateApprovedImagesStage(env, update) {
             acceptedBytes
               ? "🎨 Scene " + scene.scene + " was anime-stylized from its original reference and passed Image QC; original source checkpoint preserved."
               : "🛠️ Scene-reference stylization for scene " + scene.scene + " failed independent QC; attempting bounded fresh generation.");
+          }
         }
       }
     }
