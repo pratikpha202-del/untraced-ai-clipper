@@ -521,12 +521,12 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       "🧑‍🎨 Character Reference Agent queued: generating one canonical 2D anime reference per character and checkpointing each to private Drive. Rig parts wait until scene-image QC.");
   }
 
-  for (let attempt = 1; attempt <= 540; attempt += 1) {
+  for (let attempt = 1; attempt <= 180; attempt += 1) {
     const state = await step.do("character-reference-status-" + attempt, {
       retries: { limit: 1, delay: "5 seconds", backoff: "exponential" },
       timeout: "30 seconds"
     }, async () => {
-      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await new Promise((resolve) => setTimeout(resolve, 15000));
       const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(project.project_id).first();
       if (!row?.project_json) throw new Error("Project disappeared while waiting for canonical references.");
       const latest = JSON.parse(row.project_json);
