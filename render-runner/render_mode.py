@@ -17,7 +17,7 @@ def needs_character_asset_stage(production: dict) -> bool:
     generation = production.get("character_asset_generation") or {}
     return (
         isinstance(characters, list) and bool(characters)
-        and generation.get("status") not in {"ready", "queued", "generating"}
+        and generation.get("status") not in {"ready", "queued", "generating", "in_progress"}
     )
 
 
