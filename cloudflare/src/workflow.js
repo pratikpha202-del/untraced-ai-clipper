@@ -18,7 +18,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
-      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
+      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
       if (update.auto_video_revision) {
@@ -30,8 +30,8 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         return { processed: true, video_revision: true };
       }
       const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
-      const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : "full";
-      if (update.auto_pack_resume || update.auto_image_resume || approvalAction) {
+      const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
+      if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || approvalAction) {
         const plan = buildProductionAgentPlan(planMode);
         const handlers = {
           voice: async () => {
