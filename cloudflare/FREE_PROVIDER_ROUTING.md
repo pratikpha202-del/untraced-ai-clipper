@@ -6,7 +6,7 @@ The text pipeline keeps Gemini and Groq and adds optional fallbacks:
 - OpenRouter: set the `OPENROUTER_API_KEY` GitHub Actions secret. The default `openrouter/free` router is used; an override in `OPENROUTER_TEXT_MODEL` is accepted only when it is `openrouter/free` or ends in `:free`.
 - SambaNova: set the `SAMBANOVA_API_KEY` GitHub Actions secret. Default model is `gpt-oss-120b`; override with `SAMBANOVA_TEXT_MODEL` only after checking the provider's current model catalogue and free-tier eligibility.
 
-The deployment workflow installs the optional provider keys as Cloudflare Worker secrets. Do not put keys in source control, D1 project JSON, or logs. Provider order can be changed with the Worker variable `AI_PROVIDER_ORDER`, for example `gemini,groq,cloudflare,openrouter,sambanova`. Providers without credentials/bindings are skipped. Cooldowns are tracked independently in `ai_provider_health`.
+The deployment workflow installs the optional provider keys as Cloudflare Worker secrets. Do not put keys in source control, D1 project JSON, or logs. Provider order can be changed with the Worker variable `AI_PROVIDER_ORDER`, for example `gemini,groq,cloudflare,openrouter`. SambaNova is deliberately opt-in (`gemini,groq,cloudflare,openrouter,sambanova`) because its free-tier models are described as preview/evaluation capacity and should not be treated as guaranteed production service. Providers without credentials/bindings are skipped. Cooldowns are tracked independently in `ai_provider_health`.
 
 ## Free-only safeguards
 
