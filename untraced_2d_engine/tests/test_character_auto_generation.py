@@ -13,6 +13,23 @@ from untraced_2d_engine.script_to_pipeline import parse_script
 
 
 class AutomaticCharacterGenerationTests(unittest.TestCase):
+    @staticmethod
+    def qc_pass(**kwargs):
+        return {
+            "status": "pass",
+            "confidence": 0.99,
+            "supervisor": "independent_character_visual_qc",
+            "model": "@cf/moondream/moondream3.1-9B-A2B",
+            "checks": {
+                "identity_match": "pass",
+                "face_hair_consistency": "pass",
+                "outfit_palette_consistency": "pass",
+                "anatomy_and_proportions": "pass",
+                "joint_alignment": "pass",
+                "all_parts_present": "pass",
+            },
+            "defects": [],
+        }
     def profile(self):
         return {
             "character_id": "hero", "identity_lock": True,
@@ -47,7 +64,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             return self.png(transparent=reference_image is not None)
 
         with tempfile.TemporaryDirectory() as temp:
-            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertEqual(result["assets_generated"], 16)
             self.assertEqual(result["generation_calls"], 17)
             self.assertIsNone(calls[0][1])
@@ -61,7 +78,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             return self.png(transparent=False)
 
         with tempfile.TemporaryDirectory() as temp:
-            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertTrue(result["qc"]["complete"])
             with Image.open(Path(temp) / "head.png") as part:
                 self.assertEqual(part.mode, "RGBA")
@@ -79,13 +96,13 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
-                generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+                generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
 
     def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
         def generator(*, prompt, reference_image):
             return self.png(transparent=reference_image is None)
         with tempfile.TemporaryDirectory() as temp:
-            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertTrue(result["qc"]["complete"])
             with Image.open(Path(temp) / "head.png") as part:
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
@@ -129,7 +146,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             return self.png(transparent=reference_image is not None)
 
         with tempfile.TemporaryDirectory() as temp:
-            result = generate_character_asset_packs_from_bible(bible, temp, image_generator=generator)
+            result = generate_character_asset_packs_from_bible(bible, temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertEqual(result["character_count"], 2)
             self.assertEqual(result["generation_calls"], 34)
             self.assertEqual(len(result["character_packs"]), 2)
@@ -158,7 +175,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             first = generate_character_asset_pack(
-                self.profile(), Path(temp) / "first", image_generator=generator, on_asset=save
+                self.profile(), Path(temp) / "first", image_generator=generator, on_asset=save, qc_supervisor=self.qc_pass
             )
             self.assertEqual(first["generation_calls"], 17)
             self.assertEqual(len(saved_bytes), 18)
@@ -171,7 +188,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
 
             second = generate_character_asset_pack(
                 self.profile(), Path(temp) / "second", image_generator=no_generation,
-                existing_assets=checkpoint, asset_loader=load
+                existing_assets=checkpoint, asset_loader=load, qc_supervisor=self.qc_pass
             )
             self.assertEqual(second["generation_calls"], 0)
             self.assertEqual(second["resumed_assets"], 17)
@@ -202,7 +219,7 @@ Mira: Our story starts now.
 
         with tempfile.TemporaryDirectory() as temp:
             result = generate_story_character_asset_packs(
-                story, scenes, temp, image_generator=generator
+                story, scenes, temp, image_generator=generator, qc_supervisor=self.qc_pass
             )
             self.assertEqual(result["scene_count"], 3)
             self.assertEqual(result["character_count"], 2)
