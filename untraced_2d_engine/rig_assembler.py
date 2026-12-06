@@ -16,6 +16,7 @@ from untraced_2d_engine.rig_authoring import (
     RigAuthoringError,
     validate_character_rig_manifest,
 )
+from untraced_2d_engine.rig_ik import RigIKError, validate_ik_chains
 
 
 class RigAssemblyError(ValueError):
@@ -159,10 +160,57 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
     rig_ids = {item["id"] for item in rig}
     if rig_ids != set(DEFAULT_REQUIRED_RIG_PARTS):
         raise RigAssemblyError("assembled rig does not contain the exact required 16 parts")
+    left_arm_upper = geometry["left_upper_arm"]["height"] * arm_scales["left_upper_arm"] * 0.82
+    left_arm_lower = geometry["left_lower_arm"]["height"] * arm_scales["left_lower_arm"] * 0.84
+    right_arm_upper = geometry["right_upper_arm"]["height"] * arm_scales["right_upper_arm"] * 0.82
+    right_arm_lower = geometry["right_lower_arm"]["height"] * arm_scales["right_lower_arm"] * 0.84
+    left_leg_upper = geometry["left_upper_leg"]["height"] * leg_scales["left_upper_leg"] * 0.84
+    left_leg_lower = geometry["left_lower_leg"]["height"] * leg_scales["left_lower_leg"] * 0.82
+    right_leg_upper = geometry["right_upper_leg"]["height"] * leg_scales["right_upper_leg"] * 0.84
+    right_leg_lower = geometry["right_lower_leg"]["height"] * leg_scales["right_lower_leg"] * 0.82
+    ik_chains = [
+        {
+            "id": "left_arm", "root_part": "torso", "upper_part": "left_upper_arm",
+            "lower_part": "left_lower_arm", "upper_length": round(left_arm_upper, 3),
+            "lower_length": round(left_arm_lower, 3), "bend_direction": 1,
+            "upper_bind_angle": 90, "lower_bind_angle": 90,
+            "target": {"space": "root_local", "x": round(torso_w * 0.47 + left_arm_upper + left_arm_lower, 3),
+                       "y": round(-torso_h * 0.34 + left_arm_upper + left_arm_lower, 3)}
+        },
+        {
+            "id": "right_arm", "root_part": "torso", "upper_part": "right_upper_arm",
+            "lower_part": "right_lower_arm", "upper_length": round(right_arm_upper, 3),
+            "lower_length": round(right_arm_lower, 3), "bend_direction": -1,
+            "upper_bind_angle": 90, "lower_bind_angle": 90,
+            "target": {"space": "root_local", "x": round(-torso_w * 0.47 - right_arm_upper - right_arm_lower, 3),
+                       "y": round(-torso_h * 0.34 + right_arm_upper + right_arm_lower, 3)}
+        },
+        {
+            "id": "left_leg", "root_part": "torso", "upper_part": "left_upper_leg",
+            "lower_part": "left_lower_leg", "upper_length": round(left_leg_upper, 3),
+            "lower_length": round(left_leg_lower, 3), "bend_direction": 1,
+            "upper_bind_angle": 90, "lower_bind_angle": 90,
+            "target": {"space": "root_local", "x": round(torso_w * 0.24, 3),
+                       "y": round(torso_h * 0.46 + left_leg_upper + left_leg_lower, 3)}
+        },
+        {
+            "id": "right_leg", "root_part": "torso", "upper_part": "right_upper_leg",
+            "lower_part": "right_lower_leg", "upper_length": round(right_leg_upper, 3),
+            "lower_length": round(right_leg_lower, 3), "bend_direction": -1,
+            "upper_bind_angle": 90, "lower_bind_angle": 90,
+            "target": {"space": "root_local", "x": round(-torso_w * 0.24, 3),
+                       "y": round(torso_h * 0.46 + right_leg_upper + right_leg_lower, 3)}
+        }
+    ]
+    try:
+        validate_ik_chains(rig, ik_chains)
+    except RigIKError as exc:
+        raise RigAssemblyError(f"assembled IK chain validation failed: {exc}") from exc
     return {
         "character_id": character_id,
         "identity_lock": True,
         "rig": rig,
+        "ik_chains": ik_chains,
         "rig_layout": {
             "schema_version": 1,
             "method": "front_facing_proportion_heuristic_v1",
