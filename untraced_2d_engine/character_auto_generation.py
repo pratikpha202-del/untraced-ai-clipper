@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 from PIL import Image, ImageDraw
 
+from .rig_assembler import build_character_rig_layout, validate_assembled_character_rig, RigAssemblyError
 from .character_asset_pipeline import (
     REQUIRED_CHARACTER_ASSET_PARTS,
     CharacterAssetPipelineError,
@@ -236,13 +237,19 @@ def generate_character_asset_pack(
         info = restore_or_generate("rig_part", part_id, destination, prompt, require_alpha=True)
         assets.append({"id": part_id, **info, "required": True})
 
+    try:
+        rig_layout = build_character_rig_layout(character_id, root)
+    except RigAssemblyError as exc:
+        raise CharacterAssetPipelineError(f"generated 16-part pack could not be assembled into a renderer rig: {exc}") from exc
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2,
         "character_id": character_id,
         "identity_lock": True,
         "reference_image": reference_path.name,
         "reference_sha256": reference_info["sha256"],
         "assets": [{"id": item["id"], "filename": item["filename"], "sha256": item["sha256"]} for item in assets],
+        "rig": rig_layout["rig"],
+        "rig_layout": rig_layout["rig_layout"],
         "generation_policy": {
             "provider_mode": "free_image_only",
             "paid_services_allowed": False,
@@ -254,6 +261,9 @@ def generate_character_asset_pack(
     manifest_path = root / "character_asset_manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     qc = validate_character_asset_pack(manifest_path, root)
+    rig_qc = validate_assembled_character_rig(manifest_path, root)
+    qc["rig_manifest"] = rig_qc
+    qc["complete"] = bool(qc.get("complete") and rig_qc.get("complete"))
     saved_manifest = checkpoint.get("manifest")
     manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     if saved_manifest and saved_manifest.get("drive_file_id"):
