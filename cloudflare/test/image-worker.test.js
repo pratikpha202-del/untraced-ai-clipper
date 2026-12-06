@@ -61,7 +61,10 @@ test("reference generation sends the canonical PNG as multipart input to FLUX.2 
   assert.equal(form.get("height"), "512");
   const reference = form.get("input_image_0");
   assert.equal(reference.type, "image/png");
-  assert.equal(await reference.text(), atob(REFERENCE_PNG).split("").map(c => c.charCodeAt(0)).map(n => String.fromCharCode(n)).join(""));
+  const referenceBytes = new Uint8Array(await reference.arrayBuffer());
+  let referenceBinary = "";
+  for (const byte of referenceBytes) referenceBinary += String.fromCharCode(byte);
+  assert.equal(btoa(referenceBinary), REFERENCE_PNG);
   assert.deepEqual(await response.json(), { image: "generated-image" });
 });
 
@@ -80,7 +83,14 @@ test("reference generation rejects unsupported or malformed images before provid
 });
 
 test("reference generation rejects dimensions at or above the documented 512px limit", async () => {
-  const tooWidePng = REFERENCE_PNG.replace("AAAAABgAAAAY", "AAACAAAAAAAY");
+  const tooWideBytes = Uint8Array.from(atob(REFERENCE_PNG), (character) => character.charCodeAt(0));
+  tooWideBytes[16] = 0;
+  tooWideBytes[17] = 0;
+  tooWideBytes[18] = 2;
+  tooWideBytes[19] = 0;
+  let tooWideBinary = "";
+  for (const byte of tooWideBytes) tooWideBinary += String.fromCharCode(byte);
+  const tooWidePng = btoa(tooWideBinary);
   const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", referenceBody({
     reference_image_base64: tooWidePng
   })), { AI: { run: async () => ({ image: "x" }) } });
