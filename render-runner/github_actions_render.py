@@ -12,6 +12,7 @@ from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
+from final_video_qc import run_final_video_qc
 
 
 
@@ -162,6 +163,9 @@ def main() -> dict:
             # Every deliverable ends with the same UNTRACED brand identity,
             # composed safely for its own aspect ratio.
             append_brand_end_card(scaled, final, aspect, root)
+            # Delivery is blocked until an independent technical MP4 integrity check passes.
+            technical_qc = run_final_video_qc(final, aspect=aspect)
+            print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
@@ -170,6 +174,7 @@ def main() -> dict:
                 "aspect": aspect,
                 "size_mb": round(size_mb, 2),
                 "drive_file_id": drive_asset["drive_file_id"],
+                "technical_qc": technical_qc,
             }
             # The two user-facing deliverables are independently reviewed:
             # vertical short (9:16) and horizontal YouTube long (16:9).
