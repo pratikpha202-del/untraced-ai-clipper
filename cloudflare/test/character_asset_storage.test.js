@@ -67,11 +67,11 @@ function rigEntries() {
 function ikChains() {
   return [
     { id: "left_arm", root_part: "left_shoulder_anchor", upper_part: "left_upper_arm", lower_part: "left_lower_arm",
-      upper_length: 50, lower_length: 45, bend_direction: 1, target: { space: "root_local", x: 0, y: 95 } },
+      upper_length: 50, lower_length: 45, bend_direction: 1, target: { space: "root_local", x: 0, y: 84 } },
     { id: "right_arm", root_part: "right_shoulder_anchor", upper_part: "right_upper_arm", lower_part: "right_lower_arm",
       upper_length: 50, lower_length: 45, bend_direction: -1, target: { space: "root_local", x: 0, y: 95 } },
     { id: "left_leg", root_part: "left_hip_anchor", upper_part: "left_upper_leg", lower_part: "left_lower_leg",
-      upper_length: 70, lower_length: 65, bend_direction: 1, target: { space: "root_local", x: 0, y: 135 } },
+      upper_length: 70, lower_length: 65, bend_direction: 1, target: { space: "root_local", x: 0, y: 118.8 } },
     { id: "right_leg", root_part: "right_hip_anchor", upper_part: "right_upper_leg", lower_part: "right_lower_leg",
       upper_length: 70, lower_length: 65, bend_direction: -1, target: { space: "root_local", x: 0, y: 135 } }
   ];
