@@ -14,7 +14,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from services.video_renderer import render_slideshow
-from animation_assets import safe_asset_destination, download_private_drive_character_asset
+from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
 from brand_end_card import append_brand_end_card
 from final_video_qc import run_final_video_qc
 from untraced_2d_engine.engine import encode_video, render_project
@@ -114,6 +114,9 @@ def _render_owned_2d(
                     destination=safe_asset_destination(root, relative),
                     session=requests,
                 )
+            render_project_data = attach_private_character_manifests(
+                render_project_data, drive_assets, root
+            )
 
     narration = _telegram_file(token, narration_file_id, root / "narration.wav")
     project_path = root / "animation_project.json"
@@ -181,6 +184,25 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     if payload.aspect not in {"16:9", "9:16", "4:5"}:
         raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
     animation_requested = payload.animation_project is not None or payload.animation_assets is not None or payload.animation_drive_assets is not None
+    drive_assets = payload.animation_drive_assets
+    if (drive_assets is None and payload.animation_project is not None
+            and payload.animation_project.get("image_less_mode") is not True
+            and not payload.animation_assets):
+        scene_character_ids = {
+            str(sprite.get("character_id"))
+            for scene in payload.animation_project.get("scenes", [])
+            for sprite in (scene.get("sprites") or [])
+            if isinstance(sprite, dict) and sprite.get("character_id")
+        }
+        if scene_character_ids:
+            try:
+                drive_assets = build_private_character_asset_map(
+                    (project.get("production") or {}).get("character_assets") or {},
+                    character_ids=scene_character_ids,
+                )
+                animation_requested = True
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
     scenes = sorted(project.get("production", {}).get("scenes", []), key=lambda x: int(x.get("scene", 0)))
     if not animation_requested:
         if not payload.allow_legacy_slideshow:
@@ -191,7 +213,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
     elif payload.animation_project is None or (
-        payload.animation_assets is None and payload.animation_drive_assets is None and payload.animation_project.get("image_less_mode") is not True
+        payload.animation_assets is None and drive_assets is None and payload.animation_project.get("image_less_mode") is not True
     ):
         raise HTTPException(status_code=422, detail="2D animation requires animation_project and either animation_assets or explicit image_less_mode; no slideshow fallback is allowed.")
     try:
@@ -201,7 +223,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                 output = _render_owned_2d(
                     token, payload.animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
-                    payload.animation_drive_assets,
+                    drive_assets,
                     str(project.get("project_id") or ""), str(project.get("owner_user_id") or ""),
                 )
                 render_mode = "owned_2d_animation"
