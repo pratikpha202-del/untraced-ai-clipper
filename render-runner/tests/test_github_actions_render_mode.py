@@ -6,7 +6,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from render_mode import resolve_render_mode
+from render_mode import needs_character_asset_stage, resolve_render_mode
 
 
 class RenderModeTests(unittest.TestCase):
@@ -44,6 +44,24 @@ class RenderModeTests(unittest.TestCase):
                 "animation_project": {"image_less_mode": True, "scenes": [{"duration": 6}]},
                 "animation_assets": {"hero.png": "file-id"},
             })
+
+    def test_character_bible_without_rig_assets_enters_asset_generation_stage(self):
+        self.assertTrue(needs_character_asset_stage({
+            "character_bible": {"characters": [{"id": "mira"}]},
+            "character_asset_generation": {"status": "in_progress"},
+        }))
+
+    def test_completed_character_assets_do_not_repeat_generation_stage(self):
+        self.assertFalse(needs_character_asset_stage({
+            "character_bible": {"characters": [{"id": "mira"}]},
+            "character_asset_generation": {"status": "ready"},
+        }))
+
+    def test_image_less_projects_skip_character_asset_generation(self):
+        self.assertFalse(needs_character_asset_stage({
+            "character_bible": {"characters": [{"id": "mira"}]},
+            "animation_project": {"image_less_mode": True, "scenes": [{"duration": 2}]},
+        }))
 
     def test_legacy_slideshow_requires_explicit_opt_in(self):
         self.assertEqual(
