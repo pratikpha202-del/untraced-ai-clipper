@@ -187,6 +187,26 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(session.generated, 0)
         self.assertEqual(second["character_packs"][0]["resumed_assets"], 17)
 
+    def test_stage_skips_characters_already_visual_qc_approved_in_drive(self):
+        project = approved_project()
+        project["production"]["character_assets"] = {
+            "mira": {
+                "status": "ready",
+                "reference": {"drive_file_id": "saved-reference"},
+                "rig_parts": {part: {"drive_file_id": "saved-" + part} for part in REQUIRED_CHARACTER_ASSET_PARTS},
+                "manifest": {"drive_file_id": "saved-manifest"}
+            }
+        }
+        session = FakeSession()
+        result = generate_character_assets_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["generation_calls"], 0)
+        self.assertEqual(result["reused_existing_assets"], 17)
+        self.assertTrue(result["character_packs"][0]["skipped_existing_ready"])
+        self.assertEqual(session.calls, [])
+
     def test_stage_waits_for_every_existing_scene_image_qc_pass(self):
         project = approved_project()
         project["production"]["scenes"][0]["qc"]["status"] = "pending"
