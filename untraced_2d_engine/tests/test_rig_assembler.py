@@ -62,7 +62,8 @@ class RigAssemblerTests(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
             qc = validate_assembled_character_rig(manifest_path, root)
             self.assertTrue(qc["complete"])
-            self.assertEqual(qc["parts"], 16)
+            self.assertEqual(qc["parts"], 20)
+            self.assertEqual(qc["required_parts"], 16)
 
     def test_assembled_rig_resolves_in_the_actual_animation_engine(self):
         with tempfile.TemporaryDirectory() as temp:
