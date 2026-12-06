@@ -17,7 +17,8 @@ export async function claimScenePrompt(db, projectId, sceneNumber, claimToken, l
       lease_expires_at = excluded.lease_expires_at,
       updated_at = excluded.updated_at
     WHERE scene_prompt_claims.status != 'completed'
-      AND scene_prompt_claims.lease_expires_at <= ?`)
+      AND (scene_prompt_claims.claim_token = excluded.claim_token
+        OR scene_prompt_claims.lease_expires_at <= ?)`)
     .bind(String(projectId), scene, String(claimToken), leaseUntil, nowIso, nowIso).run();
   const row = await db.prepare("SELECT claim_token, status FROM scene_prompt_claims WHERE project_id = ? AND scene_number = ?")
     .bind(String(projectId), scene).first();
