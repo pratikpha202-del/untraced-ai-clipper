@@ -43,11 +43,18 @@ def _create_reference_preview(source_path: Path, preview_path: Path) -> dict[str
     """Create a distinct, small FLUX.2 reference input without degrading the canonical sheet."""
     with Image.open(source_path) as source:
         source.load()
-        image = source.convert("RGBA")
-        image.thumbnail((448, 448), Image.Resampling.LANCZOS)
+        original = source.convert("RGBA")
         preview_path.parent.mkdir(parents=True, exist_ok=True)
-        image.save(preview_path, format="PNG", optimize=True)
-    info = _png_info(preview_path)
+        info = None
+        for edge in (448, 384, 320, 256):
+            image = original.copy()
+            image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+            image.save(preview_path, format="PNG", optimize=True)
+            info = _png_info(preview_path)
+            if preview_path.stat().st_size <= 1_400_000:
+                break
+        if preview_path.stat().st_size > 1_400_000:
+            raise CharacterAssetPipelineError("reference preview exceeds the safe FLUX.2 input size")
     if info["width"] >= 512 or info["height"] >= 512:
         raise CharacterAssetPipelineError("reference preview must remain smaller than 512x512")
     return info
