@@ -177,11 +177,29 @@ def generate_character_asset_pack(
             if not callable(asset_loader):
                 raise CharacterAssetPipelineError(f"saved {kind} asset {name} cannot be resumed without a private Drive loader")
             data = asset_loader(kind, name)
-            info = _write_png(data, destination, require_alpha=require_alpha)
             expected = str(saved.get("sha256") or "")
-            if not expected or info["sha256"] != expected:
+            actual = hashlib.sha256(data).hexdigest()
+            if not expected or actual != expected:
                 raise CharacterAssetPipelineError(f"saved {kind} asset {name} failed SHA-256 checkpoint verification")
-            return info
+            from io import BytesIO
+            try:
+                with Image.open(BytesIO(data)) as source:
+                    source.load()
+                    if source.format != "PNG":
+                        raise CharacterAssetPipelineError(f"saved {kind} asset {name} is not a PNG")
+                    restored = source.convert("RGBA")
+                    if restored.width < 2 or restored.height < 2 or restored.getchannel("A").getbbox() is None:
+                        raise CharacterAssetPipelineError(f"saved {kind} asset {name} is blank")
+                    alpha_min, alpha_max = restored.getchannel("A").getextrema()
+                    if require_alpha and (alpha_min == 255 or alpha_max == 0):
+                        raise CharacterAssetPipelineError(f"saved rig part {name} has no genuine transparency")
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(data)
+            except CharacterAssetPipelineError:
+                raise
+            except Exception as exc:
+                raise CharacterAssetPipelineError(f"saved {kind} asset {name} could not be decoded: {exc}") from exc
+            return {"filename": destination.name, "sha256": actual, "width": restored.width, "height": restored.height}
         reference = None if kind == "reference" else reference_path
         data = image_generator(prompt=prompt, reference_image=reference)
         generation_calls += 1
