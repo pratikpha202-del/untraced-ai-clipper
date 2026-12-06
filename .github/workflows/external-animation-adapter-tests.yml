@@ -40,7 +40,7 @@ jobs:
       - name: Install Blender CLI for real adapter smoke test
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender
+          sudo apt-get install -y --no-install-recommends blender libegl1 libgl1
       - name: Test external CLI adapter routing and PNG output contract
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_external_animation_adapters.py" -v
       - name: Render temporary animated Blender project through UNTRACED adapter
