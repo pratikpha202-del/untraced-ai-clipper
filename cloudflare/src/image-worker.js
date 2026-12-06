@@ -1,6 +1,6 @@
 function isDailyNeuronLimit(error) {
   const detail = String(error?.message || error || "");
-  return /used up.*daily free allocation|daily free allocation of 10,000|error\\s*4006/i.test(detail);
+  return /used up.*daily free allocation|daily free allocation of 10,000|error\s*4006/i.test(detail);
 }
 
 function quotaResponse() {
@@ -23,15 +23,22 @@ function decodeReferenceImage(value, mimeType) {
   if (typeof value !== "string" || !value || value.length > 2_000_000) {
     throw new Error("invalid_reference_image");
   }
-  if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) {
-    throw new Error("unsupported_reference_image_type");
-  }
+  if (mimeType !== "image/png") throw new Error("unsupported_reference_image_type");
   let binary;
   try { binary = atob(value); } catch { throw new Error("invalid_reference_image"); }
-  if (!binary.length || binary.length > 1_400_000) throw new Error("invalid_reference_image_size");
+  if (binary.length < 24 || binary.length > 1_400_000) throw new Error("invalid_reference_image_size");
   const bytes = new Uint8Array(binary.length);
   for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
-  return new Blob([bytes], { type: mimeType });
+  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (!signature.every((byte, index) => bytes[index] === byte) || String.fromCharCode(...bytes.slice(12, 16)) !== "IHDR") {
+    throw new Error("invalid_reference_png");
+  }
+  const width = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(16);
+  const height = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(20);
+  if (!width || !height || width >= 512 || height >= 512) {
+    throw new Error("reference_image_dimensions_must_be_smaller_than_512x512");
+  }
+  return new Blob([bytes], { type: "image/png" });
 }
 
 async function generateWithFluxSchnell(prompt, env) {
@@ -43,7 +50,7 @@ async function generateWithFluxKlein(prompt, referenceImage, env) {
   form.set("prompt", prompt);
   form.set("width", "512");
   form.set("height", "512");
-  form.set("input_image_0", referenceImage, "character-reference");
+  form.set("input_image_0", referenceImage, "character-reference.png");
   const request = new Request("https://workers-ai-reference-input/", { method: "POST", body: form });
   return env.AI.run("@cf/black-forest-labs/flux-2-klein-4b", {
     multipart: {
