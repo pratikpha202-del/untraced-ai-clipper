@@ -34,6 +34,8 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
     character_id = str(profile.get("character_id") or profile.get("id") or "").strip()
     if not character_id:
         raise CharacterAssetPipelineError("character_id (or id) is required")
+    if not callable(qc_supervisor):
+        raise CharacterRigQCError("Independent character visual QC Supervisor is required before manifest acceptance.")
     if profile.get("identity_lock") is not True:
         raise CharacterAssetPipelineError("identity_lock=true is required")
     identity = " | ".join(
@@ -163,8 +165,6 @@ def generate_character_asset_pack(
     """
     if not callable(image_generator):
         raise CharacterAssetPipelineError("a configured free image-only generator is required")
-    if not callable(qc_supervisor):
-        raise CharacterRigQCError("Independent character visual QC Supervisor is required before manifest acceptance.")
     if not isinstance(profile, dict) or profile.get("identity_lock") is not True:
         raise CharacterAssetPipelineError("a locked Character Bible profile is required")
     character_id = str(profile.get("character_id") or profile.get("id") or "").strip()
