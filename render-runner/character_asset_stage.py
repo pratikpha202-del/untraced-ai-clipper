@@ -161,7 +161,7 @@ def generate_character_assets_for_project(
     return {
         **result,
         "project_id": project_id,
-        "status": "ready_for_animation_authoring",
+        "status": "awaiting_visual_qc",
         "storage": "private_google_drive",
         "existing_scene_images_modified": False,
         "images_sent_to_telegram": False,
