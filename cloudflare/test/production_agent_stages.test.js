@@ -69,3 +69,36 @@ test("production pack rejects unsupported specialist stage names", async () => {
     /Unknown production-pack stage/
   );
 });
+
+
+test("parallel scene workers can defer project writes until their merged group checkpoint", async () => {
+  const env = mockEnv();
+  const project = {
+    project_id: "generic-project",
+    topic: "generic story",
+    voice: { duration_seconds: 14 },
+    files: { "scripts/narration.txt": "A short story begins. The friends walk home together. They discover a hidden garden and decide to explore it before the evening ends." },
+    production: {
+      character_bible: {
+        visual_style: "consistent hand-drawn 2D anime",
+        global_negative_prompt: "no text",
+        characters: [{ id: "CHAR_01", name: "Asha" }],
+        locations: []
+      },
+      scenes: [
+        { scene: 1, narration_beat: "A short story begins. The friends walk home together.", image_prompt: "Asha opens the door." },
+        { scene: 2, narration_beat: "They discover a hidden garden and decide to explore it before the evening ends.", image_prompt: "Friends explore a hidden garden." }
+      ],
+      scene_count: 2,
+      target_scene_count: 2
+    }
+  };
+  const updated = await generateProductionPack(env, project, async () => {}, {
+    stage: "scenes",
+    sceneRange: { start: 1, end: 1 },
+    persistSceneCheckpoint: false
+  });
+  assert.equal(updated.production.scene_count, 2);
+  assert.equal(updated.production.scene_status, "ready");
+  assert.equal(env.writes.length, 0, "parallel workers must not overwrite each other's project_json before the merged checkpoint");
+});
