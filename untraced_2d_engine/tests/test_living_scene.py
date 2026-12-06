@@ -61,8 +61,8 @@ class LivingImageSceneTests(unittest.TestCase):
             first = _scene_background(scene, root, (108, 192), 0, 0)
             same = _scene_background(scene, root, (108, 192), 0, 0)
             later = _scene_background(scene, root, (108, 192), 1, 24)
-            self.assertEqual(list(first.getdata()), list(same.getdata()))
-            self.assertNotEqual(list(first.getdata()), list(later.getdata()))
+            self.assertEqual(first.tobytes(), same.tobytes())
+            self.assertNotEqual(first.tobytes(), later.tobytes())
 
 
 if __name__ == "__main__":
