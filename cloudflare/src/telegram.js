@@ -706,12 +706,12 @@ export async function generateApprovedImagesStage(env, update) {
   const batch = selectNextImageBatch(scenes, 1);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.1 schnell", daily_free_limit: 100, status: "generating" };
+  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", daily_free_limit: 100, status: "generating" };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free image generation started — FLUX.1 schnell. Processing in safe two-image checkpoints; no paid fallback.");
+  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started. Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
