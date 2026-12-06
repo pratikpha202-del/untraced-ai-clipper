@@ -120,7 +120,7 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) {
     throw new Error("Character asset must be a non-empty file no larger than 15 MB.");
   }
-  if (!["reference", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
+  if (!["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
   const accessToken = await getDriveAccessToken(env, userId);
   const folderId = await findOrCreatePrivateFolder(accessToken);
   const safe = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
