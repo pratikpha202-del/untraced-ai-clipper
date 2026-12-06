@@ -22,6 +22,13 @@ class WorkersAIGenerationError(RuntimeError):
 class FreeWorkersAIQuotaExceeded(WorkersAIGenerationError):
     """Workers AI's free daily Neuron allocation is exhausted; callers must pause."""
 
+    def __init__(self, message: str, quota: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.quota = quota if isinstance(quota, dict) else {
+            "limit_neurons_per_day": 10000,
+            "reset_policy": "Cloudflare provider daily reset",
+        }
+
 
 class CloudflareWorkersAIImageGenerator:
     """Callable image_generator compatible with generate_character_asset_pack."""
@@ -96,7 +103,8 @@ class CloudflareWorkersAIImageGenerator:
         if response.status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
             raise FreeWorkersAIQuotaExceeded(
                 "Cloudflare Workers AI daily free Neuron allocation exhausted. "
-                "Pause character generation and retry after the provider reset; no paid fallback."
+                "Pause character generation and retry after the provider reset; no paid fallback.",
+                quota=body.get("quota")
             )
         if not response.ok or not isinstance(body.get("image"), str):
             raise WorkersAIGenerationError(
