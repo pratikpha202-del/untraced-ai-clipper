@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -55,6 +56,18 @@ class FakeSession:
             reference_mode = "reference_image_base64" in json
             image = self.png(transparent=reference_mode)
             return FakeResponse(body={"image": base64.b64encode(image).decode("ascii")})
+        if url.endswith("/internal/inspect-character-rig"):
+            checks = {
+                "identity_match": "pass", "face_hair_consistency": "pass",
+                "outfit_palette_consistency": "pass", "anatomy_and_proportions": "pass",
+                "joint_alignment": "pass", "all_parts_present": "pass"
+            }
+            answer = {"status": "pass", "confidence": 0.99, "checks": checks, "defects": []}
+            return FakeResponse(body={
+                "answer": json.dumps(answer),
+                "model": "@cf/moondream/moondream3.1-9B-A2B",
+                "provider": "Cloudflare Workers AI Moondream 3.1"
+            })
         if url.endswith("/internal/character-asset"):
             stream = files["file"][1]
             content = stream.read()
@@ -119,7 +132,7 @@ class CharacterAssetStageTests(unittest.TestCase):
             session=session, worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(result["character_count"], 1)
-        self.assertEqual(result["status"], "awaiting_visual_qc")
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
         self.assertEqual(result["generation_calls"], 17)
         self.assertEqual(session.generated, 17)
         self.assertEqual(len(session.uploaded), 18)
