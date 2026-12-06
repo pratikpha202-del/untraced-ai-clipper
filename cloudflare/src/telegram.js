@@ -1132,7 +1132,7 @@ export async function generateApprovedImagesStage(env, update) {
       visual_review_skipped: acceptedReview.review_mode === "structural_only",
       checked_at: new Date().toISOString(),
       reviewer: acceptedReview.review_mode === "structural_only"
-        ? "UNTRACED local structural QC (Gemini quota unavailable; visual AI review skipped)"
+        ? "UNTRACED local structural QC (zero-credit mode; visual AI review disabled)"
         : "UNTRACED Image Quality Supervisor"
     };
     generated += 1;
