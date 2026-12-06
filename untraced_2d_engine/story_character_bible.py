@@ -71,7 +71,7 @@ def derive_story_character_bible(raw_script: str, scenes: list[dict[str, Any]]) 
             for item in scene.get("dialogues", [])
             if not _is_narrator(item.get("speaker"))
         }
-        visual = str(scene.get("visual", "")).casefold()
+        visual = " ".join([str(scene.get("visual", "")), *(str(item.get("text", "")) for item in scene.get("dialogues", []))]).casefold()
         for name in names:
             if name.casefold() in dialogue_names or name.casefold() in visual:
                 appearances[name].append(scene_number)
