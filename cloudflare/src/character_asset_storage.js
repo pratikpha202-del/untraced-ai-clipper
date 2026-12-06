@@ -222,22 +222,22 @@ export async function handleCharacterAssetUpload(request, env) {
     else updated.manifest = record;
     const partsComplete = REQUIRED_CHARACTER_RIG_PARTS.every((part) => updated.rig_parts[part]?.drive_file_id);
     updated.status = updated.reference?.drive_file_id && partsComplete && updated.manifest?.drive_file_id
-      ? "ready" : "in_progress";
+      ? "structural_ready" : "in_progress";
     updated.updated_at = record.saved_at;
     project.production.character_assets[characterId] = updated;
     const allCharacters = characters.length > 0 && characters.every((item) => {
       const id = String(item.character_id || item.id || "");
-      return project.production.character_assets[id]?.status === "ready";
+      return project.production.character_assets[id]?.status === "structural_ready";
     });
     project.production.character_asset_generation = {
-      status: allCharacters ? "ready" : "in_progress",
+      status: allCharacters ? "awaiting_visual_qc" : "in_progress",
       character_count: characters.length,
-      completed_characters: characters.filter((item) => project.production.character_assets[String(item.character_id || item.id || "")]?.status === "ready").length,
+      completed_characters: characters.filter((item) => project.production.character_assets[String(item.character_id || item.id || "")]?.status === "structural_ready").length,
       paid_services_allowed: false,
       user_reference_required: false,
       updated_at: record.saved_at
     };
-    project.production.status = allCharacters ? "character_assets_ready" : "character_assets_generating";
+    project.production.status = allCharacters ? "character_assets_awaiting_visual_qc" : "character_assets_generating";
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status || row.status, record.saved_at, JSON.stringify(project), projectId).run();
     return Response.json({
@@ -303,7 +303,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed", "completed"].includes(event)) {
+      || !["quota_exhausted", "failed", "structural_complete"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -331,13 +331,13 @@ export async function handleCharacterAssetStageEvent(request, env) {
       paid_fallback: false
     });
     project.production.status = "character_assets_paused_daily_neuron_limit";
-  } else if (event === "completed") {
+  } else if (event === "structural_complete") {
     const characters = project.production.character_bible.characters;
     const packs = project.production.character_assets || {};
-    const allReady = characters.every((item) => packs[String(item.character_id || item.id || "")]?.status === "ready");
-    if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
-    Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
-    project.production.status = "character_assets_ready";
+    const allReady = characters.every((item) => packs[String(item.character_id || item.id || "")]?.status === "structural_ready");
+    if (!allReady) return Response.json({ error: "character_asset_packs_not_structurally_ready" }, { status: 409, headers: noStore });
+    Object.assign(generation, { status: "awaiting_visual_qc", structurally_completed_at: now, retryable: false, paid_fallback: false });
+    project.production.status = "character_assets_awaiting_visual_qc";
   } else {
     Object.assign(generation, {
       status: "failed",
@@ -363,12 +363,12 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
-  ].join("\n") : event === "completed" ? [
+  ].join("\n") : event === "structural_complete" ? [
     "UNTRACED PRODUCTION",
-    "🟢 Character references and 16-part rig assets completed",
-    "All character packs passed PNG, alpha and manifest hash validation.",
+    "🟡 Character references and 16-part rig assets structurally generated",
+    "PNG, alpha, hierarchy, IK and manifest hash checks passed.",
     "Assets saved in the owner's private Google Drive.",
-    "Next stage: script-to-animation scene authoring, backgrounds, placement and keyframes.",
+    "Independent visual QC Supervisor is still pending; animation is blocked until it passes.",
     "Existing scene images were not modified. No paid fallback."
   ].join("\n") : [
     "UNTRACED PRODUCTION",
