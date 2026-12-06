@@ -127,6 +127,17 @@ export async function handleCharacterAssetUpload(request, env) {
       const hierarchyValid = Object.entries(expectedParents).every(([id, parent]) => rigById[id]?.parent === parent);
       const chains = Array.isArray(manifest?.ik_chains) ? manifest.ik_chains : [];
       const requiredChains = ["left_arm", "right_arm", "left_leg", "right_leg"];
+      const visualQc = manifest?.visual_qc || {};
+      const requiredVisualChecks = [
+        "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+        "anatomy_and_proportions", "joint_alignment", "all_parts_present"
+      ];
+      const visualQcValid = visualQc.status === "passed"
+        && Number(visualQc.confidence) >= 0.85
+        && visualQc.supervisor === "independent_character_visual_qc"
+        && visualQc.model === "@cf/moondream/moondream3.1-9B-A2B"
+        && requiredVisualChecks.every((check) => visualQc.checks?.[check] === "pass")
+        && Array.isArray(visualQc.defects) && visualQc.defects.length === 0;
       const chainRoots = {
         left_arm: "left_shoulder_anchor", right_arm: "right_shoulder_anchor",
         left_leg: "left_hip_anchor", right_leg: "right_hip_anchor"
@@ -149,7 +160,7 @@ export async function handleCharacterAssetUpload(request, env) {
       if (manifest?.schema_version !== 2 || manifest?.character_id !== characterId || manifest?.identity_lock !== true
           || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
-          || !rigEntriesValid || !hierarchyValid || !ikChainsValid || manifest?.rig_layout?.schema_version !== 1
+          || !rigEntriesValid || !hierarchyValid || !ikChainsValid || !visualQcValid || manifest?.rig_layout?.schema_version !== 1
           || manifest?.rig_layout?.helper_anchor_count !== 4
           || manifest?.rig_layout?.visual_qc_required !== true
           || manifest?.generation_policy?.paid_services_allowed !== false
