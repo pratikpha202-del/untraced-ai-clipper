@@ -1,0 +1,228 @@
+{
+  "schema_version": 1,
+  "strategy": "remote_first_no_asset_storage",
+  "defaults": {
+    "download_assets": false,
+    "persist_source_media": false,
+    "cache_remote_media": false,
+    "use_remote_preview_when_embeddable": true,
+    "use_native_engine_for_motion": true,
+    "require_explicit_user_authorization_for_account_access": true,
+    "require_per_asset_license_and_provenance": true
+  },
+  "runtime_contract": {
+    "stages": [
+      "scene_need_detection",
+      "source_capability_lookup",
+      "remote_catalogue_discovery",
+      "license_and_hotlink_check",
+      "remote_preview_or_stream_probe",
+      "native_engine_motion_or_remote_render_handoff",
+      "scene_composite"
+    ],
+    "media_handling": "Keep third-party media on its original host. Use a remote URL only when the source explicitly permits hotlinking/embedding, CORS or server-side fetch policy allows it, the URL is stable, and license terms permit the intended use. Never proxy around access controls.",
+    "fallback": "If remote playback, embed, or render is unavailable, return a source-page handoff and use the UNTRACED native engine. Never silently download, cache, screenshot, scrape behind login, or replace animation with a slideshow.",
+    "storage": "Persist only source URL, creator, pack ID, license evidence, attribution, capability result, expiry/check timestamp and scene mapping. Do not persist third-party image/video bytes.",
+    "credentials": "OAuth/API credentials are user-authorized, least-privilege, encrypted secrets. Never put tokens in scene manifests, logs, URLs, or browser-visible code."
+  },
+  "providers": [
+    {
+      "id": "itch-public-rss",
+      "name": "itch.io public catalogue RSS",
+      "source": "https://itch.io/game-assets/free/tag-animation/tag-cc0.xml",
+      "capabilities": [
+        "public_catalogue_discovery"
+      ],
+      "auth": "none",
+      "media_access": "no_general_remote_asset_render_api_confirmed",
+      "integration": "poll_rss_metadata_then_open_creator_page",
+      "limitations": [
+        "RSS is discovery metadata, not an asset streaming or animation rendering API",
+        "Exact pack license and creator terms still required",
+        "Do not treat CC0 tag as license proof"
+      ]
+    },
+    {
+      "id": "itch-oauth-api",
+      "name": "itch.io OAuth API",
+      "source": "https://itch.io/docs/api/oauth",
+      "capabilities": [
+        "authorized_account_metadata",
+        "owned_or_free_upload_download_sessions"
+      ],
+      "auth": "user_oauth_authorization_code_pkce",
+      "media_access": "download_endpoints_only_not_remote_render",
+      "integration": "optional_authorized_metadata_connector",
+      "limitations": [
+        "API requires authentication and scoped access",
+        "Upload/download API provides files, not a hosted animation render endpoint",
+        "Do not download unless user explicitly enables a separate ingestion mode"
+      ]
+    },
+    {
+      "id": "spritecanvas",
+      "name": "SpriteCanvas",
+      "source": "https://spritecanvas.com/free-sprite-sheets/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_source_page_only",
+      "limitations": [
+        "No documented public API or remote animation-render endpoint verified",
+        "Use original-host preview only if page explicitly permits embedding and hotlinking"
+      ]
+    },
+    {
+      "id": "tiddybub",
+      "name": "Tiddybub 2D assets",
+      "source": "https://github.com/Tiddybub/2d-assets",
+      "capabilities": [
+        "repository_metadata_discovery"
+      ],
+      "auth": "public_repository_read",
+      "media_access": "raw_file_urls_not_a_remote_renderer",
+      "integration": "read_repository_metadata_only",
+      "limitations": [
+        "Per-pack SOURCE.md and original license must be checked",
+        "Raw GitHub file hosting is not assumed to grant hotlink or production use rights"
+      ]
+    },
+    {
+      "id": "opengameart",
+      "name": "OpenGameArt",
+      "source": "https://opengameart.org/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_asset_page_only",
+      "limitations": [
+        "Per-asset license and attribution required",
+        "No general remote animation execution API assumed"
+      ]
+    },
+    {
+      "id": "kenney",
+      "name": "Kenney",
+      "source": "https://kenney.nl/assets",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_pack_page_only",
+      "limitations": [
+        "Pack terms and remote hosting permission must be checked",
+        "No remote animation render API assumed"
+      ]
+    },
+    {
+      "id": "craftpix",
+      "name": "CraftPix freebies",
+      "source": "https://craftpix.net/freebies/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_pack_page_only",
+      "limitations": [
+        "Custom terms require review",
+        "No remote animation render API assumed"
+      ]
+    },
+    {
+      "id": "gameart2d",
+      "name": "GameArt2D freebies",
+      "source": "https://www.gameart2d.com/freebies.html",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_pack_page_only",
+      "limitations": [
+        "Exact pack terms required",
+        "No remote animation render API assumed"
+      ]
+    },
+    {
+      "id": "freepik",
+      "name": "Freepik",
+      "source": "https://www.freepik.com/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_asset_page_only",
+      "limitations": [
+        "Attribution and AI-use terms require per-asset review",
+        "No remote animation render API assumed"
+      ]
+    },
+    {
+      "id": "vecteezy",
+      "name": "Vecteezy",
+      "source": "https://www.vecteezy.com/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_asset_page_only",
+      "limitations": [
+        "Attribution and AI-use terms require per-asset review",
+        "No remote animation render API assumed"
+      ]
+    },
+    {
+      "id": "noraneko",
+      "name": "Noraneko Games",
+      "source": "https://noranekogames.itch.io/",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "excluded_pending_ai_terms_review",
+      "limitations": [
+        "Do not send assets into AI processing unless exact pack terms explicitly allow it"
+      ]
+    },
+    {
+      "id": "uncle-mugen",
+      "name": "Uncle Mugen backgrounds",
+      "source": "https://alte.itch.io/uncle-mugens-backgrounds",
+      "capabilities": [
+        "manual_catalogue_handoff"
+      ],
+      "auth": "none",
+      "media_access": "not_verified",
+      "integration": "open_pack_page_only",
+      "limitations": [
+        "Custom terms require manual approval before commercial production use"
+      ]
+    }
+  ],
+  "safety": {
+    "allowed_remote_operations": [
+      "public_rss_read",
+      "documented_public_api_read",
+      "user_authorized_scoped_api_read",
+      "explicitly_permitted_embed_or_hotlink"
+    ],
+    "forbidden_remote_operations": [
+      "bypass_login_or_paywall",
+      "circumvent_captcha_or_rate_limits",
+      "scrape_private_or_session_only_content",
+      "reuse_expiring_signed_urls_without_authorization",
+      "proxy_to_evade_cors_or_hotlink_controls",
+      "download_or_cache_without_explicit_ingestion_mode"
+    ],
+    "unknown_capability_behavior": "mark_unavailable_and_route_to_native_engine_or_user_handoff"
+  }
+}
