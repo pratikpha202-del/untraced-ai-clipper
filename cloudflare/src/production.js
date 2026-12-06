@@ -210,7 +210,7 @@ Return a fresh, complete JSON object matching the required {"scenes":[...]} sche
 Do not repeat the malformed response. Output JSON only: no markdown fences, prose, comments, trailing commas, or extra keys outside the schema. Include exactly the requested scene number and a non-empty image_prompt. Ensure every dialogue has speaker_id and text, and all strings are correctly escaped. Keep content concise and grounded only in the approved narration and locked Character Bible.`;
 }
 
-export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null } = {}) {
+export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null, sceneAttempt = 1, previousSceneError = null } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
@@ -230,7 +230,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
       target_scene_count: targetSceneCount,
       status: "generating"
     };
-    project.status = "production_pack_generating";
+    project.status = stage === "scenes" ? "scene_generating" : "production_pack_generating";
     project.updated_at = new Date().toISOString();
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status, project.updated_at, JSON.stringify(project), project.project_id).run();
@@ -310,16 +310,17 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
   let checkpointQueue = Promise.resolve();
   await mapWithConcurrency(batches, batchConcurrency, async ({ start: batchStart, end: batchEnd }) => {
     let parsed = null;
-    let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
-    const maxSceneJsonAttempts = 3;
-    for (let attempt = 1; attempt <= maxSceneJsonAttempts; attempt += 1) {
-      const retryNote = attempt === 1 ? "" : buildSceneRetryInstruction(lastBatchError, attempt, maxSceneJsonAttempts);
-      try {
-        await onProgress(attempt === 1
-          ? `Generating scene ${batchStart} prompt…`
-          : `Repairing scene ${batchStart} JSON (attempt ${attempt}/${maxSceneJsonAttempts})…`);
-        const result = await generateWithFallback(env,
+    const attempt = Math.max(1, Math.min(3, Math.floor(Number(sceneAttempt) || 1)));
+    const retryNote = attempt === 1 ? "" : buildSceneRetryInstruction(
+      new Error(String(previousSceneError || "The previous scene response failed validation.")),
+      attempt,
+      3
+    );
+    await onProgress(attempt === 1
+      ? `Generating scene ${batchStart} prompt (durable attempt ${attempt}/3)…`
+      : `Repairing scene ${batchStart} JSON (durable attempt ${attempt}/3)…`);
+    const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
@@ -333,20 +334,20 @@ Return ONLY one compact JSON object, with no markdown or explanation:
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
           // Rotate through configured providers for each bounded JSON repair attempt.
           // Never sleep inside this Worker invocation; Durable Workflow owns retries.
-          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 2, maxAutoWaitMs: 0 }
+          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 1, maxAutoWaitMs: 0 }
         );
-        const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
-        parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
-        break;
-      } catch (error) {
-        lastBatchError = error;
-      }
+    try {
+      const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
+      parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
+    } catch (error) {
+      const validationError = new Error(
+        "SCENE_VALIDATION: Scene " + batchStart + " prompt failed validation on durable attempt " + attempt + "/3: " +
+        String(error?.message || error).slice(0, 500)
+      );
+      validationError.code = "SCENE_VALIDATION";
+      throw validationError;
     }
-    if (!parsed) {
-      throw new Error("Scene " + batchStart + " prompt failed validation after " + maxSceneJsonAttempts + " bounded JSON repair attempts: " +
-        (lastBatchError?.message || "unknown response error") +
-        ". Existing saved prompts are preserved; the Durable Workflow will retry this scene.");
-    }
+
 
     checkpointQueue = checkpointQueue.then(async () => {
       for (let i = 0; i < parsed.scenes.length; i += 1) {

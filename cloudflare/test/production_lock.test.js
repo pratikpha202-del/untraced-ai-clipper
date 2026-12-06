@@ -1,0 +1,89 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  acquireProductionWorkflowLock,
+  heartbeatProductionWorkflowLock,
+  releaseProductionWorkflowLock
+} from "../src/production_lock.js";
+
+function fakeDb() {
+  const rows = new Map();
+  return {
+    rows,
+    prepare(sql) {
+      return {
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          const v = this.values;
+          if (sql.includes("INSERT INTO production_workflow_locks")) {
+            const [projectId, ownerId, stage, expiresAt, updatedAt] = v;
+            const current = rows.get(projectId);
+            if (!current || current.lease_expires_at <= updatedAt || current.owner_id === ownerId) {
+              rows.set(projectId, { owner_id: ownerId, active_stage: stage, lease_expires_at: expiresAt, updated_at: updatedAt });
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("UPDATE production_workflow_locks")) {
+            const [stage, expiresAt, updatedAt, projectId, ownerId] = v;
+            const current = rows.get(projectId);
+            if (current?.owner_id === ownerId) {
+              rows.set(projectId, { ...current, active_stage: stage, lease_expires_at: expiresAt, updated_at: updatedAt });
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          if (sql.startsWith("DELETE FROM production_workflow_locks")) {
+            const [projectId, ownerId] = v;
+            const current = rows.get(projectId);
+            if (current?.owner_id === ownerId) {
+              rows.delete(projectId);
+              return { meta: { changes: 1 } };
+            }
+            return { meta: { changes: 0 } };
+          }
+          throw new Error("Unexpected SQL: " + sql);
+        },
+        async first() {
+          const [projectId] = this.values;
+          const current = rows.get(projectId);
+          return current ? { owner_id: current.owner_id } : null;
+        }
+      };
+    }
+  };
+}
+
+test("only one workflow can own a project lock at a time", async () => {
+  const db = fakeDb();
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-a", "scene", 1000, 10000), true);
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-b", "images", 2000, 10000), false);
+  assert.equal(db.rows.get("p1").owner_id, "workflow-a");
+});
+
+test("the same workflow can reacquire and heartbeat its lease", async () => {
+  const db = fakeDb();
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-a", "scene", 1000, 10000), true);
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-a", "scene", 2000, 10000), true);
+  assert.equal(await heartbeatProductionWorkflowLock(db, "p1", "workflow-a", "scene-18", 3000, 10000), true);
+  assert.equal(db.rows.get("p1").active_stage, "scene-18");
+  assert.equal(db.rows.get("p1").lease_expires_at, new Date(13000).toISOString());
+});
+
+test("an expired lease can be claimed by a recovery workflow", async () => {
+  const db = fakeDb();
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-a", "scene", 1000, 1000), true);
+  assert.equal(await acquireProductionWorkflowLock(db, "p1", "workflow-b", "scene-recovery", 2500, 1000), true);
+  assert.equal(db.rows.get("p1").owner_id, "workflow-b");
+});
+
+test("a workflow cannot heartbeat or release another workflow's lock", async () => {
+  const db = fakeDb();
+  await acquireProductionWorkflowLock(db, "p1", "workflow-a", "scene", 1000, 10000);
+  assert.equal(await heartbeatProductionWorkflowLock(db, "p1", "workflow-b", "images", 2000, 10000), false);
+  assert.equal(await releaseProductionWorkflowLock(db, "p1", "workflow-b"), false);
+  assert.equal(db.rows.get("p1").owner_id, "workflow-a");
+  assert.equal(await releaseProductionWorkflowLock(db, "p1", "workflow-a"), true);
+  assert.equal(db.rows.has("p1"), false);
+});

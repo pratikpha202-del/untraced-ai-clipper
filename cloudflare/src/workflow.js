@@ -1,6 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
+import { acquireProductionWorkflowLock, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
 import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
@@ -10,7 +11,28 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
     if (update.auto_render_event) return handleRenderEvent(this.env, update);
     const chatId = Number(update.message?.chat?.id || update.callback_query?.message?.chat?.id || update.callback_query?.from?.id || 0);
     let currentStage = "Telegram update";
+    let productionLock = null;
+    const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
+    const requiresProductionLock = approvalAction || update.auto_pack_resume || update.auto_image_resume ||
+      update.auto_scene_resume || update.auto_supervisor_resume || update.auto_video_revision;
     try {
+      if (requiresProductionLock && this.env.DB) {
+        const ref = String(update.callback_query?.data || "").split(":")[1] || "";
+        const row = ref
+          ? await this.env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first()
+          : null;
+        if (row?.project_id) {
+          const ownerId = String(event.instanceId || event.id || update.update_id || update.callback_query?.id || "");
+          if (!ownerId) throw new Error("Production workflow cannot start without a stable workflow instance ID.");
+          const acquired = await acquireProductionWorkflowLock(this.env.DB, row.project_id, ownerId, "queued");
+          if (!acquired) {
+            console.log("Skipped duplicate production workflow; another workflow owns project " + row.project_id);
+            return { processed: true, skipped: true, reason: "project_workflow_already_active" };
+          }
+          productionLock = { projectId: row.project_id, ownerId };
+          update.production_lock_owner = ownerId;
+        }
+      }
       await step.do("process-telegram-update", {
         retries: { limit: 2, delay: "5 seconds", backoff: "exponential" },
         timeout: "15 minutes"
@@ -29,7 +51,6 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         }, async () => dispatchApprovedRender(this.env, update));
         return { processed: true, video_revision: true };
       }
-      const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
       const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
       if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || approvalAction) {
         const plan = buildProductionAgentPlan(planMode);
@@ -70,6 +91,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           onAgentStatus: async ({ status, agent }) => {
             if (status === "running") {
               currentStage = agent.name;
+              if (productionLock) {
+                const alive = await heartbeatProductionWorkflowLock(
+                  this.env.DB, productionLock.projectId, productionLock.ownerId, agent.id
+                );
+                if (!alive) throw new Error("Production workflow lock was lost before " + agent.name + "; downstream requests are stopped.");
+              }
               await updateTelegramProductionProgress(this.env, update,
                 "🤖 Master Agent delegated work to " + agent.name + ": " + agent.responsibility + ".");
             }
@@ -144,6 +171,14 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         }
       }
       throw finalError;
+    } finally {
+      if (productionLock) {
+        try {
+          await releaseProductionWorkflowLock(this.env.DB, productionLock.projectId, productionLock.ownerId);
+        } catch (releaseError) {
+          console.error("Could not release production workflow lock", productionLock.projectId, releaseError);
+        }
+      }
     }
   }
 }

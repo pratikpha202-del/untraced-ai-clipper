@@ -4,6 +4,7 @@ import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId } from "./production.js";
+import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -73,9 +74,18 @@ async function updateProductionProgress(env, update, text, projectContext = null
       }
     }
   }
+  const detail = String(text || "Production is running").slice(0, 2800);
+  if (project?.project_id && update?.production_lock_owner) {
+    const lockAlive = await heartbeatProductionWorkflowLock(
+      env.DB,
+      project.project_id,
+      update.production_lock_owner,
+      detail.slice(0, 80)
+    );
+    if (!lockAlive) throw new Error("Production workflow lock was lost; stopping this stage to prevent overlapping requests.");
+  }
   const savedStatus = project?.telegram_status || {};
   const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
-  const detail = String(text || "Production is running").slice(0, 2800);
   const state = /failed|stopped|error/i.test(detail) ? "🔴 FAILED / STOPPED"
     : /complete|ready|approved/i.test(detail) ? "🟢 UPDATE"
     : /pending|waiting|paused/i.test(detail) ? "⚪ WAITING"
@@ -442,6 +452,14 @@ async function approvedProjectContext(env, update) {
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
+function hasCompleteScenePrompts(project) {
+  const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
+  const target = Number(project?.production?.target_scene_count || 0);
+  if (!Number.isInteger(target) || target < 1 || scenes.length < target) return false;
+  const saved = new Set(scenes.filter((scene) => scene?.image_prompt).map((scene) => Number(scene.scene)));
+  return Array.from({ length: target }, (_, index) => index + 1).every((sceneNo) => saved.has(sceneNo));
+}
+
 export async function generateApprovedCharacterStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
@@ -487,21 +505,49 @@ export async function generateApprovedSceneStage(env, update, step) {
     if (!next) break;
 
     const sceneNo = next.start;
-    await step.do("scene-prompt-" + sceneNo, {
-      retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
-      timeout: "10 minutes"
-    }, async () => {
-      const batchContext = await approvedProjectContext(env, update);
-      if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
-      const updated = await generateProductionPack(
-        env,
-        batchContext.project,
-        (message) => updateProductionProgress(env, update, "🎬 " + message),
-        { stage: "scenes", sceneRange: { start: sceneNo, end: sceneNo } }
-      );
-      await saveProject(env, updated);
-      return { scene: sceneNo, scene_count: updated.production?.scene_count || 0, status: updated.status };
-    });
+    let previousSceneError = null;
+    let promptSaved = false;
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      const attemptResult = await step.do("scene-prompt-" + sceneNo + "-attempt-" + attempt, {
+        retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
+        timeout: "10 minutes"
+      }, async () => {
+        const batchContext = await approvedProjectContext(env, update);
+        if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
+        try {
+          const updated = await generateProductionPack(
+            env,
+            batchContext.project,
+            (message) => /Visual prompts ready:/.test(String(message))
+              ? updateProductionProgress(env, update, "🎬 " + message)
+              : Promise.resolve(),
+            {
+              stage: "scenes",
+              sceneRange: { start: sceneNo, end: sceneNo },
+              sceneAttempt: attempt,
+              previousSceneError
+            }
+          );
+          await saveProject(env, updated);
+          return { saved: true, scene: sceneNo, scene_count: updated.production?.scene_count || 0, status: updated.status };
+        } catch (error) {
+          if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
+            return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
+          }
+          throw error;
+        }
+      });
+      if (attemptResult?.saved) {
+        promptSaved = true;
+        break;
+      }
+      previousSceneError = attemptResult?.validation_error || "Scene prompt validation failed.";
+      await updateProductionProgress(env, update,
+        "🟠 Scene " + sceneNo + " validation failed; the next bounded durable repair attempt will run. (" + attempt + "/3)");
+    }
+    if (!promptSaved) {
+      throw new Error("Scene " + sceneNo + " failed validation after 3 separate durable attempts. Saved scene prompts are preserved. Last validation: " + String(previousSceneError || "unknown validation error"));
+    }
   }
 
   context = await approvedProjectContext(env, update);
@@ -544,6 +590,9 @@ export async function deliverApprovedFlowManifest(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
+    throw new Error("Flow Agent is blocked until every numbered scene prompt is saved and Scene Agent marks 100% complete.");
+  }
   if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
   if (project.flow?.status === "manifest_prepared") return { skipped: true, status: project.flow.status };
   await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
@@ -559,6 +608,9 @@ export async function generateApprovedImagesStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   const { project, chatId } = context;
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
+    throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
+  }
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
   if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed")) {
@@ -849,6 +901,9 @@ export async function handleRenderEvent(env, update) {
 export async function validateApprovedImagesQualityStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
+  if (!hasCompleteScenePrompts(context.project) || context.project.production?.scene_status !== "ready") {
+    throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
+  }
   const scenes = context.project.production?.scenes || [];
   const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
   if (pending.length) {
@@ -865,6 +920,9 @@ export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
+    throw new Error("Final render is blocked until every scene prompt and the Flow manifest are complete.");
+  }
   if (project.status === "awaiting_video_approval" || project.status === "video_approved") {
     return { skipped: true, status: project.status };
   }

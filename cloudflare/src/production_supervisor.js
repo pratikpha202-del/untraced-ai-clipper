@@ -3,6 +3,9 @@
 export function classifyProductionError(error) {
   const message = String(error?.message || error || "").toLowerCase();
   const status = Number(error?.status || error?.httpStatus || error?.response?.status || 0);
+  if (/too many subrequests by single worker invocation|subrequest limit exceeded|too many subrequests/i.test(message)) {
+    return { category: "worker_subrequest_limit", recoverable: true, action: "split_into_durable_attempts" };
+  }
   if (status === 429 || /http\s*429|429 too many requests|rate.?limit|quota exceeded|resource exhausted|cooling until/.test(message)) {
     return { category: "rate_limited", recoverable: true, action: "wait_for_provider_cooldown" };
   }
