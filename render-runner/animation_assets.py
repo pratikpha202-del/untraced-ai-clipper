@@ -48,7 +48,7 @@ def download_private_drive_character_asset(
         params={
             "project_id": project_id, "user_id": user_id,
             "character_id": character_id, "asset_type": asset_type,
-            "asset_name": asset_name,
+            "asset_name": asset_name, "purpose": "render",
         },
         timeout=(30, 180),
     )
