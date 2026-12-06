@@ -77,8 +77,11 @@ class ReferenceOnlyGenerationTests(unittest.TestCase):
                 self.bible, Path(directory), image_generator=lambda **kwargs: large_png
             )
         reference = result["character_references"][0]["reference"]
-        self.assertEqual(reference["width"], 448)
-        self.assertEqual(reference["height"], 448)
+        preview = result["character_references"][0]["reference_preview"]
+        self.assertEqual(reference["width"], 640)
+        self.assertEqual(reference["height"], 640)
+        self.assertEqual(preview["width"], 448)
+        self.assertEqual(preview["height"], 448)
 
     def test_resume_rejects_hash_mismatch(self):
         record = {"drive_file_id": "private-drive-reference", "sha256": "0" * 64}
