@@ -132,7 +132,7 @@ export async function handleCharacterAssetUpload(request, env) {
             && Number.isFinite(Number(chain?.target?.x))
             && Number.isFinite(Number(chain?.target?.y));
         });
-      if (manifest?.character_id !== characterId || manifest?.identity_lock !== true
+      if (manifest?.schema_version !== 2 || manifest?.character_id !== characterId || manifest?.identity_lock !== true
           || ids.length !== REQUIRED_CHARACTER_RIG_PARTS.length
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
           || !rigEntriesValid || !hierarchyValid || !ikChainsValid || manifest?.rig_layout?.schema_version !== 1
