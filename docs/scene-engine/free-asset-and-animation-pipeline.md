@@ -51,6 +51,25 @@ Example sprite-sheet clip:
 }
 ```
 
+Example character registry with reusable action clips:
+```json
+{
+  "characters": {
+    "hero": {
+      "expressions": {"neutral": "characters/hero/neutral.png"},
+      "animation_clips": {
+        "idle": {"frames": ["characters/hero/idle_01.png", "characters/hero/idle_02.png"], "fps": 6, "loop": true},
+        "walk": {"sprite_sheet": {"asset": "characters/hero/walk.png", "columns": 4, "rows": 2, "frame_count": 8, "fps": 10, "loop": true}},
+        "run": {"frames": ["characters/hero/run_01.png", "characters/hero/run_02.png"], "fps": 12, "loop": true},
+        "talk": {"sprite_sheet": {"asset": "characters/hero/talk.png", "columns": 4, "rows": 2, "frame_count": 8, "fps": 8, "loop": true}},
+        "jump": {"frames": ["characters/hero/jump_01.png", "characters/hero/jump_02.png"], "fps": 8, "loop": false}
+      }
+    }
+  },
+  "scenes": [{"sprites": [{"character_id": "hero", "clip": "walk", "x": 540, "y": 960}]}]
+}
+```
+
 Example layered background scene:
 ```json
 {
