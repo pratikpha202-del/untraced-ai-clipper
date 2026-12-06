@@ -267,3 +267,11 @@ This is the required end-to-end visual pipeline for every approved story. The ta
 - All work remains checkpointed, idempotent, resumable, private-Drive-backed where required, and free-only. No paid APIs, paid fallbacks, or billing activation.
 
 Last updated: 2026-12-06 (2D Anime Production Standard + script extraction implementation)
+
+### Additional P0 integration findings from the code audit
+
+- **Reference-first character continuity is not yet wired:** the first-pass scene image request currently sends the Character Bible's text descriptions to FLUX.1 schnell, not canonical character reference image bytes. The current full character-rig stage is gated until all scene images pass QC, so it runs too late to condition those first images. Add a lightweight canonical character-reference generation/checkpoint immediately after Character Bible approval; use those reference images when generating every scene keyframe, then generate/validate the full transparent rig assets before animation authoring.
+- **Audio timing is still an estimate:** allocateSceneTimings distributes the full narration duration by each scene's narration word count. It does not yet align exact word/dialogue boundaries to waveform timestamps or phonemes/visemes. Keep the estimate as a fallback only; production approval must require actual audio alignment for dialogue/lip-sync scenes.
+- **The universal compiler is not yet connected:** script_compiler.py compiles an already-authored plan that must supply backgrounds and visual sprites. It is not yet building that plan automatically from the Telegram D1 scene extraction, approved keyframes, private Drive character assets and generated background plates. This handoff remains a hard render blocker.
+- **Do not confuse image-style prompt with a verified output:** FLUX.1 schnell is instructed to generate hand-drawn 2D anime keyframes and Gemini QC now checks that art direction. Only a passed visual QC checkpoint proves a particular image is accepted as 2D anime.
+
