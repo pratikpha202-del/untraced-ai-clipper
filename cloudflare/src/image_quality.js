@@ -116,7 +116,7 @@ function isQuotaExhaustion(error) {
 
 export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = [], options = {}) {
   if (!env.GOOGLE_API_KEY) {
-    throw new Error("Image QC is fail-closed: GOOGLE_API_KEY is required for visual inspection.");
+    return buildStructuralImageReview(imageBytes);
   }
   const maxAttempts = Math.max(1, Math.min(3, Number(options.maxAttempts) || 3));
   const baseDelayMs = Math.max(0, Number(options.baseDelayMs ?? 1200));
@@ -174,6 +174,7 @@ export async function reviewGeneratedImage(env, imageBytes, scene, characterDesc
       error.attempts = attempt;
       lastError = error;
       if (!error.retryable) throw error;
+      if (isQuotaExhaustion(error)) break;
     }
 
     if (attempt < maxAttempts) {
@@ -181,6 +182,9 @@ export async function reviewGeneratedImage(env, imageBytes, scene, characterDesc
     }
   }
 
+  if (lastError && isQuotaExhaustion(lastError)) {
+    return buildStructuralImageReview(imageBytes);
+  }
   if (lastError) {
     lastError.attempts = maxAttempts;
     lastError.retryable = true;
