@@ -96,7 +96,9 @@ def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None
     return dict(winners[0])
 
 
-def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[str, Any]:
+def plan_scene_assets(
+    script: dict[str, Any], assets_root: str | Path, *, enable_network_fallback: bool | None = None
+) -> dict[str, Any]:
     """Resolve each scene from licensed packs first; queue only the gaps for Google Flow.
 
     Each scene must declare assets_needed as objects with role and tags. Supported
@@ -107,9 +109,12 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
         raise SceneAssetWorkflowError("script must contain a non-empty scenes list")
     root = Path(assets_root).expanduser().resolve()
     images, clips = _load_catalog(root)
+    network_fallback = bool(script.get("enable_network_asset_fallback", True)) if enable_network_fallback is None else bool(enable_network_fallback)
     resolved_scenes = []
     flow_requests = []
     engine_motion_jobs = []
+    asset_fallbacks = []
+    remote_handoffs = []
     attribution = set()
     for index, scene in enumerate(script["scenes"], 1):
         if not isinstance(scene, dict):
@@ -157,6 +162,38 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
             }[role]
             pool = [item for item in images if item.get("role") == expected]
             candidate = _best(pool, [str(tag) for tag in tags])
+            if not candidate and network_fallback:
+                keywords = [str(tag) for tag in tags]
+                keywords.extend(re.findall(r"[a-z0-9]+", str(scene.get("description", "")).lower()))
+                try:
+                    fallback = route_asset_delivery(
+                        need.get("remote_result"),
+                        need.get("candidate_pages"),
+                        root / "bundles",
+                        scene_keywords=keywords,
+                        required_role=role,
+                        required_tags=tags,
+                    )
+                except Exception as exc:
+                    fallback = {"status": "fallback_discovery_failed", "reason": str(exc)[:500]}
+                asset_fallbacks.append({
+                    "scene_number": index, "role": role, "tags": [str(tag) for tag in tags],
+                    "result": fallback,
+                })
+                if fallback.get("status") == "downloaded_imported":
+                    images, clips = _load_catalog(root)
+                    pool = [item for item in images if item.get("role") == expected]
+                    candidate = _best(pool, [str(tag) for tag in tags])
+                elif fallback.get("status") == "remote_ready":
+                    handoff = {
+                        "scene_number": index, "role": role,
+                        "url": fallback.get("url"),
+                        "status": "waiting_for_remote_renderer",
+                        "reason": "Remote embedding is permitted, but the current native renderer cannot consume third-party streams directly.",
+                    }
+                    remote_handoffs.append(handoff)
+                    resolved.append({"role": role, "source": "remote_asset_handoff", "asset": handoff})
+                    continue
             if candidate:
                 if candidate.get("attribution_required") and candidate.get("attribution_text"):
                     attribution.add(candidate["attribution_text"])
@@ -188,20 +225,24 @@ def plan_scene_assets(script: dict[str, Any], assets_root: str | Path) -> dict[s
             "scene_number": index, "description": str(scene.get("description", "")),
             "assets": resolved,
             "status": "ready" if all(item["source"] == "licensed_bundle" for item in resolved)
-                else ("waiting_for_flow" if any(item["source"] == "google_flow_image_queue" for item in resolved) else "waiting_for_engine"),
+                else ("waiting_for_remote_renderer" if any(item["source"] == "remote_asset_handoff" for item in resolved)
+                      else ("waiting_for_flow" if any(item["source"] == "google_flow_image_queue" for item in resolved) else "waiting_for_engine")),
         })
     return {
-        "schema_version": 1, "strategy": "licensed_assets_first_google_flow_for_gaps",
+        "schema_version": 1, "strategy": "licensed_assets_remote_first_download_fallback_then_free_gap_queue",
         "scene_count": len(resolved_scenes), "resolved_scenes": resolved_scenes,
         "flow_requests": flow_requests, "engine_motion_jobs": engine_motion_jobs,
+        "asset_fallbacks": asset_fallbacks, "remote_handoffs": remote_handoffs,
         "attribution": sorted(attribution),
-        "render_ready": not flow_requests and not engine_motion_jobs,
+        "render_ready": not flow_requests and not engine_motion_jobs and not remote_handoffs,
         "notes": [
             "Only exact-license, hash-verified assets from approved bundle manifests are reused.",
             "Animation clips must have explicit QC-approved frame lists and FPS in their bundle manifest.",
             "Google Flow is still-image-only; no video or animation generation is ever requested.",
             "Flow image requests are held until an explicitly zero-credit/free route is available; the planner never spends credits or starts paid generation.",
             "Missing motion clips are queued for the owned UNTRACED 2D engine, which must author rig keyframes and render the animation.",
+            "When network_asset_fallback is enabled, missing still assets first try explicitly permitted remote media, then public itch.io CC0 pack discovery and exact-license ZIP import; imported packs must match the requested role/tags and still pass visual QC.",
+            "Remote references are not marked render-ready unless the current renderer can consume them; unsupported remote streams become explicit handoffs, not silent failures.",
             "Missing still images may use Google Flow only when it can be accessed without consuming credits; otherwise they remain queued for a free approved asset or image source.",
             "No paid image provider or slideshow fallback is used.",
         ],
