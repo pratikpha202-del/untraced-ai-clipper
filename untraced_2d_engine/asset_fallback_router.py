@@ -43,7 +43,8 @@ def discover_itch_cc0_pack_pages(scene_keywords, *, fetcher=None, limit: int = 1
         host = (parsed.hostname or "").lower()
         if parsed.scheme != "https" or not (host == "itch.io" or host.endswith(".itch.io")):
             continue
-        if "/game/" not in parsed.path.lower() and "/games/" not in parsed.path.lower():
+        if not host.endswith(".itch.io") or not parsed.path.strip("/"):
+            continue
             continue
         text = (title + " " + description).lower()
         score = sum(1 for keyword in keywords if keyword in text)
