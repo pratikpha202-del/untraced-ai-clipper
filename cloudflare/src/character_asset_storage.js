@@ -405,7 +405,12 @@ export async function handleCharacterAssetStageEvent(request, env) {
     const assets = project.production.character_assets || {};
     const allReferencesSaved = characters.every((item) => {
       const id = String(item.character_id || item.id || "");
-      return Boolean(assets[id]?.reference?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(assets[id].reference.sha256 || "")));
+      return Boolean(
+        assets[id]?.reference?.drive_file_id
+        && /^[a-f0-9]{64}$/i.test(String(assets[id].reference.sha256 || ""))
+        && assets[id]?.reference_preview?.drive_file_id
+        && /^[a-f0-9]{64}$/i.test(String(assets[id].reference_preview.sha256 || ""))
+      );
     });
     if (!allReferencesSaved) return Response.json({ error: "canonical_character_references_not_all_checkpointed" }, { status: 409, headers: noStore });
     project.production.character_references = {
