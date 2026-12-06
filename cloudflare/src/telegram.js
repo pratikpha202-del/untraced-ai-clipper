@@ -757,9 +757,14 @@ export async function generateApprovedImagesStage(env, update) {
         throw new Error("Scene " + scene.scene + " is blocked: FLUX.2 reference preview for " + (character.name || characterId) + " is missing from private Drive.");
       }
       const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
+      const referenceDigest = await crypto.subtle.digest("SHA-256", referenceBytes);
+      const referenceSha256 = [...new Uint8Array(referenceDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (referenceSha256 !== String(reference.sha256 || "").toLowerCase()) {
+        throw new Error("FLUX.2 reference preview for " + (character.name || characterId) + " failed its private Drive SHA-256 checkpoint.");
+      }
       const referenceMimeType = detectImageMimeType(referenceBytes);
       if (referenceMimeType !== "image/png") {
-        throw new Error("Canonical character reference for " + (character.name || characterId) + " is not a verified PNG.");
+        throw new Error("FLUX.2 reference preview for " + (character.name || characterId) + " is not a verified PNG.");
       }
       let referenceBinary = "";
       for (const byte of referenceBytes) referenceBinary += String.fromCharCode(byte);
