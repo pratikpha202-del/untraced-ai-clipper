@@ -14,6 +14,9 @@ from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
 from final_video_qc import run_final_video_qc
 from animation_assets import build_private_character_asset_map
+from untraced_2d_engine.telegram_project_compiler import (
+    TelegramProjectCompileError, compile_telegram_production_project,
+)
 
 
 
@@ -108,6 +111,12 @@ def main() -> dict:
     scenes = sorted(production.get("scenes", []), key=lambda item: int(item.get("scene", 0)))
     voice = project.get("voice") or {}
     animation_project = production.get("animation_project")
+    if animation_project is None and production.get("animation_scene_authoring"):
+        try:
+            animation_project = compile_telegram_production_project(project)
+            production["animation_project"] = animation_project
+        except TelegramProjectCompileError as exc:
+            raise SystemExit("Saved Telegram animation authoring is incomplete: " + str(exc)) from exc
     animation_assets = production.get("animation_assets")
     animation_drive_assets = production.get("animation_drive_assets")
     if (animation_project and animation_project.get("image_less_mode") is not True
