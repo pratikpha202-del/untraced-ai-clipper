@@ -57,7 +57,7 @@ def _part_geometry(root: Path, part_id: str) -> dict[str, float]:
 
 def _fit_scale(geometry: dict[str, float], target_width: float, target_height: float, label: str) -> float:
     scale = min(target_width / geometry["width"], target_height / geometry["height"])
-    if not 0.20 <= scale <= 3.0:
+    if not 0.05 <= scale <= 4.0:
         raise RigAssemblyError(
             f"{label} proportions are outside safe rig assembly bounds (scale={scale:.3f})"
         )
