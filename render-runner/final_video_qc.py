@@ -67,8 +67,8 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
             f"Final MP4 aspect mismatch: expected {aspect}, received {width}x{height}."
         )
     duration = _seconds(report.get("format", {}).get("duration"), "MP4 duration")
-    video_duration = _seconds(video.get("duration", duration), "video stream duration")
-    audio_duration = _seconds(audio.get("duration", duration), "audio stream duration")
+    video_duration = _seconds(video.get("duration") or duration, "video stream duration")
+    audio_duration = _seconds(audio.get("duration") or duration, "audio stream duration")
     if abs(video_duration - audio_duration) > max(3.0, duration * 0.08):
         raise FinalVideoQCError("Audio and video durations differ beyond the safe tolerance.")
     try:
