@@ -13,13 +13,13 @@ const noStore = { "cache-control": "no-store" };
 
 async function authorized(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   return Boolean(expected && supplied && supplied === expected);
 }
 
 function validIdentity(projectId, userId, characterId) {
   return /^[A-Za-z0-9_-]{16,100}$/.test(projectId)
-    && /^[1-9]\\d{0,19}$/.test(userId)
+    && /^[1-9]\d{0,19}$/.test(userId)
     && /^[A-Za-z0-9_-]{1,64}$/.test(characterId);
 }
 
