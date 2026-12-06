@@ -7,6 +7,9 @@ test("image QC prompt checks anatomy, identity, colour and scene accuracy", () =
   assert.match(prompt, /extra or missing arms/i);
   assert.match(prompt, /character identity/i);
   assert.match(prompt, /colour consistency/i);
+  assert.match(prompt, /hand-drawn 2D anime/i);
+  assert.match(prompt, /Reject photorealism, 3D CGI/i);
+  assert.match(prompt, /static slideshow/i);
   assert.match(prompt, /Two friends in a classroom/);
 });
 
