@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "policy": "Free software and free assets only. External animation tools are optional adapters; the UNTRACED 2D engine remains the default renderer. Asset packs must pass exact per-pack license and provenance checks before import.",
+  "asset_discovery": [
+    {
+      "id": "itch-animated-cc0",
+      "url": "https://itch.io/game-assets/free/tag-animation/tag-cc0",
+      "kind": "2d_animation_asset_discovery",
+      "license_gate": "verify_individual_pack_page_and_archive",
+      "priority": 1
+    },
+    {
+      "id": "spritecanvas-cc0",
+      "url": "https://spritecanvas.com/free-sprite-sheets/",
+      "kind": "2d_sprite_sheet_packs",
+      "license_gate": "verify_exact_pack_and_source_record",
+      "priority": 1
+    },
+    {
+      "id": "tiddybub-2d-assets",
+      "url": "https://github.com/Tiddybub/2d-assets",
+      "kind": "curated_cc0_2d_asset_mirror",
+      "license_gate": "verify_each_pack_SOURCE_md_and_original_origin",
+      "priority": 2
+    },
+    {
+      "id": "opengameart",
+      "url": "https://opengameart.org/",
+      "kind": "community_2d_sprites_and_animation",
+      "license_gate": "per_asset_license_and_attribution",
+      "priority": 2
+    }
+  ],
+  "free_animation_tools": [
+    {
+      "id": "untraced-native",
+      "name": "UNTRACED 2D Engine",
+      "role": "primary_runtime_animation",
+      "license": "project_owned",
+      "headless": true,
+      "formats": ["internal_rig_keyframes", "png_sequence", "sprite_sheet"],
+      "enabled_by_default": true
+    },
+    {
+      "id": "blender-grease-pencil",
+      "name": "Blender Grease Pencil",
+      "url": "https://www.blender.org/",
+      "license": "GPL-3.0-or-later",
+      "role": "optional_headless_2d_cutout_and_camera_animation",
+      "formats": ["blend", "png_sequence", "video"],
+      "enabled_by_default": false,
+      "integration": "CLI adapter required; do not invoke unless executable is installed"
+    },
+    {
+      "id": "synfig",
+      "name": "Synfig Studio",
+      "url": "https://www.synfig.org/",
+      "license": "GPL-3.0",
+      "role": "optional_vector_tweening_and_bone_animation",
+      "formats": ["sif", "png_sequence"],
+      "enabled_by_default": false,
+      "integration": "CLI adapter required; do not invoke unless executable is installed"
+    },
+    {
+      "id": "opentoonz",
+      "name": "OpenToonz",
+      "url": "https://opentoonz.github.io/e/",
+      "role": "optional_traditional_2d_and_cutout_animation",
+      "formats": ["tnz", "png_sequence"],
+      "enabled_by_default": false,
+      "integration": "headless render adapter required; do not invoke unless executable is installed"
+    },
+    {
+      "id": "krita",
+      "name": "Krita",
+      "url": "https://krita.org/",
+      "role": "optional_frame_by_frame_animation",
+      "formats": ["kra", "png_sequence"],
+      "enabled_by_default": false,
+      "integration": "CLI export adapter required; do not invoke unless executable is installed"
+    },
+    {
+      "id": "pencil2d",
+      "name": "Pencil2D",
+      "url": "https://www.pencil2d.org/",
+      "license": "GPL-2.0",
+      "role": "optional_hand_drawn_frame_by_frame_animation",
+      "formats": ["pclx", "png_sequence"],
+      "enabled_by_default": false,
+      "integration": "CLI/export adapter required; do not invoke unless executable is installed"
+    }
+  ],
+  "motion_gap_policy": {
+    "order": [
+      "reuse_exact_license_qc_approved_animation_clip",
+      "reuse_licensed_character_parts_and_generate_motion_in_untraced_engine",
+      "generate_missing_motion_with_untraced_rig_keyframe_executor",
+      "use_installed_free_external_animation_adapter_if_engine_executor_cannot_satisfy_the_motion"
+    ],
+    "never": [
+      "google_flow_for_animation",
+      "paid_api_or_credit_based_provider",
+      "still_image_as_animation_substitute",
+      "slideshow_fallback",
+      "unverified_or_noncommercial_asset_pack"
+    ],
+    "block_render_if_unresolved": true
+  }
+}
