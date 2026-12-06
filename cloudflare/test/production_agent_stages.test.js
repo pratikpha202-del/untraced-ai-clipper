@@ -27,7 +27,7 @@ test("Scene Agent refuses to run without a persisted Character Bible", async () 
     production: { scenes: [] }
   };
   await assert.rejects(
-    generateProductionPack(env, project, async () => {}, { stage: "scenes" }),
+    generateProductionPack(env, project, async () => {}, { stage: "scenes", sceneRange: { start: 1, end: 1 } }),
     /requires the saved Character Agent bible checkpoint/
   );
   assert.equal(env.writes.length, 0);
@@ -54,7 +54,7 @@ test("Scene Agent can independently consume a saved Character Bible and reuse sc
   };
   const updated = await generateProductionPack(env, project, async () => {
     throw new Error("No scene prompt generation should be needed for saved checkpoints.");
-  }, { stage: "scenes" });
+  }, { stage: "scenes", sceneRange: { start: 1, end: 1 } });
   assert.equal(updated.status, "production_pack_ready");
   assert.equal(updated.production.character_bible, bible);
   assert.equal(updated.production.scene_status, "ready");

@@ -3,7 +3,7 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, buildImageQcBatchWorkflowId } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, estimateSceneCount, buildImageQcBatchWorkflowId } from "./production.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -458,27 +458,64 @@ export async function generateApprovedCharacterStage(env, update) {
   return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
 }
 
-export async function generateApprovedSceneStage(env, update) {
-  const context = await approvedProjectContext(env, update);
-  if (!context) return { skipped: true, reason: "approved project not found" };
-  const { project } = context;
-  const existing = project.production?.scenes || [];
-  const target = Number(project.production?.target_scene_count || 0);
-  if (project.production?.scene_status === "ready" && existing.length >= target && target > 0) {
-    return { skipped: true, scenes: existing.length, reason: "saved scene prompts reused" };
+export async function generateApprovedSceneStage(env, update, step) {
+  if (!step || typeof step.do !== "function") {
+    throw new Error("Scene Agent requires the Durable Workflow step runner; uncheckpointed scene generation is disabled.");
   }
+  let context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  let project = context.project;
   if (!project.production?.character_bible?.characters?.length) {
     throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
   }
+  const script = project.files?.["scripts/narration.txt"];
+  const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
+  if (project.production?.scene_status === "ready" && project.production?.scenes?.length >= target && target > 0) {
+    return { skipped: true, scenes: project.production.scenes.length, reason: "saved scene prompts reused" };
+  }
+
   project.status = "scene_generating";
-  project.production = { ...(project.production || {}), status: "scene_generating", scene_status: "generating" };
+  project.production = { ...(project.production || {}), status: "generating", scene_status: "generating", target_scene_count: target };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎬 Scene Agent: building shot-by-shot prompts from the locked Character Bible…");
-  const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🎬 " + message), { stage: "scenes" });
-  await saveProject(env, updated);
-  const count = updated.production?.scenes?.length || 0;
-  await updateProductionProgress(env, update, `✅ Scene Agent saved prompts: ${count}/${updated.production?.target_scene_count || count}.`);
-  return { scenes: count, status: updated.status };
+  await updateProductionProgress(env, update, "🎬 Scene Agent: generating one scene prompt per durable checkpoint; saved scenes will be reused.");
+
+  while (true) {
+    context = await approvedProjectContext(env, update);
+    if (!context) throw new Error("Approved project disappeared while Scene Agent was checkpointing.");
+    project = context.project;
+    const next = selectNextScenePromptBatch(project.production?.scenes || [], target, 1);
+    if (!next) break;
+
+    const sceneNo = next.start;
+    await step.do("scene-prompt-" + sceneNo, {
+      retries: { limit: 2, delay: "20 seconds", backoff: "exponential" },
+      timeout: "10 minutes"
+    }, async () => {
+      const batchContext = await approvedProjectContext(env, update);
+      if (!batchContext) throw new Error("Approved project is unavailable for scene " + sceneNo + ".");
+      const updated = await generateProductionPack(
+        env,
+        batchContext.project,
+        (message) => updateProductionProgress(env, update, "🎬 " + message),
+        { stage: "scenes", sceneRange: { start: sceneNo, end: sceneNo } }
+      );
+      await saveProject(env, updated);
+      return { scene: sceneNo, scene_count: updated.production?.scene_count || 0, status: updated.status };
+    });
+  }
+
+  context = await approvedProjectContext(env, update);
+  if (!context) throw new Error("Approved project is unavailable after Scene Agent completion.");
+  project = context.project;
+  const count = project.production?.scenes?.length || 0;
+  const complete = count >= target && Array.from({ length: target }, (_, index) => index + 1)
+    .every((sceneNo) => (project.production?.scenes || []).some((scene) => Number(scene.scene) === sceneNo && scene.image_prompt));
+  if (!complete) throw new Error("Scene Agent checkpoint loop stopped early: " + count + "/" + target + " prompts saved.");
+  project.production = { ...(project.production || {}), scene_count: count, target_scene_count: target, scene_status: "ready", status: "ready" };
+  project.status = "production_pack_ready";
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, `✅ Scene Agent saved prompts: ${count}/${target}. Every scene prompt is checkpointed.`);
+  return { scenes: count, status: project.status };
 }
 
 export async function generateApprovedProductionStage(env, update) {

@@ -23,7 +23,7 @@ export const AGENT_CATALOG = Object.freeze({
 const TASKS = Object.freeze({
   voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   character: { agent: "character", dependsOn: ["voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   flow: { agent: "flow", dependsOn: ["scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
   image_qc: { agent: "image_qc", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
@@ -55,7 +55,8 @@ export function buildProductionAgentPlan(mode = "full") {
       agent: { ...AGENT_CATALOG[task.agent] },
       depends_on: task.dependsOn.filter((dependency) => included.has(dependency)),
       timeout: task.timeout,
-      retries: { ...task.retries }
+      retries: { ...task.retries },
+      handler_owns_steps: Boolean(task.handlerOwnsSteps)
     };
   });
 }
@@ -82,11 +83,13 @@ export async function runProductionAgentPlan({ plan, step, handlers, onAgentStat
     const handler = handlers?.[item.task_id];
     if (typeof handler !== "function") throw new Error("No handler registered for agent task: " + item.task_id);
     await onAgentStatus({ status: "running", task_id: item.task_id, agent: item.agent });
-    const value = await step.do(
-      "agent-" + item.task_id,
-      { retries: item.retries, timeout: item.timeout },
-      async () => handler({ task_id: item.task_id, agent: item.agent })
-    );
+    const value = item.handler_owns_steps
+      ? await handler({ task_id: item.task_id, agent: item.agent, step })
+      : await step.do(
+          "agent-" + item.task_id,
+          { retries: item.retries, timeout: item.timeout },
+          async () => handler({ task_id: item.task_id, agent: item.agent })
+        );
     results[item.task_id] = value;
     completed.add(item.task_id);
     await onAgentStatus({ status: "completed", task_id: item.task_id, agent: item.agent });

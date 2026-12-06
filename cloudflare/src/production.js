@@ -131,6 +131,20 @@ export function selectNextImageBatch(scenes, batchSize = 2) {
     .slice(0, limit);
 }
 
+export function selectNextScenePromptBatch(scenes, targetSceneCount, batchSize = 1) {
+  const target = Math.max(0, Math.floor(Number(targetSceneCount) || 0));
+  const limit = Math.max(1, Math.min(1, Math.floor(Number(batchSize) || 1)));
+  const saved = new Set((Array.isArray(scenes) ? scenes : [])
+    .filter((scene) => scene && scene.image_prompt && Number.isInteger(Number(scene.scene)))
+    .map((scene) => Number(scene.scene)));
+  let start = 1;
+  while (start <= target && saved.has(start)) start += 1;
+  if (start > target) return null;
+  let end = start;
+  while (end < target && end - start + 1 < limit && !saved.has(end + 1)) end += 1;
+  return { start, end };
+}
+
 export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes) {
   const expectedCount = batchEnd - batchStart + 1;
   if (!Array.isArray(candidate?.scenes) || candidate.scenes.length !== expectedCount) {
@@ -187,8 +201,9 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
   });
   return { scenes };
 }
-export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all" } = {}) {
+export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
+  if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
   const topic = project.topic;
   const targetSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
@@ -265,21 +280,19 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     return project;
   }
 
-  // Six scenes per request reduces provider round-trips; two workers keep
-  // throughput bounded and avoid exhausting Gemini/Groq rate limits.
-  const batchSize = 6;
-  const batchConcurrency = 2;
+  // One scene per Durable Workflow step keeps each Worker invocation's
+  // provider, D1 and progress requests safely bounded. Saved prompts are skipped.
+  const batchSize = 1;
+  const batchConcurrency = 1;
   const batches = [];
-  let next = 1;
-  while (next <= targetSceneCount) {
-    if (scenesByNumber.has(next)) { next += 1; continue; }
-    const batchStart = next;
-    let batchEnd = Math.min(targetSceneCount, batchStart + batchSize - 1);
-    for (let sceneNo = batchStart + 1; sceneNo <= batchEnd; sceneNo += 1) {
-      if (scenesByNumber.has(sceneNo)) { batchEnd = sceneNo - 1; break; }
+  if (sceneRange) {
+    const start = Number(sceneRange.start);
+    const end = Number(sceneRange.end);
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 ||
+        end !== start || end > targetSceneCount) {
+      throw new Error("Scene Agent checkpoint range must contain exactly one valid scene number.");
     }
-    batches.push({ start: batchStart, end: batchEnd });
-    next = batchEnd + 1;
+    if (!scenesByNumber.has(start)) batches.push({ start, end });
   }
 
   // Serialize D1 checkpoint writes. Parallel workers only generate in memory;
@@ -290,8 +303,8 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     let parsed = null;
     let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const retryNote = attempt === 1 ? "" : `\\nIMPORTANT: Your previous response was not valid JSON or failed scene validation. Return a fresh corrected response. Attempt ${attempt}/3.`;
+    for (let attempt = 1; attempt <= 1; attempt += 1) {
+      const retryNote = "";
       try {
         const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
@@ -305,7 +318,7 @@ ${JSON.stringify(characterBible)}
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":["CHAR_01"],"location":"LOC_01","dialogues":[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}],"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
-          { maxOutputTokens: 4600, jsonMode: true }
+          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 1, maxAutoWaitMs: 0 }
         );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
         parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
@@ -315,42 +328,9 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
       }
     }
     if (!parsed) {
-      // Isolate a malformed batch into one-scene requests; saved checkpoints remain untouched.
-      await onProgress("Batch " + batchStart + "-" + batchEnd + " needs repair; retrying its scenes individually…");
-      const repaired = [];
-      for (let sceneNo = batchStart; sceneNo <= batchEnd; sceneNo += 1) {
-        const excerpt = scriptExcerptForScenes(script, sceneNo, sceneNo, targetSceneCount);
-        let repairedScene = null;
-        let sceneError = null;
-        for (let repairAttempt = 1; repairAttempt <= 2; repairAttempt += 1) {
-          try {
-            const repairPrompt =
-              "You are a senior storyboard artist repairing exactly ONE missing scene prompt in an existing 2D anime film production. " +
-              "Return one JSON object only with schema: {\"scenes\":[{\"scene\":" + sceneNo +
-              ",\"narration_beat\":\"verbatim narration from excerpt\",\"characters\":[\"CHAR_01\"],\"location\":\"LOC_01\"," +
-              "\"image_prompt\":\"55-75 word standalone cinematic hand-drawn 2D anime keyframe prompt consistent with the locked bible\"," +
-              "\"negative_prompt\":\"...\"}]}. Return exactly one scene. Its image_prompt must be specific, visual, and non-empty. Do not invent story events.\n" +
-              "TOPIC: " + topic + "\nTOTAL SCENES: " + targetSceneCount + "\nSCENE NUMBER: " + sceneNo +
-              "\nAPPROVED NARRATION EXCERPT:\n" + excerpt + "\nLOCKED CHARACTER BIBLE:\n" + JSON.stringify(characterBible) +
-              (repairAttempt > 1 ? "\nYour previous response failed validation. Return a fresh valid JSON object with one non-empty image_prompt." : "");
-            const repairResult = await generateWithFallback(env, repairPrompt, { maxOutputTokens: 1400, jsonMode: true });
-            const repairCandidate = parseJson(repairResult.text, "scene " + sceneNo + " repair");
-            const rows = Array.isArray(repairCandidate.scenes) ? repairCandidate.scenes : (repairCandidate.scene ? [repairCandidate.scene] : []);
-            repairedScene = normalizeSceneBatch({ scenes: rows }, sceneNo, sceneNo, script, targetSceneCount).scenes[0];
-            break;
-          } catch (error) {
-            sceneError = error;
-          }
-        }
-        if (!repairedScene) {
-          throw new Error("Scene " + sceneNo + " could not be repaired after 2 individual attempts: " +
-            (sceneError?.message || lastBatchError?.message || "unknown response error") +
-            ". Existing saved scenes are preserved; retry /produce to continue.");
-        }
-        repaired.push(repairedScene);
-        await onProgress("Repaired scene " + sceneNo + " individually (" + (sceneNo - batchStart + 1) + "/" + (batchEnd - batchStart + 1) + ").");
-      }
-      parsed = { scenes: repaired };
+      throw new Error("Scene " + batchStart + " prompt failed validation: " +
+        (lastBatchError?.message || "unknown response error") +
+        ". Existing saved prompts are preserved; the Durable Workflow will retry this scene.");
     }
 
     checkpointQueue = checkpointQueue.then(async () => {
@@ -369,16 +349,19 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
     await checkpointQueue;
   });
   await checkpointQueue;
+  const allScenesReady = scenesByNumber.size >= targetSceneCount &&
+    Array.from({ length: targetSceneCount }, (_, index) => index + 1).every((sceneNo) => scenesByNumber.has(sceneNo));
   project.production = {
+    ...(project.production || {}),
     character_bible: characterBible,
     scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
     scene_count: scenesByNumber.size,
     target_scene_count: targetSceneCount,
     character_status: "ready",
-    scene_status: "ready",
-    status: "ready"
+    scene_status: allScenesReady ? "ready" : "generating",
+    status: allScenesReady ? "ready" : "generating"
   };
-  project.status = "production_pack_ready";
+  project.status = allScenesReady ? "production_pack_ready" : "scene_generating";
   return project;
 }
 
