@@ -45,6 +45,29 @@ function mockEnv() {
   return { env, project, edits, restore() { globalThis.fetch = originalFetch; } };
 }
 
+test("Telegram live status marks provider cooldown as waiting, not stopped", async () => {
+  const mock = mockEnv();
+  const update = {
+    callback_query: {
+      message: { chat: { id: 123 }, message_id: 55 },
+      data: "approve:project-ref"
+    }
+  };
+  try {
+    await updateTelegramProductionProgress(
+      mock.env,
+      update,
+      "🟡 WAITING FOR FREE AI PROVIDER — automatic retry is scheduled. Saved checkpoints will be reused."
+    );
+    assert.equal(mock.edits.length, 1);
+    assert.ok(mock.edits[0].text.includes("🟡 WAITING"));
+    assert.ok(mock.edits[0].text.includes("automatic retry is scheduled"));
+    assert.equal(mock.project.telegram_status.state, "🟡 WAITING");
+  } finally {
+    mock.restore();
+  }
+});
+
 test("Telegram production status shows only current work and replaces it at the next stage", async () => {
   const mock = mockEnv();
   const update = {

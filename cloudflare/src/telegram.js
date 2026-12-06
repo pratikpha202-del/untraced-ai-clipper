@@ -1128,15 +1128,27 @@ export async function generateApprovedImagesStage(env, update) {
     scene.image_status = "generated";
     scene.qc = {
       status: "passed", attempts: attemptsUsed, issues: [], confidence: acceptedReview.confidence,
-      checked_at: new Date().toISOString(), reviewer: "UNTRACED Image Quality Supervisor"
+      review_mode: acceptedReview.review_mode || "vision_ai",
+      visual_review_skipped: acceptedReview.review_mode === "structural_only",
+      checked_at: new Date().toISOString(),
+      reviewer: acceptedReview.review_mode === "structural_only"
+        ? "UNTRACED local structural QC (zero-credit mode; visual AI review disabled)"
+        : "UNTRACED Image Quality Supervisor"
     };
     generated += 1;
     project.images.generated = generated;
     project.images.total = scenes.length;
     project.images.status = "generating";
-    project.images.qc = { status: "in_progress", approved: generated, total: scenes.length };
+    project.images.qc = {
+      status: "in_progress", approved: generated, total: scenes.length,
+      review_mode: scenes.some((item) => item.qc?.review_mode === "structural_only") ? "mixed_or_structural_only" : "vision_ai"
+    };
     await saveProject(env, project);
-    await updateProductionProgress(env, update, "🟢 Scene " + scene.scene + "/" + scenes.length + " passed Image QC and was saved privately to Google Drive.");
+    await updateProductionProgress(env, update,
+      "🟢 Scene " + scene.scene + "/" + scenes.length
+      + (acceptedReview.review_mode === "structural_only"
+        ? " passed structural QC (Gemini vision quota unavailable; visual AI review skipped) and was saved privately to Google Drive."
+        : " passed visual Image QC and was saved privately to Google Drive."));
   }
 
   const nextBatch = selectNextImageBatch(scenes, 1);
@@ -1171,9 +1183,21 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.generated = scenes.length;
   project.images.total = scenes.length;
   project.images.completed_at = new Date().toISOString();
+  const structuralOnlyCount = scenes.filter((item) => item.qc?.review_mode === "structural_only").length;
+  project.images.qc = {
+    status: "passed", approved: scenes.length, total: scenes.length,
+    review_mode: structuralOnlyCount ? "mixed_or_structural_only" : "vision_ai",
+    structural_only_count: structuralOnlyCount,
+    completed_at: new Date().toISOString()
+  };
   project.status = "images_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive. Next stage: cloud MP4 rendering and final video approval.`);
+  await updateProductionProgress(env, update,
+    `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive.`
+    + (structuralOnlyCount
+      ? ` ${structuralOnlyCount} image(s) used structural-only QC because the Gemini vision quota was unavailable; AI visual inspection was skipped for those images.`
+      : "")
+    + " Next stage: cloud MP4 rendering and final video approval.");
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
@@ -1735,10 +1759,15 @@ async function handleMessage(env, update) {
     const saved = project.telegram_status || {};
     const error = project.last_production_error || project.production?.last_error ||
       (project.render?.status === "failed" ? { stage: "Video render", message: project.render.error || "Render failed" } : null);
-    const currentWork = String(saved.current_work || "").trim() ||
-      (error ? String(error.stage || "Production") + ": " + String(error.message || "Needs attention") :
-        "Waiting for the next production task.");
-    const state = error ? "🔴 NEEDS ATTENTION" : String(saved.state || "🔵 WORKING");
+    const waitingForAutoRetry = Boolean(error && project.production?.status === "waiting_for_provider" &&
+      project.production?.scene_status === "generating");
+    const currentWork = waitingForAutoRetry
+      ? "🟡 WAITING FOR FREE AI PROVIDER — automatic retry is queued. Saved scene checkpoints are preserved; no need to press /produce. Last issue: " + String(error.message || "Provider cooldown")
+      : String(saved.current_work || "").trim() ||
+        (error ? String(error.stage || "Production") + ": " + String(error.message || "Needs attention") :
+          "Waiting for the next production task.");
+    const state = waitingForAutoRetry ? "🟡 WAITING — AUTO RETRY"
+      : error ? "🔴 NEEDS ATTENTION" : String(saved.state || "🔵 WORKING");
     const lines = [
       "🎬 UNTRACED AI STUDIO",
       state,
@@ -2410,7 +2439,25 @@ export async function markProductionFailure(env, update, stage, error) {
     failed_at: new Date().toISOString(),
     project_status_at_failure: project.status
   };
-  project.production = { ...(project.production || {}), status: "failed", last_error: failure };
+  const failureMessage = String(error?.message || error || "").toLowerCase();
+  const failureStatus = Number(error?.status || error?.httpStatus || error?.response?.status || 0);
+  const retryableSceneFailure = /scene prompt generation/i.test(String(stage || "")) &&
+    project.production?.scene_status === "generating" &&
+    ([429, 500, 502, 503, 504, 524].includes(failureStatus) ||
+      /ai providers unavailable|cooling until|rate.?limit|quota exceeded|resource exhausted|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded|http 429/.test(failureMessage));
+  project.production = {
+    ...(project.production || {}),
+    status: retryableSceneFailure ? "waiting_for_provider" : "failed",
+    last_error: failure,
+    ...(retryableSceneFailure ? {
+      automatic_retry: {
+        status: "scheduled",
+        reason: failure.message,
+        checkpoint: "next_missing_scene",
+        updated_at: new Date().toISOString()
+      }
+    } : {})
+  };
   project.last_production_error = failure;
   await saveProject(env, project);
   return { saved: true, chatId, projectId: project.project_id, failure };
