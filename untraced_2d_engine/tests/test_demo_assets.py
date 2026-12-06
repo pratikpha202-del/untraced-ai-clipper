@@ -18,11 +18,12 @@ class DemoAssetTests(unittest.TestCase):
                 background()
                 for mood in ("neutral", "sad", "surprised"):
                     character(mood)
-                self.assertEqual(Image.open(Path(temp)/"rainy_city_night.png").size, (540,960))
+                with Image.open(Path(temp)/"rainy_city_night.png") as image:
+                    self.assertEqual(image.size, (540,960))
                 for mood in ("neutral", "sad", "surprised"):
-                    image = Image.open(Path(temp)/f"character_{mood}.png")
-                    self.assertEqual(image.mode, "RGBA")
-                    self.assertEqual(image.size, (360,720))
+                    with Image.open(Path(temp)/f"character_{mood}.png") as image:
+                        self.assertEqual(image.mode, "RGBA")
+                        self.assertEqual(image.size, (360,720))
                 project = {"fps": 2, "scenes": [
                     {"duration": 1.7, "background": "rainy_city_night.png", "sprites": [
                         {"asset": "character_neutral.png", "x": 540, "y": 700,
