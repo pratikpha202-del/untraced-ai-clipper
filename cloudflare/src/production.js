@@ -334,7 +334,7 @@ Return ONLY one compact JSON object, with no markdown or explanation:
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
           // Rotate through configured providers for each bounded JSON repair attempt.
           // Never sleep inside this Worker invocation; Durable Workflow owns retries.
-          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 1, maxAutoWaitMs: 0 }
+          { maxOutputTokens: 1800, jsonMode: true, groqJsonMode: false, maxRetryRounds: 1, maxAutoWaitMs: 0 }
         );
     try {
       const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
