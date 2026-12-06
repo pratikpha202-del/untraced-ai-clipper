@@ -89,7 +89,19 @@ class CloudflareWorkersAIImageGenerator:
         try:
             response = self.session.post(
                 self.worker_url + "/internal/generate-character-asset",
-                headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"},
+                headers={
+                    "Authorization": "Bearer " + self.token,
+                    "Content-Type": "application/json",
+                    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                    "Accept": "application/json",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+                    "sec-ch-ua-mobile": "?0",
+                    "sec-ch-ua-platform": '"Linux"',
+                    "Sec-Fetch-Site": "none",
+                    "Sec-Fetch-Mode": "cors",
+                    "Sec-Fetch-Dest": "empty",
+                },
                 json=payload,
                 timeout=self.timeout,
             )
