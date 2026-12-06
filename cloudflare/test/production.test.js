@@ -205,7 +205,7 @@ test("image QC workflow ID helpers reject invalid checkpoints", () => {
 
 
 test("extracts explicit screenplay scene headings into durable independent scene beats", () => {
-  const script = "SCENE 1 - EXT. OLD HOUSE - NIGHT\\nEmma approaches the gate. Rain falls around her.\\n\\nSCENE 2 - INT. ROOM 309 - NIGHT\\nThe door opens by itself. Emma steps inside.";
+  const script = "SCENE 1 - EXT. OLD HOUSE - NIGHT\nEmma approaches the gate. Rain falls around her.\n\nSCENE 2 - INT. ROOM 309 - NIGHT\nThe door opens by itself. Emma steps inside.";
   const scenes = extractScriptScenes(script, 20);
   assert.equal(scenes.length, 2);
   assert.equal(scenes[0].heading, "SCENE 1 - EXT. OLD HOUSE - NIGHT");
@@ -215,7 +215,7 @@ test("extracts explicit screenplay scene headings into durable independent scene
 });
 
 test("extracts Hindi scene headings without calling a provider", () => {
-  const scenes = extractScriptScenes("दृश्य 1: रात का समय\\nरीना घर के बाहर खड़ी है।\\n\\nदृश्य 2: अंदर\\nदरवाजा अपने आप खुलता है।", 10);
+  const scenes = extractScriptScenes("दृश्य 1: रात का समय\nरीना घर के बाहर खड़ी है।\n\nदृश्य 2: अंदर\nदरवाजा अपने आप खुलता है।", 10);
   assert.equal(scenes.length, 2);
   assert.match(scenes[1].text, /दरवाजा/);
 });
