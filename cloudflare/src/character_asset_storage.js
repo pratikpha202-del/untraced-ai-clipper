@@ -289,6 +289,9 @@ export async function handleCharacterAssetDownload(request, env) {
     return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
   }
   const checkpoint = assetCheckpoint(project, characterId);
+  if (url.searchParams.get("purpose") === "render" && checkpoint.status !== "ready") {
+    return Response.json({ error: "character_asset_pack_not_qc_approved_for_render" }, { status: 409, headers: noStore });
+  }
   const record = assetType === "reference" ? checkpoint.reference
     : assetType === "manifest" ? checkpoint.manifest
     : checkpoint.rig_parts?.[assetName];
