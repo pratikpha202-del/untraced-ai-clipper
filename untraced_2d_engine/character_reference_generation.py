@@ -21,6 +21,26 @@ from .character_auto_generation import (
 ReferenceGenerator = Callable[..., bytes]
 
 
+def _normalize_reference_png(path: Path) -> dict[str, Any]:
+    """Keep reference sheets below FLUX.2 Klein's strict 512px input limit."""
+    from PIL import Image
+    with Image.open(path) as source:
+        source.load()
+        image = source.convert("RGBA")
+        image.thumbnail((448, 448), Image.Resampling.LANCZOS)
+        image.save(path, format="PNG", optimize=True)
+    data = path.read_bytes()
+    with Image.open(path) as check:
+        check.load()
+        return {
+            "filename": path.name,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "width": check.width,
+            "height": check.height,
+        }
+
+
+
 def generate_character_references_from_bible(
     character_bible: dict[str, Any],
     output_dir: str | Path,
@@ -71,14 +91,14 @@ def generate_character_references_from_bible(
                 raise
             except Exception as exc:
                 raise CharacterAssetPipelineError(f"saved reference for {character_id} cannot be decoded: {exc}") from exc
-            info = {
-                "filename": destination.name, "sha256": actual,
-                "width": image.width, "height": image.height,
-            }
+            info = _normalize_reference_png(destination)
+            if info["sha256"] != actual and callable(on_asset):
+                on_asset(character_id, "reference", "character_reference", destination, info)
             resumed = True
         else:
             data = image_generator(prompt=build_reference_sheet_prompt(profile), reference_image=None)
-            info = _write_png(data, destination, require_alpha=False)
+            _write_png(data, destination, require_alpha=False)
+            info = _normalize_reference_png(destination)
             if callable(on_asset):
                 on_asset(character_id, "reference", "character_reference", destination, info)
 
