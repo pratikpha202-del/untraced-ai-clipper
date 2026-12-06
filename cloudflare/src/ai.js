@@ -68,10 +68,10 @@ export function groqModelFor(env = {}, jsonMode = false) {
   if (requested === "llama-3.3-70b-versatile") return "openai/gpt-oss-120b";
   return requested;
 }
-async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false) {
+async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false, strictJsonMode = jsonMode) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
   const model = groqModelFor(env, jsonMode);
-  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}) }) });
+  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(strictJsonMode ? { response_format: { type: "json_object" } } : {}) }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
   if (!response.ok) {
@@ -129,7 +129,7 @@ export async function generateWithFallback(env, prompt, {
       try {
         const result = provider === "gemini"
           ? await callGemini(env, prompt, maxOutputTokens, jsonMode)
-          : await callGroq(env, prompt, maxOutputTokens, groqJsonMode);
+          : await callGroq(env, prompt, maxOutputTokens, jsonMode, groqJsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
           error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
