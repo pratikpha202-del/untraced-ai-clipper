@@ -476,6 +476,13 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   }
 
   const status = String(project.production?.character_references?.status || "");
+  if (status === "paused_daily_neuron_limit") {
+    const pausedAt = String(project.production?.character_references?.paused_at || "");
+    const pausedDay = pausedAt ? new Date(pausedAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
+    if (pausedDay === new Date().toISOString().slice(0, 10)) {
+      throw new Error("Canonical character references are paused until the next UTC daily Neuron reset. Retry after reset; no paid fallback.");
+    }
+  }
   if (!["queued", "generating"].includes(status)) {
     const compactProject = {
       project_id: project.project_id,
