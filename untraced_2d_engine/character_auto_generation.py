@@ -260,9 +260,18 @@ def generate_character_asset_pack(
         confidence = float(visual_qc.get("confidence", 0))
     except (TypeError, ValueError):
         confidence = 0.0
-    if confidence < 0.85:
+    required_visual_checks = (
+        "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+        "anatomy_and_proportions", "joint_alignment", "all_parts_present",
+    )
+    checks = visual_qc.get("checks") if isinstance(visual_qc.get("checks"), dict) else {}
+    if (confidence < 0.85
+        or visual_qc.get("model") != "@cf/moondream/moondream3.1-9B-A2B"
+        or visual_qc.get("supervisor") != "independent_character_visual_qc"
+        or any(checks.get(name) != "pass" for name in required_visual_checks)
+        or visual_qc.get("defects")):
         raise CharacterRigQCError(
-            "Independent character visual QC confidence is below the 0.85 acceptance threshold.",
+            "Independent character visual QC did not meet every required pass condition.",
             {**visual_qc, "status": "manual_review", "confidence": confidence}
         )
     visual_qc = {**visual_qc, "status": "passed", "confidence": confidence}
