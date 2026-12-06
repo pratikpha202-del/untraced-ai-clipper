@@ -126,7 +126,13 @@ export async function handleCharacterAssetUpload(request, env) {
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !parts[part]?.drive_file_id)) {
         return Response.json({ error: "cannot_commit_manifest_before_all_rig_parts" }, { status: 409, headers: noStore });
       }
+      if (manifest.reference_sha256 !== checkpoint.reference.sha256) {
+        return Response.json({ error: "manifest_reference_hash_does_not_match_saved_reference" }, { status: 409, headers: noStore });
+      }
       for (const item of manifest.assets) {
+        if (item.filename !== item.id + ".png" || !/^[a-f0-9]{64}$/.test(String(item.sha256 || ""))) {
+          return Response.json({ error: "manifest_contains_invalid_asset_entry", asset_name: item.id }, { status: 409, headers: noStore });
+        }
         if (parts[item.id]?.sha256 !== item.sha256) {
           return Response.json({ error: "manifest_asset_hash_does_not_match_saved_part", asset_name: item.id }, { status: 409, headers: noStore });
         }
