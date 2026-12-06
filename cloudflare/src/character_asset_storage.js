@@ -387,13 +387,21 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Assets saved in the owner's private Google Drive.",
     "Next stage: script-to-animation scene authoring, backgrounds, placement and keyframes.",
     "Existing scene images were not modified. No paid fallback."
-  ].join("\n") : event === "qc_failed" ? [
-    "UNTRACED PRODUCTION",
-    "🟠 Character rig visual QC needs manual review",
-    String(body.error || "The independent visual QC Supervisor did not approve the rig.").slice(0, 900),
-    "All generated files remain safely checkpointed in private Google Drive; no animation will start.",
-    "No paid fallback."
-  ].join("\n") : [
+  ].join("\n") : event === "qc_failed" ? (() => {
+    const report = body.qc_report && typeof body.qc_report === "object" ? body.qc_report : {};
+    const defects = Array.isArray(report.defects) ? report.defects.slice(0, 3).map((item) => String(item).slice(0, 180)) : [];
+    const corrections = Array.isArray(report.correction_instructions)
+      ? report.correction_instructions.slice(0, 3).map((item) => String(item).slice(0, 180)) : [];
+    return [
+      "UNTRACED PRODUCTION",
+      "🟠 Character rig visual QC needs manual review",
+      String(body.error || "The independent visual QC Supervisor did not approve the rig.").slice(0, 700),
+      defects.length ? "Observed defects: " + defects.join(" | ") : "Observed defects: review the saved QC report.",
+      corrections.length ? "Targeted corrections: " + corrections.join(" | ") : "Targeted corrections: pending review.",
+      "All generated files remain safely checkpointed in private Google Drive; no animation will start.",
+      "No paid fallback."
+    ].join("\n");
+  })() : [
     "UNTRACED PRODUCTION",
     "🔴 Character reference / 2D rig generation stopped safely",
     "Reason: " + generation.last_error,
