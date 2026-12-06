@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -29,6 +29,15 @@ test("normalizes model scene-number drift using requested ordered batch position
 test("rejects an individual scene with no usable image prompt", () => {
   assert.throws(() => normalizeSceneBatch({ scenes: [{ scene: 45, narration_beat: "A beat." }] }, 45, 45, "A beat.", 48),
     /Scene 45 is missing a valid image prompt/);
+});
+
+test("builds a bounded corrective instruction after invalid scene JSON", () => {
+  const instruction = buildSceneRetryInstruction(new Error("AI returned malformed scene batch JSON."), 2, 3);
+  assert.match(instruction, /attempt 2\/3/);
+  assert.match(instruction, /malformed scene batch JSON/);
+  assert.match(instruction, /Output JSON only/);
+  assert.match(instruction, /non-empty image_prompt/);
+  assert.ok(instruction.length < 1200);
 });
 
 test("parses plain and fenced JSON model responses", () => {

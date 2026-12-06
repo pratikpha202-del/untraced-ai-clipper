@@ -201,6 +201,15 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
   });
   return { scenes };
 }
+export function buildSceneRetryInstruction(error, attempt, maxAttempts = 3) {
+  const detail = String(error?.message || error || "invalid scene JSON").replace(/\s+/g, " ").slice(0, 280);
+  return `
+SCENE JSON REPAIR REQUIRED (attempt ${attempt}/${maxAttempts}).
+The previous response was rejected: ${detail}
+Return a fresh, complete JSON object matching the required {"scenes":[...]} schema.
+Do not repeat the malformed response. Output JSON only: no markdown fences, prose, comments, trailing commas, or extra keys outside the schema. Include exactly the requested scene number and a non-empty image_prompt. Ensure every dialogue has speaker_id and text, and all strings are correctly escaped. Keep content concise and grounded only in the approved narration and locked Character Bible.`;
+}
+
 export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
@@ -303,9 +312,13 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
     let parsed = null;
     let lastBatchError = null;
     await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
-    for (let attempt = 1; attempt <= 1; attempt += 1) {
-      const retryNote = "";
+    const maxSceneJsonAttempts = 3;
+    for (let attempt = 1; attempt <= maxSceneJsonAttempts; attempt += 1) {
+      const retryNote = attempt === 1 ? "" : buildSceneRetryInstruction(lastBatchError, attempt, maxSceneJsonAttempts);
       try {
+        await onProgress(attempt === 1
+          ? `Generating scene ${batchStart} prompt…`
+          : `Repairing scene ${batchStart} JSON (attempt ${attempt}/${maxSceneJsonAttempts})…`);
         const result = await generateWithFallback(env,
           `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
 TOPIC: ${topic}
@@ -318,7 +331,9 @@ ${JSON.stringify(characterBible)}
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":["CHAR_01"],"location":"LOC_01","dialogues":[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}],"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
 Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
-          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 1, maxAutoWaitMs: 0 }
+          // Rotate through configured providers for each bounded JSON repair attempt.
+          // Never sleep inside this Worker invocation; Durable Workflow owns retries.
+          { maxOutputTokens: 1800, jsonMode: true, maxRetryRounds: 2, maxAutoWaitMs: 0 }
         );
         const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
         parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
@@ -328,7 +343,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
       }
     }
     if (!parsed) {
-      throw new Error("Scene " + batchStart + " prompt failed validation: " +
+      throw new Error("Scene " + batchStart + " prompt failed validation after " + maxSceneJsonAttempts + " bounded JSON repair attempts: " +
         (lastBatchError?.message || "unknown response error") +
         ". Existing saved prompts are preserved; the Durable Workflow will retry this scene.");
     }
