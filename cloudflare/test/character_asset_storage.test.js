@@ -394,6 +394,35 @@ test("pre-scene reference completion requires every canonical reference in priva
   assert.equal(persisted.production.status, "character_references_ready");
 });
 
+test("pre-scene reference stage pauses at free Neuron quota without paid fallback", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: { character_bible: BIBLE }
+  };
+  let persisted;
+  const eventEnv = {
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare(sql) { return { bind(...values) {
+      if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+      return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+    } }; } }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "references_quota_exhausted",
+      provider: "Cloudflare Workers AI",
+      quota: { limit_neurons_per_day: 10000, reset_policy: "daily UTC reset" }
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal(persisted.production.character_references.status, "paused_daily_neuron_limit");
+  assert.equal(persisted.production.character_references.paid_fallback, false);
+});
+
 test("pre-scene reference completion refuses to advance when a Drive reference is missing", async () => {
   const project = {
     owner_user_id: USER_ID,
