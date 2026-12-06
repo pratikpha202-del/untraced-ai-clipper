@@ -752,12 +752,11 @@ export async function generateApprovedImagesStage(env, update) {
           catch { throw new Error("Image Worker returned an unreadable scene-stylization response."); }
           if (!stylizeResponse.ok || !stylizeResult?.image || typeof stylizeResult.image !== "string") {
             if (stylizeResponse.status === 400) {
-              // A source format/size rejected by the reference endpoint is not
-              // a transient provider outage. Fall through to the bounded text
-              // generation repair using the same approved scene prompt.
+              // Invalid source dimensions/format are not transient. Preserve the
+              // source and continue with bounded prompt-based image repair below.
               scene.qc = {
                 status: "stylization_input_rejected", attempt: 1,
-                issues: ["Source image could not be accepted by the reference stylization endpoint; preserving source and using bounded prompt-based repair."],
+                issues: ["Reference endpoint rejected this source; original preserved for prompt-based repair."],
                 last_error: String(stylizeResult?.error || "invalid_reference_input").slice(0, 240),
                 checked_at: new Date().toISOString(), source: sourceType
               };
@@ -779,18 +778,18 @@ export async function generateApprovedImagesStage(env, update) {
               await updateProductionProgress(env, update,
                 "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED during scene-reference repair. Original image preserved; no paid fallback. Supervisor will retry after reset.");
               return { status: project.status, generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
-            }
-            scene.qc = {
-              status: "retry_pending", attempt: 1,
-              issues: ["Temporary scene-reference stylization provider failure; original image preserved."],
-              last_error: String(stylizeResult?.error || stylizeResponse.status).slice(0, 300),
-              retry_after_supervisor: true, checked_at: new Date().toISOString(), source: sourceType
-            };
-            project.status = "images_generating";
-            await saveProject(env, project);
-            await updateProductionProgress(env, update,
-              "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
-            return { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
+            } else {
+              scene.qc = {
+                status: "retry_pending", attempt: 1,
+                issues: ["Temporary scene-reference stylization provider failure; original image preserved."],
+                last_error: String(stylizeResult?.error || stylizeResponse.status).slice(0, 300),
+                retry_after_supervisor: true, checked_at: new Date().toISOString(), source: sourceType
+              };
+              project.status = "images_generating";
+              await saveProject(env, project);
+              await updateProductionProgress(env, update,
+                "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
+              return { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
             }
           }
           if (stylizeResponse.ok && stylizeResult?.image && typeof stylizeResult.image === "string") {
