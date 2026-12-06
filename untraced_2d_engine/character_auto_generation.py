@@ -249,6 +249,7 @@ def generate_character_asset_pack(
         "reference_sha256": reference_info["sha256"],
         "assets": [{"id": item["id"], "filename": item["filename"], "sha256": item["sha256"]} for item in assets],
         "rig": rig_layout["rig"],
+        "ik_chains": rig_layout["ik_chains"],
         "rig_layout": rig_layout["rig_layout"],
         "generation_policy": {
             "provider_mode": "free_image_only",
