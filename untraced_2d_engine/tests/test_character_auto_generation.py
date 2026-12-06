@@ -132,7 +132,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertEqual(result["generation_calls"], 34)
             self.assertEqual(len(result["character_packs"]), 2)
             self.assertTrue(all(item["qc"]["complete"] for item in result["character_packs"]))
-            self.assertIn("Mira", calls[0][0])
+            self.assertIn("cream kurta", calls[0][0])
             self.assertFalse(result["paid_services_allowed"])
             self.assertFalse(result["user_reference_required"])
 
