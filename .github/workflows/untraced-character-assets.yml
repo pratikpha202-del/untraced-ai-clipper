@@ -57,3 +57,40 @@ jobs:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
         run: python render-runner/generate_character_assets.py
+      - name: Mark interrupted character asset generation as retryable
+        if: failure() || cancelled()
+        env:
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          RENDER_RUNNER_TOKEN: ${{ env.RENDER_RUNNER_TOKEN }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import requests
+
+          worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+          token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+          try:
+              payload = json.loads(os.environ.get("CHARACTER_ASSET_PAYLOAD", "{}"))
+              project = payload.get("project") or {}
+              user_id = str(project.get("owner_user_id") or "")
+          except Exception:
+              user_id = ""
+          if worker and token and user_id:
+              response = requests.post(
+                  worker + "/internal/character-asset-event",
+                  headers={"Authorization": "Bearer " + token},
+                  json={
+                      "project_id": os.environ.get("PROJECT_ID", ""),
+                      "user_id": user_id,
+                      "event": "failed",
+                      "error": "GitHub Actions character asset workflow failed or was cancelled before completion. Saved private Drive checkpoints are preserved."
+                  },
+                  timeout=(15, 45),
+              )
+              print("Character asset interruption event:", response.status_code, response.text[:300])
+          else:
+              print("Could not report interrupted character asset workflow; authentication or project identity is unavailable.")
+          PY
