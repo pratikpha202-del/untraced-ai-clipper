@@ -1337,6 +1337,12 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
             sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
+            print(
+                f"[render] scene {scene_index + 1}/{len(scenes)}: "
+                f"{scene_frame_count} frames at {rate} fps ({width}x{height})",
+                flush=True,
+            )
+            progress_interval = max(1, rate * 5)
             for local_frame in range(scene_frame_count):
                 timestamp = local_frame / rate
                 frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
@@ -1348,8 +1354,18 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path); paths.append(frame_path)
+                if (
+                    (local_frame + 1) % progress_interval == 0
+                    or local_frame + 1 == scene_frame_count
+                ):
+                    print(
+                        f"[render] scene {scene_index + 1}/{len(scenes)}: "
+                        f"{local_frame + 1}/{scene_frame_count} frames complete",
+                        flush=True,
+                    )
             scene_frames.append(paths); duration_total += duration
 
+        print("[render] assembling final frame sequence", flush=True)
         output_index = 0
         for scene_index, paths in enumerate(scene_frames):
             incoming = overlaps[scene_index - 1] if scene_index > 0 else 0
