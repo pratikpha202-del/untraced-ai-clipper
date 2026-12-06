@@ -1,6 +1,6 @@
 import base64
 import io
-import json
+import json as json_module
 import sys
 import unittest
 from pathlib import Path
@@ -64,7 +64,7 @@ class FakeSession:
             }
             answer = {"status": "pass", "confidence": 0.99, "checks": checks, "defects": []}
             return FakeResponse(body={
-                "answer": json.dumps(answer),
+                "answer": json_module.dumps(answer),
                 "model": "@cf/moondream/moondream3.1-9B-A2B",
                 "provider": "Cloudflare Workers AI Moondream 3.1"
             })
