@@ -33,6 +33,13 @@ class StoryCharacterBibleTests(unittest.TestCase):
         )
         self.assertNotIn("Narrator", [item["display_name"] for item in bible["characters"]])
 
+    def test_non_latin_character_names_receive_safe_ascii_asset_ids(self):
+        story = "Cast: राधा, कृष्ण"
+        bible = derive_story_character_bible(story, [{"scene_number": 1, "visual": "At the temple", "dialogues": []}])
+        ids = [item["character_id"] for item in bible["characters"]]
+        self.assertEqual(ids, ["character-001", "character-002"])
+        self.assertTrue(all(identifier.isascii() for identifier in ids))
+
     def test_non_speaking_cast_member_is_included_and_scene_mapped(self):
         scenes = parse_script(STORY)
         bible = derive_story_character_bible(STORY, scenes)
