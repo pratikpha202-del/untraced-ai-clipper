@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch } from "../src/production.js";
+import { parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId } from "../src/production.js";
 
 test("normalizes model scene-number drift using requested ordered batch positions", () => {
   const normalized = normalizeSceneBatch({
@@ -161,4 +161,23 @@ test("requeues legacy Telegram-only images for private Drive migration and QC", 
     { scene: 3, drive_file_id: "unreviewed-drive-file", qc: { status: "rejected" } }
   ];
   assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [1, 3]);
+});
+
+
+test("image QC workflow IDs are checkpoint-scoped and distinct from original image-generation IDs", () => {
+  const projectId = "20261205T075421Z-5-friend-12th-class-8a356529";
+  const firstCheckpoint = "2026-12-06T00:00:00.000Z";
+  const secondCheckpoint = "2026-12-06T00:15:00.000Z";
+  const resume = buildImageQcResumeWorkflowId(projectId, firstCheckpoint);
+  const nextBatch = buildImageQcBatchWorkflowId(projectId, 2, firstCheckpoint);
+  assert.match(resume, /^image-qc-resume-/);
+  assert.match(nextBatch, /^image-qc-batch-/);
+  assert.notEqual(nextBatch, "image-batch-" + projectId + "-2");
+  assert.notEqual(buildImageQcResumeWorkflowId(projectId, secondCheckpoint), resume);
+  assert.notEqual(buildImageQcBatchWorkflowId(projectId, 2, secondCheckpoint), nextBatch);
+});
+
+test("image QC workflow ID helpers reject invalid checkpoints", () => {
+  assert.throws(() => buildImageQcResumeWorkflowId("project", "not-a-date"), /valid project ID and saved checkpoint/);
+  assert.throws(() => buildImageQcBatchWorkflowId("project", 0, "2026-12-06T00:00:00.000Z"), /valid project ID, scene number and saved checkpoint/);
 });
