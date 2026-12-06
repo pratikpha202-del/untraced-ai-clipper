@@ -179,6 +179,43 @@ export function selectNextScenePromptBatch(scenes, targetSceneCount, batchSize =
   return { start, end };
 }
 
+// Keep scene prompts small: send full visual details only for characters named
+// in this narration beat; otherwise send compact identity summaries for continuity.
+export function buildSceneCharacterContext(characterBible, narrationBeat) {
+  const bible = characterBible && typeof characterBible === "object" ? characterBible : {};
+  const beat = String(narrationBeat || "").toLocaleLowerCase();
+  const characters = Array.isArray(bible.characters) ? bible.characters : [];
+  const mentioned = characters.filter((character) => {
+    const name = String(character?.name || "").trim().toLocaleLowerCase();
+    const id = String(character?.id || "").trim().toLocaleLowerCase();
+    return (name.length > 1 && beat.includes(name)) || (id.length > 2 && beat.includes(id));
+  });
+  const selected = mentioned.length ? mentioned : characters;
+  return {
+    visual_style: String(bible.visual_style || "").slice(0, 260),
+    global_negative_prompt: String(bible.global_negative_prompt || "").slice(0, 220),
+    characters: selected.map((character) => ({
+      id: String(character?.id || ""),
+      name: String(character?.name || ""),
+      ...(mentioned.length ? {
+        age_range: String(character?.age_range || ""),
+        face_and_hair: String(character?.face_and_hair || ""),
+        body_and_posture: String(character?.body_and_posture || ""),
+        fixed_costume: String(character?.fixed_costume || ""),
+        distinctive_details: String(character?.distinctive_details || "")
+      } : {
+        fixed_costume: String(character?.fixed_costume || "").slice(0, 100),
+        face_and_hair: String(character?.face_and_hair || "").slice(0, 100)
+      })
+    })),
+    locations: (Array.isArray(bible.locations) ? bible.locations : []).slice(0, 4).map((location) => ({
+      id: String(location?.id || ""),
+      name: String(location?.name || ""),
+      fixed_visual_details: String(location?.fixed_visual_details || "").slice(0, 140)
+    }))
+  };
+}
+
 export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes, sceneExtraction = null) {
   const expectedCount = batchEnd - batchStart + 1;
   if (!Array.isArray(candidate?.scenes) || candidate.scenes.length !== expectedCount) {
@@ -336,6 +373,8 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
   // provider, D1 and progress requests safely bounded. Saved prompts are skipped.
   const batchSize = 1;
   const batchConcurrency = 1;
+  const sceneGroupSize = 6;
+  const sceneGroupCount = Math.ceil(targetSceneCount / sceneGroupSize);
   const batches = [];
   if (sceneRange) {
     const start = Number(sceneRange.start);
@@ -353,7 +392,10 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
   let checkpointQueue = Promise.resolve();
   await mapWithConcurrency(batches, batchConcurrency, async ({ start: batchStart, end: batchEnd }) => {
     let parsed = null;
-    await onProgress(`Creating visual prompts: scenes ${batchStart}-${batchEnd} of ${targetSceneCount}…`);
+    const groupNumber = Math.floor((batchStart - 1) / sceneGroupSize) + 1;
+    const groupStart = (groupNumber - 1) * sceneGroupSize + 1;
+    const groupEnd = Math.min(targetSceneCount, groupStart + sceneGroupSize - 1);
+    await onProgress(`Group ${groupNumber}/${sceneGroupCount} (scenes ${groupStart}-${groupEnd}) • creating scene ${batchStart}/${targetSceneCount}…`);
     const attempt = Math.max(1, Math.min(3, Math.floor(Number(sceneAttempt) || 1)));
     const retryNote = attempt === 1 ? "" : buildSceneRetryInstruction(
       new Error(String(previousSceneError || "The previous scene response failed validation.")),
@@ -369,15 +411,15 @@ TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
 ${extractedScenes.slice(batchStart - 1, batchEnd).map((scene) => scene.text).join("\n\n")}
 
-LOCKED CHARACTER BIBLE:
-${JSON.stringify(characterBible)}
+COMPACT SCENE CHARACTER CONTEXT (preserve these exact identities; only relevant character detail is included):
+${JSON.stringify(buildSceneCharacterContext(characterBible, extractedScenes[batchStart - 1]?.text))}
 
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":["CHAR_01"],"location":"LOC_01","dialogues":[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}],"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
-Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be specific and visual (55-75 words). Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
+Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Each image_prompt must be concise and specific (40-50 words): show one clear physical action, readable emotion, camera angle, key environment detail and motivated lighting. Avoid repeating long character-bible descriptions; use the compact locked context above. Extract scene dialogue separately from narration; keep narration_required true only when the narrator is actually needed. Assign every dialogue line to a locked character ID from the bible, preserve story meaning, do not make the narrator read character dialogue, and do not invent dialogue unsupported by the approved story. Character dialogue must be spoken by that character's locked voice. Give every scene its own soundscape; never use one continuous generic music bed by default. Use silence where it improves tension or emotion. Dialogue must be short enough to fit the scene duration and be timed for lip-sync. Escape all double quotes inside JSON strings. Do not add trailing commas.${retryNote}`,
           // Rotate through configured providers for each bounded JSON repair attempt.
           // Never sleep inside this Worker invocation; Durable Workflow owns retries.
-          { maxOutputTokens: 1800, jsonMode: true, groqJsonMode: false, maxRetryRounds: 1, maxAutoWaitMs: 0 }
+          { maxOutputTokens: 1200, jsonMode: true, groqJsonMode: false, maxRetryRounds: 1, maxAutoWaitMs: 0 }
         );
     try {
       const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
