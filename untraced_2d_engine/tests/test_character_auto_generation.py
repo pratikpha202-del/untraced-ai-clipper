@@ -1,0 +1,74 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS, CharacterAssetPipelineError
+from untraced_2d_engine.character_auto_generation import build_reference_sheet_prompt, generate_character_asset_pack
+
+
+class AutomaticCharacterGenerationTests(unittest.TestCase):
+    def profile(self):
+        return {
+            "character_id": "hero", "identity_lock": True,
+            "description": "young adult anime hero",
+            "face": "soft angular face, dark eyes",
+            "hair": "messy black hair",
+            "skin_description": "warm medium-brown skin",
+            "outfit": {"top": "forest-green overshirt"},
+            "palette": {"hair": "black", "outfit": "forest green"},
+            "identity_anchors": {"eyes": "dark brown"},
+            "negative_constraints": ["no costume changes"],
+        }
+
+    @staticmethod
+    def png(transparent):
+        image = Image.new("RGBA", (24, 24), (0, 0, 0, 0) if transparent else (245, 245, 245, 255))
+        image.paste((30, 90, 50, 255), (5, 5, 19, 19))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def test_reference_prompt_is_derived_from_bible_without_user_reference(self):
+        prompt = build_reference_sheet_prompt(self.profile())
+        self.assertIn("front view", prompt)
+        self.assertIn("forest-green", prompt)
+        self.assertIn("hero", prompt)
+
+    def test_pipeline_generates_reference_then_sixteen_parts_and_manifest(self):
+        calls = []
+        def generator(*, prompt, reference_image):
+            calls.append((prompt, reference_image))
+            return self.png(transparent=reference_image is not None)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+            self.assertEqual(result["assets_generated"], 16)
+            self.assertEqual(result["generation_calls"], 17)
+            self.assertIsNone(calls[0][1])
+            self.assertEqual(calls[1][1], Path(temp) / "character_reference.png")
+            self.assertTrue(result["qc"]["complete"])
+            self.assertTrue((Path(temp) / "character_asset_manifest.json").is_file())
+            self.assertTrue(all((Path(temp) / f"{part}.png").is_file() for part in REQUIRED_CHARACTER_ASSET_PARTS))
+
+    def test_pipeline_rejects_opaque_generated_rig_parts(self):
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=reference_image is None)
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "genuine transparent"):
+                generate_character_asset_pack(self.profile(), temp, image_generator=generator)
+
+    def test_pipeline_requires_locked_bible_and_free_generator(self):
+        profile = self.profile()
+        profile["identity_lock"] = False
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(CharacterAssetPipelineError):
+                generate_character_asset_pack(profile, temp, image_generator=lambda **kwargs: self.png(True))
+            with self.assertRaises(CharacterAssetPipelineError):
+                generate_character_asset_pack(self.profile(), temp, image_generator=None)
+
+
+if __name__ == "__main__":
+    unittest.main()
