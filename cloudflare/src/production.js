@@ -179,7 +179,7 @@ export function selectNextScenePromptBatch(scenes, targetSceneCount, batchSize =
   return { start, end };
 }
 
-export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes) {
+export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes, sceneExtraction = null) {
   const expectedCount = batchEnd - batchStart + 1;
   if (!Array.isArray(candidate?.scenes) || candidate.scenes.length !== expectedCount) {
     throw new Error("Expected exactly " + expectedCount + " scenes.");
@@ -194,7 +194,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     }
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
-      : scriptExcerptForScenes(script, expected, expected, totalScenes);
+      : (sceneExtraction?.[expected - 1]?.text || scriptExcerptForScenes(script, expected, expected, totalScenes));
     const dialogues = Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
       if (!line || typeof line !== "object" || Array.isArray(line) ||
           typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
@@ -381,7 +381,7 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
         );
     try {
       const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
-      parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount);
+      parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount, extractedScenes);
     } catch (error) {
       const validationError = new Error(
         "SCENE_VALIDATION: Scene " + batchStart + " prompt failed validation on durable attempt " + attempt + "/3: " +
