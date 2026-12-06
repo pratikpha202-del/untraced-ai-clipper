@@ -90,6 +90,8 @@ class FakeSession:
             checkpoint = self.checkpoints.setdefault(char_id, {"rig_parts": {}})
             if kind == "reference":
                 checkpoint["reference"] = record
+            elif kind == "reference_preview":
+                checkpoint["reference_preview"] = record
             elif kind == "rig_part":
                 checkpoint["rig_parts"][name] = record
             else:
@@ -233,8 +235,9 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(first["generation_calls"], 1)
         self.assertEqual(first["rig_parts_generated"], 0)
         self.assertEqual(session.generated, 1)
-        self.assertEqual(len(session.uploaded), 1)
+        self.assertEqual(len(session.uploaded), 2)
         self.assertIn(("mira", "reference", "character_reference"), session.uploaded)
+        self.assertIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
         self.assertEqual(session.checkpoints["mira"]["rig_parts"], {})
 
     def test_reference_stage_resumes_private_drive_checkpoint_without_regeneration(self):
