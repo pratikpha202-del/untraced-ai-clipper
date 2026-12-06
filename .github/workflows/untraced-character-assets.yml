@@ -1,0 +1,59 @@
+name: UNTRACED Character Reference and Rig Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Approved project ID
+        required: true
+        type: string
+      payload:
+        description: Compact approved Character Bible and scene-QC payload (JSON)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: untraced-character-assets-${{ inputs.project_id }}
+  cancel-in-progress: false
+
+jobs:
+  generate-character-assets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout UNTRACED
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install free local image validation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r render-runner/requirements.txt
+      - name: Derive private Worker authentication token
+        env:
+          CONFIGURED_RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+        run: |
+          token="$CONFIGURED_RENDER_RUNNER_TOKEN"
+          if [ -z "$token" ]; then
+            if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
+              echo "Google OAuth client secret is missing; cannot authenticate private asset storage."
+              exit 1
+            fi
+            token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          fi
+          if [ -z "$token" ]; then
+            echo "No private Worker authentication token is available."
+            exit 1
+          fi
+          echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Generate and checkpoint character reference and rig PNGs
+        env:
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          UNTRACED_CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
+        run: python render-runner/generate_character_assets.py
