@@ -1375,7 +1375,16 @@ async function handleMessage(env, update) {
     if (qcPending > 0) blockers.push("Image QC: " + qcPending + " scene images still need QC approval and private Drive migration");
     const animationReady = Array.isArray(project.production?.animation_project?.scenes) && project.production.animation_project.scenes.length > 0 && (project.production.animation_project.image_less_mode === true || Object.keys(project.production?.animation_assets || {}).length > 0);
     if (scenes.length > 0 && !animationReady) {
-      if (characterAssetStatus === "manual_review") blockers.push("Independent visual QC did not confidently approve the character rig; manual review is required and automatic regeneration is paused.");
+      if (characterAssetStatus === "manual_review") {
+        blockers.push("Independent visual QC did not confidently approve the character rig; manual review is required and automatic regeneration is paused.");
+        const visualQcReport = project.production?.character_asset_generation?.visual_qc_report || {};
+        if (Array.isArray(visualQcReport.defects) && visualQcReport.defects.length) {
+          blockers.push("Rig QC defects: " + visualQcReport.defects.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
+        }
+        if (Array.isArray(visualQcReport.correction_instructions) && visualQcReport.correction_instructions.length) {
+          blockers.push("Rig QC corrections: " + visualQcReport.correction_instructions.slice(0, 3).map((item) => String(item).slice(0, 120)).join(" | "));
+        }
+      }
       else if (characterAssetStatus === "awaiting_visual_qc") blockers.push("Character reference and 16-part rig files are structurally ready, but independent visual QC has not passed.");
       else if (characterAssetStatus === "ready") blockers.push("Character references and 16-part rigs are ready; the script-to-animation scene authoring manifest is still missing.");
       else if (characterAssetStatus === "paused_daily_neuron_limit") blockers.push("Character asset generation is paused at the Cloudflare daily free Neuron limit; retry after the provider reset.");
