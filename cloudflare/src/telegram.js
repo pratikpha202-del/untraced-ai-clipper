@@ -541,6 +541,9 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       return { status: "ready", character_count: state.count };
     }
     if (state.status === "failed") throw new Error("Canonical character reference stage failed: " + state.error);
+    if (state.status === "paused_daily_neuron_limit") {
+      throw new Error("Canonical character reference generation paused at the free daily Neuron limit. Retry after the provider's next daily reset; no paid fallback was used.");
+    }
   }
   throw new Error("Canonical character references did not complete within 45 minutes. Saved Drive checkpoints are preserved; retry is safe.");
 }
