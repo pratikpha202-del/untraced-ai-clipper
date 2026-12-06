@@ -1185,7 +1185,12 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.completed_at = new Date().toISOString();
   project.status = "images_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive. Next stage: cloud MP4 rendering and final video approval.`);
+  await updateProductionProgress(env, update,
+    `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive.`
+    + (structuralOnlyCount
+      ? ` ${structuralOnlyCount} image(s) used structural-only QC because the Gemini vision quota was unavailable; AI visual inspection was skipped for those images.`
+      : "")
+    + " Next stage: cloud MP4 rendering and final video approval.");
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
 
