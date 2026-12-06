@@ -118,12 +118,15 @@ async function generateWithFluxSchnell(prompt, env) {
   return env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
 }
 
-async function generateWithFluxKlein(prompt, referenceImage, env) {
+async function generateWithFluxKlein(prompt, referenceImages, env) {
   const form = new FormData();
   form.set("prompt", prompt);
   form.set("width", "512");
   form.set("height", "512");
-  form.set("input_image_0", referenceImage, "character-reference.png");
+  const images = Array.isArray(referenceImages) ? referenceImages : [referenceImages];
+  images.forEach((referenceImage, index) => {
+    form.set("input_image_" + index, referenceImage, "character-reference-" + index + ".png");
+  });
   const request = new Request("https://workers-ai-reference-input/", { method: "POST", body: form });
   return env.AI.run("@cf/black-forest-labs/flux-2-klein-4b", {
     multipart: {
@@ -135,7 +138,7 @@ async function generateWithFluxKlein(prompt, referenceImage, env) {
 
 export async function handleImageWorkerRequest(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "POST" || !["/generate", "/generate-reference", "/stylize-scene", "/inspect-character-rig"].includes(url.pathname)) {
+  if (request.method !== "POST" || !["/generate", "/generate-reference", "/generate-references", "/stylize-scene", "/inspect-character-rig"].includes(url.pathname)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   let body;
@@ -154,7 +157,21 @@ export async function handleImageWorkerRequest(request, env) {
       return Response.json({ error: "invalid_prompt" }, { status: 400 });
     }
     let result;
-    if (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene") {
+    if (url.pathname === "/generate-references") {
+      const supplied = body.reference_images;
+      if (!Array.isArray(supplied) || supplied.length < 1 || supplied.length > 4) {
+        return Response.json({ error: "one_to_four_character_references_required" }, { status: 400 });
+      }
+      const referenceImages = [];
+      try {
+        for (const item of supplied) {
+          referenceImages.push(decodeReferenceImage(item?.image_base64, String(item?.mime_type || "")));
+        }
+      } catch (error) {
+        return Response.json({ error: String(error?.message || "invalid_character_reference") }, { status: 400 });
+      }
+      result = await generateWithFluxKlein(prompt, referenceImages, env);
+    } else if (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene") {
       let referenceImage;
       if (url.pathname === "/stylize-scene") {
         try { referenceImage = decodeSceneReferenceImage(body.reference_image_base64, String(body.reference_mime_type || "")); }
