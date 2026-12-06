@@ -53,3 +53,38 @@ jobs:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_CHARACTER_REFERENCE_PAYLOAD: ${{ inputs.payload }}
         run: python render-runner/generate_character_references.py
+      - name: Mark interrupted reference generation as retryable
+        if: failure() || cancelled()
+        env:
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          PROJECT_ID: ${{ inputs.project_id }}
+          CHARACTER_REFERENCE_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import requests
+
+          worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+          token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+          try:
+              project = (json.loads(os.environ.get("CHARACTER_REFERENCE_PAYLOAD", "{}")).get("project") or {})
+              user_id = str(project.get("owner_user_id") or "")
+          except Exception:
+              user_id = ""
+          if worker and token and user_id:
+              response = requests.post(
+                  worker + "/internal/character-asset-event",
+                  headers={"Authorization": "Bearer " + token},
+                  json={
+                      "project_id": os.environ.get("PROJECT_ID", ""),
+                      "user_id": user_id,
+                      "event": "references_failed",
+                      "error": "GitHub Actions reference workflow failed or was cancelled. Saved private Drive checkpoints are preserved."
+                  },
+                  timeout=(15, 45),
+              )
+              print("Character reference interruption event:", response.status_code, response.text[:300])
+          else:
+              print("Could not report interrupted reference generation; authentication or project identity is unavailable.")
+          PY
