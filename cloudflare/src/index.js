@@ -35,7 +35,7 @@ export default {
     // Retries are bounded and reuse the saved character bible, scene prompts,
     // approved script and narration. No publishing or approval state is changed.
     const staleProduction = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', CASE WHEN p.status = 'production_pack_generating' THEN '-12 minutes' ELSE '-5 minutes' END) AND COALESCE(json_extract(p.project_json, '$.supervisor.retry_count'), 0) < 2 AND COALESCE(json_extract(p.project_json, '$.production.scene_status'), '') != 'generating' AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.production_retry_count'), json_extract(p.project_json, '$.supervisor.retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', CASE WHEN p.status = 'production_pack_generating' THEN '-12 minutes' ELSE '-5 minutes' END) AND COALESCE(json_extract(p.project_json, '$.production_retry_count'), json_extract(p.project_json, '$.supervisor.retry_count'), 0) < 2 AND COALESCE(json_extract(p.project_json, '$.production.scene_status'), '') != 'generating' AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of staleProduction.results || []) {
       if (!row.ref) continue;
@@ -73,7 +73,7 @@ export default {
         // Compare-and-set protects against overlapping scheduled ticks: only one
         // tick can increment the retry count observed in its SELECT snapshot.
         await env.DB.prepare(
-          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.retry_count', COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) + 1, '$.supervisor.last_retry_at', ?, '$.supervisor.last_detected_status', ?), updated_at = ? WHERE project_id = ? AND status = ? AND COALESCE(json_extract(project_json, '$.supervisor.retry_count'), 0) = ? AND json_extract(project_json, '$.script.status') = 'approved'"
+          "UPDATE projects SET project_json = json_set(project_json, '$.production_retry_count', COALESCE(json_extract(project_json, '$.production_retry_count'), json_extract(project_json, '$.supervisor.retry_count'), 0) + 1, '$.last_production_retry_at', ?, '$.last_production_detected_status', ?), updated_at = ? WHERE project_id = ? AND status = ? AND COALESCE(json_extract(project_json, '$.production_retry_count'), json_extract(project_json, '$.supervisor.retry_count'), 0) = ? AND json_extract(project_json, '$.script.status') = 'approved'"
         ).bind(retryAt, row.status, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
       }
     }
@@ -81,7 +81,7 @@ export default {
     // a slow scene be mistaken for an incomplete character pack or run two scene
     // workflows concurrently. The per-project lease is the final admission guard.
     const staleScenes = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.supervisor.scene_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('scene_generating', 'production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.production.scene_status') = 'generating' AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', '-35 minutes') AND COALESCE(json_extract(p.project_json, '$.supervisor.scene_retry_count'), 0) < 2 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.status, COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('scene_generating', 'production_pack_generating', 'production_pack_failed') AND json_extract(p.project_json, '$.production.scene_status') = 'generating' AND json_extract(p.project_json, '$.script.status') = 'approved' AND julianday(p.updated_at) < julianday('now', '-35 minutes') AND COALESCE(json_extract(p.project_json, '$.scene_retry_count'), 0) < 2 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of staleScenes.results || []) {
       if (!row.ref) continue;
@@ -110,8 +110,8 @@ export default {
       if (queuedOrAlreadyQueued) {
         const retryAt = new Date().toISOString();
         await env.DB.prepare(
-          "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.scene_retry_count', COALESCE(json_extract(project_json, '$.supervisor.scene_retry_count'), 0) + 1, '$.supervisor.last_scene_retry_at', ?), updated_at = ? WHERE project_id = ? AND status = ? AND COALESCE(json_extract(project_json, '$.supervisor.scene_retry_count'), 0) = ? AND json_extract(project_json, '$.production.scene_status') = 'generating'"
-        ).bind(retryAt, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
+          "UPDATE projects SET project_json = json_set(project_json, '$.scene_retry_count', COALESCE(json_extract(project_json, '$.scene_retry_count'), 0) + 1, '$.last_scene_retry_at', ?), updated_at = ? WHERE project_id = ? AND status = ? AND updated_at = ? AND COALESCE(json_extract(project_json, '$.scene_retry_count'), 0) = ? AND json_extract(project_json, '$.production.scene_status') = 'generating'"
+        ).bind(retryAt, retryAt, row.project_id, row.status, row.checkpoint_updated_at, Number(row.retry_count || 0)).run();
       }
     }
     const result = await env.DB.prepare(
