@@ -75,7 +75,8 @@ function visualQc() {
       outfit_palette_consistency: "pass", anatomy_and_proportions: "pass",
       joint_alignment: "pass", all_parts_present: "pass"
     },
-    defects: []
+    defects: [],
+    correction_instructions: []
   };
 }
 
