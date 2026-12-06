@@ -166,15 +166,17 @@ def attach_private_character_manifests(
         rig = copy.deepcopy(manifest["rig"])
         for part in rig:
             part_id = str(part.get("id") or "")
-            if (part_id not in expected_parts or not part.get("asset")
-                    or Path(str(part["asset"])).name != expected_parts[part_id].get("filename")):
+            constraints = part.get("constraints") or {}
+            asset_id = part_id if part_id in expected_parts else ("torso" if constraints.get("helper_anchor") else "")
+            if (not asset_id or asset_id not in expected_parts or not part.get("asset")
+                    or Path(str(part["asset"])).name != expected_parts[asset_id].get("filename")):
                 raise ValueError(f"Character {character_id} rig part {part_id} does not match its manifest asset.")
-            asset_path = f"characters/{character_id}/{expected_parts[part_id]['filename']}"
+            asset_path = f"characters/{character_id}/{expected_parts[asset_id]['filename']}"
             descriptor = private_drive_assets.get(asset_path)
             if (not isinstance(descriptor, dict) or descriptor.get("character_id") != character_id
                     or descriptor.get("asset_type") != "rig_part"
-                    or descriptor.get("asset_name") != part_id
-                    or descriptor.get("sha256") != expected_parts[part_id].get("sha256")):
+                    or descriptor.get("asset_name") != asset_id
+                    or descriptor.get("sha256") != expected_parts[asset_id].get("sha256")):
                 raise ValueError(f"Character {character_id} rig part {part_id} is missing its verified Drive descriptor.")
             part["asset"] = asset_path
         characters[character_id] = {
