@@ -204,3 +204,42 @@ test("character rig visual QC pauses at the daily free Neuron limit without fall
   assert.equal(response.status, 429);
   assert.equal((await response.json()).error, "workers_ai_daily_neuron_limit");
 });
+
+
+test("multi-character scene generation sends each canonical PNG to FLUX.2 Klein", async () => {
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-references", {
+    prompt: "Two locked anime characters in one cinematic frame",
+    reference_images: [
+      { image_base64: REFERENCE_PNG, mime_type: "image/png" },
+      { image_base64: REFERENCE_PNG, mime_type: "image/png" },
+    ],
+  }), { AI: { run: async (...args) => { [model, options] = args; return { image: "scene-frame" }; } } });
+  assert.equal(response.status, 200);
+  assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
+  const form = await new Response(options.multipart.body, {
+    headers: { "content-type": options.multipart.contentType }
+  }).formData();
+  for (const field of ["input_image_0", "input_image_1"]) {
+    const reference = form.get(field);
+    assert.equal(reference.type, "image/png");
+    assert.equal(btoa(String.fromCharCode(...new Uint8Array(await reference.arrayBuffer()))), REFERENCE_PNG);
+  }
+  assert.deepEqual(await response.json(), { image: "scene-frame" });
+});
+
+test("multi-character generation rejects missing, excessive or invalid reference sets before provider use", async () => {
+  let called = false;
+  const bodies = [
+    { prompt: "Scene", reference_images: [] },
+    { prompt: "Scene", reference_images: Array.from({ length: 5 }, () => ({ image_base64: REFERENCE_PNG, mime_type: "image/png" })) },
+    { prompt: "Scene", reference_images: [{ image_base64: "not-png", mime_type: "image/png" }] },
+  ];
+  for (const body of bodies) {
+    const response = await handleImageWorkerRequest(jsonRequest("/generate-references", body), {
+      AI: { run: async () => { called = true; return { image: "x" }; } }
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(called, false);
+});
