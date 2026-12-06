@@ -7,6 +7,7 @@ import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, hand
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
+import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent } from "./character_asset_storage.js";
 export { TelegramUpdateWorkflow };
 
@@ -257,6 +258,7 @@ export default {
       return handleYoutubeOAuthCallback(request, env);
     }
     if (request.method === "POST" && url.pathname === "/internal/generate-character-asset") return handleCharacterAssetGenerationRequest(request, env);
+    if (request.method === "POST" && url.pathname === "/internal/inspect-character-rig") return handleCharacterRigVisualQcRequest(request, env);
     if (url.pathname === "/internal/character-asset") return handleCharacterAssetUpload(request, env);
     if (url.pathname === "/render-character-asset") return handleCharacterAssetDownload(request, env);
     if (url.pathname === "/internal/character-asset-event") return handleCharacterAssetStageEvent(request, env);
