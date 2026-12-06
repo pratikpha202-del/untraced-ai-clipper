@@ -49,7 +49,8 @@ class ExternalAnimationAdapterTests(unittest.TestCase):
             project.write_bytes(b"blend")
             def runner(command, **kwargs):
                 self.assertFalse(kwargs["shell"])
-                (root / "out" / "frame_0001.png").write_bytes(b"png")
+                output_prefix = Path(command[command.index("--render-output") + 1])
+                (output_prefix.parent / "frame_0001.png").write_bytes(b"png")
                 return Mock(returncode=0, stdout="", stderr="")
             result = render_external_animation(
                 project, root / "out", which=lambda _: "/usr/bin/blender", runner=runner
