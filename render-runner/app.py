@@ -19,6 +19,9 @@ from brand_end_card import append_brand_end_card
 from final_video_qc import run_final_video_qc
 from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.procedural_art import build_image_less_project
+from untraced_2d_engine.telegram_project_compiler import (
+    TelegramProjectCompileError, compile_telegram_production_project,
+)
 
 TELEGRAM_API = "https://api.telegram.org"
 app = FastAPI(title="UNTRACED Render Runner", version="1.1.0")
@@ -183,14 +186,20 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         raise HTTPException(status_code=422, detail="Project requires a saved narration voice file ID.")
     if payload.aspect not in {"16:9", "9:16", "4:5"}:
         raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
-    animation_requested = payload.animation_project is not None or payload.animation_assets is not None or payload.animation_drive_assets is not None
+    animation_project = payload.animation_project
+    if animation_project is None and (project.get("production") or {}).get("animation_scene_authoring"):
+        try:
+            animation_project = compile_telegram_production_project(project)
+        except TelegramProjectCompileError as exc:
+            raise HTTPException(status_code=422, detail=f"Saved Telegram animation authoring is incomplete: {exc}") from exc
+    animation_requested = animation_project is not None or payload.animation_assets is not None or payload.animation_drive_assets is not None
     drive_assets = payload.animation_drive_assets
-    if (drive_assets is None and payload.animation_project is not None
-            and payload.animation_project.get("image_less_mode") is not True
+    if (drive_assets is None and animation_project is not None
+            and animation_project.get("image_less_mode") is not True
             and not payload.animation_assets):
         scene_character_ids = {
             str(sprite.get("character_id"))
-            for scene in payload.animation_project.get("scenes", [])
+            for scene in animation_project.get("scenes", [])
             for sprite in (scene.get("sprites") or [])
             if isinstance(sprite, dict) and sprite.get("character_id")
         }
@@ -212,8 +221,8 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
         missing = [str(item.get("scene")) for item in scenes if not item.get("image_file_id")]
         if missing:
             raise HTTPException(status_code=422, detail="Missing generated image IDs for scenes: " + ", ".join(missing))
-    elif payload.animation_project is None or (
-        payload.animation_assets is None and drive_assets is None and payload.animation_project.get("image_less_mode") is not True
+    elif animation_project is None or (
+        payload.animation_assets is None and drive_assets is None and animation_project.get("image_less_mode") is not True
     ):
         raise HTTPException(status_code=422, detail="2D animation requires animation_project and either animation_assets or explicit image_less_mode; no slideshow fallback is allowed.")
     try:
@@ -221,13 +230,13 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
             root = Path(tmp)
             if animation_requested:
                 output = _render_owned_2d(
-                    token, payload.animation_project, payload.animation_assets or {},
+                    token, animation_project, payload.animation_assets or {},
                     voice["file_id"], root, payload.aspect,
                     drive_assets,
                     str(project.get("project_id") or ""), str(project.get("owner_user_id") or ""),
                 )
                 render_mode = "owned_2d_animation"
-                scene_count = len(payload.animation_project["scenes"])
+                scene_count = len(animation_project["scenes"])
             else:
                 image_paths = []
                 for index, scene in enumerate(scenes, 1):
