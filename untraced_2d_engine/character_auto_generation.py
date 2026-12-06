@@ -180,7 +180,7 @@ def generate_story_character_asset_packs(
     root = Path(output_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     bible_path = root / "character_bible.json"
-    bible_path.write_text(json.dumps(bible, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+    bible_path.write_text(json.dumps(bible, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     packs = []
     for profile in bible["characters"]:
