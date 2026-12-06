@@ -879,8 +879,8 @@ export async function dispatchApprovedRender(env, update) {
       const lastProgressAt = Date.parse(generationRecord.updated_at || generationRecord.queued_at || "");
       const stale = !Number.isFinite(lastProgressAt) || Date.now() - lastProgressAt > 100 * 60 * 1000;
       if (!stale) {
-        await updateProductionProgress(env, update,
-          "🧑‍🎨 Character Agent: canonical references आणि 16 rig parts private Drive मध्ये तयार करत आहे. आधीचे checkpoints सुरक्षित आहेत; duplicate generation dispatch करणार नाही.");
+        await sendText(env, chatId,
+          "🧑‍🎨 Character Agent आधीपासून चालू आहे. /status वापरून private Drive checkpoints पाहू शकतोस; duplicate workflow सुरू केलेला नाही.");
         return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
       }
       project.production.character_asset_generation = {
@@ -1008,8 +1008,8 @@ export async function dispatchApprovedRender(env, update) {
     if (!claimed?.project_id) {
       const latest = await getProject(env, project.project_id);
       const latestStatus = latest?.production?.character_asset_generation?.status || "unknown";
-      await updateProductionProgress(env, update,
-        "⚪ Character asset generation was not dispatched because another job is active or the scene QC checkpoint changed (current stage: " + latestStatus + ").");
+      await sendText(env, chatId,
+        "⚪ Character asset workflow dispatch केला नाही. दुसरे job active आहे किंवा scene QC checkpoint बदलला आहे (current stage: " + latestStatus + "). /status तपास.");
       return { status: project.status, skipped: true, reason: "character_asset_stage_already_claimed_or_qc_changed" };
     }
     await updateProductionProgress(env, update,
@@ -1046,8 +1046,6 @@ export async function dispatchApprovedRender(env, update) {
         "🔴 Character asset workflow dispatch failed. Existing Drive files are preserved. Retry /render after checking GitHub Actions configuration.");
       return { status: project.status, blocked: true, reason: "character_asset_workflow_dispatch_failed" };
     }
-    await updateProductionProgress(env, update,
-      "☁️ Character Asset workflow started on the free GitHub runner. Each completed PNG is checkpointed in private Drive; no scene image is regenerated or sent to Telegram.");
     return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
