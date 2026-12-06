@@ -277,3 +277,15 @@ Last updated: 2026-12-06 (2D Anime Production Standard + script extraction imple
 - **The universal compiler is not yet connected:** script_compiler.py compiles an already-authored plan that must supply backgrounds and visual sprites. It is not yet building that plan automatically from the Telegram D1 scene extraction, approved keyframes, private Drive character assets and generated background plates. This handoff remains a hard render blocker.
 - **Do not confuse image-style prompt with a verified output:** FLUX.1 schnell is instructed to generate hand-drawn 2D anime keyframes and Gemini QC now checks that art direction. Only a passed visual QC checkpoint proves a particular image is accepted as 2D anime.
 
+
+
+## Reusable sprite animation + free asset ingestion — 2026-12-06
+
+- **Implemented in PR #196 branch:** deterministic transparent PNG sequence playback in the owned renderer via sprite.animation (source FPS, start_time, loop/hold). Explicit expression state tracks retain precedence. All frame paths continue through the project-root path guard.
+- **Tests added:** source-FPS timing, loop and hold behavior, start offsets, invalid manifests, renderer pixel-change integration and path traversal rejection. CI must pass before this is marked verified.
+- **Already present and reused rather than duplicated:** native cinematic camera keyframes, depth-aware background parallax, rig idle motion for subtle breathing/secondary motion, phoneme-to-viseme timeline conversion, dialogue/subtitle rendering, rain/snow/lightning/glow effects and license-aware local asset catalog.
+- **Documented:** candidate free/open-source sources (OpenGameArt, itch.io, Pixabay, Mixkit, OpenToonz, Tahoma2D, Krita and Blender Open Movies), accepted PNG/sprite-sheet formats and provenance requirements. Individual asset licenses must be checked; no source is universally free or automatically safe for commercial reuse.
+- **Not implemented by this change:** automatic external asset scraping/downloading, arbitrary MP4 chroma-key/alpha overlay ingestion, expression-sheet auto-authoring, phoneme extraction/forced alignment, background/occluder generation, universal Telegram-to-render compiler and temporal visual QC. Existing phoneme-to-viseme support consumes timed phoneme events; it does not itself generate them.
+- **Production status:** this is a reusable renderer capability, not proof that the active horror story has rendered. End-to-end multi-scene MP4, audio mux and visual/temporal QC remain mandatory.
+
+Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipeline)
