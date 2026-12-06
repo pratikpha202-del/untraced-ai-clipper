@@ -1,5 +1,22 @@
 import { generateWithFallback } from "./ai.js";
 
+export function buildImageQcResumeWorkflowId(projectId, checkpointUpdatedAt) {
+  const checkpoint = Date.parse(String(checkpointUpdatedAt || ""));
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || "")) || !Number.isFinite(checkpoint)) {
+    throw new Error("Image QC resume requires a valid project ID and saved checkpoint timestamp.");
+  }
+  return "image-qc-resume-" + projectId + "-" + checkpoint;
+}
+
+export function buildImageQcBatchWorkflowId(projectId, nextScene, checkpointUpdatedAt) {
+  const checkpoint = Date.parse(String(checkpointUpdatedAt || ""));
+  const scene = Number(nextScene);
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || "")) || !Number.isInteger(scene) || scene < 1 || !Number.isFinite(checkpoint)) {
+    throw new Error("Image QC continuation requires a valid project ID, scene number and saved checkpoint timestamp.");
+  }
+  return "image-qc-batch-" + projectId + "-" + scene + "-" + checkpoint;
+}
+
 function extractJsonObject(source) {
   const text = String(source || "").trim().replace(/^\uFEFF/, "");
   const candidates = [];
