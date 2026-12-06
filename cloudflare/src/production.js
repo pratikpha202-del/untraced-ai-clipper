@@ -111,29 +111,29 @@ export function scriptExcerptForScenes(script, startScene, endScene, totalScenes
 // Extract approved screenplay structure locally before provider-dependent visual prompting.
 // Explicit scene headings are authoritative; otherwise narration is split at sentence boundaries.
 export function extractScriptScenes(script, fallbackSceneCount = null) {
-  const source = String(script || "").replace(/\\r/g, "").trim();
+  const source = String(script || "").replace(/\r/g, "").trim();
   if (!source) throw new Error("Approved narration script is empty; scenes cannot be extracted.");
-  const headingPattern = /^(?:scene\\s*#?\\s*\\d+\\b.*|(?:int\\.?|ext\\.?|interior\\b|exterior\\b).{0,180}|(?:दृश्य|सीन)\\s*#?\\s*\\d+\\b.*)$/i;
+  const headingPattern = /^(?:scene\s*#?\s*\d+\b.*|(?:int\.?|ext\.?|interior\b|exterior\b).{0,180}|(?:दृश्य|सीन)\s*#?\s*\d+\b.*)$/i;
   const groups = []; let currentHeading = ""; let currentLines = []; let foundHeading = false;
-  const flush = () => { const text = currentLines.join("\\n").trim(); if (text) groups.push({ heading: currentHeading, text }); currentLines = []; };
-  for (const line of source.split("\\n")) {
+  const flush = () => { const text = currentLines.join("\n").trim(); if (text) groups.push({ heading: currentHeading, text }); currentLines = []; };
+  for (const line of source.split("\n")) {
     const trimmed = line.trim();
     if (trimmed && headingPattern.test(trimmed)) { foundHeading = true; flush(); currentHeading = trimmed; }
     else currentLines.push(line);
   }
   flush();
   if (foundHeading && groups.length) return groups.slice(0, 200).map((group, index) => ({ scene: index + 1, heading: group.heading || ("Scene " + (index + 1)), text: group.text, extraction_method: "explicit_screenplay_headings" }));
-  const sentences = source.split(/(?<=[.!?।])\\s+/).map((part) => part.trim()).filter(Boolean);
+  const sentences = source.split(/(?<=[.!?।])\s+/).map((part) => part.trim()).filter(Boolean);
   if (!sentences.length) return [{ scene: 1, heading: "Scene 1", text: source, extraction_method: "single_narration_beat" }];
   const requested = Math.max(1, Math.min(200, Math.floor(Number(fallbackSceneCount) || 1)));
   const count = Math.min(requested, sentences.length);
-  const totalWords = sentences.reduce((sum, sentence) => sum + sentence.split(/\\s+/).filter(Boolean).length, 0);
+  const totalWords = sentences.reduce((sum, sentence) => sum + sentence.split(/\s+/).filter(Boolean).length, 0);
   const output = []; let cursor = 0; let wordsLeft = totalWords;
   for (let index = 0; index < count; index += 1) {
     const groupsLeft = count - index; const targetWords = wordsLeft / groupsLeft;
     const start = cursor; let groupWords = 0;
     while (cursor < sentences.length - (groupsLeft - 1)) {
-      const nextWords = sentences[cursor].split(/\\s+/).filter(Boolean).length;
+      const nextWords = sentences[cursor].split(/\s+/).filter(Boolean).length;
       if (cursor > start && groupWords >= targetWords) break;
       groupWords += nextWords; cursor += 1;
     }
