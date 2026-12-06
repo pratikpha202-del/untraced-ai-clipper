@@ -837,7 +837,7 @@ export async function dispatchApprovedRender(env, update) {
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
     const bible = project.production?.character_bible;
-    const characterStatus = project.production?.character_asset_generation?.status || "not_started";
+    let characterStatus = project.production?.character_asset_generation?.status || "not_started";
     if (!Array.isArray(bible?.characters) || !bible.characters.length) {
       project.render = {
         ...(project.render || {}),
@@ -866,9 +866,23 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
     }
     if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
-      await updateProductionProgress(env, update,
-        "🧑‍🎨 Character Agent: canonical references आणि 16 rig parts private Drive मध्ये तयार करत आहे. आधीचे checkpoints सुरक्षित आहेत; duplicate generation dispatch करणार नाही.");
-      return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
+      const generationRecord = project.production?.character_asset_generation || {};
+      const lastProgressAt = Date.parse(generationRecord.updated_at || generationRecord.queued_at || "");
+      const stale = !Number.isFinite(lastProgressAt) || Date.now() - lastProgressAt > 100 * 60 * 1000;
+      if (!stale) {
+        await updateProductionProgress(env, update,
+          "🧑‍🎨 Character Agent: canonical references आणि 16 rig parts private Drive मध्ये तयार करत आहे. आधीचे checkpoints सुरक्षित आहेत; duplicate generation dispatch करणार नाही.");
+        return { status: project.status, skipped: true, reason: "character_asset_generation_already_running" };
+      }
+      project.production.character_asset_generation = {
+        ...generationRecord,
+        status: "failed",
+        last_error: "Previous character asset workflow made no checkpoint progress for 100 minutes; retry will resume saved private Drive assets.",
+        retryable: true,
+        stale_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      characterStatus = "failed";
     }
 
     const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
