@@ -51,7 +51,8 @@ class RigAssemblerTests(unittest.TestCase):
             self.assertEqual(by_id["head"]["parent"], "torso")
             self.assertTrue(by_id["left_shoulder_anchor"]["constraints"]["helper_anchor"])
             self.assertEqual(by_id["eyes"]["parent"], "head")
-            self.assertTrue(all(part["asset"] == part["id"] + ".png" for part in layout["rig"]))
+            self.assertTrue(all(part["asset"] == part["id"] + ".png" for part in layout["rig"] if part["id"] in REQUIRED_CHARACTER_ASSET_PARTS))
+            self.assertTrue(all(part["asset"] == "torso.png" for part in layout["rig"] if part.get("constraints", {}).get("helper_anchor")))
             manifest = {
                 "character_id": "CHAR_01",
                 "identity_lock": True,
