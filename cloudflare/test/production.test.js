@@ -175,14 +175,14 @@ test("selects only the next bounded set of missing images and preserves saved ch
 });
 
 
-test("requeues legacy Telegram-only and structural-only images for private Drive migration and visual QC", () => {
+test("requeues only missing or structurally unvalidated image checkpoints", () => {
   const scenes = [
     { scene: 1, image_file_id: "legacy-telegram-file" },
     { scene: 2, drive_file_id: "structural-only-drive-file", qc: { status: "passed", review_mode: "structural_only" } },
     { scene: 3, drive_file_id: "vision-approved-drive-file", qc: { status: "passed", review_mode: "vision_ai" } },
     { scene: 4, drive_file_id: "unreviewed-drive-file", qc: { status: "rejected" } }
   ];
-  assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [1, 2, 4]);
+  assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [1, 4]);
 });
 
 
