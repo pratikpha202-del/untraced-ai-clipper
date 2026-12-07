@@ -460,8 +460,16 @@ export default {
       } catch (statusError) {
         console.error("Direct Telegram /status handling failed", statusError);
         try {
-          await sendTelegramText(env, statusChatId,
-            "UNTRACED STATUS\\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250));
+          const failureText = "UNTRACED STATUS\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250);
+          if (acknowledgement?.message_id) {
+            await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/editMessageText", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ chat_id: statusChatId, message_id: acknowledgement.message_id, text: failureText })
+            });
+          } else {
+            await sendTelegramText(env, statusChatId, failureText);
+          }
         } catch (replyError) {
           console.error("Telegram /status fallback reply failed", replyError);
         }
