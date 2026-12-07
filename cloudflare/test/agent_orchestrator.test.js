@@ -88,6 +88,25 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.equal(statuses.length, 16);
 });
 
+test("pending image checkpoints hold QC/render agents until a later durable resume", async () => {
+  const plan = buildProductionAgentPlan("images");
+  const called = [];
+  const statuses = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "images") return { status: "images_generating", generated: 35, total: 69, queued: false };
+    return { status: "passed" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers,
+    onAgentStatus: async (event) => statuses.push(event.status + ":" + event.agent.id) });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.waiting_on, "images");
+  assert.deepEqual(called, ["character", "character_references", "images"]);
+  assert.equal(statuses.includes("waiting:image"), true);
+  assert.equal(called.includes("render"), false);
+});
+
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
   const plan = buildProductionAgentPlan("full");
   const called = [];
