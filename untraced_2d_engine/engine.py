@@ -1,6 +1,6 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
-import json, math, shutil, subprocess, tempfile
+import json, math, os, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
@@ -11,6 +11,21 @@ from .gait import GaitError, sample_gait
 from .sprite_animation import SpriteAnimationError, sequence_frame_path, sprite_sheet_frame_box
 
 ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
+
+
+_FFMPEG_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}
+
+
+def _ffmpeg_encoding_options() -> list[str]:
+    """Use a speed-oriented, configurable H.264 profile for owned 2D exports."""
+    requested = os.getenv("UNTRACED_2D_FFMPEG_PRESET", "veryfast").strip().lower()
+    preset = requested if requested in _FFMPEG_PRESETS else "veryfast"
+    try:
+        crf = int(os.getenv("UNTRACED_2D_FFMPEG_CRF", "23"))
+    except (TypeError, ValueError):
+        crf = 23
+    crf = max(16, min(28, crf))
+    return ["-preset", preset, "-crf", str(crf), "-tune", "animation", "-threads", "0"]
 
 class EngineError(ValueError):
     """Invalid project data or missing local assets."""
@@ -1463,7 +1478,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _draw_dialogue_subtitle(frame, scene, root)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
-                frame.save(frame_path); paths.append(frame_path)
+                frame.save(frame_path, compress_level=1); paths.append(frame_path)
                 if (
                     (local_frame + 1) % progress_interval == 0
                     or local_frame + 1 == scene_frame_count
@@ -1486,7 +1501,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                     left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
                     right = Image.open(paths[offset]).convert("RGBA")
                     amount = (offset + 1) / (incoming + 1)
-                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png")
+                    Image.blend(left, right, amount).save(output / f"frame_{output_index:06d}.png", compress_level=1)
                     output_index += 1
             stop = len(paths) - outgoing
             for path in paths[incoming:stop]:
@@ -1578,7 +1593,7 @@ def encode_video(
     else:
         command.extend(["-map", "0:v:0"])
     command.extend([
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:v", "libx264", *_ffmpeg_encoding_options(), "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k",
         "-shortest", "-movflags", "+faststart", str(target),
     ])
