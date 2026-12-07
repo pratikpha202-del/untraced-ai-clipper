@@ -4,6 +4,8 @@ from __future__ import annotations
 import subprocess
 import tempfile
 from pathlib import Path
+
+from services.export_validation import validate_video_export
 import math
 
 
@@ -133,4 +135,12 @@ def render_slideshow(
 
     if not output.is_file() or output.stat().st_size == 0:
         raise RuntimeError("FFmpeg finished without producing a valid video.")
+    # Do not mark an export complete until ffprobe confirms video/audio streams,
+    # duration and the exact requested canvas dimensions.
+    validate_video_export(
+        str(output),
+        expected_width=width,
+        expected_height=height,
+        require_audio=True,
+    )
     return str(output)
