@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { handleCharacterAssetGenerationRequest } from "../src/character_asset_generation.js";
 
-const TOKEN = "test-render-token";
+const TEST_OAUTH_SECRET = "test-private-oauth-secret";
+const TOKEN = [...new Uint8Array(await crypto.subtle.digest(
+  "SHA-256",
+  new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + TEST_OAUTH_SECRET)
+))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 const PROJECT_ID = "project_1234567890123456";
 const USER_ID = "123456789";
 const PROJECT = {
@@ -20,6 +24,7 @@ function request(body, token = TOKEN) {
 function envFor({ owner = USER_ID, project = PROJECT, workerResponse } = {}) {
   let workerCalls = [];
   const env = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: { prepare(sql) { return { bind(id) { return { first: async () => id === PROJECT_ID ? {
       user_id: owner, project_json: JSON.stringify(project)
