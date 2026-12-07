@@ -125,11 +125,21 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
                 removed += 1
     total = width * height
     foreground = total - removed
-    minimum_foreground = max(16, int(total * 0.0015))
-    if removed < max(16, int(total * 0.001)) or foreground < minimum_foreground:
+
+    # Rig prompts intentionally request isolated details (eyes, mouth, fingers,
+    # buttons and accessories). At production resolutions these can occupy far
+    # below 0.15% of the canvas. A percentage-only foreground floor rejected valid
+    # tiny components even when almost the entire neutral background was removed.
+    # Keep a small absolute floor to reject empty masks, while scaling gently for
+    # very large images. The background-removal floor remains separate so a nearly
+    # untouched canvas still fails closed.
+    minimum_foreground = max(8, int(total * 0.00002))
+    minimum_removed = max(16, int(total * 0.001))
+    if removed < minimum_removed or foreground < minimum_foreground:
         raise CharacterAssetPipelineError(
             "neutral-background separation produced an implausible foreground mask "
-            f"(foreground={foreground}/{total}, removed={removed}/{total})"
+            f"(foreground={foreground}/{total}, minimum={minimum_foreground}, "
+            f"removed={removed}/{total}, minimum_removed={minimum_removed})"
         )
     output = rgba.copy()
     output.putalpha(alpha)
