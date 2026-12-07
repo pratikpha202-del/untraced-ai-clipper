@@ -214,8 +214,9 @@ class Owned2DRenderContractTests(unittest.TestCase):
             manifest_path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
             manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-            for name in ("eyes_closed.png", "mouth_half.png", "mouth_open.png"):
-                (manifest_path.parent / name).write_bytes(b"derived-png")
+            for name in ("head.png", "torso.png", "eyes.png", "mouth.png",
+                         "eyes_closed.png", "mouth_half.png", "mouth_open.png"):
+                (manifest_path.parent / name).write_bytes(b"test-image")
             project = {
                 "scenes": [{"sprites": [{"character_id": "mira"}]}],
                 "characters": {"mira": {"rig": [
