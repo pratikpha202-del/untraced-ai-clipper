@@ -1795,7 +1795,41 @@ async function handleMessage(env, update) {
       currentWork
     ];
     if (saved.updated_at) lines.push("", "Last progress update: " + saved.updated_at);
-    await sendText(env, chatId, lines.join("\n"));
+    const statusBody = lines.join("\n").slice(0, 3500);
+    // Register /status as the persistent live-status message. Production stage
+    // updates use updateProductionProgress(), which edits this same message.
+    let statusMessageId = Number(saved.message_id || 0);
+    if (statusMessageId && Number(saved.chat_id || chatId) === Number(chatId)) {
+      try {
+        await telegram(env, "editMessageText", {
+          chat_id: chatId, message_id: statusMessageId, text: statusBody,
+          reply_markup: { inline_keyboard: [] }
+        });
+      } catch (editError) {
+        if (/message is not modified/i.test(String(editError?.message || editError))) {
+          // Existing message already contains the latest snapshot.
+        } else {
+          console.warn("Could not refresh persistent status message; creating a replacement", editError);
+          statusMessageId = 0;
+        }
+      }
+    } else {
+      statusMessageId = 0;
+    }
+    if (!statusMessageId) {
+      const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: statusBody });
+      statusMessageId = Number(sent?.message_id || 0);
+    }
+    if (statusMessageId) {
+      project.telegram_status = {
+        ...saved,
+        chat_id: Number(chatId),
+        message_id: statusMessageId
+      };
+      // Do not touch projects.updated_at: that timestamp drives stale-job recovery.
+      await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?")
+        .bind(JSON.stringify(project), project.project_id).run();
+    }
     return;
   }
   if (command === "/connectall") {
