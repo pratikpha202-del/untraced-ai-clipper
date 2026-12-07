@@ -1895,7 +1895,10 @@ export async function dispatchApprovedRender(env, update) {
     owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
-    render: { revision: renderRevision },
+    render: {
+      revision: renderRevision,
+      revision_feedback: project.render?.revision_feedback?.plan || null
+    },
     production: {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
@@ -1968,6 +1971,7 @@ export async function dispatchApprovedRender(env, update) {
   if (payloadJson.length > 60000) throw new Error("Render payload is too large for GitHub Actions dispatch.");
   project.status = "awaiting_video_approval";
   project.render = {
+    ...(project.render || {}),
     status: "queued",
     revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
@@ -2034,12 +2038,55 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
       throw new Error("Gemini returned an incomplete video revision plan.");
     }
     project.render.revision_feedback = { ...request, status: "plan_ready", plan, provider: planResult.provider };
+    const hasAutomaticAuthoring = project.production?.animation_auto_authoring?.enabled === true
+      && project.production?.character_asset_generation?.status === "ready";
+    if (!project.production?.animation_project?.scenes?.length && hasAutomaticAuthoring) {
+      const audioChanges = plan.audio_changes.filter((item) => item && (
+        String(item.narration_or_dialogue || "").trim()
+        || String(item.sync_change || "").trim()
+        || String(item.music_sfx_change || "").trim()
+      ));
+      if (audioChanges.length) {
+        project.render.status = "revision_blocked";
+        project.render.feedback_request = { ...request, status: "audio_revision_requires_voice_regeneration" };
+        await saveProject(env, project);
+        await sendText(env, chatId,
+          "Visual correction plan saved, but it also requests narration/audio changes. I won't silently reuse the old voice track or claim audio was fixed. The voice-regeneration stage must be connected before this revision can be rendered.\n\nPlan: " + plan.summary);
+        return true;
+      }
+      const nextRevision = Number(project.render.revision || 1) + 1;
+      project.status = "images_ready";
+      project.render.revision = nextRevision;
+      project.render.status = "queued";
+      project.render.feedback_request = null;
+      project.render.regeneration = {
+        status: "queued",
+        revision: nextRevision,
+        requested_at: new Date().toISOString(),
+        reason: "gemini_feedback_revision",
+        correction_summary: plan.summary,
+        both_outputs_required: true
+      };
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring,
+        status: "queued",
+        revision: nextRevision
+      };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "🧩 Visual feedback plan saved. The owned engine is rebuilding both 9:16 and 16:9 previews from the original approved scene checkpoints; character IDs and private rigs remain locked.\n\nPlan: " + plan.summary);
+      const revisionUpdate = {
+        callback_query: { from: { id: Number(userId) }, message: { chat: { id: Number(chatId) } } }
+      };
+      await dispatchApprovedRender(env, revisionUpdate);
+      return true;
+    }
     if (!project.production?.animation_project?.scenes?.length) {
       project.render.status = "revision_blocked";
       project.render.feedback_request = { ...request, status: "saved_animation_manifest_missing" };
       await saveProject(env, project);
       await sendText(env, chatId,
-        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project still has no structured animation_project/character-rig manifest. I saved your feedback and plan; I will not claim both videos were rebuilt. The animation-manifest generation stage must be completed first.\n\nPlan: " + plan.summary);
+        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project has no saved animation manifest or ready automatic-authoring checkpoints. I saved your feedback and plan; no rebuilt video is claimed.\n\nPlan: " + plan.summary);
       return true;
     }
     const animation = project.production.animation_project;
