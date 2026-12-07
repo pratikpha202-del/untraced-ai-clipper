@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resumePausedCharacterAssetProjects } from "../src/character_asset_recovery.js";
+import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects } from "../src/character_asset_recovery.js";
 
 const NOW = new Date("2026-12-07T00:02:00.000Z");
 
@@ -62,4 +62,43 @@ test("daily resume skips invalid owners and ignores duplicate workflow IDs", asy
 test("daily resume is a no-op when D1 or the Telegram Workflow binding is absent", async () => {
   assert.deepEqual(await resumePausedCharacterAssetProjects({}, NOW), { checked: 0, queued: 0 });
   assert.deepEqual(await resumePausedCharacterAssetProjects({ DB: {} }, NOW), { checked: 0, queued: 0 });
+});
+
+
+test("stale Character Agent recovery queues one /render for the exact old checkpoint", async () => {
+  const queries = [];
+  const workflows = [];
+  const env = {
+    DB: {
+      prepare(sql) {
+        return { bind(...values) { queries.push({ sql, values }); return { all: async () => ({ results: [
+          { project_id: "project_horror_123", user_id: "123456789", checkpoint_at: "2026-12-07T10:20:00.000Z" }
+        ] }) }; } };
+      }
+    },
+    TELEGRAM_WORKFLOW: { async create(input) { workflows.push(input); } }
+  };
+  const result = await resumeStaleCharacterAssetProjects(env, new Date("2026-12-07T11:10:00.000Z"));
+  assert.deepEqual(result, { checked: 1, queued: 1 });
+  assert.match(queries[0].sql, /character_asset_generation\.status/);
+  assert.match(queries[0].sql, /production\.scenes/);
+  assert.match(queries[0].sql, /lease_expires_at/);
+  assert.match(queries[0].sql, /google_drive_tokens/);
+  assert.equal(queries[0].values[0], "2026-12-07T10:40:00.000Z");
+  assert.equal(workflows.length, 1);
+  assert.equal(workflows[0].params.update.message.text, "/render");
+  assert.equal(workflows[0].id, "resume-rig-project_horror_123-20261207T102000000Z");
+});
+
+test("stale Character Agent recovery ignores duplicate checkpoint workflow IDs", async () => {
+  const env = {
+    DB: {
+      prepare() { return { bind() { return { all: async () => ({ results: [
+        { project_id: "project_horror_123", user_id: "123456789", checkpoint_at: "2026-12-07T10:20:00.000Z" }
+      ] }) }; } }; }
+    },
+    TELEGRAM_WORKFLOW: { async create() { throw new Error("workflow already exists"); } }
+  };
+  const result = await resumeStaleCharacterAssetProjects(env, new Date("2026-12-07T11:10:00.000Z"));
+  assert.deepEqual(result, { checked: 1, queued: 0 });
 });
