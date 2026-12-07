@@ -87,7 +87,7 @@ test("stale Character Agent recovery queues one /render for the exact old checkp
   assert.equal(queries[0].values[0], "2026-12-07T10:40:00.000Z");
   assert.equal(workflows.length, 1);
   assert.equal(workflows[0].params.update.message.text, "/render");
-  assert.equal(workflows[0].id, "resume-rig-project_horror_123-20261207102000000Z");
+  assert.equal(workflows[0].id, "resume-rig-project_horror_123-20261207T102000000Z");
 });
 
 test("stale Character Agent recovery ignores duplicate checkpoint workflow IDs", async () => {
