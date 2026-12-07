@@ -950,7 +950,7 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
-  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed" && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
+  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
   const sceneCheckpoint = async (scene) => {
     const checkpoint = buildSceneCheckpointUpdate(project, scene);
