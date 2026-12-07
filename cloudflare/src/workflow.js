@@ -1,7 +1,7 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
-import { acquireProductionWorkflowLock, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
+import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
 import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
@@ -24,9 +24,15 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         if (row?.project_id) {
           const ownerId = String(event.instanceId || event.id || update.update_id || update.callback_query?.id || "");
           if (!ownerId) throw new Error("Production workflow cannot start without a stable workflow instance ID.");
-          const acquired = await acquireProductionWorkflowLock(this.env.DB, row.project_id, ownerId, "queued");
+          const acquired = await acquireProductionWorkflowLockWithRetry(
+            this.env.DB, row.project_id, ownerId, "queued",
+            {
+              attempts: 15,
+              wait: (attempt) => step.sleep("wait-for-project-lock-" + attempt, "2 seconds")
+            }
+          );
           if (!acquired) {
-            console.log("Skipped duplicate production workflow; another workflow owns project " + row.project_id);
+            console.log("Skipped duplicate production workflow after bounded lock wait; another workflow still owns project " + row.project_id);
             return { processed: true, skipped: true, reason: "project_workflow_already_active" };
           }
           productionLock = { projectId: row.project_id, ownerId };
