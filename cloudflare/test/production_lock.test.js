@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   acquireProductionWorkflowLock,
+  acquireProductionWorkflowLockWithRetry,
   heartbeatProductionWorkflowLock,
   releaseProductionWorkflowLock
 } from "../src/production_lock.js";
@@ -86,4 +87,37 @@ test("a workflow cannot heartbeat or release another workflow's lock", async () 
   assert.equal(db.rows.get("p1").owner_id, "workflow-a");
   assert.equal(await releaseProductionWorkflowLock(db, "p1", "workflow-a"), true);
   assert.equal(db.rows.has("p1"), false);
+});
+
+test("a queued continuation retries briefly while the previous workflow releases its lock", async () => {
+  const db = fakeDb();
+  await acquireProductionWorkflowLock(db, "p1", "workflow-a", "images", 1000, 10000);
+  let waits = 0;
+  const acquired = await acquireProductionWorkflowLockWithRetry(
+    db, "p1", "workflow-b", "images",
+    {
+      attempts: 4,
+      now: () => 2000 + waits * 2000,
+      wait: async () => {
+        waits += 1;
+        if (waits === 1) await releaseProductionWorkflowLock(db, "p1", "workflow-a");
+      }
+    }
+  );
+  assert.equal(acquired, true);
+  assert.equal(waits, 1);
+  assert.equal(db.rows.get("p1").owner_id, "workflow-b");
+});
+
+test("lock retry stops after the configured bounded attempts", async () => {
+  const db = fakeDb();
+  await acquireProductionWorkflowLock(db, "p1", "workflow-a", "images", 1000, 10000);
+  let waits = 0;
+  const acquired = await acquireProductionWorkflowLockWithRetry(
+    db, "p1", "workflow-b", "images",
+    { attempts: 3, now: () => 2000, wait: async () => { waits += 1; } }
+  );
+  assert.equal(acquired, false);
+  assert.equal(waits, 2);
+  assert.equal(db.rows.get("p1").owner_id, "workflow-a");
 });
