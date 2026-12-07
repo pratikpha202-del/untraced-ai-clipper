@@ -20,6 +20,7 @@ from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
+from services.studio_readiness import build_readiness_report
 from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
@@ -375,6 +376,43 @@ if _app_page == "📊 Dashboard":
                 st.caption(_status)
     else:
         st.info("No projects yet. Start your first creation from AI Video Studio.")
+
+    st.markdown('<div class="untraced-section">Production readiness</div>', unsafe_allow_html=True)
+    _readiness = build_readiness_report()
+    _project_stats = _readiness["projects"]
+    _readiness_cols = st.columns(5)
+    _readiness_metrics = [
+        ("Projects", _project_stats["total"]),
+        ("Scripts", _project_stats["with_script"]),
+        ("Scene plans", _project_stats["with_scenes"]),
+        ("Image projects", _project_stats["with_images"]),
+        ("Rendered projects", _project_stats["with_video"]),
+    ]
+    for _col, (_label, _value) in zip(_readiness_cols, _readiness_metrics):
+        with _col:
+            st.metric(_label, _value)
+
+    with st.expander("System capability checks", expanded=False):
+        st.caption("These checks inspect the current app runtime and saved project files. They do not claim that an external AI provider is currently online.")
+        for _capability in _readiness["capabilities"]:
+            _left, _right = st.columns([3, 1])
+            with _left:
+                st.markdown(f"**{_capability['name']}**")
+                st.caption(_capability["detail"])
+            with _right:
+                if _capability["status"] in {"Available", "Configured"}:
+                    st.success(_capability["status"])
+                elif _capability["status"] == "Manual connector":
+                    st.info(_capability["status"])
+                else:
+                    st.warning(_capability["status"])
+
+    if _project_stats["failed_scenes"] or _project_stats["unreadable_manifests"]:
+        st.warning(
+            f"Project checks found {_project_stats['failed_scenes']} failed scene(s) and "
+            f"{_project_stats['unreadable_manifests']} unreadable manifest(s). "
+            "Existing project files were not changed."
+        )
 
     st.markdown('<div class="untraced-section">Connected accounts</div>', unsafe_allow_html=True)
     account_cols = st.columns(3)
