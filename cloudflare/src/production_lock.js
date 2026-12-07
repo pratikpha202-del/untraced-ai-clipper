@@ -30,6 +30,20 @@ export async function acquireProductionWorkflowLock(db, projectId, ownerId, acti
   return String(row?.owner_id || "") === String(ownerId);
 }
 
+export async function acquireProductionWorkflowLockWithRetry(db, projectId, ownerId, activeStage = "queued", options = {}) {
+  const attempts = Math.max(1, Math.min(30, Number(options.attempts) || 1));
+  const wait = typeof options.wait === "function" ? options.wait : async () => {};
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const now = typeof options.now === "function" ? options.now() : Date.now();
+    const acquired = await acquireProductionWorkflowLock(
+      db, projectId, ownerId, activeStage, now, Number(options.leaseMs) || DEFAULT_LEASE_MS
+    );
+    if (acquired) return true;
+    if (attempt < attempts) await wait(attempt);
+  }
+  return false;
+}
+
 export async function heartbeatProductionWorkflowLock(db, projectId, ownerId, activeStage = "running", now = Date.now(), leaseMs = DEFAULT_LEASE_MS) {
   validInput(db, projectId, ownerId);
   const updatedAt = new Date(now).toISOString();
