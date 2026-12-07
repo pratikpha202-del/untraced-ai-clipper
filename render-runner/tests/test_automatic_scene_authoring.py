@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 from PIL import Image, ImageDraw
 
 from automatic_scene_authoring import (
+    _apply_visual_revision_plan,
     _make_vertical_variant,
     prepare_automatic_owned_animation,
 )
@@ -68,6 +69,47 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                 self.assertEqual(variant.getchannel("A").getextrema()[0], 0)
                 self.assertGreater(variant.getchannel("A").getbbox()[3] - variant.getchannel("A").getbbox()[1],
                                    original.getchannel("A").getbbox()[3] - original.getchannel("A").getbbox()[1])
+
+    def test_visual_feedback_revision_is_applied_to_source_scene_before_compile(self):
+        project = {
+            "render": {"revision_feedback": {"plan": {
+                "summary": "Make the corridor darker and slow the reveal",
+                "scene_changes": [{
+                    "scene_id": "scene_001",
+                    "visual_change": "deeper shadows and a flickering ceiling light",
+                    "action_change": "the character pauses before turning",
+                    "camera_change": "a slower push-in",
+                    "timing_change": "hold the reveal a little longer",
+                }],
+                "audio_changes": [],
+            }}},
+            "production": {"scenes": [{
+                "scene": 1,
+                "visual_description": "A deserted corridor",
+                "action": "The character walks",
+                "camera": "eye-level",
+            }]},
+        }
+        count, summary = _apply_visual_revision_plan(project)
+        scene = project["production"]["scenes"][0]
+        self.assertEqual(count, 1)
+        self.assertIn("deeper shadows", scene["visual_description"])
+        self.assertIn("pauses before turning", scene["action"])
+        self.assertIn("slower push-in", scene["camera"])
+        self.assertIn("hold the reveal", scene["continuity_notes"])
+        self.assertEqual(summary, "Make the corridor darker and slow the reveal")
+
+    def test_visual_revision_refuses_to_silently_ignore_audio_changes(self):
+        project = {
+            "render": {"revision_feedback": {"plan": {
+                "scene_changes": [],
+                "audio_changes": [{"scene_id": "scene_001", "sync_change": "align the spoken line"}],
+            }}},
+            "production": {"scenes": []},
+        }
+        from automatic_scene_authoring import AutomaticSceneAuthoringError
+        with self.assertRaisesRegex(AutomaticSceneAuthoringError, "Voice regeneration is required"):
+            _apply_visual_revision_plan(project)
 
     def test_compiles_saved_telegram_scene_with_private_rig_and_separate_background(self):
         with TemporaryDirectory() as directory:
