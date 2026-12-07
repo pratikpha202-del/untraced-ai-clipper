@@ -46,4 +46,5 @@ test("render upload authentication derives from the existing Google OAuth secret
   assert.equal(token, expected);
   assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-configured-v1-token", GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" }), expected);
   assert.equal(await deriveRenderUploadToken({}), "");
+  assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-exposed-v1-token" }), "");
 });
