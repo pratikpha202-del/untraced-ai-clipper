@@ -236,7 +236,9 @@ def compile_owned_scene_project(
             "left leg": any("leg" in role and "left" in role for role in roles),
             "right leg": any("leg" in role and "right" in role for role in roles),
             "eyes": has_role("eye", "eyes"), "mouth": has_role("mouth", "lips"),
-            "hair": has_role("hair", "fringe", "bang"),
+            # The production 16-part contract keeps hair attached to the head;
+            # a separate hair sprite is optional.
+            "hair": has_role("hair", "fringe", "bang") or has_role("head"),
         }
         missing = [name for name, present in required.items() if not present]
         if missing:
@@ -248,7 +250,11 @@ def compile_owned_scene_project(
             raise SceneDirectorError(f"character {character_id} eyes need open/default and closed image states")
         if not {"open", "closed"}.issubset(set(mouth_states)):
             raise SceneDirectorError(f"character {character_id} mouth needs open and closed image states")
-        characters[character_id] = {"identity_lock": True, "rig": [dict(part) for part in rig]}
+        characters[character_id] = {
+            "identity_lock": True,
+            "rig": [dict(part) for part in rig],
+            "ik_chains": [dict(chain) for chain in (definition.get("ik_chains") or [])],
+        }
 
     scenes_out = []
     for scene in checked["scenes"]:
