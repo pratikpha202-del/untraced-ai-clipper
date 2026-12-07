@@ -37,6 +37,13 @@ def _words(value: str) -> set[str]:
         "phone": ("फोन", "मोबाईल", "मोबाइल"),
         "screen": ("स्क्रीन", "पडदा"),
         "message": ("मेसेज", "संदेश"),
+        "push": ("जवळ ये", "जवळ", "करीब", "नजदीक"),
+        "zoom": ("झूम", "जूम"),
+        "out": ("दूर", "बाहर"),
+        "left": ("डावीकडे", "बाईं ओर", "बाएं"),
+        "right": ("उजवीकडे", "दाईं ओर", "दाएं"),
+        "up": ("वर", "ऊपर"),
+        "down": ("खाली", "नीचे"),
     }
     for intent, tokens in equivalents.items():
         if any(token in text for token in tokens):
