@@ -439,8 +439,24 @@ async function setLatestProject(env, userId, projectId) {
     .bind(String(userId), projectId, new Date().toISOString()).run();
 }
 async function getLatestProject(env, userId) {
-  const row = await env.DB.prepare("SELECT project_id FROM user_latest_projects WHERE user_id = ?").bind(String(userId)).first();
-  return row?.project_id || null;
+  const ownerId = String(userId);
+  // Prefer the fast pointer, but do not let a missing/stale pointer hide a
+  // project that is still durably stored in the projects table.
+  try {
+    const row = await env.DB.prepare("SELECT project_id FROM user_latest_projects WHERE user_id = ?")
+      .bind(ownerId).first();
+    if (row?.project_id) {
+      const owned = await env.DB.prepare("SELECT project_id FROM projects WHERE project_id = ? AND user_id = ?")
+        .bind(String(row.project_id), ownerId).first();
+      if (owned?.project_id) return String(owned.project_id);
+    }
+  } catch (error) {
+    console.warn("Latest-project pointer lookup failed; falling back to owned projects", error);
+  }
+  const fallback = await env.DB.prepare(
+    "SELECT project_id FROM projects WHERE user_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1"
+  ).bind(ownerId).first();
+  return fallback?.project_id ? String(fallback.project_id) : null;
 }
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null) {
   const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
