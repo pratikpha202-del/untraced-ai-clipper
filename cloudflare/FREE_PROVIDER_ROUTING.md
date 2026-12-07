@@ -21,7 +21,7 @@ The deployment workflow installs the optional provider keys as Cloudflare Worker
 
 ## Parallel work and duplicate prevention
 
-This change adds provider failover, not duplicate task execution. Scene prompt generation remains one scene per durable checkpoint and the per-project workflow lease remains the admission guard. Do not increase scene concurrency until writes use atomic per-scene claims/checkpoints and tests prove that two workers cannot claim the same missing scene. Independent image batches may use the existing bounded concurrency only where each scene has a stable unique ID and its own checkpoint.
+Scene prompt generation remains one scene per durable checkpoint. Image generation runs at a strict maximum of two distinct scenes concurrently inside one project-locked Workflow invocation. Each worker writes only its own scene JSON path with an atomic D1 `json_set` update; the project-level workflow lease prevents another production stage from overlapping. Daily image reservations remain atomic and bounded. Do not raise the two-scene cap without fresh subrequest-budget and provider-latency benchmarks.
 
 ## Required follow-up before production activation
 

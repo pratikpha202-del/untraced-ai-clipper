@@ -205,6 +205,19 @@ export function selectNextImageBatch(scenes, batchSize = 2) {
     .slice(0, limit);
 }
 
+export function buildSceneCheckpointUpdate(project, scene) {
+  const scenes = project?.production?.scenes;
+  if (!Array.isArray(scenes)) throw new Error("project_scene_checkpoint_manifest_missing");
+  const index = scenes.findIndex((item) => Number(item?.scene) === Number(scene?.scene));
+  if (index < 0) throw new Error("project_scene_checkpoint_scene_missing:" + String(scene?.scene));
+  return {
+    scene_path: "$.production.scenes[" + index + "]",
+    scene_json: JSON.stringify(scene),
+    status: String(project.status || ""),
+    images_json: JSON.stringify(project.images || {})
+  };
+}
+
 export function selectNextScenePromptBatch(scenes, targetSceneCount, batchSize = 1) {
   const target = Math.max(0, Math.floor(Number(targetSceneCount) || 0));
   const limit = Math.max(1, Math.min(1, Math.floor(Number(batchSize) || 1)));

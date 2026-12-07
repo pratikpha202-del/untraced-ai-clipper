@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -261,4 +261,20 @@ test("uses compact identity summaries when a narration beat does not name a char
   assert.equal(context.characters.length, 2);
   assert.ok(context.characters[0].face_and_hair.length <= 100);
   assert.ok(context.characters[0].fixed_costume.length <= 100);
+});
+
+
+test("builds an atomic JSON path for one scene without replacing sibling checkpoints", () => {
+  const project = {
+    status: "images_generating",
+    images: { status: "generating", generated: 1, total: 4 },
+    production: { scenes: [{ scene: 1 }, { scene: 2 }, { scene: 3 }, { scene: 4 }] }
+  };
+  const scene = { scene: 3, drive_file_id: "drive-3", qc: { status: "passed", review_mode: "vision_ai" } };
+  const checkpoint = buildSceneCheckpointUpdate(project, scene);
+  assert.equal(checkpoint.scene_path, "$.production.scenes[2]");
+  assert.equal(checkpoint.scene_json, JSON.stringify(scene));
+  assert.equal(checkpoint.status, "images_generating");
+  assert.equal(checkpoint.images_json, JSON.stringify(project.images));
+  assert.throws(() => buildSceneCheckpointUpdate(project, { scene: 8 }), /scene_missing/);
 });
