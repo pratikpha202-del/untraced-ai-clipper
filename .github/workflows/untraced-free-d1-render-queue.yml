@@ -45,6 +45,8 @@ jobs:
             echo "No private Drive upload authentication token is available."
             exit 1
           fi
+          # Derived credentials are not automatically masked by GitHub Actions.
+          echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Poll D1 and render one ready project
         env:
