@@ -21,6 +21,7 @@ from services.shorts import create_vertical_shorts
 from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.studio_readiness import build_readiness_report
+from services.studio_workspace import list_projects, load_project
 from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
@@ -238,8 +239,9 @@ _app_page = st.sidebar.radio(
 )
 if _app_page == "🏠 Studio":
     # Stateful tabs let Dashboard shortcuts open the correct Studio workspace.
-    download_tab, reels_tab, studio_tab, video_analysis_tab = st.tabs(
+    project_library_tab, download_tab, reels_tab, studio_tab, video_analysis_tab = st.tabs(
         [
+            "📁 Project Library",
             "⬇️ YouTube Video Download",
             "🎬 Reels Generator",
             "✨ AI Content Studio",
@@ -444,6 +446,87 @@ if _app_page == "📊 Dashboard":
 
 
 if _app_page == "🏠 Studio":
+    with project_library_tab:
+        st.subheader("📁 Production Project Library")
+        st.caption("Browse saved productions, inspect scene progress and review source prompts. This workspace is read-only; it does not reset or overwrite existing project assets.")
+        _library_projects = list_projects()
+        if not _library_projects:
+            st.info("No readable project manifests were found in the local projects folder. Create a project in AI Content Studio to begin.")
+        else:
+            _project_labels = {
+                item["project_id"]: f'{item["title"]} · {item["project_id"]}'
+                for item in _library_projects
+            }
+            _selected_project_id = st.selectbox(
+                "Select a production",
+                options=[item["project_id"] for item in _library_projects],
+                format_func=lambda project_id: _project_labels[project_id],
+                key="studio_library_project_id",
+            )
+            try:
+                _selected_manifest = load_project(_selected_project_id)
+            except (OSError, ValueError, FileNotFoundError) as _project_error:
+                st.error(f"Unable to read this project safely: {_project_error}")
+            else:
+                _selected_scenes = _selected_manifest.get("scenes")
+                if not isinstance(_selected_scenes, list):
+                    _selected_scenes = []
+                _selected_summary = next(
+                    (item for item in _library_projects if item["project_id"] == _selected_project_id),
+                    {},
+                )
+                _project_metrics = st.columns(4)
+                for _column, (_label, _value) in zip(
+                    _project_metrics,
+                    [
+                        ("Scenes", _selected_summary.get("scene_count", len(_selected_scenes))),
+                        ("Images", _selected_summary.get("image_count", 0)),
+                        ("Videos", _selected_summary.get("video_count", 0)),
+                        ("Failed scenes", _selected_summary.get("failed_scenes", 0)),
+                    ],
+                ):
+                    with _column:
+                        st.metric(_label, _value)
+                st.caption(
+                    f"Project status: {_selected_manifest.get('status', 'unknown')} · "
+                    f"Project ID: {_selected_project_id}"
+                )
+                _scene_rows = []
+                for _scene in _selected_scenes:
+                    if isinstance(_scene, dict):
+                        _scene_rows.append({
+                            "Scene": _scene.get("scene", ""),
+                            "Status": _scene.get("status", "not specified"),
+                            "Image file": _scene.get("filename", ""),
+                            "Narration beat": str(_scene.get("narration_beat", ""))[:180],
+                        })
+                if _scene_rows:
+                    st.markdown("**Scene production tracker**")
+                    st.dataframe(_scene_rows, use_container_width=True, hide_index=True)
+                    _scene_options = list(range(len(_selected_scenes)))
+                    _scene_index = st.selectbox(
+                        "Inspect scene prompt",
+                        options=_scene_options,
+                        format_func=lambda index: (
+                            f"Scene {_selected_scenes[index].get('scene', index + 1)}"
+                            if isinstance(_selected_scenes[index], dict)
+                            else f"Scene {index + 1}"
+                        ),
+                        key=f"studio_library_scene_{_selected_project_id}",
+                    )
+                    _scene_detail = _selected_scenes[_scene_index]
+                    if isinstance(_scene_detail, dict):
+                        st.text_area(
+                            "Generation prompt",
+                            value=str(_scene_detail.get("prompt", "")),
+                            height=180,
+                            disabled=True,
+                            key=f"studio_library_prompt_{_selected_project_id}_{_scene_index}",
+                        )
+                else:
+                    st.info("This project manifest does not contain a scene plan yet.")
+                st.caption("Asset counts reflect files currently visible in this app runtime; cloud-only assets are not counted until synced.")
+
     with download_tab:
         st.subheader("Download YouTube Video")
         st.write("Paste a YouTube video or Shorts link. This section only downloads the source video.")
