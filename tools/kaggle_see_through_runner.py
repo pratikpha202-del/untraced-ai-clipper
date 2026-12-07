@@ -21,6 +21,12 @@ def run(command: list[str], *, cwd: Path | None = None) -> None:
     subprocess.run(command, cwd=str(cwd) if cwd else None, check=True)
 
 
+def validate_resolution(resolution: int) -> int:
+    if resolution not in (768, 896, 1024, 1280):
+        raise ValueError("resolution must be one of 768, 896, 1024, or 1280")
+    return resolution
+
+
 def check_gpu(min_free_gib: float = 9.0) -> dict:
     try:
         import torch
@@ -106,6 +112,7 @@ def export_psd_layers(psd_path: Path, layer_dir: Path) -> list[dict]:
 
 
 def process(input_dir: Path, output_dir: Path, resolution: int = 1024) -> dict:
+    validate_resolution(resolution)
     gpu = check_gpu()
     images = sorted(
         path for path in input_dir.rglob("*")
@@ -113,9 +120,6 @@ def process(input_dir: Path, output_dir: Path, resolution: int = 1024) -> dict:
     )
     if not images:
         raise RuntimeError(f"No PNG/JPG/WEBP character references found in {input_dir}.")
-    if resolution not in (768, 896, 1024, 1280):
-        raise ValueError("resolution must be one of 768, 896, 1024, or 1280")
-
     output_dir.mkdir(parents=True, exist_ok=True)
     repo_dir = output_dir / "_see_through_source"
     install_see_through(repo_dir)
