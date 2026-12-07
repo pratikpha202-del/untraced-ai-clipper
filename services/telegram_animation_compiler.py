@@ -1,0 +1,184 @@
+"""Compile a saved Telegram production checkpoint into the animation-plan contract.
+
+This adapter authors scene semantics and character identity references only. It does
+not invent background plates or rig parts, and it never treats flattened scene art
+as a background or a puppet. Those assets remain explicit render prerequisites.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+from services.animation_pipeline import AnimationPlanError, validate_animation_project
+
+
+class TelegramAnimationCompileError(ValueError):
+    """Raised when a saved Telegram project cannot safely become an animation plan."""
+
+
+def _text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _character_description(character: dict[str, Any]) -> str:
+    fields = (
+        ("face and hair", "face_and_hair"),
+        ("body and posture", "body_and_posture"),
+        ("fixed costume", "fixed_costume"),
+        ("distinctive details", "distinctive_details"),
+    )
+    parts = [f"{label}: {_text(character.get(key))}" for label, key in fields if _text(character.get(key))]
+    if not parts:
+        parts = [_text(character.get("description"))]
+    return "; ".join(part for part in parts if part)
+
+
+def _scene_character_ids(scene: dict[str, Any], characters: dict[str, dict[str, Any]], text: str) -> list[str]:
+    explicit = scene.get("character_ids")
+    if explicit is None:
+        explicit = scene.get("characters")
+    if isinstance(explicit, list):
+        ids = []
+        for item in explicit:
+            value = _text(item.get("id") if isinstance(item, dict) else item)
+            if value in characters and value not in ids:
+                ids.append(value)
+        if ids:
+            return ids
+    lowered = text.casefold()
+    found = []
+    for character_id, character in characters.items():
+        name = _text(character.get("name"))
+        if (character_id.casefold() in lowered or
+                (len(name) > 1 and re.search(r"(?<!\\w)" + re.escape(name.casefold()) + r"(?!\\w)", lowered))):
+            found.append(character_id)
+    return found
+
+
+def _duration(scene: dict[str, Any]) -> int:
+    raw = scene.get("duration_seconds")
+    if raw is None and scene.get("start_seconds") is not None and scene.get("end_seconds") is not None:
+        raw = float(scene["end_seconds"]) - float(scene["start_seconds"])
+    try:
+        value = float(raw if raw is not None else 6)
+    except (TypeError, ValueError) as exc:
+        raise TelegramAnimationCompileError("Scene duration must be numeric.") from exc
+    if value <= 0:
+        raise TelegramAnimationCompileError("Scene duration must be positive.")
+    # The current prompt provider accepts 4/6/8 second clips. Keep the nearest
+    # supported duration and retain the original timing in source_timing below.
+    return min((4, 6, 8), key=lambda option: (abs(option - value), option))
+
+
+def compile_telegram_project_animation_plan(
+    project: dict[str, Any],
+    *,
+    character_reference_paths: dict[str, list[str]],
+    aspect_ratio: str = "9:16",
+) -> dict[str, Any]:
+    """Compile saved project.production checkpoints into a validated scene plan.
+
+    character_reference_paths maps each Character Bible ID to local, already
+    downloaded canonical reference-image paths. Scene backgrounds and separated
+    transparent rig manifests are intentionally not fabricated by this adapter.
+    """
+    if not isinstance(project, dict):
+        raise TelegramAnimationCompileError("Saved Telegram project must be an object.")
+    production = project.get("production")
+    if not isinstance(production, dict):
+        raise TelegramAnimationCompileError("Saved Telegram project has no production checkpoint.")
+    bible = production.get("character_bible")
+    bible_characters = bible.get("characters") if isinstance(bible, dict) else None
+    if not isinstance(bible_characters, list) or not bible_characters:
+        raise TelegramAnimationCompileError("Approved Character Bible is missing.")
+    if not isinstance(character_reference_paths, dict):
+        raise TelegramAnimationCompileError("Canonical character reference paths are required.")
+
+    characters: dict[str, dict[str, Any]] = {}
+    for item in bible_characters:
+        if not isinstance(item, dict):
+            continue
+        character_id = _text(item.get("id"))
+        description = _character_description(item)
+        references = character_reference_paths.get(character_id)
+        if not character_id or not description:
+            raise TelegramAnimationCompileError("Every Character Bible entry needs an ID and visual identity.")
+        if not isinstance(references, list) or not references or any(not _text(path) for path in references):
+            raise TelegramAnimationCompileError(
+                f"Canonical reference image paths are missing for character {character_id}."
+            )
+        characters[character_id] = {
+            "description": description,
+            "reference_images": list(dict.fromkeys(references))[:3],
+            "continuity_notes": "Preserve canonical face, hair, body proportions, fixed costume and palette.",
+        }
+    if not characters:
+        raise TelegramAnimationCompileError("Character Bible contains no usable character entries.")
+
+    saved_scenes = production.get("scenes")
+    if not isinstance(saved_scenes, list) or not saved_scenes:
+        raise TelegramAnimationCompileError("Saved scene prompt checkpoints are missing.")
+    scenes = []
+    source_timing = []
+    for index, source in enumerate(saved_scenes, start=1):
+        if not isinstance(source, dict):
+            raise TelegramAnimationCompileError(f"Saved scene {index} is not an object.")
+        scene_number = source.get("scene", index)
+        scene_id = f"scene_{int(scene_number):03d}" if str(scene_number).isdigit() else f"scene_{index:03d}"
+        visual = _text(source.get("visual_description")) or _text(source.get("image_prompt"))
+        narration = _text(source.get("narration_beat")) or _text(source.get("narration_text"))
+        if not visual:
+            raise TelegramAnimationCompileError(f"{scene_id} has no approved visual prompt.")
+        if not narration:
+            narration = visual
+        action = _text(source.get("action")) or (
+            "Animate the physical actions explicitly described in the approved visual prompt; "
+            "do not add new story actions."
+        )
+        emotion = _text(source.get("emotion")) or "Use the emotion explicitly conveyed by the approved narration and visual prompt."
+        camera = _text(source.get("camera")) or (
+            "Preserve the approved image-prompt composition; use restrained cinematic camera movement only."
+        )
+        prompt_text = " ".join((visual, narration))
+        ids = _scene_character_ids(source, characters, prompt_text)
+        scenes.append({
+            "id": scene_id,
+            "duration_seconds": _duration(source),
+            "narration": narration,
+            "visual_description": visual,
+            "action": action,
+            "emotion": emotion,
+            "camera": camera,
+            "character_ids": ids,
+            "transition_in": _text(source.get("transition_in")) or "match_action",
+            "continuity_notes": _text(source.get("continuity_notes")),
+        })
+        source_timing.append({
+            "scene_id": scene_id,
+            "source_start_seconds": source.get("start_seconds"),
+            "source_end_seconds": source.get("end_seconds"),
+            "source_duration_seconds": source.get("duration_seconds"),
+            "compiled_clip_seconds": scenes[-1]["duration_seconds"],
+        })
+
+    style = _text(bible.get("visual_style")) if isinstance(bible, dict) else ""
+    plan = {
+        "title": _text(project.get("title")) or _text(project.get("story_title")) or "UNTRACED episode",
+        "aspect_ratio": aspect_ratio,
+        "style_guide": style or "Consistent cinematic 2D anime; preserve the approved Character Bible.",
+        "characters": characters,
+        "scenes": scenes,
+    }
+    try:
+        validated = validate_animation_project(plan)
+    except AnimationPlanError as exc:
+        raise TelegramAnimationCompileError(str(exc)) from exc
+    return {
+        "animation_project": validated,
+        "source_timing": source_timing,
+        "render_prerequisites": {
+            "scene_backgrounds": "required_per_scene; must be separate background plates, never flattened scene images",
+            "character_rigs": "required_for_each_referenced_character; QC-approved transparent separated parts",
+            "slideshow_fallback": False,
+        },
+    }
