@@ -69,6 +69,18 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertIn("keyframes", result["scenes"][0]["camera"])
 
 
+    def test_complete_head_layer_can_supply_hair_and_ik_chains_are_preserved(self):
+        prepared = rig()
+        prepared["hero"]["rig"] = [
+            part for part in prepared["hero"]["rig"] if part["id"] != "hair"
+        ]
+        prepared["hero"]["ik_chains"] = [{"id": "left_arm", "upper_part": "left_arm"}]
+        result = compile_owned_scene_project(
+            plan(), scene_backgrounds={"scene_001": "backgrounds/bedroom.png"},
+            character_rigs=prepared,
+        )
+        self.assertEqual(result["characters"]["hero"]["ik_chains"], prepared["hero"]["ik_chains"])
+
     def test_camera_description_compiles_to_real_zoom_keyframes(self):
         camera = _camera_motion("slow controlled push-in, eye-level", 8)
         self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
