@@ -58,7 +58,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
 
 
     def test_private_drive_png_is_downloaded_only_after_sha256_and_mime_validation(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"test-image-payload"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"test-image-payload"
         digest = hashlib.sha256(content).hexdigest()
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
@@ -73,7 +73,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             self.assertEqual(session.calls[0][2]["asset_name"], "head")
 
     def test_private_drive_asset_rejects_hash_mismatch_without_writing_file(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"changed"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"changed"
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
             target = Path(directory) / "head.png"
@@ -101,7 +101,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             self.assertEqual(json.loads(result.read_text())["identity_lock"], True)
 
     def test_private_drive_asset_rejects_unsafe_path_and_missing_hash(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"image"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"image"
         digest = hashlib.sha256(content).hexdigest()
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
