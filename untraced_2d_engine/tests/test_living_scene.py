@@ -45,6 +45,30 @@ class LivingImageSceneTests(unittest.TestCase):
         self.assertEqual(timeline[1], {"time": 0.2, "state": "open"})
         self.assertEqual(timeline[2], {"time": 0.5, "state": "closed"})
 
+    def test_audio_amplitude_selects_closed_half_and_open_mouth_states(self):
+        samples = ([0] * 100) + ([1311] * 100) + ([9830] * 100) + ([0] * 100)
+        timeline = rms_to_mouth_timeline(
+            samples, sample_rate=1000, fps=10, threshold=0.018,
+            medium_state="half", open_threshold=0.08,
+        )
+        self.assertEqual(timeline, [
+            {"time": 0.0, "state": "closed"},
+            {"time": 0.1, "state": "half"},
+            {"time": 0.2, "state": "open"},
+            {"time": 0.3, "state": "closed"},
+        ])
+
+    def test_audio_lipsync_can_keep_legacy_binary_mode(self):
+        samples = ([0] * 100) + ([1311] * 100) + ([9830] * 100)
+        timeline = rms_to_mouth_timeline(
+            samples, sample_rate=1000, fps=10, threshold=0.018,
+            medium_state=None,
+        )
+        self.assertEqual(timeline, [
+            {"time": 0.0, "state": "closed"},
+            {"time": 0.1, "state": "open"},
+        ])
+
     def test_rain_and_parallax_are_animated_deterministically(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

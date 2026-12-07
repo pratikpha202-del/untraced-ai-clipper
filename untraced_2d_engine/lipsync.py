@@ -8,12 +8,28 @@ from pathlib import Path
 from typing import Sequence
 
 
-def rms_to_mouth_timeline(samples: Sequence[int], sample_rate: int = 16000, fps: int = 24,
-                          threshold: float = 0.018, open_state: str = "open",
-                          closed_state: str = "closed") -> list[dict[str, float | str]]:
-    """Convert mono signed-16 PCM into stable open/closed mouth keyframes."""
+def rms_to_mouth_timeline(
+    samples: Sequence[int],
+    sample_rate: int = 16000,
+    fps: int = 24,
+    threshold: float = 0.018,
+    open_state: str = "open",
+    closed_state: str = "closed",
+    medium_state: str | None = "half",
+    open_threshold: float = 0.08,
+) -> list[dict[str, float | str]]:
+    """Convert mono signed-16 PCM into stable closed/half/open mouth keyframes.
+
+    threshold is the silence-to-speaking gate. With medium_state enabled,
+    values between threshold and open_threshold select that state; louder
+    frames select open_state. Set medium_state=None for legacy binary behavior.
+    """
     if sample_rate <= 0 or fps <= 0 or not 0 < threshold <= 1:
         raise ValueError("sample_rate, fps and threshold must be positive and valid")
+    if not 0 < open_threshold <= 1 or open_threshold <= threshold:
+        raise ValueError("open_threshold must be greater than threshold and at most 1")
+    if not open_state or not closed_state or (medium_state is not None and not medium_state):
+        raise ValueError("mouth state names must be non-empty")
     window = max(1, round(sample_rate / fps))
     states: list[str] = []
     for start in range(0, len(samples), window):
@@ -21,8 +37,15 @@ def rms_to_mouth_timeline(samples: Sequence[int], sample_rate: int = 16000, fps:
         if not chunk:
             continue
         rms = math.sqrt(sum((sample / 32768.0) ** 2 for sample in chunk) / len(chunk))
-        states.append(open_state if rms >= threshold else closed_state)
-    # Remove single-frame pops by requiring a two-frame state before switching.
+        if rms < threshold:
+            state = closed_state
+        elif medium_state is not None and rms < open_threshold:
+            state = medium_state
+        else:
+            state = open_state
+        states.append(state)
+    # A three-frame median removes isolated audio-envelope pops without
+    # delaying sustained speech or changing the authored audio timing.
     for index in range(1, len(states) - 1):
         if states[index - 1] == states[index + 1] != states[index]:
             states[index] = states[index - 1]
@@ -37,8 +60,14 @@ def rms_to_mouth_timeline(samples: Sequence[int], sample_rate: int = 16000, fps:
     return timeline
 
 
-def audio_file_to_mouth_timeline(audio_file: str | Path, fps: int = 24, threshold: float = 0.018,
-                                 ffmpeg: str = "ffmpeg") -> list[dict[str, float | str]]:
+def audio_file_to_mouth_timeline(
+    audio_file: str | Path,
+    fps: int = 24,
+    threshold: float = 0.018,
+    ffmpeg: str = "ffmpeg",
+    medium_state: str | None = "half",
+    open_threshold: float = 0.08,
+) -> list[dict[str, float | str]]:
     """Decode any FFmpeg-supported local audio file to PCM, then derive mouth keyframes."""
     source = Path(audio_file).resolve()
     if not source.is_file():
@@ -50,7 +79,10 @@ def audio_file_to_mouth_timeline(audio_file: str | Path, fps: int = 24, threshol
     )
     usable = len(result.stdout) - (len(result.stdout) % 2)
     samples = [item[0] for item in struct.iter_unpack("<h", result.stdout[:usable])]
-    return rms_to_mouth_timeline(samples, 16000, fps, threshold)
+    return rms_to_mouth_timeline(
+        samples, 16000, fps, threshold,
+        medium_state=medium_state, open_threshold=open_threshold,
+    )
 
 
 # ARPAbet-to-viseme mapping. These labels are stable rig-state names; projects may
