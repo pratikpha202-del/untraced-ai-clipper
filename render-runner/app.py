@@ -205,7 +205,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     generated_backgrounds: dict[str, bytes] = {}
     drive_assets = payload.animation_drive_assets
     production = project.get("production") or {}
-    if animation_project is None and (production.get("animation_auto_authoring") or {}).get("enabled") is True:
+    if (production.get("animation_auto_authoring") or {}).get("enabled") is True:
         try:
             prepared = prepare_automatic_owned_animation(
                 project,
