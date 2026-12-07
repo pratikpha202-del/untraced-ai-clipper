@@ -24,7 +24,7 @@ test("diagnostics reports missing D1 and stale heartbeat", () => {
   });
   assert.match(report, /D1 database: 🔴 unavailable/);
   assert.match(report, /Stale progress heartbeat/);
-  assert.match(report, //produce resumes/);
+  assert.ok(report.includes("Recovery: /produce resumes"));
 });
 
 test("returns an empty list when there is no project", () => {
