@@ -2090,7 +2090,7 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
         callback_query: {
           data: "approve:" + String(callbackRef.ref),
           from: { id: Number(userId) },
-          message: { chat: { id: Number(chatId) } }
+          message: { chat: { id: Number(chatId) }, message_id: Number(project.telegram_status?.message_id || 0) }
         }
       };
       await dispatchApprovedRender(env, revisionUpdate);
