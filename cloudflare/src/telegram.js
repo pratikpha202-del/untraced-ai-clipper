@@ -811,8 +811,7 @@ export async function generateApprovedProductionStage(env, update) {
 export async function generateApprovedVoiceStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  let project = context.project;
-  const { chatId } = context;
+  const { project, chatId } = context;
   if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) return { skipped: true, status: project.status, reason: "saved narration reused" };
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
@@ -905,7 +904,8 @@ export async function generateApprovedImagesStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
-  const { project, chatId } = context;
+  let project = context.project;
+  const { chatId } = context;
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
     throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
   }
@@ -1180,7 +1180,9 @@ export async function generateApprovedImagesStage(env, update) {
               await sceneCheckpoint(scene);
               await reportImageProgress(
                 "🟠 Scene-reference stylization is temporarily unavailable for scene " + scene.scene + ". Original image preserved; supervisor will retry without paid fallback.");
-              const deferred = { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };\n              noteBatchPause(deferred);\n              return deferred;
+              const deferred = { status: "pending_stylization_retry", scene: scene.scene, source_preserved: true };
+              noteBatchPause(deferred);
+              return deferred;
             }
           }
           if (stylizeResponse.ok && stylizeResult?.image && typeof stylizeResult.image === "string") {
