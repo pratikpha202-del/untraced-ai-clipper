@@ -1,10 +1,10 @@
 import tempfile
 import unittest
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 
 from untraced_2d_engine.engine import render_project
-from untraced_2d_engine.procedural_art import build_image_less_project
+from untraced_2d_engine.procedural_art import build_image_less_project, _background
 
 
 class ImageLessProceduralArtTests(unittest.TestCase):
@@ -43,6 +43,23 @@ class ImageLessProceduralArtTests(unittest.TestCase):
                 with Image.open(part_file) as image:
                     self.assertEqual(image.mode, "RGBA")
             self.assertGreater(len(list(root.rglob("*.png"))), 5)
+
+    def test_location_specific_backgrounds_differ_for_corridor_forest_and_cemetery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            corridor = root / "corridor.png"
+            forest = root / "forest.png"
+            cemetery = root / "cemetery.png"
+            _background("abandoned hospital corridor at night", corridor, "same-seed")
+            _background("dense forest at night with mist", forest, "same-seed")
+            _background("old cemetery at night", cemetery, "same-seed")
+            with Image.open(corridor) as a, Image.open(forest) as b:
+                self.assertIsNotNone(ImageChops.difference(a, b).getbbox())
+            with Image.open(forest) as b, Image.open(cemetery) as c:
+                self.assertIsNotNone(ImageChops.difference(b, c).getbbox())
+            for path in (corridor, forest, cemetery):
+                with Image.open(path) as image:
+                    self.assertEqual(image.size, (540, 960))
 
     def test_generated_scene_is_consumable_by_owned_renderer(self):
         source = {
