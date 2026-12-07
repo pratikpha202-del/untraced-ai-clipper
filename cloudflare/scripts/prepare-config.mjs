@@ -24,7 +24,7 @@ const config = {
   d1_databases: [{ binding: "DB", database_name: "untraced-telegram-projects", database_id: database.uuid, migrations_dir: "migrations" }],
   services: [{ binding: "IMAGE_WORKER", service: "untraced-image-engine" }],
   workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }],
-  triggers: { crons: ["*/2 * * * *"] }
+  triggers: { crons: ["* * * * *"] }
 };
 await writeFile(new URL("../wrangler.jsonc", import.meta.url), JSON.stringify(config, null, 2) + "\n");
 const imageWorkerConfig = {
