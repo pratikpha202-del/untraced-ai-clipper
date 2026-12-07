@@ -69,12 +69,12 @@ class AudioMuxTests(unittest.TestCase):
                 output.write_bytes(b"mp4")
                 return None
 
-            with patch("untraced_2d_engine.engine.generate_procedural_bgm", side_effect=fake_bgm), \\
-                 patch("untraced_2d_engine.engine.subprocess.run", side_effect=fake_ffmpeg) as run:
-                result = encode_video(
-                    frames, output, fps=2, narration=voice,
-                    procedural_bgm_mood="dark_mystery",
-                )
+            with patch("untraced_2d_engine.engine.generate_procedural_bgm", side_effect=fake_bgm):
+                with patch("untraced_2d_engine.engine.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    result = encode_video(
+                        frames, output, fps=2, narration=voice,
+                        procedural_bgm_mood="dark_mystery",
+                    )
 
             self.assertEqual(result, str(output))
             self.assertEqual(generated["duration"], 1.0)
