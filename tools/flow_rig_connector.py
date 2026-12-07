@@ -253,8 +253,9 @@ def process_manifest(manifest_path: Path, *, worker_url: str, token: str,
                      max_parts: int | None = None, run: Callable = subprocess.run) -> dict:
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     project_id = _safe_token(data.get("project_id"), "project_id", r"[A-Za-z0-9_-]{16,100}")
-    user_id = _safe_token(data.get("user_id"), "user_id", r"[1-9]\d{0,19}")
-    characters = data.get("characters")
+    user_id = _safe_token(user_id_override or data.get("user_id"), "user_id", r"[1-9]\d{0,19}")
+    character_bible = data.get("character_bible") or data.get("production", {}).get("character_bible") or {}
+    characters = data.get("characters") or character_bible.get("characters")
     if not isinstance(characters, list) or not characters:
         raise ValueError("Input must contain a non-empty characters array.")
     if max_parts is not None and max_parts < 1:
