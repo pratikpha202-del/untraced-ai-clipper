@@ -971,7 +971,9 @@ export async function generateApprovedImagesStage(env, update) {
       : status === "paused_daily_free_limit" ? 2 : 1;
     if (!batchPause || priority(result.status) > priority(batchPause.status)) batchPause = result;
   };
-  const batchResults = await mapWithConcurrency(batch, imageConcurrency, async (scene) => {
+  let batchResults;
+  try {
+    batchResults = await mapWithConcurrency(batch, imageConcurrency, async (scene) => {
     const sceneStartedAt = Date.now();
     let referenceDownloadMs = 0;
     let imageGenerationMs = 0;
@@ -1369,7 +1371,36 @@ export async function generateApprovedImagesStage(env, update) {
       + (imageQcMs / 1000).toFixed(1) + "s, Drive " + (driveUploadMs / 1000).toFixed(1) + "s, total "
       + ((Date.now() - sceneStartedAt) / 1000).toFixed(1) + "s.");
     return { status: "scene_completed", scene: Number(scene.scene) };
-  });
+    });
+  } catch (error) {
+    await progressQueue;
+    project = await getProject(env, project.project_id) || project;
+    scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
+    generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed"
+      && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
+    project.images.generated = generated;
+    project.images.total = scenes.length;
+    project.images.batch_concurrency = imageConcurrency;
+    if (batchPause) {
+      project.status = "images_generating";
+      project.images.status = batchPause.status === "paused_daily_neuron_limit"
+        ? "paused_daily_neuron_limit"
+        : batchPause.status === "paused_daily_free_limit"
+          ? "paused_daily_free_limit"
+          : "generating";
+      if (batchPause.status === "paused_daily_neuron_limit" && project.images.neuron_quota?.status !== "exhausted") {
+        project.images.neuron_quota = {
+          status: "exhausted", provider: "Cloudflare Workers AI",
+          limit_neurons_per_day: 10000, reset_policy: "Cloudflare provider daily reset (00:00 UTC)",
+          detected_at: new Date().toISOString()
+        };
+      }
+      await saveProject(env, project);
+      return { ...batchPause, generated, total: scenes.length };
+    }
+    await saveProject(env, project);
+    throw error;
+  }
   await progressQueue;
   const deferredResult = batchPause
     || batchResults.find((result) => result?.status === "paused_daily_neuron_limit")
