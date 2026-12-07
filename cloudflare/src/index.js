@@ -435,13 +435,43 @@ export default {
     const messageText = String(update.message?.text || "").trim();
     const messageCommand = messageText.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
     if (update.message && messageCommand === "/status") {
+      const statusChatId = update.message.chat.id;
+      // Send a prompt acknowledgement before any D1 reads so Telegram users
+      // never see a silent command while the status lookup is running.
+      let acknowledgement = null;
+      try {
+        const ack = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: statusChatId,
+            text: "UNTRACED STATUS\\nChecking the latest saved project status…"
+          })
+        });
+        const ackBody = await ack.json();
+        if (!ack.ok || !ackBody.ok) throw new Error(ackBody.description || "Telegram status acknowledgement failed");
+        acknowledgement = ackBody.result;
+      } catch (ackError) {
+        console.error("Telegram /status acknowledgement failed", ackError);
+      }
       try {
         await processTelegramUpdate(env, update);
+        if (acknowledgement?.message_id) {
+          try {
+            await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/deleteMessage`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ chat_id: statusChatId, message_id: acknowledgement.message_id })
+            });
+          } catch (deleteError) {
+            console.warn("Could not remove temporary /status acknowledgement", deleteError);
+          }
+        }
       } catch (statusError) {
         console.error("Direct Telegram /status handling failed", statusError);
         try {
-          await sendTelegramText(env, update.message.chat.id,
-            "UNTRACED STATUS\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250));
+          await sendTelegramText(env, statusChatId,
+            "UNTRACED STATUS\\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250));
         } catch (replyError) {
           console.error("Telegram /status fallback reply failed", replyError);
         }
