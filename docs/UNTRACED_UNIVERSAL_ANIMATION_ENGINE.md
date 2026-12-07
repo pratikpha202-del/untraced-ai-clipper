@@ -326,3 +326,28 @@ uses the character bible to carry approved face, hair, body and costume details
 into each image prompt. Each scene receives a separate image prompt and motion
 prompt. This is prompt compilation, not a claim that a prompt alone generates
 motion; motion must be executed by the configured free/local animation backend.
+
+## Canonical character reuse across scenes
+
+A recurring character is authored once per project as a canonical identity and one
+QC-approved 16-part rig pack. The approved reference image, rig manifest and every
+transparent part are checkpointed under the same stable character ID in private
+Drive. The manifest's `reference_sha256` must match the separately checkpointed
+canonical reference file; the render runner rejects a mismatched reference/rig pair.
+
+Every scene references that same character ID. The scene compiler creates a new
+sprite instance and scene-specific motion/pose/expression tracks, but it reuses the
+same character registry entry and the same rig asset paths. It must not generate or
+substitute a new character image per scene. Scene backgrounds are separate assets
+and may change from scene to scene; character identity assets do not.
+
+Allowed scene-to-scene changes: pose, position, scale, facing direction, expression,
+eye/mouth state, action, lighting and camera. Locked identity anchors remain fixed:
+face geometry, eye spacing, hair silhouette, skin tone, body proportions, costume,
+accessories, line-art style and palette. Any changed canonical reference requires
+a newly generated rig pack and independent visual QC; it cannot silently overwrite
+or mix with the previous rig.
+
+A missing rig part, hash mismatch, unapproved QC state or unknown character ID is a
+hard render blocker. The engine must not fall back to a flattened scene image,
+create a one-off character per shot, or silently use a different character's art.
