@@ -358,16 +358,26 @@ export default {
                 });
               } else {
                 console.warn("Character rigs are ready but no approval callback reference exists for automatic render continuation.");
-                if (notifyChatId) await sendTelegramText(env, notifyChatId,
-                  "🟠 Character rigs are ready, but the saved approval callback reference is missing. Private Drive checkpoints are safe; send /render to continue.");
+                if (notifyChatId) {
+                  try {
+                    await sendTelegramText(env, notifyChatId,
+                      "🟠 Character rigs are ready, but the saved approval callback reference is missing. Private Drive checkpoints are safe; send /render to continue.");
+                  } catch (notifyError) {
+                    console.warn("Could not notify about missing render callback reference", String(notifyError?.message || notifyError).slice(0, 200));
+                  }
+                }
               }
             }
           }
         } catch (error) {
           console.error("Automatic render continuation after character rig completion failed", String(error?.message || error).slice(0, 300));
           if (notifyChatId) {
-            await sendTelegramText(env, notifyChatId,
-              "🟠 Character rigs are ready, but automatic render continuation failed. Private Drive checkpoints are preserved; send /render to resume. Reason: " + String(error?.message || error).slice(0, 250));
+            try {
+              await sendTelegramText(env, notifyChatId,
+                "🟠 Character rigs are ready, but automatic render continuation failed. Private Drive checkpoints are preserved; send /render to resume. Reason: " + String(error?.message || error).slice(0, 250));
+            } catch (notifyError) {
+              console.warn("Could not notify about automatic render continuation failure", String(notifyError?.message || notifyError).slice(0, 200));
+            }
           }
         }
       }
