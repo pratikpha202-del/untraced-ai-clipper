@@ -455,18 +455,8 @@ export default {
         console.error("Telegram /status acknowledgement failed", ackError);
       }
       try {
+        if (acknowledgement?.message_id) update.status_ack_message_id = acknowledgement.message_id;
         await processTelegramUpdate(env, update);
-        if (acknowledgement?.message_id) {
-          try {
-            await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/deleteMessage`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ chat_id: statusChatId, message_id: acknowledgement.message_id })
-            });
-          } catch (deleteError) {
-            console.warn("Could not remove temporary /status acknowledgement", deleteError);
-          }
-        }
       } catch (statusError) {
         console.error("Direct Telegram /status handling failed", statusError);
         try {
