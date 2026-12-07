@@ -73,6 +73,36 @@ function decodeCharacterQcImage(value, mimeType) {
   return "data:image/jpeg;base64," + value;
 }
 
+async function inspectSceneImage(body, env) {
+  const mimeType = String(body.mime_type || "");
+  try {
+    decodeSceneReferenceImage(body.image_base64, mimeType);
+  } catch (error) {
+    return Response.json({ error: String(error?.message || "invalid_scene_qc_image") }, { status: 400 });
+  }
+  const question = String(body.qc_prompt || "").trim();
+  if (!question || question.length > 7000) {
+    return Response.json({ error: "scene_qc_prompt_required" }, { status: 400 });
+  }
+  const image = "data:" + mimeType + ";base64," + body.image_base64;
+  const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+    task: "query",
+    image,
+    question,
+    reasoning: true,
+    max_tokens: 1100,
+    stream: false
+  });
+  if (typeof result?.answer !== "string" || !result.answer.trim()) {
+    return Response.json({ error: "empty_scene_qc_answer" }, { status: 502 });
+  }
+  return Response.json({
+    answer: result.answer,
+    model: "@cf/moondream/moondream3.1-9B-A2B",
+    provider: "Cloudflare Workers AI Moondream 3.1"
+  }, { headers: { "cache-control": "no-store" } });
+}
+
 async function inspectCharacterRig(body, env) {
   let image;
   try {
@@ -138,7 +168,7 @@ async function generateWithFluxKlein(prompt, referenceImages, env) {
 
 export async function handleImageWorkerRequest(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "POST" || !["/generate", "/generate-reference", "/generate-references", "/stylize-scene", "/inspect-character-rig"].includes(url.pathname)) {
+  if (request.method !== "POST" || !["/generate", "/generate-reference", "/generate-references", "/stylize-scene", "/inspect-character-rig", "/inspect-scene"].includes(url.pathname)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   let body;
