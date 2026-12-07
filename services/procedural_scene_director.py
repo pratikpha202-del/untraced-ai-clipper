@@ -16,7 +16,26 @@ class SceneDirectorError(ValueError):
 
 
 def _words(value: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9']+", value.lower()))
+    text = str(value or "").lower()
+    words = set(re.findall(r"[a-z0-9']+", text))
+    # Scene actions and emotions may be authored in Marathi or Hindi. Map
+    # common Devanagari forms to the same motion intents used by English prompts.
+    equivalents = {
+        "walk": ("चालत", "चालतो", "चालते", "चलत", "जाता", "जाते", "चलना", "चलता", "चलती"),
+        "run": ("धावत", "पळत", "दौड़", "भागता", "भागती", "भागत"),
+        "turn": ("वळतो", "वळते", "वळून", "मागे वळ", "मुड़ता", "मुड़ती", "मुड़कर"),
+        "look": ("पाहतो", "पाहते", "बघतो", "बघते", "देखता", "देखती", "देखकर", "नजर"),
+        "sit": ("बसतो", "बसते", "बसला", "बसली", "बैठता", "बैठती", "बैठा", "बैठी"),
+        "stand": ("उभा", "उभी", "उभे", "खड़ा", "खड़ी"),
+        "afraid": ("घाबर", "भय", "डरता", "डरती", "डरकर"),
+        "cry": ("रडतो", "रडते", "रडत", "रोता", "रोती", "आंसू", "अश्रू"),
+        "smile": ("हसतो", "हसते", "हसत", "मुस्कुर", "हसरा"),
+        "wave": ("हात हलव", "हात हलवतो", "हात हलवते"),
+    }
+    for intent, tokens in equivalents.items():
+        if any(token in text for token in tokens):
+            words.add(intent)
+    return words
 
 
 def _track(duration: float, start: dict[str, float], end: dict[str, float],
