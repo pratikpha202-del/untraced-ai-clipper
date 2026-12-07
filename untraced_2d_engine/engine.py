@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
+from .procedural_audio import generate_procedural_bgm
 from .performance import PerformanceError, sample_performance_pose
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
 from .gait import GaitError, sample_gait
@@ -1523,12 +1524,16 @@ def encode_video(
     ambience: str | Path | None = None,
     music_volume: float = 0.14,
     ambience_volume: float = 0.08,
+    procedural_bgm_mood: str | None = None,
 ) -> str:
     """Encode rendered frames and optionally mix narration, score and ambience.
 
     Background tracks loop to the video duration. When narration and music are
     both supplied, sidechain compression ducks the score under the voice.
-    Existing four-argument calls remain fully backwards compatible.
+    Set procedural_bgm_mood to dark_mystery, romantic_emotional or
+    high_energy_scifi to synthesize a local score with FFmpeg; an explicit
+    background_music file and procedural mood are mutually exclusive.
+    Existing calls remain backwards compatible.
     """
     directory = Path(frame_dir).resolve()
     target = Path(output_file).resolve()
@@ -1547,6 +1552,28 @@ def encode_video(
     ambience_level = _num(ambience_volume, "ambience_volume", 0)
     if music_level > 1 or ambience_level > 1:
         raise EngineError("background audio volumes cannot exceed 1")
+
+    generated_music = None
+    if procedural_bgm_mood is not None:
+        if background_music is not None:
+            raise EngineError("choose either background_music or procedural_bgm_mood, not both")
+        frame_count = sum(1 for _ in directory.glob("frame_*.png"))
+        if frame_count <= 0:
+            raise EngineError("cannot synthesize procedural BGM without rendered frames")
+        if fps <= 0:
+            raise EngineError("fps must be positive when generating procedural BGM")
+        import os
+        import tempfile
+        fd, generated_music = tempfile.mkstemp(
+            prefix="untraced-procedural-bgm-", suffix=".wav", dir=str(target.parent)
+        )
+        os.close(fd)
+        try:
+            generate_procedural_bgm(generated_music, frame_count / fps, procedural_bgm_mood, ffmpeg=ffmpeg)
+        except Exception:
+            Path(generated_music).unlink(missing_ok=True)
+            raise
+        tracks[1] = Path(generated_music)
 
     command = [
         ffmpeg, "-hide_banner", "-y", "-framerate", str(fps),
@@ -1597,7 +1624,11 @@ def encode_video(
         "-c:a", "aac", "-b:a", "192k",
         "-shortest", "-movflags", "+faststart", str(target),
     ])
-    subprocess.run(command, check=True, capture_output=True, text=True)
-    if not target.is_file() or target.stat().st_size == 0:
-        raise RuntimeError("FFmpeg did not create a valid MP4")
-    return str(target)
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+        if not target.is_file() or target.stat().st_size == 0:
+            raise RuntimeError("FFmpeg did not create a valid MP4")
+        return str(target)
+    finally:
+        if generated_music:
+            Path(generated_music).unlink(missing_ok=True)
