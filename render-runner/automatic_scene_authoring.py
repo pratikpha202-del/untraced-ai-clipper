@@ -304,6 +304,8 @@ def prepare_automatic_owned_animation(
             "compiler": "telegram_story_to_owned_2d",
             "background_provider": "local_procedural_art",
             "background_scene_count": len(background_paths),
+            "background_qc": "structural_file_validation_only",
+            "final_visual_review_required": True,
             "character_count": len(used_ids),
             "character_ids": sorted(used_ids),
             "slideshow_fallback": False,
