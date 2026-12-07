@@ -811,7 +811,8 @@ export async function generateApprovedProductionStage(env, update) {
 export async function generateApprovedVoiceStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  let project = context.project;\n  const { chatId } = context;
+  let project = context.project;
+  const { chatId } = context;
   if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) return { skipped: true, status: project.status, reason: "saved narration reused" };
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
@@ -1112,7 +1113,9 @@ export async function generateApprovedImagesStage(env, update) {
             await sceneCheckpoint(scene);
             await reportImageProgress(
               "⏸️ Free daily image limit reached before scene-reference repair. Original scene image preserved; no paid fallback.");
-            const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true, source_preserved: true };\n            noteBatchPause(deferred);\n            return deferred;
+            const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true, source_preserved: true };
+            noteBatchPause(deferred);
+            return deferred;
           }
           let referenceBase64 = "";
           for (const byte of sourceBytes) referenceBase64 += String.fromCharCode(byte);
@@ -1163,7 +1166,9 @@ export async function generateApprovedImagesStage(env, update) {
               await sceneCheckpoint(scene);
               await reportImageProgress(
                 "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED during scene-reference repair. Original image preserved; no paid fallback. Supervisor will retry after reset.");
-              const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };\n              noteBatchPause(deferred);\n              return deferred;
+              const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
+              noteBatchPause(deferred);
+              return deferred;
             } else {
               scene.qc = {
                 status: "retry_pending", attempt: 1,
@@ -1231,7 +1236,9 @@ export async function generateApprovedImagesStage(env, update) {
         project.status = "images_generating";
         await sceneCheckpoint(scene);
         await reportImageProgress( `⏸️ Free daily image limit reached: ${generated}/${scenes.length} QC-approved images ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
-        const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true };\n        noteBatchPause(deferred);\n        return deferred;
+        const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true };
+        noteBatchPause(deferred);
+        return deferred;
       }
 
       const hasCharacterReferences = characterReferenceInputs.length > 0;
@@ -1267,7 +1274,9 @@ export async function generateApprovedImagesStage(env, update) {
           await sceneCheckpoint(scene);
           await reportImageProgress(
             "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + scenes.length + " QC-approved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
-          const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit" };\n          noteBatchPause(deferred);\n          return deferred;
+          const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit" };
+          noteBatchPause(deferred);
+          return deferred;
         }
         throw new Error("Image Worker failed for scene " + scene.scene + ": " + String(result?.error || imageResponse.status));
       }
@@ -1318,7 +1327,8 @@ export async function generateApprovedImagesStage(env, update) {
       private_drive_upload_ms: driveUploadMs,
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
-      model: characterReferenceInputs.length ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",\n      batch_concurrency: imageConcurrency,
+      model: characterReferenceInputs.length ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
+      batch_concurrency: imageConcurrency,
       qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
     };
