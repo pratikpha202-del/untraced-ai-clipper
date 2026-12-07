@@ -51,6 +51,9 @@ jobs:
             echo "No private Worker authentication token is available."
             exit 1
           fi
+          # This token is derived from a secret and must be masked before it is
+          # written to GITHUB_ENV; derived values are not automatically masked.
+          echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Generate and checkpoint character reference and rig PNGs
         env:
