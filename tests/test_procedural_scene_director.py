@@ -81,6 +81,20 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         )
         self.assertEqual(result["characters"]["hero"]["ik_chains"], prepared["hero"]["ik_chains"])
 
+    def test_marathi_scene_actions_compile_to_walk_turn_and_fear_motion(self):
+        source = plan()
+        source["scenes"][0]["action"] = "ती हळू चालते आणि आवाजाकडे वळून पाहते"
+        source["scenes"][0]["emotion"] = "ती खूप घाबरलेली आहे"
+        result = compile_owned_scene_project(
+            source, scene_backgrounds={"scene_001": "backgrounds/hallway.png"},
+            character_rigs=rig(),
+        )
+        sprite = result["scenes"][0]["sprites"][0]
+        self.assertEqual(len(sprite["part_motion"]["left_leg"]["keyframes"]), 5)
+        self.assertEqual(len(sprite["part_motion"]["right_leg"]["keyframes"]), 5)
+        self.assertIn("head", sprite["part_motion"])
+        self.assertIn("mouth", sprite["part_states"])
+
     def test_camera_description_compiles_to_real_zoom_keyframes(self):
         camera = _camera_motion("slow controlled push-in, eye-level", 8)
         self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
