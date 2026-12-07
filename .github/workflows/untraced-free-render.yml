@@ -33,19 +33,16 @@ jobs:
           CONFIGURED_RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
-          token="$CONFIGURED_RENDER_RUNNER_TOKEN"
-          if [ -z "$token" ]; then
-            if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
-              echo "Google OAuth client secret is missing; cannot derive private Drive upload authentication."
-              exit 1
-            fi
-            token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
-          fi
-          if [ -z "$token" ]; then
-            echo "No private Drive upload authentication token is available."
+          if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
+            echo "Google OAuth client secret is missing; cannot derive rotated private Worker authentication."
             exit 1
           fi
-          # Derived credentials are not automatically masked by GitHub Actions.
+          token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          if [ -z "$token" ]; then
+            echo "No private Worker authentication token is available."
+            exit 1
+          fi
+          # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Render MP4 and send to Telegram for approval
@@ -93,10 +90,9 @@ jobs:
 
           # Inform the Master Agent as an event; it must not wait for a scheduled poll.
           worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
-          render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
-          if not render_token and os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET"):
-              import hashlib
-              render_token = hashlib.sha256(("UNTRACED_RENDER_UPLOAD_V1:" + os.environ["GOOGLE_OAUTH_CLIENT_SECRET"]).encode()).hexdigest()
+          import hashlib
+          oauth_secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+          render_token = hashlib.sha256(("UNTRACED_RENDER_UPLOAD_V2:" + oauth_secret).encode()).hexdigest() if oauth_secret else ""
           project = payload.get("project") or {}
           user_id = str(project.get("owner_user_id") or chat_id)
           if worker and render_token:
