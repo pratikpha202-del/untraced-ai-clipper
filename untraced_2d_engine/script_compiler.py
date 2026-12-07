@@ -35,6 +35,45 @@ def _duration(scene: dict[str, Any], words_per_minute: float) -> float:
     return max(2.0, words / words_per_minute * 60.0)
 
 
+def _allocate_scene_durations(scenes: list[dict[str, Any]], wpm: float, target_value: Any, minimum_value: Any = 2.0, maximum_value: Any = 30.0) -> list[float]:
+    """Allocate a requested runtime across auto-timed beats; explicit durations stay fixed."""
+    try:
+        minimum, maximum = float(minimum_value), float(maximum_value)
+        target = None if target_value is None else float(target_value)
+    except (TypeError, ValueError) as exc:
+        raise ScriptCompileError("target/minimum/maximum scene durations must be numeric") from exc
+    if not math.isfinite(minimum) or minimum <= 0 or not math.isfinite(maximum) or maximum < minimum:
+        raise ScriptCompileError("scene duration bounds are invalid")
+    if target is not None and (not math.isfinite(target) or target <= 0):
+        raise ScriptCompileError("target duration must be positive")
+    result: list[float | None] = []
+    indexes, weights, fixed = [], [], 0.0
+    for i, scene in enumerate(scenes):
+        if scene.get("duration") is not None:
+            value = _duration(scene, wpm); result.append(value); fixed += value
+        else:
+            result.append(None); indexes.append(i); weights.append(max(1, len(str(scene.get("narration", "")).split())))
+    if not indexes:
+        if target is not None and not math.isclose(fixed, target, abs_tol=0.05):
+            raise ScriptCompileError("target duration conflicts with fully explicit scene durations")
+        return [float(x) for x in result]
+    budget = target - fixed if target is not None else sum(max(minimum, w / wpm * 60.0) for w in weights)
+    if budget < len(indexes) * minimum - 1e-9 or budget > len(indexes) * maximum + 1e-9:
+        raise ScriptCompileError("target duration is outside the capacity of the automatic scenes")
+    active = list(range(len(indexes))); allocated = [0.0] * len(indexes)
+    while active:
+        total_weight = sum(weights[i] for i in active); capped = []
+        for i in active:
+            share = budget * weights[i] / total_weight
+            if share < minimum: allocated[i] = minimum; capped.append(i)
+            elif share > maximum: allocated[i] = maximum; capped.append(i)
+        if not capped:
+            for i in active: allocated[i] = budget * weights[i] / total_weight
+            break
+        for i in capped: budget -= allocated[i]; active.remove(i)
+    for i, value in zip(indexes, allocated): result[i] = value
+    return [float(x) for x in result]
+
 def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
     """Convert narration beats plus authored visual shot specs into engine JSON.
 
@@ -69,6 +108,7 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         except CharacterSeparationError as exc:
             raise ScriptCompileError(str(exc)) from exc
 
+    scene_durations = _allocate_scene_durations(source_scenes, wpm, plan.get("target_duration_seconds"), plan.get("min_scene_duration", 2.0), plan.get("max_scene_duration", 30.0))
     compiled: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, item in enumerate(source_scenes, 1):
@@ -98,7 +138,7 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
             raise ScriptCompileError(f"scene {scene_id} subtitle must be true or false")
         compiled_scene = {
             "id": scene_id,
-            "duration": _duration(item, wpm),
+            "duration": scene_durations[index - 1],
             "narration": narration,
             "shot_type": str(item.get("shot_type", "unspecified")),
             "story_beat": str(item.get("story_beat", "")),
@@ -132,10 +172,13 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         "scenes": compiled,
         "transition": transition,
         "script_metadata": {
-            "compiler": "untraced-script-plan-v3-character-lock",
+            "compiler": "untraced-script-plan-v4-adaptive-timing",
             "words_per_minute": wpm,
             "narration_preserved": True,
             "scene_count": len(compiled),
+            "target_duration_seconds": plan.get("target_duration_seconds"),
+            "compiled_duration_seconds": round(sum(scene["duration"] for scene in compiled), 3),
+            "adaptive_timing": True,
         },
     }
 
