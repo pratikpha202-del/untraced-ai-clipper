@@ -176,23 +176,16 @@ test("scene JSON mode bypasses Groq server-side validator by default", async () 
   }
 });
 
-test("Cloudflare Workers AI adapter is used when its binding is configured", async () => {
-  const { generateWithFallback } = await import("../src/ai.js");
-  const health = new Map();
-  const db = { prepare() { return { bind(...values) { return {
-    async first() { const row = health.get(values[0]); return row ? { cooldown_until: row.cooldown_until } : null; },
-    async run() { const [provider, cooldown_until, last_status, last_error, updated_at] = values; health.set(provider, { cooldown_until, last_status, last_error, updated_at }); return {}; }
-  }; } }; } };
-  let modelSeen = "";
+test("Cloudflare Workers AI is excluded even when a binding and override are present", async () => {
+  const { generateWithFallback, providerOrder, isProviderConfigured } = await import("../src/ai.js");
+  let called = false;
   const env = {
-    DB: db,
-    AI_PROVIDER_ORDER: "cloudflare",
-    CLOUDFLARE_TEXT_MODEL: "@cf/meta/llama-3.1-8b-instruct",
-    AI: { async run(model, options) { modelSeen = model; assert.equal(options.messages[0].content, "hello"); return { response: "hello from Workers AI", usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } }; } }
+    AI_PROVIDER_ORDER: "cloudflare,gemini",
+    GOOGLE_API_KEY: "",
+    AI: { async run() { called = true; return { response: "must not run" }; } }
   };
-  const result = await generateWithFallback(env, "hello", { maxRetryRounds: 1 });
-  assert.equal(result.provider, "cloudflare");
-  assert.equal(result.text, "hello from Workers AI");
-  assert.equal(result.usage.total_tokens, 5);
-  assert.equal(modelSeen, "@cf/meta/llama-3.1-8b-instruct");
+  assert.deepEqual(providerOrder(env), ["gemini"]);
+  assert.equal(isProviderConfigured(env, "cloudflare"), false);
+  await assert.rejects(() => generateWithFallback(env, "hello", { maxRetryRounds: 1 }), /No free AI provider is configured/);
+  assert.equal(called, false);
 });
