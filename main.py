@@ -22,6 +22,7 @@ from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.studio_readiness import build_readiness_report
 from services.studio_workspace import list_projects, load_project
+from services.character_library import inspect_character_library
 from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
@@ -525,6 +526,64 @@ if _app_page == "🏠 Studio":
                         )
                 else:
                     st.info("This project manifest does not contain a scene plan yet.")
+                _character_report = inspect_character_library(
+                    _selected_manifest,
+                    Path("projects") / _selected_project_id,
+                )
+                st.markdown("### Character Reference Manager")
+                st.caption(
+                    "Read-only continuity audit for registered character reference images. "
+                    "Missing files are reported, never silently regenerated or overwritten."
+                )
+                _character_metrics = st.columns(4)
+                for _column, (_label, _value) in zip(
+                    _character_metrics,
+                    [
+                        ("Characters", _character_report["character_count"]),
+                        ("References", _character_report["reference_count"]),
+                        ("Missing refs", _character_report["missing_count"]),
+                        ("Duplicate refs", _character_report["duplicate_count"]),
+                    ],
+                ):
+                    with _column:
+                        st.metric(_label, _value)
+                if _character_report["characters"]:
+                    _character_rows = []
+                    for _character in _character_report["characters"]:
+                        _character_rows.append({
+                            "Character ID": _character["character_id"],
+                            "Scenes used": _character["scene_usage"],
+                            "References": _character["reference_count"],
+                            "Available": _character["available_count"],
+                            "Missing / invalid": _character["missing_count"],
+                        })
+                    st.dataframe(_character_rows, use_container_width=True, hide_index=True)
+                    _character_ids = [
+                        item["character_id"] for item in _character_report["characters"]
+                    ]
+                    _selected_character_id = st.selectbox(
+                        "Inspect character references",
+                        options=_character_ids,
+                        key=f"studio_character_ref_{_selected_project_id}",
+                    )
+                    _selected_character = next(
+                        item for item in _character_report["characters"]
+                        if item["character_id"] == _selected_character_id
+                    )
+                    if _selected_character["description"]:
+                        st.write(_selected_character["description"])
+                    if _selected_character["continuity_notes"]:
+                        st.caption(_selected_character["continuity_notes"])
+                    if _selected_character["references"]:
+                        st.dataframe(
+                            _selected_character["references"],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    else:
+                        st.info("No reference images are registered for this character.")
+                else:
+                    st.info("This project manifest does not yet contain a structured character registry.")
                 st.caption("Asset counts reflect files currently visible in this app runtime; cloud-only assets are not counted until synced.")
 
     with download_tab:
