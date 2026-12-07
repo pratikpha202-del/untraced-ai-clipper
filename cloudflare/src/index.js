@@ -346,7 +346,7 @@ export default {
                   callback_query: {
                     data: "approve:" + String(callbackRef.ref),
                     from: { id: Number(row.user_id) },
-                    message: { chat: { id: notifyChatId } }
+                    message: { chat: { id: notifyChatId }, message_id: Number(project.telegram_status?.message_id || 0) }
                   }
                 };
                 const dispatch = await dispatchApprovedRender(env, update);
