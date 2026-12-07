@@ -1910,7 +1910,8 @@ export async function dispatchApprovedRender(env, update) {
         action: scene.action || "",
         emotion: scene.emotion || "",
         camera: scene.camera || "",
-        character_ids: scene.character_ids || scene.characters || [],
+        character_ids: Array.isArray(scene.character_ids) && scene.character_ids.length
+          ? scene.character_ids : (scene.characters || []),
         duration_seconds: scene.duration_seconds,
         start_seconds: scene.start_seconds,
         end_seconds: scene.end_seconds,
