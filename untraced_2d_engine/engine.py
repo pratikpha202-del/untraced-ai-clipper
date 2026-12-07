@@ -21,7 +21,7 @@ def _ffmpeg_encoding_options() -> list[str]:
     requested = os.getenv("UNTRACED_2D_FFMPEG_PRESET", "veryfast").strip().lower()
     preset = requested if requested in _FFMPEG_PRESETS else "veryfast"
     try:
-        crf = int(os.getenv("UNTRACED_2D_FFMPEG_CRF", "20"))
+        crf = int(os.getenv("UNTRACED_2D_FFMPEG_CRF", "23"))
     except (TypeError, ValueError):
         crf = 20
     crf = max(16, min(28, crf))
