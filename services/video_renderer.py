@@ -1,12 +1,23 @@
 """FFmpeg-based slideshow renderer for UNTRACED AI Content Studio."""
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 from pathlib import Path
 
 from services.export_validation import validate_video_export
 import math
+
+
+_ALLOWED_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
+
+
+def ffmpeg_encoding_options() -> list[str]:
+    """Return safe, tunable H.264 options; default to faster encoding at the same CRF."""
+    requested = os.getenv("UNTRACED_FFMPEG_PRESET", "veryfast").strip().lower()
+    preset = requested if requested in _ALLOWED_PRESETS else "veryfast"
+    return ["-preset", preset, "-crf", "20", "-threads", "0"]
 
 
 def build_video_filter(width: int, height: int) -> str:
@@ -126,7 +137,8 @@ def render_slideshow(
             subtitle_input_index = 3 if music else 2
             command.extend(["-map", f"{subtitle_input_index}:s:0", "-c:s", "mov_text"])
         command.extend([
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+            "-c:v", "libx264",
+            *ffmpeg_encoding_options(),
             "-c:a", "aac", "-b:a", "192k",
             "-shortest", "-movflags", "+faststart",
             str(output),
@@ -135,8 +147,6 @@ def render_slideshow(
 
     if not output.is_file() or output.stat().st_size == 0:
         raise RuntimeError("FFmpeg finished without producing a valid video.")
-    # Do not mark an export complete until ffprobe confirms video/audio streams,
-    # duration and the exact requested canvas dimensions.
     validate_video_export(
         str(output),
         expected_width=width,
