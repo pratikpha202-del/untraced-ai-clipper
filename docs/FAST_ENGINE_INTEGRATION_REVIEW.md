@@ -6,11 +6,12 @@ the following correctness and integration requirements are met.
 
 ## Confirmed correctness and operational risks
 
-- The NumPy alpha blend promotes channel products to uint16. The sum of the
-  foreground and background terms can reach 130050, exceeding uint16's 65535
-  maximum, so values wrap before conversion. Use uint32 or float arithmetic
-  and divide by 255 with rounding; test transparent, opaque, and half-alpha
-  pixels against Pillow's reference output.
+- The NumPy alpha blend's uint16 intermediate does not overflow: because
+  alpha + (255 - alpha) is 255, the maximum weighted channel sum is 65025.
+  However, shifting right by 8 divides by 256 rather than 255 and can darken
+  fully opaque/transparent edge values by one. Use rounded division by 255
+  (or an equivalent exact integer formulation), and test transparent, opaque,
+  and half-alpha pixels against Pillow's reference output.
 - The prototype launches one process and one FFmpeg encoder per scene with no
   concurrency cap tied to memory/CPU or provider limits. A long story can
   oversubscribe RAM, CPU, and encoder threads. Bound concurrency and use
