@@ -6,6 +6,7 @@ import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
+import { processTelegramUpdate, sendTelegramText } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
@@ -429,6 +430,23 @@ export default {
       }
       // Downstream handlers must not try to answer an already-acknowledged/expired callback again.
       update.callback_query.id = null;
+    }
+    // Keep /status independent from Durable Workflow queue health.
+    const messageText = String(update.message?.text || "").trim();
+    const messageCommand = messageText.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+    if (update.message && messageCommand === "/status") {
+      try {
+        await processTelegramUpdate(env, update);
+      } catch (statusError) {
+        console.error("Direct Telegram /status handling failed", statusError);
+        try {
+          await sendTelegramText(env, update.message.chat.id,
+            "UNTRACED STATUS\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250));
+        } catch (replyError) {
+          console.error("Telegram /status fallback reply failed", replyError);
+        }
+      }
+      return new Response("ok", { status: 200 });
     }
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: `telegram-${update.update_id}`, params: { update } });
