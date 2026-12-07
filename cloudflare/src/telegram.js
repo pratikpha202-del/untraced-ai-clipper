@@ -1969,7 +1969,18 @@ export async function dispatchApprovedRender(env, update) {
     aspects: ["9:16", "16:9", "4:5"]
   };
   const payloadJson = JSON.stringify(payload);
-  if (payloadJson.length > 60000) throw new Error("Render payload is too large for GitHub Actions dispatch.");
+  if (payloadJson.length > 60000) {
+    const message = "Render payload is too large for GitHub Actions dispatch.";
+    project.status = "images_ready";
+    project.render = { ...(project.render || {}), status: "failed", error: message, failed_at: new Date().toISOString() };
+    if (project.production?.animation_auto_authoring?.enabled) {
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring, status: "failed", last_error: message
+      };
+    }
+    await saveProject(env, project);
+    throw new Error(message);
+  }
   project.status = "awaiting_video_approval";
   project.render = {
     ...(project.render || {}),
