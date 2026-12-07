@@ -36,7 +36,6 @@ jobs:
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Worker authentication token
         env:
-          CONFIGURED_RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
