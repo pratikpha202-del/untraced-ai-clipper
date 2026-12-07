@@ -20,7 +20,7 @@ When the final QC-approved character asset event is checkpointed, the Worker aut
 2. Matches visible characters only from explicit scene character IDs or names found in the approved scene text. If no character identity can be matched, it fails closed instead of inventing placement.
 3. Restores QC-approved character rig manifests and IK chains.
 4. Derives aligned eye-blink and closed/half/open mouth drawings from the already-approved eye and mouth PNG layers. Original source layers remain unchanged.
-5. Authors a separate local procedural environment plate for every scene from its approved visual description. The flattened QC scene image is never reused as a background beneath an overlaid rig.
+5. Authors a separate local procedural environment plate for every scene from its approved visual description. The flattened QC scene image is never reused as a background beneath an overlaid rig. At this stage the approved image pixels are not yet used for image-conditioned composition or background reconstruction; scene text drives the procedural plate, while the image checkpoint is a prerequisite/QC reference only.
 6. Compiles camera movement, scene transitions, expression states and part-level body motion through the existing owned scene director.
 7. Renders through the owned 2D engine and the existing technical MP4 QC / approval delivery path.
 
