@@ -34,7 +34,8 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 
 - The free daily Neuron allocation can be exhausted. The live remaining balance and exact Neurons-per-request are not exposed to this workflow, so do not invent per-image cost estimates.
 - On quota exhaustion, stop generation, record `paused_daily_neuron_limit`, and preserve every saved private Drive checkpoint.
-- On retry after the provider's next daily reset, reuse saved references and rig-part checkpoints; generate only missing assets.
+- The Worker scheduler runs every minute. Once the UTC date advances beyond `paused_at`, it queues one synthetic `/render` workflow per project for that UTC day.
+- The normal Character Agent resumes from saved private Drive references and rig-part checkpoints; it generates only missing assets. If the quota is still exhausted, it pauses again and waits for the next daily reset.
 - Never fall back to a paid model, a card-billed service, or a different provider without an explicit free-tier allowlist.
 
 ## Default text provider order
