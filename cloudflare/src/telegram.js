@@ -1357,7 +1357,7 @@ export async function generateApprovedImagesStage(env, update) {
       review_mode: acceptedReview.review_mode || "vision_ai",
       visual_review_skipped: acceptedReview.review_mode === "structural_only",
       checked_at: new Date().toISOString(),
-      reviewer: "UNTRACED Image Quality Supervisor (" + String(acceptedReview.model || "Moondream 3.1") + ")"
+      reviewer: "UNTRACED structural file validation (visual AI review disabled)"
     };
     generated += 1;
     project.images.generated = generated;
@@ -1370,9 +1370,7 @@ export async function generateApprovedImagesStage(env, update) {
     await sceneCheckpoint(scene);
     await reportImageProgress(
       "🟢 Scene " + scene.scene + "/" + scenes.length
-      + (acceptedReview.review_mode === "structural_only"
-        ? " passed structural QC and was saved privately to Google Drive."
-        : " passed visual Image QC and was saved privately to Google Drive.")
+      + " passed basic image-file validation and was saved privately to Google Drive. Visual AI QC is disabled."
       + " Timing: AI " + (imageGenerationMs / 1000).toFixed(1) + "s, QC "
       + (imageQcMs / 1000).toFixed(1) + "s, Drive " + (driveUploadMs / 1000).toFixed(1) + "s, total "
       + ((Date.now() - sceneStartedAt) / 1000).toFixed(1) + "s.");
@@ -1382,8 +1380,7 @@ export async function generateApprovedImagesStage(env, update) {
     await progressQueue;
     project = await getProject(env, project.project_id) || project;
     scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
-    generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed"
-      && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
+    generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
     project.images.generated = generated;
     project.images.total = scenes.length;
     project.images.batch_concurrency = imageConcurrency;
@@ -1414,8 +1411,7 @@ export async function generateApprovedImagesStage(env, update) {
     || batchResults.find((result) => result?.status?.startsWith("pending_") || result?.paused);
   project = await getProject(env, project.project_id) || project;
   scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
-  generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed"
-    && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
+  generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
   project.images.generated = generated;
   project.images.total = scenes.length;
   project.images.batch_concurrency = imageConcurrency;
@@ -1481,10 +1477,7 @@ export async function generateApprovedImagesStage(env, update) {
   project.status = "images_ready";
   await saveProject(env, project);
   await updateProductionProgress(env, update,
-    `✅ All ${scenes.length} scene images passed QC and are saved privately in Google Drive.`
-    + (structuralOnlyCount
-      ? ` ${structuralOnlyCount} image(s) used structural-only QC because the Gemini vision quota was unavailable; AI visual inspection was skipped for those images.`
-      : "")
+    `✅ All ${scenes.length} scene images passed basic file validation and are saved privately in Google Drive. Visual AI QC is disabled.`
     + " Next stage: cloud MP4 rendering and final video approval.");
   return { status: project.status, generated: scenes.length, total: scenes.length };
 }
