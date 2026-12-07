@@ -27,7 +27,7 @@ def _setting_available(name: str) -> bool:
 def _module_available(name: str) -> bool:
     try:
         return importlib.util.find_spec(name) is not None
-    except (ImportError, ValueError):
+    except Exception:
         return False
 
 
