@@ -2004,7 +2004,19 @@ export async function dispatchApprovedRender(env, update) {
     }
   } catch (error) {
     project.status = "images_ready";
-    project.render = { status: "failed", error: String(error?.message || error).slice(0, 500), failed_at: new Date().toISOString() };
+    project.render = {
+      ...(project.render || {}),
+      status: "failed",
+      error: String(error?.message || error).slice(0, 500),
+      failed_at: new Date().toISOString()
+    };
+    if (project.production?.animation_auto_authoring?.enabled) {
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring,
+        status: "failed",
+        last_error: String(error?.message || error).slice(0, 500)
+      };
+    }
     await saveProject(env, project);
     throw error;
   }
