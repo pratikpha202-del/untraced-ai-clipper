@@ -1528,6 +1528,14 @@ export async function handleRenderEvent(env, update) {
     return { skipped: true, reason: "project owner mismatch" };
   }
   const now = new Date().toISOString();
+  if (project.production?.animation_auto_authoring?.enabled) {
+    project.production.animation_auto_authoring = {
+      ...project.production.animation_auto_authoring,
+      status: eventType === "completed" ? "completed" : "failed",
+      completed_at: eventType === "completed" ? now : undefined,
+      last_error: eventType === "failed" ? String(event.error || "Render runner failed").slice(0, 500) : null
+    };
+  }
   project.render = {
     ...(project.render || {}),
     status: eventType === "completed" ? "delivered_for_approval" : "failed",
@@ -1982,7 +1990,9 @@ export async function dispatchApprovedRender(env, update) {
     await saveProject(env, project);
     throw error;
   }
-  await updateProductionProgress(env, update, "☁️ Free cloud render started. GitHub Actions is downloading the scene images, rendering the MP4 and sending it here for final approval.");
+  await updateProductionProgress(env, update, project.production?.animation_auto_authoring?.enabled
+    ? "🎬 Owned 2D render started. The runner is compiling the saved story into character motion and separate local backgrounds, then rendering the MP4 for approval."
+    : "☁️ Free cloud render started. The owned renderer is preparing the MP4 and sending it here for final approval.");
   return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
