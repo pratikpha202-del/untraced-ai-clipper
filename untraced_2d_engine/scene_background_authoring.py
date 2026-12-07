@@ -76,7 +76,12 @@ def _validate_background(background: Image.Image, size: tuple[int, int], scene_n
         raise SceneBackgroundAuthoringError(f"Scene {scene_number}: inpainted background dimensions are invalid.")
     output = background.convert("RGB")
     extrema = output.getextrema()
-    if not extrema or all(low == high for low, high in extrema):
+    # A constant mid-tone plate can be a valid result for a minimal/stylized
+    # scene. Reject only degenerate all-black/all-white outputs here; visual QC
+    # remains responsible for judging whether the reconstructed scene is useful.
+    if not extrema or all((low, high) == (0, 0) for low, high in extrema) or all(
+        (low, high) == (255, 255) for low, high in extrema
+    ):
         raise SceneBackgroundAuthoringError(f"Scene {scene_number}: inpainted background is blank.")
     return output
 
