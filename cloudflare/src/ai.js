@@ -16,7 +16,7 @@ export function isProviderConfigured(env = {}, provider) {
   if (provider === "groq") return Boolean(env.GROQ_API_KEY);
   if (provider === "openrouter") return Boolean(env.OPENROUTER_API_KEY);
   if (provider === "sambanova") return Boolean(env.SAMBANOVA_API_KEY);
-  if (provider === "cloudflare") return Boolean(env.AI && typeof env.AI.run === "function");
+  if (provider === "cloudflare") return false;
   return false;
 }
 export function parseRetryDelay(value, fallbackMs = 60 * 60 * 1000, now = Date.now()) {
