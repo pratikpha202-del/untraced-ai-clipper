@@ -15,6 +15,9 @@ The deployment workflow installs the optional provider keys as Cloudflare Worker
 - Free allowances and model catalogues can change; check the provider dashboard before enabling an adapter.
 - SambaNova's free-tier quotas are small and some models are marked preview/evaluation-only. Treat it as optional fallback, not guaranteed production capacity.
 - Cloudflare Workers AI uses the account's free daily Neurons allocation; the free allocation can be exhausted.
+- Scene-image visual QC uses the existing free Cloudflare Workers AI Moondream 3.1 vision model through the dedicated Image Worker. Local file-format/dimension checks are only preflight; they do not approve a scene image.
+- Scene QC checks the generated frame against its scene prompt and locked character descriptions. Low-confidence or defective images are rejected for targeted regeneration; unavailable vision or exhausted Neurons leaves the image unapproved and preserves the source. There is no structural-only approval fallback and no paid fallback.
+
 
 ## Parallel work and duplicate prevention
 
