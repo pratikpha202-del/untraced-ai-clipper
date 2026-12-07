@@ -117,7 +117,7 @@ def main() -> dict:
     animation_assets = production.get("animation_assets")
     animation_drive_assets = production.get("animation_drive_assets")
     generated_backgrounds: dict[str, bytes] = {}
-    if animation_project is None and (production.get("animation_auto_authoring") or {}).get("enabled") is True:
+    if (production.get("animation_auto_authoring") or {}).get("enabled") is True:
         try:
             prepared = prepare_automatic_owned_animation(
                 project,
