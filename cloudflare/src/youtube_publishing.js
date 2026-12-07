@@ -331,12 +331,13 @@ export function isApprovedYoutubeAutoPublishReady(project) {
 }
 
 export async function deriveRenderUploadToken(env) {
-  const configured = String(env.RENDER_RUNNER_TOKEN || "");
-  if (configured) return configured;
+  // Prefer the rotated v2 derivation so a previously exposed v1 token is no longer accepted.
   const clientSecret = String(env.GOOGLE_OAUTH_CLIENT_SECRET || "");
-  if (!clientSecret) return "";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V1:" + clientSecret));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (clientSecret) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + clientSecret));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return "";
 }
 export async function handleDemoAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);

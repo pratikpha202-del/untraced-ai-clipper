@@ -41,8 +41,10 @@ test("Google Drive OAuth requests only the Drive file scope and stores a separat
 });
 test("render upload authentication derives from the existing Google OAuth secret", async () => {
   const token = await deriveRenderUploadToken({ GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" });
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V1:private-oauth-secret"));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:private-oauth-secret"));
   const expected = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   assert.equal(token, expected);
+  assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-configured-v1-token", GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" }), expected);
   assert.equal(await deriveRenderUploadToken({}), "");
+  assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-exposed-v1-token" }), "");
 });

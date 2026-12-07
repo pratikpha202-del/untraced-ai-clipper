@@ -35,7 +35,6 @@ jobs:
       YOUTUBE_TARGET_CHANNEL_ID: ${{ secrets.YOUTUBE_TARGET_CHANNEL_ID }}
       GITHUB_ACTIONS_TOKEN: ${{ secrets.UNTRACED_ACTIONS_TOKEN }}
       RENDER_RUNNER_URL: ${{ secrets.RENDER_RUNNER_URL }}
-      RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
       META_APP_ID: ${{ secrets.META_APP_ID }}
       META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
       META_GRAPH_API_VERSION: ${{ secrets.META_GRAPH_API_VERSION }}
@@ -118,9 +117,10 @@ jobs:
           if [ -n "$YOUTUBE_TARGET_CHANNEL_ID" ]; then printf '%s' "$YOUTUBE_TARGET_CHANNEL_ID" | npx --yes wrangler@4.50.0 secret put YOUTUBE_TARGET_CHANNEL_ID; fi
           if [ -n "$GITHUB_ACTIONS_TOKEN" ]; then printf '%s' "$GITHUB_ACTIONS_TOKEN" | npx --yes wrangler@4.50.0 secret put GITHUB_ACTIONS_TOKEN; else echo "WARNING: GITHUB_ACTIONS_TOKEN is not configured; free cloud MP4 rendering will remain disabled."; fi
           if [ -n "$RENDER_RUNNER_URL" ]; then printf '%s' "$RENDER_RUNNER_URL" | npx --yes wrangler@4.50.0 secret put RENDER_RUNNER_URL; fi
-          EFFECTIVE_RENDER_RUNNER_TOKEN="$RENDER_RUNNER_TOKEN"
-          if [ -z "$EFFECTIVE_RENDER_RUNNER_TOKEN" ] && [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
-            EFFECTIVE_RENDER_RUNNER_TOKEN="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          EFFECTIVE_RENDER_RUNNER_TOKEN=""
+          if [ -n "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
+            EFFECTIVE_RENDER_RUNNER_TOKEN="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+            echo "::add-mask::$EFFECTIVE_RENDER_RUNNER_TOKEN"
           fi
           if [ -n "$EFFECTIVE_RENDER_RUNNER_TOKEN" ]; then
             printf '%s' "$EFFECTIVE_RENDER_RUNNER_TOKEN" | npx --yes wrangler@4.50.0 secret put RENDER_RUNNER_TOKEN

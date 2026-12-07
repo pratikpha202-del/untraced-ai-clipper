@@ -8,6 +8,7 @@ import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { processTelegramUpdate, sendTelegramText } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
+import { resumePausedCharacterAssetProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 export { TelegramUpdateWorkflow };
@@ -189,6 +190,14 @@ export default {
         }
       }
     }
+    // Resume character rig generation once the free Workers AI Neuron day has reset.
+    // One synthetic /render workflow per project per UTC day reuses all saved Drive assets.
+    try {
+      await resumePausedCharacterAssetProjects(env, new Date());
+    } catch (error) {
+      console.error("Could not inspect daily character asset resumes", error);
+    }
+
     // Recover stale QC for images stored in either private Drive or Telegram.
     // The scene worker prefers Drive, then Telegram; a provider timeout retries the
     // same bytes, while an actual QC rejection enters bounded scene-only correction.

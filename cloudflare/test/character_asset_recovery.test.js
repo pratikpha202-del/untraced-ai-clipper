@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resumePausedCharacterAssetProjects } from "../src/character_asset_recovery.js";
+
+const NOW = new Date("2026-12-07T00:02:00.000Z");
+
+function envWithRows(rows, create = async () => {}) {
+  const queries = [];
+  const workflows = [];
+  return {
+    queries,
+    workflows,
+    env: {
+      DB: {
+        prepare(sql) {
+          return {
+            bind(...values) {
+              queries.push({ sql, values });
+              return { all: async () => ({ results: rows }) };
+            }
+          };
+        }
+      },
+      TELEGRAM_WORKFLOW: {
+        async create(input) {
+          workflows.push(input);
+          await create(input);
+        }
+      }
+    }
+  };
+}
+
+test("daily Neuron reset queues one private /render workflow for paused rig assets", async () => {
+  const { env, queries, workflows } = envWithRows([
+    { project_id: "project_horror_123", user_id: "123456789" }
+  ]);
+  const result = await resumePausedCharacterAssetProjects(env, NOW);
+  assert.deepEqual(result, { checked: 1, queued: 1 });
+  assert.match(queries[0].sql, /paused_daily_neuron_limit/);
+  assert.match(queries[0].sql, /character_asset_generation\.paused_at/);
+  assert.deepEqual(queries[0].values, ["2026-12-07"]);
+  assert.equal(workflows.length, 1);
+  assert.equal(workflows[0].id, "resume-character-assets-project_horror_123-2026-12-07");
+  assert.equal(workflows[0].params.update.message.text, "/render");
+  assert.equal(workflows[0].params.update.message.chat.type, "private");
+  assert.equal(workflows[0].params.update.message.chat.id, 123456789);
+  assert.equal(workflows[0].params.update.message.from.id, 123456789);
+});
+
+test("daily resume skips invalid owners and ignores duplicate workflow IDs", async () => {
+  const { env, workflows } = envWithRows([
+    { project_id: "bad_owner", user_id: "not-a-number" },
+    { project_id: "already_queued", user_id: "123456789" }
+  ], async () => { throw new Error("workflow already exists"); });
+  const result = await resumePausedCharacterAssetProjects(env, NOW);
+  assert.deepEqual(result, { checked: 2, queued: 0 });
+  assert.equal(workflows.length, 1);
+  assert.equal(workflows[0].id, "resume-character-assets-already_queued-2026-12-07");
+});
+
+test("daily resume is a no-op when D1 or the Telegram Workflow binding is absent", async () => {
+  assert.deepEqual(await resumePausedCharacterAssetProjects({}, NOW), { checked: 0, queued: 0 });
+  assert.deepEqual(await resumePausedCharacterAssetProjects({ DB: {} }, NOW), { checked: 0, queued: 0 });
+});

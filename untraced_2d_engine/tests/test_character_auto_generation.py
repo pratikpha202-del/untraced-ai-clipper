@@ -8,7 +8,8 @@ from PIL import Image
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS, CharacterAssetPipelineError
 from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 from untraced_2d_engine.character_auto_generation import (
-    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs, generate_character_asset_packs_from_bible,
+    build_reference_sheet_prompt, generate_character_asset_pack, generate_story_character_asset_packs,
+    generate_character_asset_packs_from_bible, _write_png,
 )
 from untraced_2d_engine.script_to_pipeline import parse_script
 
@@ -86,6 +87,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertEqual(result["generation_calls"], 17)
             self.assertIsNone(calls[0][1])
             self.assertEqual(calls[1][1], Path(temp) / "character_reference.png")
+            self.assertIn("#F5F5F5", calls[1][0])
             self.assertTrue(result["qc"]["complete"])
             self.assertTrue((Path(temp) / "character_asset_manifest.json").is_file())
             self.assertTrue(all((Path(temp) / f"{part}.png").is_file() for part in REQUIRED_CHARACTER_ASSET_PARTS))
@@ -103,6 +105,19 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(alpha_min, 0)
                 self.assertEqual(alpha_max, 255)
 
+    def test_cutout_accepts_small_isolated_rig_parts_such_as_eyes_and_mouth(self):
+        image = Image.new("RGBA", (256, 256), (245, 245, 245, 255))
+        image.paste((30, 40, 60, 255), (120, 120, 132, 132))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "small_part.png"
+            info = _write_png(buffer.getvalue(), output, require_alpha=True)
+            self.assertEqual(info["filename"], "small_part.png")
+            with Image.open(output) as part:
+                self.assertEqual(part.mode, "RGBA")
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
+
     def test_pipeline_rejects_opaque_non_neutral_background(self):
         def generator(*, prompt, reference_image):
             image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
@@ -112,8 +127,9 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             return buffer.getvalue()
 
         with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background") as raised:
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertIn("head.png", str(raised.exception))
 
     def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
         def generator(*, prompt, reference_image):

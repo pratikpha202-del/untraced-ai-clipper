@@ -36,21 +36,19 @@ jobs:
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Worker authentication token
         env:
-          CONFIGURED_RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
-          token="$CONFIGURED_RENDER_RUNNER_TOKEN"
-          if [ -z "$token" ]; then
-            if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
-              echo "Google OAuth client secret is missing; cannot authenticate private asset storage."
-              exit 1
-            fi
-            token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
+            echo "Google OAuth client secret is missing; cannot derive rotated private Worker authentication."
+            exit 1
           fi
+          token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           if [ -z "$token" ]; then
             echo "No private Worker authentication token is available."
             exit 1
           fi
+          # Mask derived credentials before they enter later step environments.
+          echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Generate and checkpoint character reference and rig PNGs
         env:

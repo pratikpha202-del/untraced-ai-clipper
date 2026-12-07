@@ -8,7 +8,11 @@ import {
   REQUIRED_CHARACTER_RIG_PARTS
 } from "../src/character_asset_storage.js";
 
-const TOKEN = "test-private-runner-token";
+const TEST_OAUTH_SECRET = "test-private-oauth-secret";
+const TOKEN = [...new Uint8Array(await crypto.subtle.digest(
+  "SHA-256",
+  new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + TEST_OAUTH_SECRET)
+))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 const PROJECT_ID = "project_1234567890123456";
 const USER_ID = "123456789";
 const CHARACTER_ID = "mira";
@@ -103,6 +107,7 @@ function env(project = { owner_user_id: USER_ID, script: { status: "approved" },
     { scene: 1, drive_file_id: "scene-drive-id", qc: { status: "passed" } }
   ];
   return {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }) }; } }; } }
   };
@@ -305,6 +310,7 @@ test("daily free Neuron exhaustion is checkpointed without a paid fallback", asy
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: {
       prepare(sql) {
@@ -356,6 +362,7 @@ test("ordinary character asset failures remain retryable and preserve checkpoint
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: {
       prepare(sql) {
@@ -403,6 +410,7 @@ test("pre-scene reference completion requires every canonical reference in priva
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: {
       prepare(sql) {
@@ -433,6 +441,7 @@ test("pre-scene reference stage pauses at free Neuron quota without paid fallbac
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: { prepare(sql) { return { bind(...values) {
       if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
@@ -461,6 +470,7 @@ test("pre-scene reference completion refuses to advance when a Drive reference i
     production: { character_bible: BIBLE, character_assets: {} }
   };
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: { prepare(sql) { return { bind() { return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) }; } }; } }
   };
@@ -488,6 +498,7 @@ test("completed visual-QC event requires every character pack and marks generati
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: {
       prepare(sql) {
@@ -522,6 +533,7 @@ test("visual QC failure is checkpointed as manual review without automatic retry
   };
   let persisted;
   const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: {
       prepare(sql) {
@@ -588,7 +600,8 @@ test("private scene image download requires project-wide and per-scene QC approv
 
 test("private scene image download validates scene number before database access", async () => {
   let touched = false;
-  const testEnv = { RENDER_RUNNER_TOKEN: TOKEN, DB: { prepare() { touched = true; throw new Error("unexpected DB access"); } } };
+  const testEnv = { GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
+    RENDER_RUNNER_TOKEN: TOKEN, DB: { prepare() { touched = true; throw new Error("unexpected DB access"); } } };
   const request = new Request(
     "https://worker/render-scene-image?project_id=" + PROJECT_ID +
     "&user_id=" + USER_ID + "&scene=0",
