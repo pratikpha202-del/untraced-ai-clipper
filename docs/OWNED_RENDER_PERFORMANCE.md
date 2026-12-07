@@ -2,7 +2,7 @@
 
 The owned Pillow/FFmpeg renderer writes lossless PNG intermediates with a low
 compression level to reduce CPU time spent compressing every frame. H.264 exports
-use a speed-oriented animation profile by default (veryfast, CRF 20, animation
+use a speed-oriented animation profile by default (veryfast, CRF 23, animation
 tune, automatic threads).
 
 The profile can be adjusted without code changes:
@@ -10,7 +10,7 @@ The profile can be adjusted without code changes:
 - UNTRACED_2D_FFMPEG_PRESET: one of ultrafast, superfast, veryfast, faster,
   fast, medium, or slow. Invalid values fall back to veryfast.
 - UNTRACED_2D_FFMPEG_CRF: integer quality setting, clamped to 16-28; default
-  is 20. Higher values encode faster/smaller but reduce visual quality.
+  is 23. Higher values encode faster/smaller but reduce visual quality.
 
 These changes optimize local 2D frame storage and final H.264 encoding. They do
 not accelerate remote AI image inference or promise a fixed end-to-end render
