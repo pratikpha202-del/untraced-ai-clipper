@@ -1,4 +1,5 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
+import { buildDiagnostics, collectProjectErrors } from "./diagnostics.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
@@ -1881,7 +1882,7 @@ async function handleMessage(env, update) {
     const statusBody = lines.join("\n").slice(0, 3500);
     // Register /status as the persistent live-status message. Production stage
     // updates use updateProductionProgress(), which edits this same message.
-    let statusMessageId = Number(saved.message_id || 0);
+    let statusMessageId = Number(update.status_ack_message_id || saved.message_id || 0);
     if (statusMessageId && Number(saved.chat_id || chatId) === Number(chatId)) {
       try {
         await telegram(env, "editMessageText", {
@@ -1913,6 +1914,49 @@ async function handleMessage(env, update) {
       await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?")
         .bind(JSON.stringify(project), project.project_id).run();
     }
+    return;
+  }
+  if (["/health", "/errors", "/doctor"].includes(command)) {
+    if (!admin) {
+      await sendText(env, chatId, "Admin access required for technical diagnostics.");
+      return;
+    }
+    let dbOk = false;
+    let dbError = "";
+    try {
+      if (!env.DB) throw new Error("D1 binding DB is missing");
+      await env.DB.prepare("SELECT 1 AS ok").first();
+      dbOk = true;
+    } catch (error) {
+      dbError = String(error?.message || error).slice(0, 240);
+    }
+    let project = null;
+    try {
+      const projectId = dbOk ? await getLatestProject(env, userId) : null;
+      project = projectId ? await getProject(env, projectId) : null;
+    } catch (error) {
+      dbError = dbError || String(error?.message || error).slice(0, 240);
+    }
+    if (command === "/errors") {
+      const errors = collectProjectErrors(project);
+      const output = [
+        "🧾 UNTRACED SAVED ERRORS",
+        "Project: " + String(project?.topic || project?.project_id || "No project found"),
+        ...(errors.length ? errors.map((item, index) => (index + 1) + ". [" + item.stage + "] " + item.message) : ["No saved production errors found."]),
+        "",
+        "This command shows saved project errors; Cloudflare live runtime logs are not exposed by the Bot."
+      ].join("\n");
+      await sendText(env, chatId, output);
+      return;
+    }
+    await sendText(env, chatId, buildDiagnostics({
+      project,
+      dbOk,
+      dbError,
+      env,
+      now: Date.now(),
+      detailed: command === "/doctor"
+    }));
     return;
   }
   if (command === "/connectall") {
@@ -2265,14 +2309,6 @@ async function handleMessage(env, update) {
   if (command === "/usage" || command === "/admin") {
     if (!admin) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
-    return;
-  }
-  if (command === "/status") {
-    const projectId = await getLatestProject(env, userId);
-    if (!projectId) { await sendText(env, chatId, "No project found yet. Send a topic to begin."); return; }
-    const project = await getProject(env, projectId);
-    if (!project) { await sendText(env, chatId, "The saved project could not be found."); return; }
-    await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/${project.production?.target_scene_count || project.production?.scenes?.length || 0}\nVoice: ${project.voice?.status || "not generated"}\nImages: ${project.images?.generated || 0}/${project.images?.total || 0} (${project.images?.status || "not started"})\nFlow: ${project.flow?.status || "not started"}`);
     return;
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
