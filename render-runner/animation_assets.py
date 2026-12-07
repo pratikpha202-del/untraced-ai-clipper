@@ -162,6 +162,19 @@ def attach_private_character_manifests(
                 or not isinstance(manifest.get("rig"), list) or not manifest["rig"]
                 or not isinstance(manifest.get("ik_chains"), list)):
             raise ValueError(f"Character {character_id} manifest is not a QC-approved locked rig.")
+        # The rig must be cryptographically tied to the exact canonical reference
+        # checkpoint for this character. This prevents a valid rig pack from being
+        # accidentally paired with another character's reference image.
+        reference_descriptor = private_drive_assets.get(f"characters/{character_id}/character_reference.png")
+        reference_sha256 = str(manifest.get("reference_sha256") or "")
+        if (not isinstance(reference_descriptor, dict)
+                or reference_descriptor.get("character_id") != character_id
+                or reference_descriptor.get("asset_type") != "reference"
+                or len(reference_sha256) != 64
+                or reference_descriptor.get("sha256") != reference_sha256):
+            raise ValueError(
+                f"Character {character_id} canonical reference does not match its locked rig manifest."
+            )
         expected_parts = {item.get("id"): item for item in manifest.get("assets", []) if isinstance(item, dict)}
         rig = copy.deepcopy(manifest["rig"])
         for part in rig:
