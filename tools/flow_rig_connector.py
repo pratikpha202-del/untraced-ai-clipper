@@ -214,14 +214,14 @@ def _run_flow_character(character: dict, reference_path: Path, project_id: str, 
 
 def generate_part(character: dict, character_ref: Path, part_id: str, flow_character: str,
                   output_root: Path, profile: str, gflow_command: str,
-                  run: Callable = subprocess.run) -> Path:
+                  project_id: str, run: Callable = subprocess.run) -> Path:
     with tempfile.TemporaryDirectory(prefix=f"rig_{part_id}_", dir=output_root) as temp:
         command = [
             gflow_command, "image", "--id", "rig-" + part_id,
             "--prompt", build_part_prompt(character, part_id),
             "--model", "Nano Banana 2", "--ratio", "1:1", "--outputs", "1",
             "--out", temp, "--profile", profile, "--timeout", "900", "--headed",
-            "--character", flow_character,
+            "--project", project_id, "--character", flow_character,
         ]
         result = run(command, check=False, capture_output=True, text=True)
         if result.returncode != 0:
@@ -285,7 +285,7 @@ def process_manifest(manifest_path: Path, *, worker_url: str, token: str,
             folder.mkdir(parents=True, exist_ok=True)
             try:
                 image_path = generate_part(character, ref_path, part_id, flow_character,
-                                            folder, profile, gflow_command, run)
+                                            folder, profile, gflow_command, project_id, run)
                 digest = hashlib.sha256(image_path.read_bytes()).hexdigest()
                 bridge.upload_part(character_id, part_id, image_path, digest)
                 uploaded.append(f"{character_id}/{part_id}")
