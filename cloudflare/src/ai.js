@@ -2,10 +2,10 @@ const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_API = "https://api.groq.com/openai/v1/chat/completions";
 const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 const SAMBANOVA_API = "https://api.sambanova.ai/v1/chat/completions";
-const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova", "cloudflare"];
+const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova"];
 
 export function providerOrder(env = {}) {
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,cloudflare,openrouter")
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter")
     .split(",").map((v) => v.trim().toLowerCase())
     .filter((v) => SUPPORTED_PROVIDERS.includes(v));
   return [...new Set(configured)];
