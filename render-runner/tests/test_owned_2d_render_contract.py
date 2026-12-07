@@ -186,6 +186,31 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertEqual(rig[1]["asset"], "characters/mira/head.png")
         self.assertTrue(result["characters"]["mira"]["identity_lock"])
 
+    def test_qc_approved_manifest_rejects_a_different_canonical_reference(self):
+        manifest = {
+            "character_id": "mira", "identity_lock": True,
+            "reference_sha256": "a" * 64,
+            "visual_qc": {"status": "passed"},
+            "assets": [], "rig": [{"id": "head", "asset": "head.png"}], "ik_chains": [],
+        }
+        descriptors = {
+            "characters/mira/character_asset_manifest.json": {
+                "character_id": "mira", "asset_type": "manifest",
+            },
+            "characters/mira/character_reference.png": {
+                "character_id": "mira", "asset_type": "reference", "sha256": "b" * 64,
+            },
+        }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "canonical reference does not match"):
+                attach_private_character_manifests(
+                    {"scenes": [{"sprites": [{"character_id": "mira"}]}]}, descriptors, root,
+                )
+
     def test_private_manifest_attach_preserves_generated_eye_and_mouth_states(self):
         assets = [
             {"id": part, "filename": part + ".png", "sha256": hashlib.sha256(part.encode()).hexdigest()}
