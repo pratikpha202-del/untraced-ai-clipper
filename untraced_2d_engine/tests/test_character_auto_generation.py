@@ -127,8 +127,9 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             return buffer.getvalue()
 
         with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background"):
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background") as raised:
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
+            self.assertIn("head.png", str(raised.exception))
 
     def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
         def generator(*, prompt, reference_image):
