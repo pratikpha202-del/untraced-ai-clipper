@@ -12,7 +12,7 @@ The Telegram render dispatcher enables `production.animation_auto_authoring.enab
 - every Character Bible character pack is marked ready, including its canonical reference, all 16 transparent PNG parts, and identity-locked QC-approved rig manifest
 - narration, private Drive, YouTube connection and approval callback are available
 
-The GitHub Actions runner receives a compact project payload and restores only the scene-referenced character packs from the authenticated private Drive endpoint. Each file is checked against its saved SHA-256 and MIME checkpoint. A partial or unapproved rig blocks rendering.
+When the final QC-approved character asset event is checkpointed, the Worker automatically dispatches the owned render using the saved project approval callback reference; the user does not need to send another /render command. The continuation is idempotent while a render is queued, running or awaiting approval. The GitHub Actions runner receives a compact project payload and restores only the scene-referenced character packs from the authenticated private Drive endpoint. Each file is checked against its saved SHA-256 and MIME checkpoint. A partial or unapproved rig blocks rendering.
 
 ## What the automatic author does
 
@@ -36,6 +36,7 @@ Provider-specific animation prompts are restricted to 4/6/8-second clips. The ow
 - This automatic route does not yet run SAM/SAM2 + LaMa segmentation/inpainting against the approved scene image. The separate `scene_background_authoring` module still needs provisioned local model weights and independent QC callbacks before it can be used as an alternate background-reconstruction stage.
 - Eye and mouth variants are derived by aligned transparent-layer transforms. They provide basic blink and three-state mouth motion, not hand-drawn phoneme-accurate visemes.
 - Character packs must already be generated and independently QC-approved. This stage does not bypass the Cloudflare Workers AI daily quota or create hidden anatomy from a flattened reference.
+- Visual rejection plans can be applied to scene visual descriptions, action and camera instructions, then both previews are rebuilt. If a feedback plan requests narration/audio changes, this path blocks rather than silently reusing the old voice track; voice regeneration must be connected first.
 - The final MP4 gate checks technical integrity and sampled black frames. Independent temporal visual review for identity drift, anatomy, flicker, occlusion and lip-sync remains a separate release gate.
 - CI and synthetic tests do not prove that a live Telegram project has completed or that its preview has been visually approved.
 
