@@ -108,6 +108,7 @@ def compile_telegram_project_animation_plan(
                 f"Canonical reference image paths are missing for character {character_id}."
             )
         characters[character_id] = {
+            "name": _text(item.get("name")),
             "description": description,
             "reference_images": list(dict.fromkeys(references))[:3],
             "continuity_notes": "Preserve canonical face, hair, body proportions, fixed costume and palette.",
