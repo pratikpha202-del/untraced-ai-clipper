@@ -182,6 +182,16 @@ def prepare_automatic_owned_animation(
 
         background_paths: dict[str, str] = {}
         background_bytes: dict[str, bytes] = {}
+        # Expression drawings are derived from the approved eye/mouth source PNGs.
+        # Ship them alongside background plates so the render worker can recreate
+        # the same stateful rig after its own private-Drive download/manifest attach.
+        for character_id, definition in (attached.get("characters") or {}).items():
+            for part in definition.get("rig") or []:
+                states = part.get("states") or {}
+                for state_path in states.values():
+                    if state_path and state_path != part.get("asset"):
+                        state_file = safe_asset_destination(root, str(state_path))
+                        background_bytes[str(state_path)] = state_file.read_bytes()
         for scene in plan.get("scenes", []):
             scene_id = str(scene.get("id") or "")
             description = " ".join(
