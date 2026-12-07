@@ -166,7 +166,7 @@ export default {
     // Recover interrupted image generation as well as projects paused at the free daily cap.
     // A long stale threshold avoids starting a duplicate workflow while a healthy image batch is running.
     const stalledImages = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-45 minutes')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-10 minutes')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of stalledImages.results || []) {
       if (!row.ref) continue;
@@ -181,7 +181,7 @@ export default {
         }
       };
       try {
-        const bucket = Math.floor(Date.now() / 2700000);
+        const bucket = Math.floor(Date.now() / 600000);
         await env.TELEGRAM_WORKFLOW.create({ id: "resume-images-" + row.project_id + "-" + bucket, params: { update } });
       } catch (error) {
         if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
