@@ -2041,7 +2041,7 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
     const hasAutomaticAuthoring = project.production?.animation_auto_authoring?.enabled === true
       && project.production?.character_asset_generation?.status === "ready";
     if (!project.production?.animation_project?.scenes?.length && hasAutomaticAuthoring) {
-      const audioChanges = plan.audio_changes.filter((item) => item && (
+      const audioChanges = (Array.isArray(plan.audio_changes) ? plan.audio_changes : []).filter((item) => item && (
         String(item.narration_or_dialogue || "").trim()
         || String(item.sync_change || "").trim()
         || String(item.music_sfx_change || "").trim()
