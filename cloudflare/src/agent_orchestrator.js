@@ -98,10 +98,15 @@ export async function runProductionAgentPlan({ plan, step, handlers, onAgentStat
     // A durable batch can finish while its overall stage is still pending.
     // Do not mark it complete or delegate QC/render until the handler is ready.
     const resultStatus = String(value?.status || "").toLowerCase();
-    const deferred = value?.paused === true || value?.blocked === true || [
-      "pending", "waiting", "paused", "images_generating", "pending_stylization_retry",
-      "pending_visual_qc_retry", "paused_daily_free_limit", "paused_daily_neuron_limit"
-    ].includes(resultStatus);
+    // A skipped stage means its durable output already exists. Its enclosing project
+    // may still carry an older in-progress status (for example images_generating); that
+    // stale project status must never make the Master Agent stop at the reused stage.
+    const deferred = value?.paused === true || value?.blocked === true || (
+      value?.skipped !== true && [
+        "pending", "waiting", "paused", "images_generating", "pending_stylization_retry",
+        "pending_visual_qc_retry", "paused_daily_free_limit", "paused_daily_neuron_limit"
+      ].includes(resultStatus)
+    );
     if (deferred) {
       await onAgentStatus({ status: "waiting", task_id: item.task_id, agent: item.agent, result: value });
       return { status: "waiting", waiting_on: item.task_id, completed: [...completed], results };

@@ -534,7 +534,9 @@ export async function generateApprovedCharacterStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
   if (project.production?.character_bible?.characters?.length) {
-    return { skipped: true, status: project.status, reason: "saved character bible reused" };
+    // Reuse is a successful Character Agent checkpoint. Do not return the stale
+    // project status (often images_generating), or the Master Agent will stop here.
+    return { skipped: true, status: "ready", project_status: project.status, reason: "saved character bible reused" };
   }
   project.status = "production_pack_generating";
   project.production = { ...(project.production || {}), status: "character_generating", character_status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
@@ -926,7 +928,7 @@ export async function generateApprovedImagesStage(env, update) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
-    return { skipped: true, images: scenes.length, status: project.status };
+    return { skipped: true, images: scenes.length, status: "ready", project_status: project.status };
   }
   if ((project.production?.character_bible?.characters || []).length
       && project.production?.character_references?.status !== "ready") {
