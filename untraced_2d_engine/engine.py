@@ -1415,8 +1415,15 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 raise EngineError("audio_lipsync requires asset or timed phoneme_events")
             audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
             mouth_timeline = audio_file_to_mouth_timeline(
-                audio_path, fps=rate,
+                audio_path,
+                fps=rate,
                 threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+                medium_state=audio_lipsync.get("medium_state", "half"),
+                open_threshold=_num(
+                    audio_lipsync.get("open_threshold", 0.08),
+                    "lip-sync open threshold",
+                    0.000001,
+                ),
             )
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
