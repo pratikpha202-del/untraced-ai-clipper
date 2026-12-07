@@ -1801,7 +1801,8 @@ async function handleMessage(env, update) {
   if (admin && await handleAdminAccessCommand(env, chatId, text, command)) return;
   if (await handleVideoRevisionFeedbackText(env, chatId, userId, text)) return;
 
-  if (!admin) {
+  // /status is a read-only diagnostic and must remain available even when social access is pending.
+  if (!admin && command !== "/status") {
     const access = await ensureUserAccess(env, userId);
     if (!canUseBot(access)) {
       if (command === "/requestapproval") {
