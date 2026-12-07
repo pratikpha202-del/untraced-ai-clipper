@@ -92,7 +92,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           plan,
           step,
           handlers,
-          onAgentStatus: async ({ status, agent }) => {
+          onAgentStatus: async ({ status, agent, result }) => {
+            if (status === "waiting") {
+              const reason = result?.blocked ? "blocked" : result?.paused ? "paused" : "waiting for the next durable checkpoint";
+              await updateTelegramProductionProgress(this.env, update,
+                "🟡 " + agent.name + " saved its current checkpoint and is " + reason + ". Downstream agents, including Editor/Render, are held until this stage is ready.");
+            }
             if (status === "running") {
               currentStage = agent.name;
               if (productionLock) {

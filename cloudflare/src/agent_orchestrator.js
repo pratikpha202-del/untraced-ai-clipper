@@ -94,6 +94,19 @@ export async function runProductionAgentPlan({ plan, step, handlers, onAgentStat
           async () => handler({ task_id: item.task_id, agent: item.agent })
         );
     results[item.task_id] = value;
+
+    // A durable batch can finish while its overall stage is still pending.
+    // Do not mark it complete or delegate QC/render until the handler is ready.
+    const resultStatus = String(value?.status || "").toLowerCase();
+    const deferred = value?.paused === true || value?.blocked === true || [
+      "pending", "waiting", "paused", "images_generating", "pending_stylization_retry",
+      "pending_visual_qc_retry", "paused_daily_free_limit", "paused_daily_neuron_limit"
+    ].includes(resultStatus);
+    if (deferred) {
+      await onAgentStatus({ status: "waiting", task_id: item.task_id, agent: item.agent, result: value });
+      return { status: "waiting", waiting_on: item.task_id, completed: [...completed], results };
+    }
+
     completed.add(item.task_id);
     await onAgentStatus({ status: "completed", task_id: item.task_id, agent: item.agent });
   }
