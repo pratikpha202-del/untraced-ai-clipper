@@ -82,11 +82,12 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
 
 
 def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: int = 34) -> Image.Image:
-    """Create a conservative binary alpha matte from a flat, light neutral backdrop.
+    """Remove only a flat, light neutral background connected to the canvas edge.
 
-    Only neutral background connected to the canvas border is removed. This is not
-    semantic segmentation: non-neutral or ambiguous backgrounds fail closed, and
-    the resulting part still requires identity/visual QC before production use.
+    Small isolated components (eyes, mouth and hands) are valid rig layers too.
+    The previous 1–2% foreground floor rejected these small but useful parts even
+    when the background was correctly identified. Keep a conservative 0.15% floor
+    and fail closed when the foreground is effectively absent.
     """
     rgba = image.convert("RGBA")
     rgb = rgba.convert("RGB")
@@ -123,9 +124,12 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
                 alpha_pixels[x, y] = 0
                 removed += 1
     total = width * height
-    if removed < max(16, int(total * 0.01)) or removed > int(total * 0.98):
+    foreground = total - removed
+    minimum_foreground = max(16, int(total * 0.0015))
+    if removed < max(16, int(total * 0.001)) or foreground < minimum_foreground:
         raise CharacterAssetPipelineError(
-            "neutral-background separation produced an implausible foreground mask"
+            "neutral-background separation produced an implausible foreground mask "
+            f"(foreground={foreground}/{total}, removed={removed}/{total})"
         )
     output = rgba.copy()
     output.putalpha(alpha)
@@ -244,12 +248,17 @@ def generate_character_asset_pack(
     negatives = _profile_text(profile, "negative_constraints")
     for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
         prompt = (
-            "Create ONE isolated 2D anime rig component on a genuinely transparent RGBA "
-            "background. Use the attached canonical character reference as the visual "
-            f"source of truth. Character ID: {character_id}. Locked identity: {identity}. "
+            "Create ONE isolated 2D anime rig component as a clean production cutout. "
+            "Render it centered on a perfectly flat, uniform light-neutral solid background "
+            "(RGB 245,245,245 / #F5F5F5) so the local engine can remove that background and "
+            "write a true transparent RGBA PNG. Do NOT draw a checkerboard or fake transparency. "
+            "Use the attached canonical character reference as the visual source of truth. "
+            f"Character ID: {character_id}. Locked identity: {identity}. "
             f"Component: {part_id}. {_PART_GUIDANCE[part_id]}. Match face, hair, skin, "
-            "costume, proportions, line art and palette exactly. Include joint overlap "
-            "padding where needed. No background, floor, shadow, text or watermark."
+            "costume, proportions, line art and palette exactly. Keep the entire component "
+            "inside the canvas with visible clean margins; scale small components (eyes, mouth, "
+            "hands) up so they remain clearly visible. Include joint overlap padding where needed. "
+            "No background texture, gradient, floor, cast shadow, text or watermark."
         )
         if negatives:
             prompt += f" Forbidden changes: {negatives}."
@@ -331,7 +340,8 @@ def generate_character_asset_pack(
                 part_prompts[part_id]
                 + " Correct only the observed defect while preserving the locked identity and all unaffected design details. "
                 + "Independent QC correction instruction: " + instruction
-                + " Return a single isolated transparent PNG layer for this exact component."
+                + " Return one isolated component on a perfectly flat #F5F5F5 light-neutral background; "
+                "the local engine will create the transparent alpha channel."
             )
             destination = root / f"{part_id}.png"
             corrected_bytes = image_generator(prompt=correction_prompt, reference_image=reference_path)
