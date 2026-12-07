@@ -77,11 +77,23 @@ def _render_owned_2d(
     narration_file_id: str, root: Path, aspect: str,
     private_drive_assets: dict[str, dict[str, str]] | None = None,
     project_id: str = "", user_id: str = "",
+    generated_backgrounds: dict[str, bytes] | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
         raise ValueError("animation_project must contain structured 2D scenes.")
     render_project_data = animation_project
+    if generated_backgrounds:
+        if not isinstance(generated_backgrounds, dict) or len(generated_backgrounds) > 1000:
+            raise ValueError("Generated background asset map is invalid or too large.")
+        for relative, content in generated_backgrounds.items():
+            if not isinstance(content, bytes) or not content:
+                raise ValueError("Generated background asset is empty: " + str(relative))
+            destination = safe_asset_destination(root, str(relative))
+            if len(content) > 20 * 1024 * 1024:
+                raise ValueError("Generated background asset exceeds the 20 MB limit: " + str(relative))
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
     if animation_project.get("image_less_mode") is True:
         if asset_file_ids or private_drive_assets:
             raise ValueError("Image-less mode must not receive image-provider assets.")
