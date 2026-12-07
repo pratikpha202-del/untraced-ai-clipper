@@ -16,9 +16,10 @@ class CharacterRigPreflightTests(unittest.TestCase):
     def create_pack(root: Path):
         reference = root / "reference.png"
         Image.new("RGB", (128, 128), (245, 245, 245)).save(reference)
-        for part in REQUIRED_CHARACTER_ASSET_PARTS:
+        for index, part in enumerate(REQUIRED_CHARACTER_ASSET_PARTS):
             image = Image.new("RGBA", (128, 128), (0, 0, 0, 0))
-            ImageDraw.Draw(image).ellipse((40, 30, 88, 98), fill=(180, 90, 70, 255))
+            color = (80 + index * 7, 90 + index * 5, 70 + index * 3, 255)
+            ImageDraw.Draw(image).ellipse((40, 30, 88, 98), fill=color)
             image.save(root / f"{part}.png")
         return reference
 
