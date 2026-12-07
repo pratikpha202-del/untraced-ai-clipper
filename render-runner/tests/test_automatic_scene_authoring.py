@@ -4,6 +4,11 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "render-runner"))
 
 from PIL import Image, ImageDraw
 
