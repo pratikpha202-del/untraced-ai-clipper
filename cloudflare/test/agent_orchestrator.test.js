@@ -107,6 +107,24 @@ test("pending image checkpoints hold QC/render agents until a later durable resu
   assert.equal(called.includes("render"), false);
 });
 
+
+test("queued image continuation completes the handoff instead of waiting on images_generating", async () => {
+  const plan = buildProductionAgentPlan("images");
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "images") return { status: "images_generating", generated: 50, total: 69, queued: true, next_scene: 51 };
+    if (task.task_id === "image_qc") return { status: "pending", approved: 50, total: 69 };
+    return { status: "passed" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.waiting_on, "image_qc");
+  assert.deepEqual(called, ["character", "character_references", "images", "image_qc"]);
+  assert.equal(called.includes("render"), false);
+});
+
 test("reused character checkpoint ignores stale in-progress project status and continues", async () => {
   const plan = buildProductionAgentPlan("images");
   const called = [];
