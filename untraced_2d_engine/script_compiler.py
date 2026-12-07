@@ -35,7 +35,7 @@ def _duration(scene: dict[str, Any], words_per_minute: float) -> float:
     return max(2.0, words / words_per_minute * 60.0)
 
 
-def _allocate_scene_durations(scenes: list[dict[str, Any]], wpm: float, target_value: Any, minimum_value: Any = 2.0, maximum_value: Any = 30.0) -> list[float]:
+def _allocate_scene_durations(scenes: list[dict[str, Any]], wpm: float, target_value: Any, minimum_value: Any = 2.0, maximum_value: Any = 3600.0) -> list[float]:
     """Allocate a requested runtime across auto-timed beats; explicit durations stay fixed."""
     try:
         minimum, maximum = float(minimum_value), float(maximum_value)
@@ -108,7 +108,7 @@ def compile_script_plan(plan: dict[str, Any]) -> dict[str, Any]:
         except CharacterSeparationError as exc:
             raise ScriptCompileError(str(exc)) from exc
 
-    scene_durations = _allocate_scene_durations(source_scenes, wpm, plan.get("target_duration_seconds"), plan.get("min_scene_duration", 2.0), plan.get("max_scene_duration", 30.0))
+    scene_durations = _allocate_scene_durations(source_scenes, wpm, plan.get("target_duration_seconds"), plan.get("min_scene_duration", 2.0), plan.get("max_scene_duration", 3600.0))
     compiled: list[dict[str, Any]] = []
     seen: set[str] = set()
     for index, item in enumerate(source_scenes, 1):
