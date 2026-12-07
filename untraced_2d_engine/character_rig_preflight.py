@@ -82,7 +82,8 @@ def run_character_rig_structural_preflight(
                 if visible < 8 or visible_ratio > 0.995:
                     defects.append(f"implausible_alpha_mask:{part_id}")
                     continue
-                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                digest_payload = f"{rgba.width}x{rgba.height}:".encode("ascii") + rgba.tobytes()
+                digest = hashlib.sha256(digest_payload).hexdigest()
                 hashes.setdefault(digest, []).append(part_id)
                 left, top, right, bottom = bbox
                 parts[part_id] = {
