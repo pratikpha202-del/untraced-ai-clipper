@@ -161,9 +161,9 @@ test("mapWithConcurrency waits for active workers and surfaces a batch error", a
 
 test("selects only the next bounded set of missing images and preserves saved checkpoints", () => {
   const scenes = [
-    { scene: 4, drive_file_id: "drive-4", qc: { status: "passed" } },
+    { scene: 4, drive_file_id: "drive-4", qc: { status: "passed", review_mode: "vision_ai" } },
     { scene: 3 },
-    { scene: 1, drive_file_id: "drive-1", qc: { status: "passed" } },
+    { scene: 1, drive_file_id: "drive-1", qc: { status: "passed", review_mode: "vision_ai" } },
     { scene: 2 },
     { scene: 5 },
     { scene: 6 }
@@ -175,13 +175,14 @@ test("selects only the next bounded set of missing images and preserves saved ch
 });
 
 
-test("requeues legacy Telegram-only images for private Drive migration and QC", () => {
+test("requeues legacy Telegram-only and structural-only images for private Drive migration and visual QC", () => {
   const scenes = [
     { scene: 1, image_file_id: "legacy-telegram-file" },
-    { scene: 2, drive_file_id: "private-drive-file", qc: { status: "passed" } },
-    { scene: 3, drive_file_id: "unreviewed-drive-file", qc: { status: "rejected" } }
+    { scene: 2, drive_file_id: "structural-only-drive-file", qc: { status: "passed", review_mode: "structural_only" } },
+    { scene: 3, drive_file_id: "vision-approved-drive-file", qc: { status: "passed", review_mode: "vision_ai" } },
+    { scene: 4, drive_file_id: "unreviewed-drive-file", qc: { status: "rejected" } }
   ];
-  assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [1, 3]);
+  assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [1, 2, 4]);
 });
 
 
