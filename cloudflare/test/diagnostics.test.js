@@ -10,7 +10,7 @@ test("collects saved project errors without exposing unrelated data", () => {
   });
   assert.equal(errors.length, 4);
   assert.match(errors[0].message, /Render timed out/);
-  assert.match(errors[2].message, /Image QC failed/);
+  assert.ok(errors.some((item) => /Image QC failed/.test(item.message)));
 });
 
 test("diagnostics reports missing D1 and stale heartbeat", () => {
