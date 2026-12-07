@@ -8,6 +8,7 @@ backgrounds and never enables slideshow fallback.
 """
 from __future__ import annotations
 
+import copy
 import math
 import re
 import tempfile
@@ -97,6 +98,59 @@ def _prepare_expression_states(characters: dict[str, Any], root: Path) -> None:
             part["transition_seconds"] = 0.08
 
 
+def _apply_visual_revision_plan(project: dict[str, Any]) -> tuple[int, str]:
+    render = project.get("render") or {}
+    feedback = render.get("revision_feedback") or {}
+    plan = feedback.get("plan") if isinstance(feedback, dict) else None
+    if not isinstance(plan, dict):
+        return 0, ""
+    audio_changes = [
+        item for item in (plan.get("audio_changes") or [])
+        if isinstance(item, dict) and (
+            str(item.get("narration_or_dialogue") or "").strip()
+            or str(item.get("sync_change") or "").strip()
+            or str(item.get("music_sfx_change") or "").strip()
+        )
+    ]
+    if audio_changes:
+        raise AutomaticSceneAuthoringError(
+            "The saved feedback plan requests narration/audio changes, but this automatic render path only applies visual scene corrections. Voice regeneration is required; the old audio will not be silently reused."
+        )
+    changes = {
+        str(item.get("scene_id") or "").strip(): item
+        for item in (plan.get("scene_changes") or [])
+        if isinstance(item, dict) and str(item.get("scene_id") or "").strip()
+    }
+    scenes = (project.get("production") or {}).get("scenes") or []
+    applied = 0
+    for index, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict):
+            continue
+        number = scene.get("scene", index)
+        scene_id = "scene_" + str(int(number)).zfill(3) if str(number).isdigit() else "scene_" + str(index).zfill(3)
+        change = changes.get(scene_id) or changes.get(str(number))
+        if not change:
+            continue
+        visual = str(change.get("visual_change") or "").strip()
+        action = str(change.get("action_change") or "").strip()
+        camera = str(change.get("camera_change") or "").strip()
+        timing = str(change.get("timing_change") or "").strip()
+        if visual:
+            base = str(scene.get("visual_description") or scene.get("image_prompt") or "").strip()
+            scene["visual_description"] = (base + " Revision direction: " + visual).strip()[:1800]
+        if action:
+            base = str(scene.get("action") or "").strip()
+            scene["action"] = (base + " Revision direction: " + action).strip()[:1200]
+        if camera:
+            base = str(scene.get("camera") or "").strip()
+            scene["camera"] = (base + " Revision direction: " + camera).strip()[:600]
+        if timing:
+            base = str(scene.get("continuity_notes") or "").strip()
+            scene["continuity_notes"] = (base + " Timing direction: " + timing).strip()[:600]
+        applied += 1
+    return applied, str(plan.get("summary") or "")
+
+
 def prepare_automatic_owned_animation(
     project: dict[str, Any],
     *,
@@ -107,6 +161,8 @@ def prepare_automatic_owned_animation(
     """Return a renderer project, private-Drive descriptors and generated BG bytes."""
     if not isinstance(project, dict):
         raise AutomaticSceneAuthoringError("Telegram project payload must be an object.")
+    project = copy.deepcopy(project)
+    revised_scene_count, revision_summary = _apply_visual_revision_plan(project)
     production = project.get("production") or {}
     scenes = production.get("scenes")
     if not isinstance(scenes, list) or not scenes:
@@ -252,6 +308,9 @@ def prepare_automatic_owned_animation(
             "character_ids": sorted(used_ids),
             "slideshow_fallback": False,
             "paid_services_allowed": False,
+            "revision_applied": revised_scene_count > 0,
+            "revision_scene_count": revised_scene_count,
+            "revision_summary": revision_summary,
         }
         compiled["script_metadata"] = {
             **(compiled.get("script_metadata") or {}),
