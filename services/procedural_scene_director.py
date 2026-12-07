@@ -44,6 +44,8 @@ def _words(value: str) -> set[str]:
         "right": ("उजवीकडे", "दाईं ओर", "दाएं"),
         "up": ("वर", "ऊपर"),
         "down": ("खाली", "नीचे"),
+        "pan": ("पॅन", "पैन"),
+        "tilt": ("टिल्ट", "झुका", "झुकवा"),
     }
     for intent, tokens in equivalents.items():
         if any(token in text for token in tokens):
