@@ -162,6 +162,9 @@ function calculateProductionProgress(project) {
   const target = Math.max(0, Number(production.target_scene_count || 0));
   const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
   const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed" && scene?.qc?.review_mode === "vision_ai" && scene?.qc?.visual_review_skipped !== true).length;
+  const driveImageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id).length;
+  const telegramImageCount = scenes.filter((scene) => scene?.image_file_id).length;
+  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(scene?.drive_file_id && scene?.qc?.status === "passed" && scene?.qc?.review_mode === "vision_ai" && scene?.qc?.visual_review_skipped !== true)).length;
   const scriptDone = project?.script?.status === "approved";
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
@@ -197,7 +200,8 @@ function calculateProductionProgress(project) {
     mark(characterRefsDone) + " Character references",
     mark(narrationDone) + " Narration",
     (promptsRatio >= 1 ? "✅" : promptsRatio > 0 ? "🔄" : "⏳") + " Scene prompts — " + promptCount + (target ? "/" + target : ""),
-    (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images — " + imageCount + (target ? "/" + target : ""),
+    (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images QC-passed — " + imageCount + (target ? "/" + target : ""),
+    "Image checkpoints — Drive: " + driveImageCount + ", Telegram: " + telegramImageCount + ", QC pending: " + qcPendingCount,
     mark(renderStarted) + " Video rendering",
     mark(delivered) + " Final MP4 delivery"
   ];
