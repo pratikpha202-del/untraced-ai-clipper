@@ -23,7 +23,7 @@ def _ffmpeg_encoding_options() -> list[str]:
     try:
         crf = int(os.getenv("UNTRACED_2D_FFMPEG_CRF", "23"))
     except (TypeError, ValueError):
-        crf = 20
+        crf = 23
     crf = max(16, min(28, crf))
     return ["-preset", preset, "-crf", str(crf), "-tune", "animation", "-threads", "0"]
 
