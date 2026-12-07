@@ -102,6 +102,11 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertEqual(camera["keyframes"][-1]["time"], 8)
 
 
+    def test_marathi_camera_directions_compile_to_pan_and_tilt(self):
+        camera = _camera_motion("उजवीकडे पॅन करा आणि वर टिल्ट करा", 6)
+        self.assertEqual(camera["keyframes"][-1]["x"], 36.0)
+        self.assertEqual(camera["keyframes"][-1]["y"], -24.0)
+
     def test_camera_description_compiles_zoom_out(self):
         camera = _camera_motion("slow zoom out", 6)
         self.assertEqual(camera["keyframes"][0]["scale"], 1.08)
