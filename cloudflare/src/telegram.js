@@ -150,18 +150,24 @@ function calculateProductionProgress(project) {
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
   const target = Math.max(0, Number(production.target_scene_count || 0));
   const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
-  const imageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.image_file_id || scene?.telegram_file_id).length;
+  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed").length;
   const scriptDone = project?.script?.status === "approved";
-  const characterBibleDone = Boolean(production.character_bible?.characters?.length);
-  const characterRefsDone = production.character_references?.status === "ready";
-  const narrationDone = Boolean(project?.files?.["scripts/narration.txt"] && Number(project?.voice?.duration_seconds) > 0);
+  const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
+  const characterBibleDone = characters.length > 0;
+  const characterAssets = production.character_assets || {};
+  const characterRefsDone = characterBibleDone && characters.every((character) => {
+    const id = String(character.character_id || character.id || "");
+    return Boolean(id && characterAssets[id]?.reference?.drive_file_id);
+  });
+  const narrationDone = Boolean(project?.files?.["scripts/narration.txt"] && project?.voice?.file_id && Number(project?.voice?.duration_seconds) > 0);
   const promptsRatio = target > 0 ? Math.min(1, promptCount / target) : (production.scene_status === "ready" ? 1 : 0);
   const imagesRatio = target > 0 ? Math.min(1, imageCount / target) : 0;
   const variants = render.variants || {};
   const shortReady = Boolean(variants["9:16"]?.drive_file_id || variants["9:16"]?.telegram_video_file_id);
   const longReady = Boolean(variants["16:9"]?.drive_file_id || variants["16:9"]?.telegram_video_file_id);
-  const renderStarted = Boolean(render.status && !["failed", "not_queued"].includes(String(render.status).toLowerCase()));
-  const delivered = render.status === "delivered_for_approval" || (shortReady && longReady);
+  const renderStatus = String(render.status || "").toLowerCase();
+  const renderStarted = ["queued", "rendering", "processing", "uploading", "awaiting_video_approval", "delivered_for_approval", "approved"].includes(renderStatus);
+  const delivered = renderStatus === "delivered_for_approval" || (shortReady && longReady);
   const points = (scriptDone ? 10 : 0) +
     (characterBibleDone ? 10 : 0) +
     (characterRefsDone ? 10 : 0) +
