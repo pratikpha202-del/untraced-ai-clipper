@@ -32,7 +32,7 @@ Provider-specific animation prompts are restricted to 4/6/8-second clips. The ow
 
 ## Important quality limits
 
-- The local background path currently reuses UNTRACED's deterministic Pillow environment painter. It creates separate 540×960 plates for common locations, lighting and weather cues. It is not a diffusion model, and its background detail/semantic coverage is limited by the available procedural scene templates.
+- The local background path currently reuses UNTRACED's deterministic Pillow environment painter. It creates separate 540×960 plates for railway platforms, night bedrooms, classrooms, corridors/hospital passages, forests, villages/abandoned houses, cemeteries, temples and road/vehicle scenes, with lighting and weather cues. It is not a diffusion model, and its background detail/semantic coverage is limited by the available procedural scene templates.
 - This automatic route does not yet run SAM/SAM2 + LaMa segmentation/inpainting against the approved scene image. The separate `scene_background_authoring` module still needs provisioned local model weights and independent QC callbacks before it can be used as an alternate background-reconstruction stage.
 - Eye and mouth variants are derived by aligned transparent-layer transforms. They provide basic blink and three-state mouth motion, not hand-drawn phoneme-accurate visemes.
 - Character packs must already be generated and independently QC-approved. This stage does not bypass the Cloudflare Workers AI daily quota or create hidden anatomy from a flattened reference.
