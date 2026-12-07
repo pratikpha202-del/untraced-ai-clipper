@@ -445,35 +445,37 @@ export default {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             chat_id: statusChatId,
-            text: "UNTRACED STATUS\\nChecking the latest saved project status…"
+            text: "UNTRACED STATUS\nChecking the latest saved project status…"
           })
         });
         const ackBody = await ack.json();
         if (!ack.ok || !ackBody.ok) throw new Error(ackBody.description || "Telegram status acknowledgement failed");
         acknowledgement = ackBody.result;
+        // Reuse this exact message as the persistent live status; never delete the only visible reply.
+        update.__status_ack_message_id = Number(acknowledgement?.message_id || 0);
       } catch (ackError) {
         console.error("Telegram /status acknowledgement failed", ackError);
       }
       try {
         await processTelegramUpdate(env, update);
-        if (acknowledgement?.message_id) {
-          try {
-            await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/deleteMessage`, {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({ chat_id: statusChatId, message_id: acknowledgement.message_id })
-            });
-          } catch (deleteError) {
-            console.warn("Could not remove temporary /status acknowledgement", deleteError);
-          }
-        }
       } catch (statusError) {
         console.error("Direct Telegram /status handling failed", statusError);
+        const failureText = "UNTRACED STATUS\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250);
         try {
-          await sendTelegramText(env, statusChatId,
-            "UNTRACED STATUS\\nStatus check failed: " + String(statusError?.message || statusError).slice(0, 250));
+          if (acknowledgement?.message_id) {
+            const failureResponse = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/editMessageText`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ chat_id: statusChatId, message_id: acknowledgement.message_id, text: failureText })
+            });
+            const failureBody = await failureResponse.json();
+            if (!failureResponse.ok || !failureBody.ok) throw new Error(failureBody.description || "Could not update status failure message");
+          } else {
+            await sendTelegramText(env, statusChatId, failureText);
+          }
         } catch (replyError) {
           console.error("Telegram /status fallback reply failed", replyError);
+          try { await sendTelegramText(env, statusChatId, failureText); } catch {}
         }
       }
       return new Response("ok", { status: 200 });
