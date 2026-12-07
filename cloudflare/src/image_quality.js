@@ -114,48 +114,9 @@ function isQuotaExhaustion(error) {
     && /quota|resource exhausted|rate.?limit|limit reached|exceeded/i.test(String(error?.message || ""));
 }
 
-export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = []) {
-  // Validate bytes and dimensions locally before using the free, dedicated vision worker.
-  buildStructuralImageReview(imageBytes);
-  if (!env?.IMAGE_WORKER?.fetch) {
-    const error = new Error("Dedicated Image Worker binding is unavailable for visual scene QC.");
-    error.retryable = true;
-    error.code = "scene_visual_qc_worker_unavailable";
-    throw error;
-  }
-  const mimeType = detectImageMimeType(imageBytes);
-  let binary = "";
-  for (const byte of imageBytes) binary += String.fromCharCode(byte);
-  const response = await env.IMAGE_WORKER.fetch("https://image-worker/inspect-scene", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      image_base64: btoa(binary),
-      mime_type: mimeType,
-      qc_prompt: buildImageQualityPrompt(scene, characterDescriptions)
-    })
-  });
-  let result;
-  try { result = await response.json(); }
-  catch {
-    const error = new Error("Image Quality Supervisor returned an unreadable response.");
-    error.retryable = isRetryableVisionStatus(response.status);
-    error.status = response.status;
-    throw error;
-  }
-  if (!response.ok || typeof result?.answer !== "string") {
-    const error = new Error(String(result?.error || "Scene visual QC failed with HTTP " + response.status));
-    error.status = response.status;
-    error.code = String(result?.error || "scene_visual_qc_failed");
-    error.quota = result?.quota || null;
-    error.retryable = isRetryableVisionStatus(response.status);
-    throw error;
-  }
-  const review = parseImageQualityReview(result.answer);
-  return {
-    ...review,
-    review_mode: "vision_ai",
-    model: String(result.model || "@cf/moondream/moondream3.1-9B-A2B"),
-    provider: String(result.provider || "Cloudflare Workers AI Moondream 3.1")
-  };
+export async function reviewGeneratedImage(_env, imageBytes, _scene, _characterDescriptions = []) {
+  // Visual AI review is intentionally disabled. Keep only local file-format,
+  // minimum-size and dimensions checks so existing checkpoints can continue
+  // without a vision-provider dependency or quota.
+  return buildStructuralImageReview(imageBytes);
 }
