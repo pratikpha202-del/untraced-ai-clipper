@@ -103,12 +103,22 @@ async function updateProductionProgress(env, update, text, projectContext = null
     : /complete|ready|approved/i.test(detail) ? "🟢 COMPLETED"
     : /pending|waiting|paused/i.test(detail) ? "🟡 WAITING"
     : "🔵 WORKING";
-  // Keep the live Telegram status focused on the one activity currently running.
-  // Completed, pending, and future pipeline stages stay hidden until they become active.
+  // Keep the active task visible while also showing the latest durable pipeline progress.
+  const progress = calculateProductionProgress(latestProject || project || {});
+  const production = (latestProject || project || {}).production || {};
+  const render = (latestProject || project || {}).render || {};
+  const scenes = Array.isArray(production.scenes) ? production.scenes : [];
+  const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
+  const target = Number(production.target_scene_count || 0);
   const body = [
     "🎬 UNTRACED AI STUDIO",
     state,
     "Project: " + String(project?.topic || project?.project_id || "Production"),
+    "Project stage: " + String((latestProject || project || {}).status || "unknown"),
+    "OVERALL PROGRESS: " + progress.percent + "%",
+    ...progress.lines,
+    "Scene prompts saved: " + promptCount + (target ? "/" + target : ""),
+    "Render: " + String(render.status || "not queued"),
     "",
     "CURRENT WORK",
     detail
