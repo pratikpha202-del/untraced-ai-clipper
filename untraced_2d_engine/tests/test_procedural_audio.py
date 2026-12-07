@@ -24,7 +24,7 @@ class ProceduralBgmTests(unittest.TestCase):
             self.assertEqual(result, str(output.resolve()))
             command = run.call_args.args[0]
             self.assertEqual(command.count("-f"), 4)
-            self.assertIn("sine=frequency=65.41", command)
+            self.assertTrue(any(arg.startswith("sine=frequency=65.41:") for arg in command if isinstance(arg, str)))
             graph = command[command.index("-filter_complex") + 1]
             self.assertIn("amix=inputs=4:normalize=0", graph)
             self.assertIn("afade=t=in", graph)
