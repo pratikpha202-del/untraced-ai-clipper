@@ -1892,8 +1892,46 @@ export async function dispatchApprovedRender(env, update) {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
         drive_file_id: scene.drive_file_id || null,
-        image_file_id: scene.image_file_id || null
+        image_file_id: scene.image_file_id || null,
+        qc: { status: scene.qc?.status || "pending" },
+        visual_description: scene.visual_description || "",
+        image_prompt: scene.image_prompt || "",
+        narration_beat: scene.narration_beat || "",
+        narration_text: scene.narration_text || "",
+        action: scene.action || "",
+        emotion: scene.emotion || "",
+        camera: scene.camera || "",
+        character_ids: scene.character_ids || [],
+        characters: scene.characters || [],
+        duration_seconds: scene.duration_seconds,
+        start_seconds: scene.start_seconds,
+        end_seconds: scene.end_seconds,
+        transition_in: scene.transition_in || "",
+        continuity_notes: scene.continuity_notes || ""
       })),
+      character_bible: project.production?.character_bible ? {
+        visual_style: project.production.character_bible.visual_style || "",
+        characters: (project.production.character_bible.characters || []).map((character) => ({
+          id: character.id || character.character_id || "",
+          character_id: character.character_id || character.id || "",
+          name: character.name || character.display_name || "",
+          description: character.description || "",
+          role: character.role || "",
+          face_and_hair: character.face_and_hair || "",
+          body_and_posture: character.body_and_posture || "",
+          fixed_costume: character.fixed_costume || "",
+          distinctive_details: character.distinctive_details || "",
+          face: character.face || "",
+          hair: character.hair || "",
+          skin_description: character.skin_description || "",
+          outfit: character.outfit || "",
+          palette: character.palette || "",
+          identity_anchors: character.identity_anchors || ""
+        }))
+      } : null,
+      character_assets: project.production?.character_assets || {},
+      character_asset_generation: project.production?.character_asset_generation || {},
+      animation_auto_authoring: project.production?.animation_auto_authoring || null,
       animation_required: true,
       animation_project: animationProject,
       animation_assets: animationAssets || {}
