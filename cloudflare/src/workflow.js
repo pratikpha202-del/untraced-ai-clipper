@@ -2,7 +2,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent, createImageResumeWorkflowId } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -83,7 +83,28 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           },
           images: async () => {
             currentStage = "AI scene image generation (Image Agent)";
-            return generateApprovedImagesStage(this.env, update);
+            const result = await generateApprovedImagesStage(this.env, update);
+            // Retry a transient queue failure inside this durable workflow. Do not
+            // defer the next image to the scheduled recovery scan.
+            if (result?.next_scene && result.queued === false) {
+              await step.do(
+                "retry-image-continuation-" + Number(result.next_scene),
+                { retries: { limit: 5, delay: "1 second", backoff: "exponential" }, timeout: "30 seconds" },
+                async () => {
+                  try {
+                    await this.env.TELEGRAM_WORKFLOW.create({
+                      id: createImageResumeWorkflowId(result.project_id, Number(result.next_scene)),
+                      params: { update: { ...update, auto_approved_project: true, auto_image_resume: true } }
+                    });
+                  } catch (error) {
+                    if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error;
+                  }
+                  return { queued: true };
+                }
+              );
+              return { ...result, queued: true };
+            }
+            return result;
           },
           image_qc: async () => {
             currentStage = "Scene image inspection and correction (Image Quality Supervisor)";
