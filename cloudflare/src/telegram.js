@@ -1786,6 +1786,89 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
   return true;
 }
 
+
+async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
+  if (!["/health", "/errors", "/diagnose", "/bothelp"].includes(command)) return false;
+  if (command === "/bothelp") {
+    await sendText(env, chatId, [
+      "🛠️ UNTRACED BOT DIAGNOSTICS",
+      "/status — current project progress",
+      "/health — Telegram, database, workflow and AI-provider health",
+      "/errors — latest saved project/provider errors",
+      "/diagnose — combined health and error report",
+      "/bothelp — this command list",
+      "Diagnostics are read-only; they do not restart jobs or change saved checkpoints."
+    ].join("\\n"));
+    return true;
+  }
+
+  const lines = ["🛠️ UNTRACED BOT DIAGNOSTICS"];
+  let project = null;
+  try {
+    const projectId = await getLatestProject(env, userId);
+    project = projectId ? await getProject(env, projectId) : null;
+  } catch (error) {
+    lines.push("🔴 Project database lookup: FAILED — " + String(error?.message || error).slice(0, 220));
+  }
+
+  if (command !== "/errors") {
+    try {
+      await env.DB.prepare("SELECT 1 AS ok").first();
+      lines.push("✅ D1 database: connected");
+    } catch (error) {
+      lines.push("🔴 D1 database: FAILED — " + String(error?.message || error).slice(0, 180));
+    }
+    lines.push(env.TELEGRAM_WORKFLOW ? "✅ Durable Workflow binding: available" : "🔴 Durable Workflow binding: missing");
+    try {
+      const me = await telegram(env, "getMe", {}, 12000);
+      lines.push("✅ Telegram API: connected as @" + String(me?.username || "bot"));
+    } catch (error) {
+      lines.push("🔴 Telegram API: FAILED — " + String(error?.message || error).slice(0, 180));
+    }
+    try {
+      const providers = await env.DB.prepare(
+        "SELECT provider, cooldown_until, last_error FROM ai_provider_health ORDER BY provider"
+      ).all();
+      const rows = providers.results || [];
+      if (!rows.length) lines.push("🟡 AI provider health: no provider health records yet");
+      for (const row of rows) {
+        const cooling = row.cooldown_until && Date.parse(row.cooldown_until) > Date.now();
+        lines.push((cooling ? "🟡 " : "✅ ") + "AI " + row.provider + ": " +
+          (cooling ? "cooldown until " + row.cooldown_until : "available") +
+          (row.last_error ? " | last error: " + String(row.last_error).slice(0, 140) : ""));
+      }
+    } catch (error) {
+      lines.push("🟠 AI provider health lookup unavailable — " + String(error?.message || error).slice(0, 160));
+    }
+  }
+
+  if (command !== "/health") {
+    if (!project) {
+      lines.push("ℹ️ Saved project error: no project found for this Telegram account.");
+    } else {
+      const production = project.production || {};
+      const render = project.render || {};
+      const failure = project.last_production_error || production.last_error ||
+        (render.status === "failed" ? { stage: "Video render", message: render.error || "Render failed" } : null);
+      lines.push("Project: " + String(project.topic || project.project_id));
+      lines.push("Stage: " + String(project.status || "unknown"));
+      lines.push(failure
+        ? "🔴 LAST SAVED ERROR — " + String(failure.stage || "Production") + ": " + String(failure.message || failure.error || "Unknown error").slice(0, 700)
+        : "✅ No saved production error on the latest project.");
+      if (production.character_asset_generation?.last_error) {
+        lines.push("Character Agent: " + String(production.character_asset_generation.last_error).slice(0, 350));
+      }
+      if (production.scene_error) lines.push("Scene Agent: " + String(production.scene_error).slice(0, 350));
+      if (render.error) lines.push("Render: " + String(render.error).slice(0, 350));
+      const statusAt = project.telegram_status?.updated_at;
+      if (statusAt) lines.push("Last progress heartbeat: " + statusAt);
+    }
+  }
+  lines.push("", "Read-only diagnostics: no project, media, approvals or checkpoints were changed.");
+  await sendText(env, chatId, lines.join("\\n").slice(0, 3900));
+  return true;
+}
+
 async function handleMessage(env, update) {
   const message = update.message;
   const chat = message?.chat || {};
