@@ -1964,8 +1964,10 @@ async function handleMessage(env, update) {
     const statusBody = lines.join("\n").slice(0, 3500);
     // Register /status as the persistent live-status message. Production stage
     // updates use updateProductionProgress(), which edits this same message.
-    let statusMessageId = Number(saved.message_id || 0);
-    if (statusMessageId && Number(saved.chat_id || chatId) === Number(chatId)) {
+    // The webhook acknowledgement is the visible reply for this command. Convert it
+    // in place into the persistent status message so the user never sees it disappear.
+    let statusMessageId = Number(update.__status_ack_message_id || saved.message_id || 0);
+    if (statusMessageId && (update.__status_ack_message_id || Number(saved.chat_id || chatId) === Number(chatId))) {
       try {
         await telegram(env, "editMessageText", {
           chat_id: chatId, message_id: statusMessageId, text: statusBody,
