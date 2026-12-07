@@ -966,6 +966,27 @@ export async function generateApprovedImagesStage(env, update) {
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
+  // Scenes in the same bounded batch often share canonical character references.
+  // Reuse the in-flight download only within this invocation/project; never share
+  // private bytes across users or workflow runs. Failed downloads are evicted so
+  // a later retry can make a fresh request.
+  const characterReferenceDownloads = new Map();
+  const getCharacterReferenceBytes = async (fileId) => {
+    const key = String(fileId || "");
+    if (!key) throw new Error("Character reference Drive file ID is missing.");
+    let pending = characterReferenceDownloads.get(key);
+    if (!pending) {
+      pending = downloadPrivateDriveImage(env, String(project.owner_user_id), key);
+      characterReferenceDownloads.set(key, pending);
+    }
+    try {
+      return await pending;
+    } catch (error) {
+      if (characterReferenceDownloads.get(key) === pending) characterReferenceDownloads.delete(key);
+      throw error;
+    }
+  };
+
   const sceneCheckpoint = async (scene) => {
     const checkpoint = buildSceneCheckpointUpdate(project, scene);
     const now = new Date().toISOString();
@@ -1030,7 +1051,7 @@ export async function generateApprovedImagesStage(env, update) {
         throw new Error("Scene " + scene.scene + " is blocked: FLUX.2 reference preview for " + (character.name || characterId) + " is missing from private Drive.");
       }
       const referenceDownloadStartedAt = Date.now();
-      const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
+      const referenceBytes = await getCharacterReferenceBytes(reference.drive_file_id);
       referenceDownloadMs += Date.now() - referenceDownloadStartedAt;
       const referenceDigest = await crypto.subtle.digest("SHA-256", referenceBytes);
       const referenceSha256 = [...new Uint8Array(referenceDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
