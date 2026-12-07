@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 
 from .rig_assembler import build_character_rig_layout, validate_assembled_character_rig, RigAssemblyError
 from .character_rig_qc import CharacterRigQCError
+from .character_rig_preflight import run_character_rig_structural_preflight
 from .character_asset_pipeline import (
     REQUIRED_CHARACTER_ASSET_PARTS,
     CharacterAssetPipelineError,
@@ -285,6 +286,7 @@ def generate_character_asset_pack(
         "anatomy_and_proportions", "joint_alignment", "all_parts_present",
     )
     visual_qc = None
+    structural_preflight = None
     qc_attempts = 0
     for attempt in range(1, 4):
         qc_attempts = attempt
@@ -294,6 +296,9 @@ def generate_character_asset_pack(
             raise CharacterAssetPipelineError(
                 f"generated 16-part pack could not be assembled into a renderer rig: {exc}"
             ) from exc
+        structural_preflight = run_character_rig_structural_preflight(
+            character_id, reference_path, root
+        )
         try:
             candidate = qc_supervisor(
                 profile=profile,
@@ -381,6 +386,7 @@ def generate_character_asset_pack(
         "ik_chains": rig_layout["ik_chains"],
         "rig_layout": rig_layout["rig_layout"],
         "visual_qc": visual_qc,
+        "structural_preflight": structural_preflight,
         "generation_policy": {
             "provider_mode": "free_image_only",
             "paid_services_allowed": False,
@@ -410,6 +416,7 @@ def generate_character_asset_pack(
         "manifest_path": str(manifest_path), "reference_image": str(reference_path),
         "assets_generated": len(assets), "qc": qc, "generation_calls": generation_calls,
         "resumed_assets": sum(1 for saved in [checkpoint.get("reference"), *(checkpoint.get("rig_parts") or {}).values()] if saved and saved.get("drive_file_id")),
+        "structural_preflight": structural_preflight,
     }
 
 def _profiles_from_saved_character_bible(character_bible: dict[str, Any]) -> list[dict[str, Any]]:
