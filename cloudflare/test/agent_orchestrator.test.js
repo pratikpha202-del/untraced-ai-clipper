@@ -107,6 +107,24 @@ test("pending image checkpoints hold QC/render agents until a later durable resu
   assert.equal(called.includes("render"), false);
 });
 
+test("reused character checkpoint ignores stale in-progress project status and continues", async () => {
+  const plan = buildProductionAgentPlan("images");
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "character") {
+      return { skipped: true, status: "ready", project_status: "images_generating" };
+    }
+    if (task.task_id === "images") return { status: "images_generating", generated: 35, total: 69 };
+    return { status: "passed" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.waiting_on, "images");
+  assert.deepEqual(called, ["character", "character_references", "images"]);
+});
+
 test("a failed specialist stops downstream agents and preserves completed checkpoints", async () => {
   const plan = buildProductionAgentPlan("full");
   const called = [];
