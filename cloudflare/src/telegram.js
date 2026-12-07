@@ -841,6 +841,49 @@ export async function deliverApprovedFlowManifest(env, update) {
   return { status: project.status, scenes: manifest.scenes.length };
 }
 
+async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total) {
+  const quotaExhausted = String(error?.code || "") === "workers_ai_daily_neuron_limit";
+  if (!quotaExhausted && !error?.retryable) return null;
+  const now = new Date().toISOString();
+  scene.qc = {
+    status: "retry_pending",
+    attempt: Number(scene.qc?.attempt || 0),
+    issues: [quotaExhausted
+      ? "Free Workers AI Neuron allocation exhausted during visual QC; source preserved for retry after reset."
+      : "Temporary visual QC provider failure; source preserved for a bounded retry."],
+    last_error: String(error?.message || error).slice(0, 300),
+    retry_after_supervisor: true,
+    checked_at: now
+  };
+  project.status = "images_generating";
+  project.images = {
+    ...(project.images || {}),
+    status: quotaExhausted ? "paused_daily_neuron_limit" : "generating",
+    generated,
+    total
+  };
+  if (quotaExhausted) {
+    project.images.neuron_quota = {
+      status: "exhausted",
+      provider: "Cloudflare Workers AI Moondream 3.1 visual QC",
+      limit_neurons_per_day: Number(error?.quota?.limit_neurons_per_day) || 10000,
+      reset_policy: String(error?.quota?.reset_policy || "Cloudflare provider daily reset (00:00 UTC)"),
+      detected_at: now
+    };
+  }
+  await saveProject(env, project);
+  await updateProductionProgress(env, update, quotaExhausted
+    ? "⏸️ Cloudflare free Neuron quota was exhausted during scene visual QC. The original scene source is preserved; no paid fallback or unverified QC approval. Retry after the daily reset."
+    : "🟠 Scene visual QC provider is temporarily unavailable. The source is preserved and the scene remains unapproved until the supervisor can retry.");
+  return {
+    status: quotaExhausted ? "paused_daily_neuron_limit" : "pending_qc_retry",
+    scene: Number(scene.scene),
+    generated,
+    total,
+    source_preserved: true
+  };
+}
+
 export async function generateApprovedImagesStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
@@ -983,6 +1026,8 @@ export async function generateApprovedImagesStage(env, update) {
         try {
           sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
+          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+          if (deferred) return deferred;
           if (error?.retryable) {
             scene.qc = {
               status: "retry_pending",
@@ -1111,7 +1156,14 @@ export async function generateApprovedImagesStage(env, update) {
           if (stylizeResponse.ok && stylizeResult?.image && typeof stylizeResult.image === "string") {
           const stylizedBinary = atob(stylizeResult.image);
           const stylizedBytes = Uint8Array.from(stylizedBinary, (char) => char.charCodeAt(0));
-          const stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
+          let stylizedReview;
+          try {
+            stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
+          } catch (error) {
+            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+            if (deferred) return deferred;
+            throw error;
+          }
           attemptsUsed = 2;
           if (stylizedReview.pass) {
             acceptedBytes = stylizedBytes;
@@ -1200,7 +1252,14 @@ export async function generateApprovedImagesStage(env, update) {
       const binary = atob(result.image);
       const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
       const qcStartedAt = Date.now();
-      const review = await reviewGeneratedImage(env, imageBytes, scene, characters);
+      let review;
+      try {
+        review = await reviewGeneratedImage(env, imageBytes, scene, characters);
+      } catch (error) {
+        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+        if (deferred) return deferred;
+        throw error;
+      }
       imageQcMs += Date.now() - qcStartedAt;
       if (review.pass) {
         acceptedBytes = imageBytes;
@@ -1235,6 +1294,7 @@ export async function generateApprovedImagesStage(env, update) {
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
       model: characterReferenceInputs.length ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
+      qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
     };
     scene.drive_file_id = stored.drive_file_id;
@@ -1245,9 +1305,7 @@ export async function generateApprovedImagesStage(env, update) {
       review_mode: acceptedReview.review_mode || "vision_ai",
       visual_review_skipped: acceptedReview.review_mode === "structural_only",
       checked_at: new Date().toISOString(),
-      reviewer: acceptedReview.review_mode === "structural_only"
-        ? "UNTRACED local structural QC (zero-credit mode; visual AI review disabled)"
-        : "UNTRACED Image Quality Supervisor"
+      reviewer: "UNTRACED Image Quality Supervisor (" + String(acceptedReview.model || "Moondream 3.1") + ")"
     };
     generated += 1;
     project.images.generated = generated;
