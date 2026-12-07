@@ -84,7 +84,7 @@ def _background(description: str, path: Path, scene_id: str) -> None:
             "temple", "shrine", "mandir", "देऊळ", "मंदिर"
         ))
         night_room = night and any(word in text for word in (
-            "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा"
+            "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा", "फोन", "मोबाईल", "मोबाइल"
         ))
         if classroom:
             wall = (18, 24, 39, 255) if night else (117, 135, 145, 255)
