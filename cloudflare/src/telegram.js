@@ -1883,7 +1883,7 @@ async function handleMessage(env, update) {
     // Register /status as the persistent live-status message. Production stage
     // updates use updateProductionProgress(), which edits this same message.
     let statusMessageId = Number(update.status_ack_message_id || saved.message_id || 0);
-    if (statusMessageId && Number(saved.chat_id || chatId) === Number(chatId)) {
+    if (statusMessageId && (update.status_ack_message_id || Number(saved.chat_id || chatId) === Number(chatId))) {
       try {
         await telegram(env, "editMessageText", {
           chat_id: chatId, message_id: statusMessageId, text: statusBody,
@@ -2092,7 +2092,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
