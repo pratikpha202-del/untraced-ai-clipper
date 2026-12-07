@@ -30,7 +30,17 @@ def _asset_status(root: Path, value: Any) -> str:
         candidate.relative_to(root)
     except ValueError:
         return "unsafe_path"
-    return "available" if candidate.is_file() else "missing"
+    if candidate.is_file():
+        return "available"
+    if Path(value).name == value:
+        flow_candidate = (root / "flow_images" / value).resolve()
+        try:
+            flow_candidate.relative_to(root)
+        except ValueError:
+            return "unsafe_path"
+        if flow_candidate.is_file():
+            return "available"
+    return "missing"
 
 
 def build_timeline_preview(
