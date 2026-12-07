@@ -192,7 +192,11 @@ export default {
     }
     // Resume character rig generation once the free Workers AI Neuron day has reset.
     // One synthetic /render workflow per project per UTC day reuses all saved Drive assets.
-    await resumePausedCharacterAssetProjects(env, new Date());
+    try {
+      await resumePausedCharacterAssetProjects(env, new Date());
+    } catch (error) {
+      console.error("Could not inspect daily character asset resumes", error);
+    }
 
     // Recover stale QC for images stored in either private Drive or Telegram.
     // The scene worker prefers Drive, then Telegram; a provider timeout retries the
