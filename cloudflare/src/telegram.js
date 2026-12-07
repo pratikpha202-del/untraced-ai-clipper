@@ -848,6 +848,13 @@ async function deferImageQcProviderFailure(env, update, project, scene, error, g
   // Persist a newly generated candidate before pausing so a quota reset or
   // transient vision outage resumes QC from Drive instead of regenerating it.
   if ((candidateIsNew || !scene.drive_file_id) && sourceBytes instanceof Uint8Array && sourceBytes.byteLength) {
+    if (candidateIsNew && scene.drive_file_id && !scene.source_image_checkpoint) {
+      scene.source_image_checkpoint = {
+        type: "private_google_drive",
+        drive_file_id: scene.drive_file_id,
+        preserved_at: now
+      };
+    }
     const stored = await uploadPrivateDriveImage(
       env, String(project.owner_user_id), project.project_id, scene.scene, sourceBytes
     );
