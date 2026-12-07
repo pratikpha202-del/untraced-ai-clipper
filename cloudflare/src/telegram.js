@@ -1757,26 +1757,44 @@ async function handleMessage(env, update) {
       return;
     }
     const saved = project.telegram_status || {};
-    const error = project.last_production_error || project.production?.last_error ||
-      (project.render?.status === "failed" ? { stage: "Video render", message: project.render.error || "Render failed" } : null);
-    const waitingForAutoRetry = Boolean(error && project.production?.status === "waiting_for_provider" &&
-      project.production?.scene_status === "generating");
+    const production = project.production || {};
+    const render = project.render || {};
+    const scenes = Array.isArray(production.scenes) ? production.scenes : [];
+    const error = project.last_production_error || production.last_error ||
+      (render.status === "failed" ? { stage: "Video render", message: render.error || "Render failed" } : null);
+    const waitingForAutoRetry = Boolean(error && production.status === "waiting_for_provider" &&
+      production.scene_status === "generating");
+    const lastUpdateMs = Date.parse(String(saved.updated_at || ""));
+    const statusAgeMs = Number.isFinite(lastUpdateMs) ? Date.now() - lastUpdateMs : null;
+    const staleStatus = statusAgeMs !== null && statusAgeMs > 10 * 60 * 1000 &&
+      !waitingForAutoRetry && !error && render.status !== "delivered_for_approval";
+    const recordedWork = String(saved.current_work || "").trim();
     const currentWork = waitingForAutoRetry
       ? "🟡 WAITING FOR FREE AI PROVIDER — automatic retry is queued. Saved scene checkpoints are preserved; no need to press /produce. Last issue: " + String(error.message || "Provider cooldown")
-      : String(saved.current_work || "").trim() ||
-        (error ? String(error.stage || "Production") + ": " + String(error.message || "Needs attention") :
-          "Waiting for the next production task.");
+      : error ? String(error.stage || "Production") + ": " + String(error.message || "Needs attention")
+      : staleStatus
+        ? "⚠️ NO LIVE PROGRESS UPDATE for " + Math.floor(statusAgeMs / 60000) + " minutes. Last recorded task: " + (recordedWork || "Not recorded") + ". This is a stale heartbeat, not proof that the Editor Agent is still running."
+        : recordedWork || "Waiting for the next production task.";
     const state = waitingForAutoRetry ? "🟡 WAITING — AUTO RETRY"
-      : error ? "🔴 NEEDS ATTENTION" : String(saved.state || "🔵 WORKING");
+      : error ? "🔴 NEEDS ATTENTION"
+      : render.status === "delivered_for_approval" ? "🟢 VIDEO READY FOR APPROVAL"
+      : staleStatus ? "🟠 STALE STATUS — CHECK REQUIRED"
+      : String(saved.state || "🔵 WORKING");
     const lines = [
       "🎬 UNTRACED AI STUDIO",
       state,
       "Project: " + String(project.topic || project.project_id || "Production"),
+      "Project stage: " + String(project.status || "unknown"),
+      "Scene prompts saved: " + scenes.length + (production.target_scene_count ? "/" + production.target_scene_count : ""),
+      "Render: " + String(render.status || "not queued"),
+      "Final video: " + (render.status === "delivered_for_approval" && render.telegram_video_file_id
+        ? "Telegram preview delivered"
+        : "Not yet verified as delivered"),
       "",
       "CURRENT WORK",
       currentWork
     ];
-    if (saved.updated_at) lines.push("", "Updated: " + saved.updated_at);
+    if (saved.updated_at) lines.push("", "Last progress update: " + saved.updated_at);
     await sendText(env, chatId, lines.join("\n"));
     return;
   }
