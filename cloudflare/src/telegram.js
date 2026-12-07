@@ -861,10 +861,10 @@ export async function generateApprovedImagesStage(env, update) {
     throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
   }
 
-  // Keep each Workflow invocation deliberately small. A single Worker invocation
-  // previously generated all remaining images and exhausted Cloudflare's
-  // subrequest budget. Two images per invocation leave headroom for AI, Telegram
-  // uploads, D1 checkpoints and progress updates.
+  // Keep each Workflow invocation to one image. A previous implementation
+  // generated all remaining images in one Worker invocation and exhausted the
+  // Cloudflare subrequest budget. The one-image checkpoint leaves headroom for
+  // AI calls, private Drive transfers, D1 checkpoints and Telegram progress.
   const batch = selectNextImageBatch(scenes, 1);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
