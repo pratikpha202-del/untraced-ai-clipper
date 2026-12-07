@@ -47,6 +47,8 @@ jobs:
             fi
             token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V1:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           fi
+          # Derived credentials are not automatically masked by GitHub Actions.
+          echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Generate and checkpoint canonical references only
         env:
