@@ -4,7 +4,7 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, buildImageQcBatchWorkflowId, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -13,6 +13,20 @@ import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataRevi
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
+
+// Every resume attempt gets a fresh Workflow instance ID. Cloudflare Workflow
+// IDs are not reusable after a prior instance has existed, even if that
+// instance is no longer making progress. The project lock remains the
+// concurrency guard, so fresh IDs cannot run duplicate production in parallel.
+function createImageResumeWorkflowId(projectId, nextScene) {
+  const projectToken = String(projectId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-32);
+  const scene = Number(nextScene);
+  if (!projectToken || !Number.isInteger(scene) || scene < 1) {
+    throw new Error("Image resume requires a valid project ID and scene number.");
+  }
+  const nonce = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  return "image-resume-" + projectToken + "-" + scene + "-" + nonce;
+}
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
 // text rows so clients never receive chart/table-style layouts.
@@ -1450,7 +1464,7 @@ export async function generateApprovedImagesStage(env, update) {
     let queued = false;
     try {
       await env.TELEGRAM_WORKFLOW.create({
-        id: buildImageQcBatchWorkflowId(project.project_id, nextScene, project.updated_at),
+        id: createImageResumeWorkflowId(project.project_id, nextScene),
         params: { update: continuation }
       });
       queued = true;
@@ -2470,7 +2484,7 @@ async function handleMessage(env, update) {
         auto_approved_project: true,
         auto_image_resume: true
       };
-      const workflowId = nextImage ? buildImageQcBatchWorkflowId(project.project_id, Number(nextImage.scene), project.updated_at) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
+      const workflowId = nextImage ? createImageResumeWorkflowId(project.project_id, Number(nextImage.scene)) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, nextImage ? ("🔵 Image QC / Drive migration queued. Continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.") : "🔵 Image QC and render continuation queued. The Master Agent will verify all saved scenes before rendering.");
