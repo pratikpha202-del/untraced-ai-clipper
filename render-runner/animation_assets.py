@@ -76,7 +76,7 @@ def download_private_drive_character_asset(
         if not isinstance(manifest, dict) or manifest.get("identity_lock") is not True:
             raise RuntimeError("Private character rig manifest is missing its identity lock.")
     else:
-        if not content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not content.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10)):
             raise RuntimeError("Private character rig image is not a PNG.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(content)
