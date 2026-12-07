@@ -1572,8 +1572,8 @@ export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
-    throw new Error("Final render is blocked until every scene prompt and the Flow manifest are complete.");
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
+    throw new Error("Final render is blocked until every saved scene prompt is complete.");
   }
   if (project.status === "awaiting_video_approval" || project.status === "video_approved") {
     return { skipped: true, status: project.status };
@@ -1636,18 +1636,28 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "character_asset_visual_qc_pending" };
     }
     if (characterStatus === "ready") {
-      project.production.status = "character_assets_ready";
+      const authoringQueuedAt = new Date().toISOString();
+      project.production.animation_auto_authoring = {
+        enabled: true,
+        status: "queued",
+        schema_version: 1,
+        provider: "owned_local_2d_engine",
+        background_provider: "local_procedural_art",
+        paid_services_allowed: false,
+        slideshow_fallback: false,
+        queued_at: authoringQueuedAt
+      };
+      project.production.status = "animation_authoring_queued";
       project.render = {
         ...(project.render || {}),
-        status: "blocked",
-        runner: "owned-2d-animation",
-        queue_reason: "Canonical character references and 16-part rig assets are ready in private Drive. The script-to-animation scene authoring manifest is the next missing stage.",
-        blocked_at: new Date().toISOString()
+        status: "queued",
+        runner: "UNTRACED automatic Telegram scene authoring + owned 2D renderer",
+        queue_reason: "QC-approved private character rigs are ready; the free render runner will compile scene timing, character motion and separate procedural backgrounds locally.",
+        queued_at: authoringQueuedAt
       };
       await saveProject(env, project);
       await updateProductionProgress(env, update,
-        "✅ Character references आणि 16-part rig assets private Drive मध्ये तयार आहेत. पुढचा blocker: प्रत्येक script scene साठी animation project, background plates, character placement आणि keyframes तयार करणे. Slideshow fallback बंदच आहे.");
-      return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
+        "🧩 Character rigs QC-passed. आता आपला owned engine प्रत्येक approved scene साठी character placement, body motion, camera आणि स्वतंत्र local background तयार करून render करणार आहे. Flow किंवा paid fallback नाही.");
     }
     if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
       const generationRecord = project.production?.character_asset_generation || {};
@@ -1669,6 +1679,7 @@ export async function dispatchApprovedRender(env, update) {
       characterStatus = "failed";
     }
 
+    if (characterStatus !== "ready") {
     const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
       .bind(String(project.owner_user_id)).first();
     if (!driveConnection) {
@@ -1835,6 +1846,7 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "character_asset_workflow_dispatch_failed" };
     }
     return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
+    }
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
