@@ -1902,15 +1902,12 @@ export async function dispatchApprovedRender(env, update) {
         drive_file_id: scene.drive_file_id || null,
         image_file_id: scene.image_file_id || null,
         qc: { status: scene.qc?.status || "pending" },
-        visual_description: scene.visual_description || "",
-        image_prompt: scene.image_prompt || "",
-        narration_beat: scene.narration_beat || "",
-        narration_text: scene.narration_text || "",
+        visual_description: String(scene.visual_description || scene.image_prompt || "").slice(0, 1000),
+        narration_beat: scene.narration_beat || scene.narration_text || "",
         action: scene.action || "",
         emotion: scene.emotion || "",
         camera: scene.camera || "",
-        character_ids: scene.character_ids || [],
-        characters: scene.characters || [],
+        character_ids: scene.character_ids || scene.characters || [],
         duration_seconds: scene.duration_seconds,
         start_seconds: scene.start_seconds,
         end_seconds: scene.end_seconds,
@@ -1937,7 +1934,23 @@ export async function dispatchApprovedRender(env, update) {
           identity_anchors: character.identity_anchors || ""
         }))
       } : null,
-      character_assets: project.production?.character_assets || {},
+      character_assets: Object.fromEntries(Object.entries(project.production?.character_assets || {}).map(([characterId, pack]) => [
+        characterId,
+        {
+          status: pack.status || "in_progress",
+          reference: pack.reference ? {
+            drive_file_id: pack.reference.drive_file_id,
+            sha256: pack.reference.sha256
+          } : null,
+          rig_parts: Object.fromEntries(Object.entries(pack.rig_parts || {}).map(([partId, asset]) => [
+            partId, { drive_file_id: asset.drive_file_id, sha256: asset.sha256 }
+          ])),
+          manifest: pack.manifest ? {
+            drive_file_id: pack.manifest.drive_file_id,
+            sha256: pack.manifest.sha256
+          } : null
+        }
+      ])),
       character_asset_generation: project.production?.character_asset_generation || {},
       animation_auto_authoring: project.production?.animation_auto_authoring || null,
       animation_required: true,
