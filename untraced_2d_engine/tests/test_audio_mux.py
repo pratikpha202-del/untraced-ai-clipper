@@ -82,7 +82,8 @@ class AudioMuxTests(unittest.TestCase):
             command = run.call_args.args[0]
             graph = command[command.index("-filter_complex") + 1]
             self.assertIn("sidechaincompress", graph)
-            self.assertIn("[voice][ducked_music]amix", graph)
+            self.assertIn("[voice]asplit=2[voice_sc][voice_mix]", graph)
+            self.assertIn("[voice_mix][ducked_music]amix", graph)
             self.assertFalse(Path(generated["path"]).exists())
 
     def test_encode_video_rejects_explicit_and_procedural_music_together(self):

@@ -1598,11 +1598,14 @@ def encode_video(
         music_index = input_indexes["music"]
         filters.append(f"[{music_index}:a]aresample=48000,volume={music_level}[music]")
         if "narration" in input_indexes:
+            # Split narration: sidechaincompress consumes its sidechain input,
+            # so keep a separate copy for the audible voice mix.
+            filters.append("[voice]asplit=2[voice_sc][voice_mix]")
             filters.append(
-                "[music][voice]sidechaincompress=threshold=0.025:ratio=8:"
+                "[music][voice_sc]sidechaincompress=threshold=0.025:ratio=8:"
                 "attack=20:release=320[ducked_music]"
             )
-            filters.append("[voice][ducked_music]amix=inputs=2:duration=longest:dropout_transition=2[mix0]")
+            filters.append("[voice_mix][ducked_music]amix=inputs=2:duration=longest:dropout_transition=2[mix0]")
             audio_labels = ["[mix0]"]
         else:
             audio_labels.append("[music]")

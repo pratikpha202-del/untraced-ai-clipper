@@ -19,7 +19,8 @@ class ExternalAnimationAdapterTests(unittest.TestCase):
             self.assertIn("--background", cmd)
             self.assertIn("--render-anim", cmd)
             self.assertIn("--render-format", cmd)
-            self.assertNotIn("mp4", " ".join(cmd).lower())
+            self.assertEqual(cmd[cmd.index("--render-format") + 1].lower(), "png")
+            self.assertTrue(cmd[cmd.index("--render-output") + 1].endswith("frame_"))
 
     def test_synfig_command_uses_png_and_frame_time_range(self):
         with tempfile.TemporaryDirectory() as tmp:
