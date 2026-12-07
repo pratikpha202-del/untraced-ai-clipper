@@ -151,7 +151,10 @@ def _write_png(data: bytes, destination: Path, *, require_alpha: bool) -> dict[s
                 raise CharacterAssetPipelineError(f"{destination.name} is blank")
             alpha_min, alpha_max = image.getchannel("A").getextrema()
             if require_alpha and alpha_min == 255:
-                image = _remove_edge_connected_neutral_background(image)
+                try:
+                    image = _remove_edge_connected_neutral_background(image)
+                except CharacterAssetPipelineError as exc:
+                    raise CharacterAssetPipelineError(f"{destination.name}: {exc}") from exc
                 alpha_min, alpha_max = image.getchannel("A").getextrema()
             if require_alpha and (alpha_min == 255 or alpha_max == 0):
                 raise CharacterAssetPipelineError(
