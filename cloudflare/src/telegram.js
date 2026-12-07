@@ -1028,23 +1028,6 @@ export async function generateApprovedImagesStage(env, update) {
         } catch (error) {
           const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
           if (deferred) return deferred;
-          if (error?.retryable) {
-            scene.qc = {
-              status: "retry_pending",
-              attempt: Number(scene.qc?.attempt || 0),
-              issues: ["Temporary vision provider failure; original image preserved for QC retry."],
-              last_error: String(error?.message || error).slice(0, 300),
-              retry_after_supervisor: true,
-              checked_at: new Date().toISOString(),
-              source: sourceType
-            };
-            project.status = "images_generating";
-            project.images = { ...(project.images || {}), status: "generating" };
-            await saveProject(env, project);
-            await updateProductionProgress(env, update,
-              "🟠 Image QC provider timed out for scene " + scene.scene + ". Original " + (sourceType === "private_google_drive" ? "Drive" : "Telegram") + " image preserved; no regeneration or paid fallback. Supervisor will retry QC.");
-            return { status: "pending_qc_retry", scene: scene.scene, source_preserved: true, source: sourceType };
-          }
           // An unreadable/non-image source is a source defect, not a vision outage.
           // Regenerate only this scene, retaining the approved script and character lock.
           if (/supports PNG, JPEG and WEBP|empty or truncated image/i.test(String(error?.message || error))) {
