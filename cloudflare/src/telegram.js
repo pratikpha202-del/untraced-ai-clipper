@@ -841,10 +841,20 @@ export async function deliverApprovedFlowManifest(env, update) {
   return { status: project.status, scenes: manifest.scenes.length };
 }
 
-async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total) {
+async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total, sourceBytes = null) {
   const quotaExhausted = String(error?.code || "") === "workers_ai_daily_neuron_limit";
   if (!quotaExhausted && !error?.retryable) return null;
   const now = new Date().toISOString();
+  // Newly generated candidates exist only in memory until Drive upload. Persist
+  // them before pausing so a quota reset or transient outage cannot lose work.
+  if (!scene.drive_file_id && sourceBytes instanceof Uint8Array && sourceBytes.byteLength) {
+    const stored = await uploadPrivateDriveImage(
+      env, String(project.owner_user_id), project.project_id, scene.scene, sourceBytes
+    );
+    scene.drive_file_id = stored.drive_file_id;
+    scene.drive_file_name = stored.drive_file_name;
+    scene.image_status = "generated_pending_qc";
+  }
   scene.qc = {
     status: "retry_pending",
     attempt: Number(scene.qc?.attempt || 0),
@@ -1026,7 +1036,7 @@ export async function generateApprovedImagesStage(env, update) {
         try {
           sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
-          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, sourceBytes);
           if (deferred) return deferred;
           // An unreadable/non-image source is a source defect, not a vision outage.
           // Regenerate only this scene, retaining the approved script and character lock.
@@ -1143,7 +1153,7 @@ export async function generateApprovedImagesStage(env, update) {
           try {
             stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
           } catch (error) {
-            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, stylizedBytes);
             if (deferred) return deferred;
             throw error;
           }
@@ -1239,7 +1249,7 @@ export async function generateApprovedImagesStage(env, update) {
       try {
         review = await reviewGeneratedImage(env, imageBytes, scene, characters);
       } catch (error) {
-        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length);
+        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, imageBytes);
         if (deferred) return deferred;
         throw error;
       }
