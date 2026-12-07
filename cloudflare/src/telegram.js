@@ -878,6 +878,11 @@ export async function generateApprovedImagesStage(env, update) {
   let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
 
   for (const scene of batch) {
+    const sceneStartedAt = Date.now();
+    let referenceDownloadMs = 0;
+    let imageGenerationMs = 0;
+    let imageQcMs = 0;
+    let driveUploadMs = 0;
     const bible = project.production?.character_bible || {};
     const sceneCharacterNames = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
     let sceneCharacterRecords = (bible.characters || []).filter((character) =>
@@ -908,7 +913,9 @@ export async function generateApprovedImagesStage(env, update) {
       if (!reference?.drive_file_id) {
         throw new Error("Scene " + scene.scene + " is blocked: FLUX.2 reference preview for " + (character.name || characterId) + " is missing from private Drive.");
       }
+      const referenceDownloadStartedAt = Date.now();
       const referenceBytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), reference.drive_file_id);
+      referenceDownloadMs += Date.now() - referenceDownloadStartedAt;
       const referenceDigest = await crypto.subtle.digest("SHA-256", referenceBytes);
       const referenceSha256 = [...new Uint8Array(referenceDigest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
       if (referenceSha256 !== String(reference.sha256 || "").toLowerCase()) {
@@ -1150,6 +1157,7 @@ export async function generateApprovedImagesStage(env, update) {
       }
 
       const hasCharacterReferences = characterReferenceInputs.length > 0;
+      const generationStartedAt = Date.now();
       const imageResponse = await env.IMAGE_WORKER.fetch(
         hasCharacterReferences ? "https://image-worker/generate-references" : "https://image-worker/generate",
         {
@@ -1163,6 +1171,7 @@ export async function generateApprovedImagesStage(env, update) {
       let result;
       try { result = await imageResponse.json(); }
       catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
+      imageGenerationMs += Date.now() - generationStartedAt;
       if (!imageResponse.ok || !result?.image || typeof result.image !== "string") {
         if (imageResponse.status === 429 && result?.error === "workers_ai_daily_neuron_limit") {
           const detectedAt = new Date().toISOString();
@@ -1189,7 +1198,9 @@ export async function generateApprovedImagesStage(env, update) {
       }
       const binary = atob(result.image);
       const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      const qcStartedAt = Date.now();
       const review = await reviewGeneratedImage(env, imageBytes, scene, characters);
+      imageQcMs += Date.now() - qcStartedAt;
       if (review.pass) {
         acceptedBytes = imageBytes;
         acceptedReview = review;
@@ -1209,9 +1220,22 @@ export async function generateApprovedImagesStage(env, update) {
     }
     if (!acceptedBytes || !acceptedReview) throw new Error("Image QC did not approve scene " + scene.scene + ".");
 
+    const driveUploadStartedAt = Date.now();
     const stored = acceptedFromDrive
       ? { drive_file_id: scene.drive_file_id, drive_file_name: scene.drive_file_name }
       : await uploadPrivateDriveImage(env, String(project.owner_user_id), project.project_id, scene.scene, acceptedBytes);
+    driveUploadMs += Date.now() - driveUploadStartedAt;
+    scene.performance = {
+      ...(scene.performance || {}),
+      image_generation_ms: imageGenerationMs,
+      character_reference_download_ms: referenceDownloadMs,
+      image_qc_ms: imageQcMs,
+      private_drive_upload_ms: driveUploadMs,
+      total_image_stage_ms: Date.now() - sceneStartedAt,
+      attempts: attemptsUsed,
+      model: characterReferenceInputs.length ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
+      measured_at: new Date().toISOString()
+    };
     scene.drive_file_id = stored.drive_file_id;
     scene.drive_file_name = stored.drive_file_name;
     scene.image_status = "generated";
@@ -1236,8 +1260,11 @@ export async function generateApprovedImagesStage(env, update) {
     await updateProductionProgress(env, update,
       "🟢 Scene " + scene.scene + "/" + scenes.length
       + (acceptedReview.review_mode === "structural_only"
-        ? " passed structural QC (Gemini vision quota unavailable; visual AI review skipped) and was saved privately to Google Drive."
-        : " passed visual Image QC and was saved privately to Google Drive."));
+        ? " passed structural QC and was saved privately to Google Drive."
+        : " passed visual Image QC and was saved privately to Google Drive.")
+      + " Timing: AI " + (imageGenerationMs / 1000).toFixed(1) + "s, QC "
+      + (imageQcMs / 1000).toFixed(1) + "s, Drive " + (driveUploadMs / 1000).toFixed(1) + "s, total "
+      + ((Date.now() - sceneStartedAt) / 1000).toFixed(1) + "s.");
   }
 
   const nextBatch = selectNextImageBatch(scenes, 1);
