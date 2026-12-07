@@ -71,3 +71,23 @@ test("prefers a private Drive image and falls back to Telegram only when Drive i
   });
   assert.equal(selectSceneImageSource({}), null);
 });
+
+
+test("reuses nested durable scene image checkpoints written by production recovery", () => {
+  assert.deepEqual(selectSceneImageSource({
+    source_image_checkpoint: { drive_file_id: "nested-drive-file-123" }
+  }), {
+    type: "private_google_drive", file_id: "nested-drive-file-123"
+  });
+  assert.deepEqual(selectSceneImageSource({
+    source_image_checkpoint: { image_file_id: "nested-telegram-file-456" }
+  }), {
+    type: "telegram", file_id: "nested-telegram-file-456"
+  });
+  assert.deepEqual(selectSceneImageSource({
+    drive_file_id: "legacy-drive-id",
+    source_image_checkpoint: { drive_file_id: "nested-drive-id" }
+  }), {
+    type: "private_google_drive", file_id: "legacy-drive-id"
+  });
+});
