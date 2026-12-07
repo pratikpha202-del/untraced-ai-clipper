@@ -161,7 +161,7 @@ test("mapWithConcurrency waits for active workers and surfaces a batch error", a
 
 test("selects only the next bounded set of missing images and preserves saved checkpoints", () => {
   const scenes = [
-    { scene: 4, drive_file_id: "drive-4", qc: { status: "passed" } },
+    { scene: 4, drive_file_id: "drive-4", qc: { status: "passed", review_mode: "vision_ai" } },
     { scene: 3 },
     { scene: 1, drive_file_id: "drive-1", qc: { status: "passed", review_mode: "vision_ai" } },
     { scene: 2 },
