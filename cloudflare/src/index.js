@@ -6,7 +6,7 @@ import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
-import { processTelegramUpdate, sendTelegramText } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
 import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
@@ -318,7 +318,60 @@ export default {
     if (url.pathname === "/internal/character-asset") return handleCharacterAssetUpload(request, env);
     if (url.pathname === "/render-character-asset") return handleCharacterAssetDownload(request, env);
     if (url.pathname === "/render-scene-image") return handleSceneImageDownload(request, env);
-    if (url.pathname === "/internal/character-asset-event") return handleCharacterAssetStageEvent(request, env);
+    if (url.pathname === "/internal/character-asset-event") {
+      const response = await handleCharacterAssetStageEvent(request, env);
+      if (!response.ok) return response;
+      const eventBody = await response.clone().json().catch(() => ({}));
+      if (eventBody.status === "ready" && eventBody.project_id) {
+        try {
+          const row = await env.DB.prepare(
+            "SELECT user_id, project_json FROM projects WHERE project_id = ?"
+          ).bind(String(eventBody.project_id)).first();
+          if (row?.project_json && String(row.user_id || "") === String(row.user_id || "")) {
+            const project = JSON.parse(row.project_json);
+            const autoStatus = project.production?.animation_auto_authoring?.status;
+            const alreadyRendering = ["queued", "running", "completed"].includes(String(autoStatus || ""))
+              || ["awaiting_video_approval", "video_approved"].includes(String(project.status || ""));
+            if (!alreadyRendering) {
+              const callbackRef = await env.DB.prepare(
+                "SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1"
+              ).bind(String(eventBody.project_id)).first();
+              if (callbackRef?.ref) {
+                const chatId = Number(project.telegram_status?.chat_id || row.user_id);
+                const update = {
+                  callback_query: {
+                    data: "approve:" + String(callbackRef.ref),
+                    from: { id: Number(row.user_id) },
+                    message: { chat: { id: chatId } }
+                  }
+                };
+                const dispatch = await dispatchApprovedRender(env, update);
+                console.log("Character rig completion triggered render continuation", {
+                  project_id: eventBody.project_id,
+                  dispatched: dispatch?.dispatched === true,
+                  skipped: dispatch?.skipped === true,
+                  reason: dispatch?.reason || null
+                });
+              } else {
+                console.warn("Character rigs are ready but no approval callback reference exists for automatic render continuation.");
+              }
+            }
+          }
+        } catch (error) {
+          console.error("Automatic render continuation after character rig completion failed", String(error?.message || error).slice(0, 300));
+          const row = await env.DB.prepare(
+            "SELECT user_id, project_json FROM projects WHERE project_id = ?"
+          ).bind(String(eventBody.project_id)).first().catch(() => null);
+          if (row?.project_json) {
+            const project = JSON.parse(row.project_json);
+            const chatId = Number(project.telegram_status?.chat_id || row.user_id);
+            await sendTelegramText(env, chatId,
+              "🟠 Character rigs are ready, but automatic render continuation failed. Private Drive checkpoints are preserved; send /render to resume. Reason: " + String(error?.message || error).slice(0, 250));
+          }
+        }
+      }
+      return response;
+    }
     if (request.method === "POST" && url.pathname === "/internal/auto-publish") {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
