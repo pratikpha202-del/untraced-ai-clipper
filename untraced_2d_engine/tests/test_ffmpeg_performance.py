@@ -10,7 +10,7 @@ class FfmpegEncodingOptionsTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
                 _ffmpeg_encoding_options(),
-                ["-preset", "veryfast", "-crf", "20", "-tune", "animation", "-threads", "0"],
+                ["-preset", "veryfast", "-crf", "23", "-tune", "animation", "-threads", "0"],
             )
 
     def test_allows_supported_preset_and_bounded_crf_override(self):
