@@ -84,7 +84,20 @@ async function updateProductionProgress(env, update, text, projectContext = null
     );
     if (!lockAlive) throw new Error("Production workflow lock was lost; stopping this stage to prevent overlapping requests.");
   }
-  const savedStatus = project?.telegram_status || {};
+  // Always read the latest status pointer from D1. A production workflow may
+  // hold an older project snapshot from before the user ran /status.
+  let latestProject = project;
+  let savedStatus = project?.telegram_status || {};
+  if (project?.project_id && env.DB) {
+    const latestRow = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?")
+      .bind(project.project_id).first();
+    if (latestRow?.project_json) {
+      try {
+        latestProject = JSON.parse(latestRow.project_json);
+        savedStatus = latestProject.telegram_status || savedStatus;
+      } catch {}
+    }
+  }
   const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
   const state = /failed|stopped|error/i.test(detail) ? "🔴 NEEDS ATTENTION"
     : /complete|ready|approved/i.test(detail) ? "🟢 COMPLETED"
@@ -117,7 +130,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
     activeMessageId = Number(sent?.message_id || 0);
   }
   if (project && activeMessageId) {
-    project.telegram_status = {
+    latestProject.telegram_status = {
       ...savedStatus,
       chat_id: chatId,
       message_id: activeMessageId,
@@ -126,7 +139,8 @@ async function updateProductionProgress(env, update, text, projectContext = null
       updated_at: new Date().toISOString()
     };
     // Update only project_json: telemetry must not refresh projects.updated_at and hide stale jobs from recovery.
-    await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?").bind(JSON.stringify(project), project.project_id).run();
+    await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?")
+      .bind(JSON.stringify(latestProject), project.project_id).run();
   }
 }
 
