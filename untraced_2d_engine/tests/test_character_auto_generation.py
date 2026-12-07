@@ -118,6 +118,20 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(part.mode, "RGBA")
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
+    def test_cutout_accepts_tiny_isolated_details_at_production_resolution(self):
+        # Small eyes/mouth/accessories can occupy much less than 0.15% of a
+        # full-resolution generated canvas and must not be mistaken for an empty mask.
+        image = Image.new("RGBA", (1024, 1024), (245, 245, 245, 255))
+        image.paste((30, 40, 60, 255), (510, 510, 516, 516))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "tiny_detail.png"
+            _write_png(buffer.getvalue(), output, require_alpha=True)
+            with Image.open(output) as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
+                self.assertEqual(part.getchannel("A").getbbox(), (510, 510, 516, 516))
+
     def test_pipeline_rejects_opaque_non_neutral_background(self):
         def generator(*, prompt, reference_image):
             image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
