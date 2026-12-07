@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
 
 import streamlit as st
 
@@ -20,6 +21,10 @@ from services.subtitles import create_srt
 from services.shorts import create_vertical_shorts
 from services.social_teasers import create_facebook_teasers
 from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
+from services.studio_readiness import build_readiness_report
+from services.studio_workspace import list_projects, load_project
+from services.character_library import inspect_character_library
+from services.timeline_preview import build_timeline_preview, TimelinePlanError
 from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
@@ -237,8 +242,9 @@ _app_page = st.sidebar.radio(
 )
 if _app_page == "🏠 Studio":
     # Stateful tabs let Dashboard shortcuts open the correct Studio workspace.
-    download_tab, reels_tab, studio_tab, video_analysis_tab = st.tabs(
+    project_library_tab, download_tab, reels_tab, studio_tab, video_analysis_tab = st.tabs(
         [
+            "📁 Project Library",
             "⬇️ YouTube Video Download",
             "🎬 Reels Generator",
             "✨ AI Content Studio",
@@ -376,6 +382,43 @@ if _app_page == "📊 Dashboard":
     else:
         st.info("No projects yet. Start your first creation from AI Video Studio.")
 
+    st.markdown('<div class="untraced-section">Production readiness</div>', unsafe_allow_html=True)
+    _readiness = build_readiness_report()
+    _project_stats = _readiness["projects"]
+    _readiness_cols = st.columns(5)
+    _readiness_metrics = [
+        ("Projects", _project_stats["total"]),
+        ("Scripts", _project_stats["with_script"]),
+        ("Scene plans", _project_stats["with_scenes"]),
+        ("Image projects", _project_stats["with_images"]),
+        ("Rendered projects", _project_stats["with_video"]),
+    ]
+    for _col, (_label, _value) in zip(_readiness_cols, _readiness_metrics):
+        with _col:
+            st.metric(_label, _value)
+
+    with st.expander("System capability checks", expanded=False):
+        st.caption("These checks inspect the current app runtime and saved project files. They do not claim that an external AI provider is currently online.")
+        for _capability in _readiness["capabilities"]:
+            _left, _right = st.columns([3, 1])
+            with _left:
+                st.markdown(f"**{_capability['name']}**")
+                st.caption(_capability["detail"])
+            with _right:
+                if _capability["status"] in {"Available", "Configured"}:
+                    st.success(_capability["status"])
+                elif _capability["status"] == "Manual connector":
+                    st.info(_capability["status"])
+                else:
+                    st.warning(_capability["status"])
+
+    if _project_stats["failed_scenes"] or _project_stats["unreadable_manifests"]:
+        st.warning(
+            f"Project checks found {_project_stats['failed_scenes']} failed scene(s) and "
+            f"{_project_stats['unreadable_manifests']} unreadable manifest(s). "
+            "Existing project files were not changed."
+        )
+
     st.markdown('<div class="untraced-section">Connected accounts</div>', unsafe_allow_html=True)
     account_cols = st.columns(3)
     account_states = [
@@ -406,6 +449,183 @@ if _app_page == "📊 Dashboard":
 
 
 if _app_page == "🏠 Studio":
+    with project_library_tab:
+        st.subheader("📁 Production Project Library")
+        st.caption("Browse saved productions, inspect scene progress and review source prompts. This workspace is read-only; it does not reset or overwrite existing project assets.")
+        _library_projects = list_projects()
+        if not _library_projects:
+            st.info("No readable project manifests were found in the local projects folder. Create a project in AI Content Studio to begin.")
+        else:
+            _project_labels = {
+                item["project_id"]: f'{item["title"]} · {item["project_id"]}'
+                for item in _library_projects
+            }
+            _selected_project_id = st.selectbox(
+                "Select a production",
+                options=[item["project_id"] for item in _library_projects],
+                format_func=lambda project_id: _project_labels[project_id],
+                key="studio_library_project_id",
+            )
+            try:
+                _selected_manifest = load_project(_selected_project_id)
+            except (OSError, ValueError, FileNotFoundError) as _project_error:
+                st.error(f"Unable to read this project safely: {_project_error}")
+            else:
+                _selected_scenes = _selected_manifest.get("scenes")
+                if not isinstance(_selected_scenes, list):
+                    _selected_scenes = []
+                _selected_summary = next(
+                    (item for item in _library_projects if item["project_id"] == _selected_project_id),
+                    {},
+                )
+                _project_metrics = st.columns(4)
+                for _column, (_label, _value) in zip(
+                    _project_metrics,
+                    [
+                        ("Scenes", _selected_summary.get("scene_count", len(_selected_scenes))),
+                        ("Images", _selected_summary.get("image_count", 0)),
+                        ("Videos", _selected_summary.get("video_count", 0)),
+                        ("Failed scenes", _selected_summary.get("failed_scenes", 0)),
+                    ],
+                ):
+                    with _column:
+                        st.metric(_label, _value)
+                st.caption(
+                    f"Project status: {_selected_manifest.get('status', 'unknown')} · "
+                    f"Project ID: {_selected_project_id}"
+                )
+                _scene_rows = []
+                for _scene in _selected_scenes:
+                    if isinstance(_scene, dict):
+                        _scene_rows.append({
+                            "Scene": _scene.get("scene", ""),
+                            "Status": _scene.get("status", "not specified"),
+                            "Image file": _scene.get("filename", ""),
+                            "Narration beat": str(_scene.get("narration_beat", ""))[:180],
+                        })
+                if _scene_rows:
+                    st.markdown("**Scene production tracker**")
+                    st.dataframe(_scene_rows, use_container_width=True, hide_index=True)
+                    _scene_options = list(range(len(_selected_scenes)))
+                    _scene_index = st.selectbox(
+                        "Inspect scene prompt",
+                        options=_scene_options,
+                        format_func=lambda index: (
+                            f"Scene {_selected_scenes[index].get('scene', index + 1)}"
+                            if isinstance(_selected_scenes[index], dict)
+                            else f"Scene {index + 1}"
+                        ),
+                        key=f"studio_library_scene_{_selected_project_id}",
+                    )
+                    _scene_detail = _selected_scenes[_scene_index]
+                    if isinstance(_scene_detail, dict):
+                        st.text_area(
+                            "Generation prompt",
+                            value=str(_scene_detail.get("prompt", "")),
+                            height=180,
+                            disabled=True,
+                            key=f"studio_library_prompt_{_selected_project_id}_{_scene_index}",
+                        )
+                else:
+                    st.info("This project manifest does not contain a scene plan yet.")
+                _character_report = inspect_character_library(
+                    _selected_manifest,
+                    Path("projects") / _selected_project_id,
+                )
+                st.markdown("### Character Reference Manager")
+                st.caption(
+                    "Read-only continuity audit for registered character reference images. "
+                    "Missing files are reported, never silently regenerated or overwritten."
+                )
+                _character_metrics = st.columns(4)
+                for _column, (_label, _value) in zip(
+                    _character_metrics,
+                    [
+                        ("Characters", _character_report["character_count"]),
+                        ("References", _character_report["reference_count"]),
+                        ("Missing refs", _character_report["missing_count"]),
+                        ("Duplicate refs", _character_report["duplicate_count"]),
+                    ],
+                ):
+                    with _column:
+                        st.metric(_label, _value)
+                if _character_report["characters"]:
+                    _character_rows = []
+                    for _character in _character_report["characters"]:
+                        _character_rows.append({
+                            "Character ID": _character["character_id"],
+                            "Scenes used": _character["scene_usage"],
+                            "References": _character["reference_count"],
+                            "Available": _character["available_count"],
+                            "Missing / invalid": _character["missing_count"],
+                        })
+                    st.dataframe(_character_rows, use_container_width=True, hide_index=True)
+                    _character_ids = [
+                        item["character_id"] for item in _character_report["characters"]
+                    ]
+                    _selected_character_id = st.selectbox(
+                        "Inspect character references",
+                        options=_character_ids,
+                        key=f"studio_character_ref_{_selected_project_id}",
+                    )
+                    _selected_character = next(
+                        item for item in _character_report["characters"]
+                        if item["character_id"] == _selected_character_id
+                    )
+                    if _selected_character["description"]:
+                        st.write(_selected_character["description"])
+                    if _selected_character["continuity_notes"]:
+                        st.caption(_selected_character["continuity_notes"])
+                    if _selected_character["references"]:
+                        st.dataframe(
+                            _selected_character["references"],
+                            use_container_width=True,
+                            hide_index=True,
+                        )
+                    else:
+                        st.info("No reference images are registered for this character.")
+                else:
+                    st.info("This project manifest does not yet contain a structured character registry.")
+                st.markdown("### Multi-track Timeline Preview")
+                st.caption(
+                    "Read-only timing preview for Visuals, Narration, Subtitles and Music. "
+                    "This is the first timeline foundation, not yet a drag-and-drop editor."
+                )
+                try:
+                    _timeline = build_timeline_preview(
+                        _selected_manifest,
+                        Path("projects") / _selected_project_id,
+                    )
+                except TimelinePlanError as _timeline_error:
+                    st.info(
+                        f"Timeline preview is not available yet: {_timeline_error} "
+                        "Add validated duration_seconds to each scene to build timed tracks."
+                    )
+                else:
+                    _timeline_metrics = st.columns(3)
+                    with _timeline_metrics[0]:
+                        st.metric("Timeline length", f'{_timeline["duration_seconds"]:.1f}s')
+                    with _timeline_metrics[1]:
+                        st.metric("Timeline scenes", _timeline["scene_count"])
+                    with _timeline_metrics[2]:
+                        st.metric("Track clips", _timeline["clip_count"])
+                    _timeline_rows = []
+                    for _track in _timeline["tracks"]:
+                        for _clip in _track["clips"]:
+                            _timeline_rows.append({
+                                "Track": _track["label"],
+                                "Clip": _clip["clip"],
+                                "Start (s)": _clip["start_seconds"],
+                                "Duration (s)": _clip["duration_seconds"],
+                                "Source / cue": _clip["source"],
+                                "Asset state": _clip["asset_status"],
+                            })
+                    if _timeline_rows:
+                        st.dataframe(_timeline_rows, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Timed visual scenes are ready; optional audio and subtitle lanes are empty.")
+                st.caption("Asset counts reflect files currently visible in this app runtime; cloud-only assets are not counted until synced.")
+
     with download_tab:
         st.subheader("Download YouTube Video")
         st.write("Paste a YouTube video or Shorts link. This section only downloads the source video.")
