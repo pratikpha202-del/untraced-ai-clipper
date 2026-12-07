@@ -182,6 +182,9 @@ export async function handleImageWorkerRequest(request, env) {
     if (url.pathname === "/inspect-character-rig") {
       return await inspectCharacterRig(body, env);
     }
+    if (url.pathname === "/inspect-scene") {
+      return await inspectSceneImage(body, env);
+    }
     const prompt = String(body?.prompt || "").trim();
     if (!prompt || prompt.length > 2048) {
       return Response.json({ error: "invalid_prompt" }, { status: 400 });
@@ -223,7 +226,7 @@ export async function handleImageWorkerRequest(request, env) {
     }
     return Response.json({ image: result.image });
   } catch (error) {
-    return imageFailure(error, url.pathname === "/inspect-character-rig"
+    return imageFailure(error, ["/inspect-character-rig", "/inspect-scene"].includes(url.pathname)
       ? "Cloudflare Workers AI Moondream 3.1"
       : (url.pathname === "/generate-reference" || url.pathname === "/generate-references" || url.pathname === "/stylize-scene")
         ? "Cloudflare Workers AI FLUX.2 Klein 4B"
