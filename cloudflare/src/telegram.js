@@ -841,13 +841,13 @@ export async function deliverApprovedFlowManifest(env, update) {
   return { status: project.status, scenes: manifest.scenes.length };
 }
 
-async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total, sourceBytes = null, checkpoint = null, reportProgress = null, onDeferred = null) {
+async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total, sourceBytes = null, checkpoint = null, reportProgress = null, onDeferred = null, candidateIsNew = false) {
   const quotaExhausted = String(error?.code || "") === "workers_ai_daily_neuron_limit";
   if (!quotaExhausted && !error?.retryable) return null;
   const now = new Date().toISOString();
   // Persist a newly generated candidate before pausing so a quota reset or
   // transient vision outage resumes QC from Drive instead of regenerating it.
-  if (!scene.drive_file_id && sourceBytes instanceof Uint8Array && sourceBytes.byteLength) {
+  if ((candidateIsNew || !scene.drive_file_id) && sourceBytes instanceof Uint8Array && sourceBytes.byteLength) {
     const stored = await uploadPrivateDriveImage(
       env, String(project.owner_user_id), project.project_id, scene.scene, sourceBytes
     );
@@ -935,7 +935,7 @@ export async function generateApprovedImagesStage(env, update) {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started. Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
+  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed" && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
 
@@ -1069,7 +1069,7 @@ export async function generateApprovedImagesStage(env, update) {
         try {
           sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
-          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, sourceBytes, sceneCheckpoint, reportImageProgress, noteBatchPause);
+          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, sourceBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, false);
           if (deferred) return deferred;
           // An unreadable/non-image source is a source defect, not a vision outage.
           // Regenerate only this scene, retaining the approved script and character lock.
@@ -1192,7 +1192,7 @@ export async function generateApprovedImagesStage(env, update) {
           try {
             stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
           } catch (error) {
-            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, stylizedBytes, sceneCheckpoint, reportImageProgress, noteBatchPause);
+            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, stylizedBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
             if (deferred) return deferred;
             throw error;
           }
@@ -1292,7 +1292,7 @@ export async function generateApprovedImagesStage(env, update) {
       try {
         review = await reviewGeneratedImage(env, imageBytes, scene, characters);
       } catch (error) {
-        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause);
+        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
         if (deferred) return deferred;
         throw error;
       }
