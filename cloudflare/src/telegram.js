@@ -6,6 +6,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
+import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -13,20 +14,6 @@ import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataRevi
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
-
-// Cloudflare Workflow instance IDs must be short and use only safe identifier
-// characters. Project IDs plus a UUID can exceed the platform's ID limit.
-// A fresh nonce avoids reusing completed/failed instance IDs; the project lock
-// remains the cross-instance concurrency guard.
-export function createProductionResumeWorkflowId(kind, projectId, nonce = crypto.randomUUID()) {
-  const projectToken = String(projectId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-24);
-  const kindToken = String(kind || "resume").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "resume";
-  const nonceToken = String(nonce || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16);
-  if (!projectToken || !nonceToken) throw new Error("Resume workflow ID requires a project ID and unique nonce.");
-  const id = "resume-" + kindToken + "-" + projectToken + "-" + nonceToken;
-  if (id.length > 80) throw new Error("Generated resume workflow ID exceeds the safe length limit.");
-  return id;
-}
 
 // Every resume attempt gets a fresh Workflow instance ID. Cloudflare Workflow
 // IDs are not reusable after a prior instance has existed, even if that
