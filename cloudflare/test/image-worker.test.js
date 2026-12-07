@@ -246,3 +246,53 @@ test("multi-character generation rejects missing, excessive or invalid reference
   }
   assert.equal(called, false);
 });
+
+
+test("scene visual QC uses the free Workers AI Moondream vision model", async () => {
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-scene", {
+    image_base64: REFERENCE_PNG,
+    mime_type: "image/png",
+    qc_prompt: "Check locked anime character identity, anatomy and scene accuracy. Return strict JSON."
+  }), {
+    AI: { run: async (...args) => {
+      [model, options] = args;
+      return { answer: '{"pass":true,"issues":[],"correction_prompt":"","confidence":0.92}' };
+    } }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(model, "@cf/moondream/moondream3.1-9B-A2B");
+  assert.equal(options.task, "query");
+  assert.equal(options.image, "data:image/png;base64," + REFERENCE_PNG);
+  assert.match(options.question, /locked anime character identity/);
+  assert.equal(options.reasoning, true);
+  assert.deepEqual(await response.json(), {
+    answer: '{"pass":true,"issues":[],"correction_prompt":"","confidence":0.92}',
+    model: "@cf/moondream/moondream3.1-9B-A2B",
+    provider: "Cloudflare Workers AI Moondream 3.1"
+  });
+});
+
+test("scene visual QC rejects malformed images and empty prompts before provider use", async () => {
+  let called = false;
+  for (const body of [
+    { image_base64: "not-an-image", mime_type: "image/png", qc_prompt: "Check this" },
+    { image_base64: REFERENCE_PNG, mime_type: "image/png", qc_prompt: "" }
+  ]) {
+    const response = await handleImageWorkerRequest(jsonRequest("/inspect-scene", body), {
+      AI: { run: async () => { called = true; return { answer: "{}" }; } }
+    });
+    assert.equal(response.status, 400);
+  }
+  assert.equal(called, false);
+});
+
+test("scene visual QC reports the free daily Neuron quota without paid fallback", async () => {
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-scene", {
+    image_base64: REFERENCE_PNG, mime_type: "image/png", qc_prompt: "Inspect image"
+  }), {
+    AI: { run: async () => { throw new Error("you have used up your daily free allocation of 10,000 neurons"); } }
+  });
+  assert.equal(response.status, 429);
+  assert.equal((await response.json()).error, "workers_ai_daily_neuron_limit");
+});
