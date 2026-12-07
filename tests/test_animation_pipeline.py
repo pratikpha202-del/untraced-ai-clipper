@@ -88,7 +88,7 @@ class AnimationPipelineTests(unittest.TestCase):
         project = sample_project()
         project["duration_policy"] = "owned_renderer"
         project["scenes"][0]["duration_seconds"] = 181
-        with self.assertRaisesRegex(AnimationPlanError, "safe range"):
+        with self.assertRaisesRegex(AnimationPlanError, "finite and between 0.1 and 180"):
             validate_animation_project(project)
 
     def test_scene_transition_choice_and_duration_are_preserved(self):
