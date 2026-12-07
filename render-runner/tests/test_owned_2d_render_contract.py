@@ -142,6 +142,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
         manifest = {
             "character_id": "mira",
             "identity_lock": True,
+            "reference_sha256": "c" * 64,
             "visual_qc": {"status": "passed"},
             "assets": [
                 {"id": "head", "filename": "head.png", "sha256": "a" * 64},
@@ -157,6 +158,9 @@ class Owned2DRenderContractTests(unittest.TestCase):
         descriptors = {
             "characters/mira/character_asset_manifest.json": {
                 "character_id": "mira", "asset_type": "manifest",
+            },
+            "characters/mira/character_reference.png": {
+                "character_id": "mira", "asset_type": "reference", "sha256": "c" * 64,
             },
             "characters/mira/head.png": {
                 "character_id": "mira", "asset_type": "rig_part",
@@ -189,6 +193,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
         ]
         manifest = {
             "character_id": "mira", "identity_lock": True,
+            "reference_sha256": "c" * 64,
             "visual_qc": {"status": "passed"},
             "assets": assets,
             "rig": [
@@ -202,6 +207,9 @@ class Owned2DRenderContractTests(unittest.TestCase):
         descriptors = {
             "characters/mira/character_asset_manifest.json": {
                 "character_id": "mira", "asset_type": "manifest",
+            },
+            "characters/mira/character_reference.png": {
+                "character_id": "mira", "asset_type": "reference", "sha256": "c" * 64,
             },
         }
         for part in ("head", "torso", "eyes", "mouth"):
