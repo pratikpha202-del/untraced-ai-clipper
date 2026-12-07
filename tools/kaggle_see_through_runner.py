@@ -137,6 +137,7 @@ def process(input_dir: Path, output_dir: Path, resolution: int = 1024) -> dict:
             "--srcp", str(local_source),
             "--save_dir", str(run_root / "layerdiff_output"),
             "--save_to_psd",
+            "--tblr_split",
             "--group_offload",
             "--resolution", str(resolution),
             "--resolution_depth", "768",
