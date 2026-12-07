@@ -8,6 +8,7 @@ backgrounds and never enables slideshow fallback.
 """
 from __future__ import annotations
 
+import math
 import re
 import tempfile
 from pathlib import Path
@@ -131,6 +132,31 @@ def prepare_automatic_owned_animation(
     except Exception as exc:
         raise AutomaticSceneAuthoringError("Saved story could not be compiled: " + str(exc)) from exc
     plan = plan_result["animation_project"]
+    # The provider prompt adapter rounds to supported 4/6/8-second clips. The
+    # owned renderer is not bound by that provider limit, so restore exact saved
+    # narration timing whenever the Telegram checkpoint contains it.
+    source_timing = {
+        str(item.get("scene_id")): item
+        for item in (plan_result.get("source_timing") or [])
+        if isinstance(item, dict)
+    }
+    for scene in plan.get("scenes", []):
+        timing = source_timing.get(str(scene.get("id") or ""), {})
+        raw_duration = timing.get("source_duration_seconds")
+        if raw_duration is None and timing.get("source_start_seconds") is not None and timing.get("source_end_seconds") is not None:
+            try:
+                raw_duration = float(timing["source_end_seconds"]) - float(timing["source_start_seconds"])
+            except (TypeError, ValueError):
+                raw_duration = None
+        if raw_duration is not None:
+            try:
+                exact_duration = float(raw_duration)
+            except (TypeError, ValueError) as exc:
+                raise AutomaticSceneAuthoringError("Saved scene timing is not numeric for " + str(scene.get("id"))) from exc
+            if not math.isfinite(exact_duration) or not 0.1 <= exact_duration <= 180:
+                raise AutomaticSceneAuthoringError("Saved scene timing is outside the owned renderer's safe range for " + str(scene.get("id")))
+            scene["duration_seconds"] = round(exact_duration, 3)
+    plan["duration_policy"] = "owned_renderer"
     used_ids = {
         str(identifier)
         for scene in plan.get("scenes", [])
