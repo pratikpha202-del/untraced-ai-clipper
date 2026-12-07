@@ -3,7 +3,7 @@ name: UNTRACED Studio Tests
 on:
   workflow_dispatch:
   push:
-    branches: [main, studio-foundation]
+    branches: [main, studio-foundation, studio/professional-platform-foundation]
   pull_request:
     branches: [main]
 
