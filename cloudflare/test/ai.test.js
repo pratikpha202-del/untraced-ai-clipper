@@ -14,16 +14,16 @@ test("Groq JSON generation uses the supported GPT-OSS replacement, including sta
 });
 
 test("provider order includes the free fallback adapters and removes duplicates", () => {
-  assert.deepEqual(providerOrder({}), ["gemini", "groq", "cloudflare", "openrouter"]);
+  assert.deepEqual(providerOrder({}), ["gemini", "groq", "openrouter"]);
   assert.deepEqual(providerOrder({ AI_PROVIDER_ORDER: "groq,openrouter,gemini,groq,unknown,sambanova" }), ["groq", "openrouter", "gemini", "sambanova"]);
 });
 
-test("provider configuration requires its own key or Workers AI binding", () => {
+test("provider configuration requires its own key; Cloudflare Workers AI is always disabled", () => {
   assert.equal(isProviderConfigured({ GOOGLE_API_KEY: "g" }, "gemini"), true);
   assert.equal(isProviderConfigured({ GROQ_API_KEY: "g" }, "groq"), true);
   assert.equal(isProviderConfigured({ OPENROUTER_API_KEY: "o" }, "openrouter"), true);
   assert.equal(isProviderConfigured({ SAMBANOVA_API_KEY: "s" }, "sambanova"), true);
-  assert.equal(isProviderConfigured({ AI: { run() {} } }, "cloudflare"), true);
+  assert.equal(isProviderConfigured({ AI: { run() {} } }, "cloudflare"), false);
   assert.equal(isProviderConfigured({}, "cloudflare"), false);
   assert.equal(isProviderConfigured({}, "unknown"), false);
 });
