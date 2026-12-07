@@ -221,7 +221,7 @@ def prepare_automatic_owned_animation(
             "schema_version": 1,
             "compiler": "telegram_story_to_owned_2d",
             "background_provider": "local_procedural_art",
-            "background_scene_count": len(background_bytes),
+            "background_scene_count": len(background_paths),
             "character_count": len(used_ids),
             "character_ids": sorted(used_ids),
             "slideshow_fallback": False,
@@ -241,5 +241,5 @@ def prepare_automatic_owned_animation(
             "generated_backgrounds": background_bytes,
             "scene_count": len(compiled.get("scenes") or []),
             "character_count": len(used_ids),
-            "background_count": len(background_bytes),
+            "background_count": len(background_paths),
         }
