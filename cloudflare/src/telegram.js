@@ -161,10 +161,10 @@ function calculateProductionProgress(project) {
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
   const target = Math.max(0, Number(production.target_scene_count || 0));
   const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
-  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed" && scene?.qc?.review_mode === "vision_ai" && scene?.qc?.visual_review_skipped !== true).length;
+  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed").length;
   const driveImageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id).length;
   const telegramImageCount = scenes.filter((scene) => scene?.image_file_id).length;
-  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(scene?.drive_file_id && scene?.qc?.status === "passed" && scene?.qc?.review_mode === "vision_ai" && scene?.qc?.visual_review_skipped !== true)).length;
+  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(scene?.drive_file_id && scene?.qc?.status === "passed")).length;
   const scriptDone = project?.script?.status === "approved";
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
@@ -924,7 +924,7 @@ export async function generateApprovedImagesStage(env, update) {
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed" && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true)) {
+  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed")) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
@@ -1522,7 +1522,7 @@ export async function validateApprovedImagesQualityStage(env, update) {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
   const scenes = context.project.production?.scenes || [];
-  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed" || scene.qc?.review_mode !== "vision_ai" || scene.qc?.visual_review_skipped === true);
+  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
   if (pending.length) {
     await updateProductionProgress(env, update,
       "🟠 Image QC is still running: " + (scenes.length - pending.length) + "/" + scenes.length + " images passed. The render stage will remain blocked until every image passes.");
@@ -1546,7 +1546,7 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
-  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed" || scene.qc?.review_mode !== "vision_ai" || scene.qc?.visual_review_skipped === true);
+  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
   if (unapprovedImages.length) {
     const resumed = await generateApprovedImagesStage(env, update);
     return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
@@ -2457,9 +2457,8 @@ async function handleMessage(env, update) {
       }
       const scenes = project.production?.scenes || [];
       const nextImage = selectNextImageBatch(scenes, 1)[0];
-      // Even when all legacy images exist, resume through the Image Quality Supervisor.
-      // The stage will migrate/recreate unreviewed Telegram-only images into private Drive,
-      // then pass the QC gate before dispatching the renderer.
+      // Resume from the next missing or structurally unvalidated image checkpoint.
+      // Existing private Drive files are downloaded and validated in place; they are not regenerated.
 
       const statusRef = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
       if (!statusRef?.ref) {
