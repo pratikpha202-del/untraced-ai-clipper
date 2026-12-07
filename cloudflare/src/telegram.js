@@ -967,9 +967,9 @@ export async function generateApprovedImagesStage(env, update) {
   let batchPause = null;
   const noteBatchPause = (result) => {
     if (!result) return;
-    if (result.status === "paused_daily_neuron_limit" || result.status === "paused_daily_free_limit" || !batchPause) {
-      batchPause = result;
-    }
+    const priority = (status) => status === "paused_daily_neuron_limit" ? 3
+      : status === "paused_daily_free_limit" ? 2 : 1;
+    if (!batchPause || priority(result.status) > priority(batchPause.status)) batchPause = result;
   };
   const batchResults = await mapWithConcurrency(batch, imageConcurrency, async (scene) => {
     const sceneStartedAt = Date.now();
