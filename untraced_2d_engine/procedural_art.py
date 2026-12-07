@@ -62,6 +62,10 @@ def _background(description: str, path: Path, scene_id: str) -> None:
             half = (y - 660) * 0.72
             d.line((270-half, y, 270+half, y), fill=(91, 91, 93, 210), width=4)
     else:
+        classroom = any(word in text for word in (
+            "classroom", "class room", "lecture hall", "college room", "school room",
+            "वर्ग", "क्लासरूम"
+        ))
         corridor = any(word in text for word in (
             "corridor", "hallway", "hospital", "clinic", "school hallway", "stairwell",
             "passage", "कॉरिडॉर", "दवाखाना", "रुग्णालय"
@@ -82,7 +86,42 @@ def _background(description: str, path: Path, scene_id: str) -> None:
         night_room = night and any(word in text for word in (
             "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा"
         ))
-        if corridor:
+        if classroom:
+            wall = (18, 24, 39, 255) if night else (117, 135, 145, 255)
+            d.rectangle((0, 0, w, h), fill=wall)
+            d.rectangle((55, 150, 485, 475), fill=(8, 18, 32, 255),
+                        outline=(137, 143, 144, 220), width=7)
+            d.rectangle((72, 170, 468, 445), fill=(22, 49, 52, 255))
+            # Chalk marks and a ledge keep the board readable without tiny text.
+            for index in range(7):
+                x = 100 + index * 48
+                y = 225 + (index % 3) * 44
+                d.line((x, y, x+27, y-8), fill=(197, 204, 190, 125), width=3)
+            d.rectangle((52, 475, 488, 495), fill=(90, 76, 61, 255))
+            for x in (22, 395):
+                d.rectangle((x, 120, x+110, 360), fill=(8, 18, 34, 255),
+                            outline=(125, 140, 151, 220), width=6)
+                d.line((x+55, 120, x+55, 360), fill=(105, 122, 139, 180), width=3)
+            # Desk rows recede toward the board; foreground desks are larger.
+            for row, y in enumerate((570, 675, 790, 900)):
+                scale = 0.55 + row * 0.18
+                for x in (75, 270, 465):
+                    width = int(100 * scale)
+                    height = int(38 * scale)
+                    d.polygon([(x-width//2, y), (x+width//2, y),
+                               (x+width//2-8, y+height), (x-width//2-8, y+height)],
+                              fill=(49, 39, 35, 255), outline=(125, 104, 84, 210))
+                    d.line((x-width//2+10, y+height, x-width//2+6, y+height+38*scale),
+                           fill=(31, 30, 31, 255), width=max(2, int(4*scale)))
+                    d.line((x+width//2-10, y+height, x+width//2-6, y+height+38*scale),
+                           fill=(31, 30, 31, 255), width=max(2, int(4*scale)))
+            if night:
+                glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+                gd = ImageDraw.Draw(glow)
+                gd.ellipse((190, 90, 360, 280), fill=(219, 181, 119, 65))
+                im = Image.alpha_composite(im.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(55)))
+                d = ImageDraw.Draw(im, "RGBA")
+        elif corridor:
             wall = (19, 24, 39, 255) if night else (112, 121, 126, 255)
             floor = (12, 18, 31, 255) if night else (69, 77, 83, 255)
             d.polygon([(0, 0), (208, 0), (252, 650), (0, 760)], fill=wall)
