@@ -14,6 +14,20 @@ import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
+// Cloudflare Workflow instance IDs must be short and use only safe identifier
+// characters. Project IDs plus a UUID can exceed the platform's ID limit.
+// A fresh nonce avoids reusing completed/failed instance IDs; the project lock
+// remains the cross-instance concurrency guard.
+export function createProductionResumeWorkflowId(kind, projectId, nonce = crypto.randomUUID()) {
+  const projectToken = String(projectId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-24);
+  const kindToken = String(kind || "resume").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "resume";
+  const nonceToken = String(nonce || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 16);
+  if (!projectToken || !nonceToken) throw new Error("Resume workflow ID requires a project ID and unique nonce.");
+  const id = "resume-" + kindToken + "-" + projectToken + "-" + nonceToken;
+  if (id.length > 80) throw new Error("Generated resume workflow ID exceeds the safe length limit.");
+  return id;
+}
+
 // Every resume attempt gets a fresh Workflow instance ID. Cloudflare Workflow
 // IDs are not reusable after a prior instance has existed, even if that
 // instance is no longer making progress. The project lock remains the
@@ -2630,7 +2644,7 @@ async function handleMessage(env, update) {
         await sendText(env, chatId, "Scene recovery paused: project checkpoint timestamp is invalid. Existing assets are preserved for manual review.");
         return;
       }
-      const workflowId = "scene-resume-" + project.project_id + "-" + checkpoint;
+      const workflowId = createProductionResumeWorkflowId("scene", project.project_id, crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, "🔵 Scene Agent recovery queued. Resuming from missing scene " + nextScene.start + "/" + target + ". Saved prompts, approved script and narration will be reused; one scene per durable checkpoint. Use /status to track progress.");
@@ -2664,7 +2678,7 @@ async function handleMessage(env, update) {
         auto_approved_project: true,
         auto_image_resume: true
       };
-      const workflowId = nextImage ? createImageResumeWorkflowId(project.project_id, Number(nextImage.scene)) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
+      const workflowId = createProductionResumeWorkflowId(nextImage ? "image" : "qc-render", project.project_id, crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, nextImage ? ("🔵 Image QC / Drive migration queued. Continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.") : "🔵 Image QC and render continuation queued. The Master Agent will verify all saved scenes before rendering.");
