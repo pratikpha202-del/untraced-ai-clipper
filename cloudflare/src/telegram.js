@@ -6,6 +6,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
+import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -2630,7 +2631,7 @@ async function handleMessage(env, update) {
         await sendText(env, chatId, "Scene recovery paused: project checkpoint timestamp is invalid. Existing assets are preserved for manual review.");
         return;
       }
-      const workflowId = "scene-resume-" + project.project_id + "-" + checkpoint;
+      const workflowId = createProductionResumeWorkflowId("scene", project.project_id, crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, "🔵 Scene Agent recovery queued. Resuming from missing scene " + nextScene.start + "/" + target + ". Saved prompts, approved script and narration will be reused; one scene per durable checkpoint. Use /status to track progress.");
@@ -2664,7 +2665,7 @@ async function handleMessage(env, update) {
         auto_approved_project: true,
         auto_image_resume: true
       };
-      const workflowId = nextImage ? createImageResumeWorkflowId(project.project_id, Number(nextImage.scene)) : ("produce-qc-render-" + project.project_id + "-" + crypto.randomUUID());
+      const workflowId = createProductionResumeWorkflowId(nextImage ? "image" : "qc-render", project.project_id, crypto.randomUUID());
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await sendText(env, chatId, nextImage ? ("🔵 Image QC / Drive migration queued. Continuing from scene " + nextImage.scene + " of " + scenes.length + ". Use /status to track progress.") : "🔵 Image QC and render continuation queued. The Master Agent will verify all saved scenes before rendering.");
