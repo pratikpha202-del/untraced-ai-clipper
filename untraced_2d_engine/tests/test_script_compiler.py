@@ -64,6 +64,35 @@ class ScriptCompilerTests(unittest.TestCase):
             "scenes": [{"narration": "one two three four", "visual": {"background": "bg.png"}}]})
         self.assertEqual(result["scenes"][0]["duration"], 2.0)
 
+    def test_target_runtime_is_adaptively_allocated_without_changing_narration(self):
+        result = compile_script_plan({
+            "title": "Adaptive runtime", "words_per_minute": 120, "target_duration_seconds": 20,
+            "scenes": [
+                {"id": "short", "narration": "One two.", "visual": {"background": "a.png"}},
+                {"id": "long", "narration": "This is a much longer narration beat with more words.", "visual": {"background": "b.png"}},
+            ],
+        })
+        durations = [scene["duration"] for scene in result["scenes"]]
+        self.assertAlmostEqual(sum(durations), 20.0)
+        self.assertGreater(durations[1], durations[0])
+        self.assertEqual(result["scenes"][0]["narration"], "One two.")
+        self.assertTrue(result["script_metadata"]["adaptive_timing"])
+
+    def test_explicit_scene_duration_is_preserved_in_target_runtime(self):
+        result = compile_script_plan({
+            "title": "Mixed timing", "target_duration_seconds": 12,
+            "scenes": [
+                {"id": "fixed", "narration": "Fixed beat.", "duration": 4, "visual": {"background": "a.png"}},
+                {"id": "auto", "narration": "Automatic beat with several words.", "visual": {"background": "b.png"}},
+            ],
+        })
+        self.assertEqual(result["scenes"][0]["duration"], 4)
+        self.assertAlmostEqual(sum(scene["duration"] for scene in result["scenes"]), 12)
+
+    def test_target_runtime_rejects_impossible_duration(self):
+        with self.assertRaisesRegex(ScriptCompileError, "outside the capacity"):
+            compile_script_plan({"title": "Too short", "target_duration_seconds": 1,
+                "scenes": [{"narration": "Beat", "visual": {"background": "a.png"}}]})
 
 if __name__ == "__main__":
     unittest.main()
