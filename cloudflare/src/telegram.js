@@ -161,7 +161,7 @@ function calculateProductionProgress(project) {
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
   const target = Math.max(0, Number(production.target_scene_count || 0));
   const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
-  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed").length;
+  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed" && scene?.qc?.review_mode === "vision_ai" && scene?.qc?.visual_review_skipped !== true).length;
   const scriptDone = project?.script?.status === "approved";
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
@@ -894,7 +894,7 @@ export async function generateApprovedImagesStage(env, update) {
   }
   const scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed")) {
+  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed" && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true)) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
@@ -919,7 +919,7 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started. Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
-  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
+  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed" && scene.qc?.review_mode === "vision_ai" && scene.qc?.visual_review_skipped !== true).length;
 
   for (const scene of batch) {
     const sceneStartedAt = Date.now();
@@ -1399,7 +1399,7 @@ export async function validateApprovedImagesQualityStage(env, update) {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
   const scenes = context.project.production?.scenes || [];
-  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed" || scene.qc?.review_mode !== "vision_ai" || scene.qc?.visual_review_skipped === true);
   if (pending.length) {
     await updateProductionProgress(env, update,
       "🟠 Image QC is still running: " + (scenes.length - pending.length) + "/" + scenes.length + " images passed. The render stage will remain blocked until every image passes.");
@@ -1423,7 +1423,7 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
-  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed" || scene.qc?.review_mode !== "vision_ai" || scene.qc?.visual_review_skipped === true);
   if (unapprovedImages.length) {
     const resumed = await generateApprovedImagesStage(env, update);
     return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
