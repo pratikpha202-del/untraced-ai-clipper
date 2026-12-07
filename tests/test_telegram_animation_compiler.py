@@ -1,0 +1,85 @@
+import unittest
+
+from services.telegram_animation_compiler import (
+    TelegramAnimationCompileError,
+    compile_telegram_project_animation_plan,
+)
+
+
+def saved_project():
+    return {
+        "title": "Ik adhuri kahani",
+        "production": {
+            "character_bible": {
+                "visual_style": "cinematic 2D anime",
+                "characters": [{
+                    "id": "char_01",
+                    "name": "Aarav",
+                    "face_and_hair": "messy black hair, sharp eyes",
+                    "body_and_posture": "slim build",
+                    "fixed_costume": "dark hoodie",
+                }],
+            },
+            "scenes": [{
+                "scene": 1,
+                "image_prompt": "Aarav stands in a moonlit corridor, slowly turning toward a sound.",
+                "narration_beat": "He hears a sound behind him.",
+                "start_seconds": 0,
+                "end_seconds": 7.2,
+            }, {
+                "scene": 2,
+                "image_prompt": "An empty abandoned room with a swinging lamp.",
+                "narration_beat": "The room is empty.",
+                "duration_seconds": 4,
+            }],
+        },
+    }
+
+
+class TelegramAnimationCompilerTests(unittest.TestCase):
+    def test_compiles_saved_scenes_and_locks_character_references(self):
+        result = compile_telegram_project_animation_plan(
+            saved_project(),
+            character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )
+        plan = result["animation_project"]
+        self.assertEqual(plan["title"], "Ik adhuri kahani")
+        self.assertEqual(plan["aspect_ratio"], "9:16")
+        self.assertEqual(plan["characters"]["char_01"]["reference_images"], ["refs/aarav.png"])
+        self.assertEqual(plan["scenes"][0]["character_ids"], ["char_01"])
+        self.assertEqual(plan["scenes"][0]["duration_seconds"], 8)
+        self.assertEqual(plan["scenes"][1]["character_ids"], [])
+        self.assertEqual(result["source_timing"][0]["source_duration_seconds"], None)
+        self.assertFalse(result["render_prerequisites"]["slideshow_fallback"])
+
+    def test_requires_canonical_reference_for_every_character(self):
+        with self.assertRaisesRegex(TelegramAnimationCompileError, "reference image paths"):
+            compile_telegram_project_animation_plan(saved_project(), character_reference_paths={})
+
+    def test_requires_separate_scene_prompt_checkpoints(self):
+        project = saved_project()
+        project["production"]["scenes"] = []
+        with self.assertRaisesRegex(TelegramAnimationCompileError, "scene prompt checkpoints"):
+            compile_telegram_project_animation_plan(
+                project, character_reference_paths={"char_01": ["refs/aarav.png"]}
+            )
+
+    def test_does_not_claim_flattened_scene_images_are_backgrounds_or_rigs(self):
+        result = compile_telegram_project_animation_plan(
+            saved_project(), character_reference_paths={"char_01": ["refs/aarav.png"]}
+        )
+        prerequisites = result["render_prerequisites"]
+        self.assertIn("separate background plates", prerequisites["scene_backgrounds"])
+        self.assertIn("QC-approved transparent separated parts", prerequisites["character_rigs"])
+
+    def test_rejects_duplicate_scene_numbers(self):
+        project = saved_project()
+        project["production"]["scenes"].append(dict(project["production"]["scenes"][0]))
+        with self.assertRaisesRegex(Exception, "duplicate id"):
+            compile_telegram_project_animation_plan(
+                project, character_reference_paths={"char_01": ["refs/aarav.png"]}
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
