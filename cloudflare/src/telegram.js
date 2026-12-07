@@ -144,6 +144,49 @@ async function updateProductionProgress(env, update, text, projectContext = null
   }
 }
 
+function calculateProductionProgress(project) {
+  const production = project?.production || {};
+  const render = project?.render || {};
+  const scenes = Array.isArray(production.scenes) ? production.scenes : [];
+  const target = Math.max(0, Number(production.target_scene_count || 0));
+  const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
+  const imageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.image_file_id || scene?.telegram_file_id).length;
+  const scriptDone = project?.script?.status === "approved";
+  const characterBibleDone = Boolean(production.character_bible?.characters?.length);
+  const characterRefsDone = production.character_references?.status === "ready";
+  const narrationDone = Boolean(project?.files?.["scripts/narration.txt"] && Number(project?.voice?.duration_seconds) > 0);
+  const promptsRatio = target > 0 ? Math.min(1, promptCount / target) : (production.scene_status === "ready" ? 1 : 0);
+  const imagesRatio = target > 0 ? Math.min(1, imageCount / target) : 0;
+  const variants = render.variants || {};
+  const shortReady = Boolean(variants["9:16"]?.drive_file_id || variants["9:16"]?.telegram_video_file_id);
+  const longReady = Boolean(variants["16:9"]?.drive_file_id || variants["16:9"]?.telegram_video_file_id);
+  const renderStarted = Boolean(render.status && !["failed", "not_queued"].includes(String(render.status).toLowerCase()));
+  const delivered = render.status === "delivered_for_approval" || (shortReady && longReady);
+  const points = (scriptDone ? 10 : 0) +
+    (characterBibleDone ? 10 : 0) +
+    (characterRefsDone ? 10 : 0) +
+    (narrationDone ? 10 : 0) +
+    25 * promptsRatio +
+    15 * imagesRatio +
+    (renderStarted ? 5 : 0) +
+    (shortReady ? 2.5 : 0) +
+    (longReady ? 2.5 : 0) +
+    (delivered ? 10 : 0);
+  const percent = Math.max(0, Math.min(100, Math.floor(points)));
+  const mark = (done) => done ? "✅" : "⏳";
+  const lines = [
+    mark(scriptDone) + " Script approval",
+    mark(characterBibleDone) + " Character design",
+    mark(characterRefsDone) + " Character references",
+    mark(narrationDone) + " Narration",
+    (promptsRatio >= 1 ? "✅" : promptsRatio > 0 ? "🔄" : "⏳") + " Scene prompts — " + promptCount + (target ? "/" + target : ""),
+    (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images — " + imageCount + (target ? "/" + target : ""),
+    mark(renderStarted) + " Video rendering",
+    mark(delivered) + " Final MP4 delivery"
+  ];
+  return { percent, lines };
+}
+
 async function sendAccessNotice(env, chatId, userId, prefix = "") {
   const access = await ensureUserAccess(env, userId);
   if (canUseBot(access)) {
@@ -1774,6 +1817,7 @@ async function handleMessage(env, update) {
     const production = project.production || {};
     const render = project.render || {};
     const scenes = Array.isArray(production.scenes) ? production.scenes : [];
+    const progress = calculateProductionProgress(project);
     const error = project.last_production_error || production.last_error ||
       (render.status === "failed" ? { stage: "Video render", message: render.error || "Render failed" } : null);
     const waitingForAutoRetry = Boolean(error && production.status === "waiting_for_provider" &&
@@ -1799,7 +1843,9 @@ async function handleMessage(env, update) {
       state,
       "Project: " + String(project.topic || project.project_id || "Production"),
       "Project stage: " + String(project.status || "unknown"),
-      "Scene prompts saved: " + scenes.length + (production.target_scene_count ? "/" + production.target_scene_count : ""),
+      "OVERALL PROGRESS: " + progress.percent + "%",
+      ...progress.lines,
+      "Scene prompts saved: " + scenes.filter((scene) => scene?.image_prompt).length + (production.target_scene_count ? "/" + production.target_scene_count : ""),
       "Render: " + String(render.status || "not queued"),
       "Final video: " + (render.status === "delivered_for_approval" && render.telegram_video_file_id
         ? "Telegram preview delivered"
