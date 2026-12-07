@@ -323,26 +323,30 @@ export default {
       if (!response.ok) return response;
       const eventBody = await response.clone().json().catch(() => ({}));
       if (eventBody.status === "ready" && eventBody.project_id) {
+        let notifyChatId = 0;
         try {
           const row = await env.DB.prepare(
             "SELECT user_id, project_json FROM projects WHERE project_id = ?"
           ).bind(String(eventBody.project_id)).first();
-          if (row?.project_json && String(row.user_id || "") === String(row.user_id || "")) {
+          if (row?.project_json) {
             const project = JSON.parse(row.project_json);
-            const autoStatus = project.production?.animation_auto_authoring?.status;
-            const alreadyRendering = ["queued", "running", "completed"].includes(String(autoStatus || ""))
+            if (String(project.owner_user_id || "") !== String(row.user_id || "")) {
+              throw new Error("Project owner mismatch during automatic render continuation.");
+            }
+            notifyChatId = Number(project.telegram_status?.chat_id || row.user_id);
+            const renderStatus = String(project.render?.status || "");
+            const alreadyRendering = ["queued", "running", "rendering", "delivered_for_approval"].includes(renderStatus)
               || ["awaiting_video_approval", "video_approved"].includes(String(project.status || ""));
             if (!alreadyRendering) {
               const callbackRef = await env.DB.prepare(
                 "SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1"
               ).bind(String(eventBody.project_id)).first();
               if (callbackRef?.ref) {
-                const chatId = Number(project.telegram_status?.chat_id || row.user_id);
                 const update = {
                   callback_query: {
                     data: "approve:" + String(callbackRef.ref),
                     from: { id: Number(row.user_id) },
-                    message: { chat: { id: chatId } }
+                    message: { chat: { id: notifyChatId } }
                   }
                 };
                 const dispatch = await dispatchApprovedRender(env, update);
@@ -354,18 +358,15 @@ export default {
                 });
               } else {
                 console.warn("Character rigs are ready but no approval callback reference exists for automatic render continuation.");
+                if (notifyChatId) await sendTelegramText(env, notifyChatId,
+                  "🟠 Character rigs are ready, but the saved approval callback reference is missing. Private Drive checkpoints are safe; send /render to continue.");
               }
             }
           }
         } catch (error) {
           console.error("Automatic render continuation after character rig completion failed", String(error?.message || error).slice(0, 300));
-          const row = await env.DB.prepare(
-            "SELECT user_id, project_json FROM projects WHERE project_id = ?"
-          ).bind(String(eventBody.project_id)).first().catch(() => null);
-          if (row?.project_json) {
-            const project = JSON.parse(row.project_json);
-            const chatId = Number(project.telegram_status?.chat_id || row.user_id);
-            await sendTelegramText(env, chatId,
+          if (notifyChatId) {
+            await sendTelegramText(env, notifyChatId,
               "🟠 Character rigs are ready, but automatic render continuation failed. Private Drive checkpoints are preserved; send /render to resume. Reason: " + String(error?.message || error).slice(0, 250));
           }
         }
