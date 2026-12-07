@@ -1652,7 +1652,7 @@ export async function dispatchApprovedRender(env, update) {
     if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
       const generationRecord = project.production?.character_asset_generation || {};
       const lastProgressAt = Date.parse(generationRecord.updated_at || generationRecord.queued_at || "");
-      const stale = !Number.isFinite(lastProgressAt) || Date.now() - lastProgressAt > 100 * 60 * 1000;
+      const stale = !Number.isFinite(lastProgressAt) || Date.now() - lastProgressAt > 30 * 60 * 1000;
       if (!stale) {
         await sendText(env, chatId,
           "🧑‍🎨 Character Agent आधीपासून चालू आहे. /status वापरून private Drive checkpoints पाहू शकतोस; duplicate workflow सुरू केलेला नाही.");
@@ -1661,7 +1661,7 @@ export async function dispatchApprovedRender(env, update) {
       project.production.character_asset_generation = {
         ...generationRecord,
         status: "failed",
-        last_error: "Previous character asset workflow made no checkpoint progress for 100 minutes; retry will resume saved private Drive assets.",
+        last_error: "Previous character asset workflow made no checkpoint progress for 30 minutes; retry will resume saved private Drive assets.",
         retryable: true,
         stale_at: new Date().toISOString()
       };
