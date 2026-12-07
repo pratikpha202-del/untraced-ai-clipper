@@ -50,7 +50,7 @@ def _scene_character_ids(scene: dict[str, Any], characters: dict[str, dict[str, 
     for character_id, character in characters.items():
         name = _text(character.get("name"))
         if (character_id.casefold() in lowered or
-                (len(name) > 1 and re.search(r"(?<!\\w)" + re.escape(name.casefold()) + r"(?!\\w)", lowered))):
+                (len(name) > 1 and re.search(r"(?<![A-Za-z0-9_])" + re.escape(name.casefold()) + r"(?![A-Za-z0-9_])", lowered))):
             found.append(character_id)
     return found
 
