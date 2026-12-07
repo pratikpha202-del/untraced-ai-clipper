@@ -18,7 +18,7 @@ const TELEGRAM_API = "https://api.telegram.org";
 // IDs are not reusable after a prior instance has existed, even if that
 // instance is no longer making progress. The project lock remains the
 // concurrency guard, so fresh IDs cannot run duplicate production in parallel.
-function createImageResumeWorkflowId(projectId, nextScene) {
+export function createImageResumeWorkflowId(projectId, nextScene) {
   const projectToken = String(projectId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-32);
   const scene = Number(nextScene);
   if (!projectToken || !Number.isInteger(scene) || scene < 1) {
@@ -1495,7 +1495,7 @@ export async function generateApprovedImagesStage(env, update) {
     }
     await updateProductionProgress(env, update,
       `🎨 Image checkpoint saved: ${generated}/${scenes.length}. Next batch starts at scene ${nextScene}; ${queued ? "continuation queued automatically" : "scheduled recovery will retry automatically"}.`);
-    return { status: project.status, generated, total: scenes.length, queued, next_scene: nextScene };
+    return { status: project.status, project_id: project.project_id, generated, total: scenes.length, queued, next_scene: nextScene };
   }
 
   project.images.status = "ready";
