@@ -5,10 +5,13 @@ export function isUnsupportedTelegramImageError(error) {
   return /not a supported image|not an image/i.test(String(error?.message || error || ""));
 }
 
-// Prefer the durable private Drive copy; fall back to the original Telegram checkpoint.
+// Prefer the durable private Drive copy; support both legacy top-level IDs and
+// nested source checkpoints written by the production recovery workflow.
 export function selectSceneImageSource(scene) {
-  if (scene?.drive_file_id) return { type: "private_google_drive", file_id: String(scene.drive_file_id) };
-  if (scene?.image_file_id) return { type: "telegram", file_id: String(scene.image_file_id) };
+  const driveFileId = scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id;
+  if (driveFileId) return { type: "private_google_drive", file_id: String(driveFileId) };
+  const telegramFileId = scene?.image_file_id || scene?.source_image_checkpoint?.image_file_id;
+  if (telegramFileId) return { type: "telegram", file_id: String(telegramFileId) };
   return null;
 }
 
@@ -48,9 +51,6 @@ export async function downloadTelegramSceneImage(env, fileId) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.byteLength) throw new Error("Telegram source image is empty.");
   if (bytes.byteLength > MAX_PRIVATE_IMAGE_BYTES) throw new Error("Telegram source image exceeds the 15 MB private Drive image limit.");
-
-  // Telegram/CDN proxies can label valid binary images as application/octet-stream.
-  // Inspect the actual signature; never trust a misleading image/* response header.
   if (!detectImageMime(bytes)) throw new Error("Telegram source file is not a supported image (PNG, JPEG or WebP).");
   return bytes;
 }
