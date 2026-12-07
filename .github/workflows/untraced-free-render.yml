@@ -30,7 +30,6 @@ jobs:
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Drive upload authentication token
         env:
-          CONFIGURED_RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           if [ -z "$GOOGLE_OAUTH_CLIENT_SECRET" ]; then
@@ -58,7 +57,6 @@ jobs:
           UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          RENDER_RUNNER_TOKEN: ${{ secrets.RENDER_RUNNER_TOKEN }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         run: |
           python - <<'PY'
