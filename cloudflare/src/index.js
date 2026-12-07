@@ -8,7 +8,7 @@ import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { processTelegramUpdate, sendTelegramText } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
-import { resumePausedCharacterAssetProjects } from "./character_asset_recovery.js";
+import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 export { TelegramUpdateWorkflow };
@@ -196,6 +196,14 @@ export default {
       await resumePausedCharacterAssetProjects(env, new Date());
     } catch (error) {
       console.error("Could not inspect daily character asset resumes", error);
+    }
+    // Recover a stale queued/generating Character Agent only after 30 minutes
+    // without a checkpoint, with all 69-style scene checkpoints still QC-passed
+    // in private Drive and no live production lease.
+    try {
+      await resumeStaleCharacterAssetProjects(env, new Date());
+    } catch (error) {
+      console.error("Could not inspect stale character asset checkpoints", error);
     }
 
     // Recover stale QC for images stored in either private Drive or Telegram.
