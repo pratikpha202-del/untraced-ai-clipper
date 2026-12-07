@@ -32,10 +32,10 @@ def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int], tup
 
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
-    night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार"))
-    rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस"))
-    train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन"))
-    fog = any(word in text for word in ("fog", "mist", "धुक"))
+    night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार", "रात"))
+    rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"))
+    train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन", "ट्रेन", "रेल"))
+    fog = any(word in text for word in ("fog", "mist", "धुक", "कोहरा", "धुंध"))
     path.parent.mkdir(parents=True, exist_ok=True)
     w, h = SIZE
     top = (8, 15, 31) if night else (74, 111, 145)
@@ -64,21 +64,21 @@ def _background(description: str, path: Path, scene_id: str) -> None:
     else:
         classroom = any(word in text for word in (
             "classroom", "class room", "lecture hall", "college room", "school room",
-            "वर्ग", "क्लासरूम"
+            "वर्ग", "क्लासरूम", "कक्षा"
         ))
         corridor = any(word in text for word in (
             "corridor", "hallway", "hospital", "clinic", "school hallway", "stairwell",
-            "passage", "कॉरिडॉर", "दवाखाना", "रुग्णालय"
+            "passage", "कॉरिडॉर", "दवाखाना", "रुग्णालय", "अस्पताल", "गलियारा"
         ))
         forest = any(word in text for word in (
             "forest", "woods", "jungle", "tree line", "वन", "जंगल"
         ))
         village = any(word in text for word in (
             "village", "abandoned house", "haunted house", "mansion", "bungalow",
-            "घर", "वाडा", "गाव"
+            "घर", "वाडा", "गाव", "गांव", "मकान", "हवेली"
         ))
         cemetery = any(word in text for word in (
-            "cemetery", "graveyard", "grave", "tombstone", "कब्र", "स्मशान"
+            "cemetery", "graveyard", "grave", "tombstone", "कब्र", "कब्रिस्तान", "स्मशान", "श्मशान"
         ))
         temple = any(word in text for word in (
             "temple", "shrine", "mandir", "देऊळ", "मंदिर"
