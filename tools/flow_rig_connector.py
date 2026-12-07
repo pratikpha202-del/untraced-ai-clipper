@@ -196,15 +196,15 @@ class PrivateDriveRigBridge:
         return body
 
 
-def _run_flow_character(character: dict, project_id: str, profile: str,
+def _run_flow_character(character: dict, reference_path: Path, project_id: str, profile: str,
                         gflow_command: str, run: Callable) -> str:
     raw = str(character.get("id") or character.get("character_id") or "")
     flow_name = "ut_" + re.sub(r"[^A-Za-z0-9_-]+", "_", project_id)[-18:] + "_" + re.sub(r"[^A-Za-z0-9_-]+", "_", raw)[:24]
     description = _identity_text(character)
     command = [
         gflow_command, "character", "create", "--name", flow_name,
-        "--prompt", description, "--project", project_id,
-        "--profile", profile, "--headed",
+        "--prompt", description, "--image", str(reference_path),
+        "--project", project_id, "--profile", profile, "--headed",
     ]
     result = run(command, check=False, capture_output=True, text=True)
     if result.returncode != 0:
@@ -249,7 +249,7 @@ def generate_part(character: dict, character_ref: Path, part_id: str, flow_chara
 
 
 def process_manifest(manifest_path: Path, *, worker_url: str, token: str,
-                     profile: str = "default", gflow_command: str = "gflow",
+                     user_id_override: str = "", profile: str = "default", gflow_command: str = "gflow",
                      max_parts: int | None = None, run: Callable = subprocess.run) -> dict:
     data = json.loads(manifest_path.read_text(encoding="utf-8"))
     project_id = _safe_token(data.get("project_id"), "project_id", r"[A-Za-z0-9_-]{16,100}")
@@ -274,7 +274,7 @@ def process_manifest(manifest_path: Path, *, worker_url: str, token: str,
         character_id = _safe_token(character.get("id") or character.get("character_id"),
                                    "character_id", r"[A-Za-z0-9_-]{1,64}")
         ref_path = bridge.download_reference(character_id, output_root / character_id / "canonical_reference.png")
-        flow_character = _run_flow_character(character, project_id, profile, gflow_command, run)
+        flow_character = _run_flow_character(character, ref_path, project_id, profile, gflow_command, run)
         for part_id in PARTS:
             if remaining is not None and remaining <= 0:
                 break
@@ -310,10 +310,11 @@ def main() -> int:
     parser.add_argument("--max-parts", type=int, help="Limit this run; use 1 for a safe connection test.")
     parser.add_argument("--worker-url", default=os.getenv("UNTRACED_WORKER_URL", ""))
     parser.add_argument("--token", default=os.getenv("RENDER_RUNNER_TOKEN", ""))
+    parser.add_argument("--user-id", default=os.getenv("UNTRACED_USER_ID", ""), help="Telegram owner ID if it is not present in the exported project JSON.")
     args = parser.parse_args()
     try:
         result = process_manifest(args.manifest, worker_url=args.worker_url, token=args.token,
-                                  profile=args.profile, gflow_command=args.gflow_command,
+                                  user_id_override=args.user_id, profile=args.profile, gflow_command=args.gflow_command,
                                   max_parts=args.max_parts)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 1 if result["failures"] else 0
