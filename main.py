@@ -24,6 +24,7 @@ from services.jobs import enqueue_topic_job, enqueue_render_job, get_job_status
 from services.studio_readiness import build_readiness_report
 from services.studio_workspace import list_projects, load_project
 from services.character_library import inspect_character_library
+from services.timeline_preview import build_timeline_preview, TimelinePlanError
 from services.storage import download_file, upload_file, storage_configured, upload_social_media, delete_object
 from services.flow_assets import sync_flow_assets
 from services.metadata import generate_metadata
@@ -585,6 +586,44 @@ if _app_page == "🏠 Studio":
                         st.info("No reference images are registered for this character.")
                 else:
                     st.info("This project manifest does not yet contain a structured character registry.")
+                st.markdown("### Multi-track Timeline Preview")
+                st.caption(
+                    "Read-only timing preview for Visuals, Narration, Subtitles and Music. "
+                    "This is the first timeline foundation, not yet a drag-and-drop editor."
+                )
+                try:
+                    _timeline = build_timeline_preview(
+                        _selected_manifest,
+                        Path("projects") / _selected_project_id,
+                    )
+                except TimelinePlanError as _timeline_error:
+                    st.info(
+                        f"Timeline preview is not available yet: {_timeline_error} "
+                        "Add validated duration_seconds to each scene to build timed tracks."
+                    )
+                else:
+                    _timeline_metrics = st.columns(3)
+                    with _timeline_metrics[0]:
+                        st.metric("Timeline length", f'{_timeline["duration_seconds"]:.1f}s')
+                    with _timeline_metrics[1]:
+                        st.metric("Timeline scenes", _timeline["scene_count"])
+                    with _timeline_metrics[2]:
+                        st.metric("Track clips", _timeline["clip_count"])
+                    _timeline_rows = []
+                    for _track in _timeline["tracks"]:
+                        for _clip in _track["clips"]:
+                            _timeline_rows.append({
+                                "Track": _track["label"],
+                                "Clip": _clip["clip"],
+                                "Start (s)": _clip["start_seconds"],
+                                "Duration (s)": _clip["duration_seconds"],
+                                "Source / cue": _clip["source"],
+                                "Asset state": _clip["asset_status"],
+                            })
+                    if _timeline_rows:
+                        st.dataframe(_timeline_rows, use_container_width=True, hide_index=True)
+                    else:
+                        st.info("Timed visual scenes are ready; optional audio and subtitle lanes are empty.")
                 st.caption("Asset counts reflect files currently visible in this app runtime; cloud-only assets are not counted until synced.")
 
     with download_tab:
