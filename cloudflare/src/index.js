@@ -334,8 +334,9 @@ export default {
               throw new Error("Project owner mismatch during automatic render continuation.");
             }
             notifyChatId = Number(project.telegram_status?.chat_id || row.user_id);
-            const renderStatus = String(project.render?.status || "");
-            const alreadyRendering = ["queued", "running", "rendering", "delivered_for_approval"].includes(renderStatus)
+            const autoStatus = String(project.production?.animation_auto_authoring?.status || "");
+            const autoEnabled = project.production?.animation_auto_authoring?.enabled === true;
+            const alreadyRendering = (autoEnabled && ["queued", "running", "completed"].includes(autoStatus))
               || ["awaiting_video_approval", "video_approved"].includes(String(project.status || ""));
             if (!alreadyRendering) {
               const callbackRef = await env.DB.prepare(
