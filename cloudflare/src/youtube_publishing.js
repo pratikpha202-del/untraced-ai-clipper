@@ -337,7 +337,7 @@ export async function deriveRenderUploadToken(env) {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + clientSecret));
     return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
-  return String(env.RENDER_RUNNER_TOKEN || "");
+  return "";
 }
 export async function handleDemoAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
