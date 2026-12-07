@@ -2075,8 +2075,23 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
       await saveProject(env, project);
       await sendText(env, chatId,
         "🧩 Visual feedback plan saved. The owned engine is rebuilding both 9:16 and 16:9 previews from the original approved scene checkpoints; character IDs and private rigs remain locked.\n\nPlan: " + plan.summary);
+      const callbackRef = await env.DB.prepare(
+        "SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1"
+      ).bind(project.project_id).first();
+      if (!callbackRef?.ref) {
+        project.render.status = "revision_blocked";
+        project.render.feedback_request = { ...request, status: "approval_callback_reference_missing" };
+        await saveProject(env, project);
+        await sendText(env, chatId,
+          "Visual revision plan saved, but the original approval callback reference is missing. No render was dispatched; the saved scene and character checkpoints remain safe.");
+        return true;
+      }
       const revisionUpdate = {
-        callback_query: { from: { id: Number(userId) }, message: { chat: { id: Number(chatId) } } }
+        callback_query: {
+          data: "approve:" + String(callbackRef.ref),
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(chatId) } }
+        }
       };
       await dispatchApprovedRender(env, revisionUpdate);
       return true;
