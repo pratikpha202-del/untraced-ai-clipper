@@ -1,4 +1,5 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
+import { buildDiagnostics, collectProjectErrors } from "./diagnostics.js";
 import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
@@ -2037,6 +2038,49 @@ async function handleMessage(env, update) {
     }
     return;
   }
+  if (["/health", "/errors", "/doctor"].includes(command)) {
+    if (!admin) {
+      await sendText(env, chatId, "Admin access required for technical diagnostics.");
+      return;
+    }
+    let dbOk = false;
+    let dbError = "";
+    try {
+      if (!env.DB) throw new Error("D1 binding DB is missing");
+      await env.DB.prepare("SELECT 1 AS ok").first();
+      dbOk = true;
+    } catch (error) {
+      dbError = String(error?.message || error).slice(0, 240);
+    }
+    let project = null;
+    try {
+      const projectId = dbOk ? await getLatestProject(env, userId) : null;
+      project = projectId ? await getProject(env, projectId) : null;
+    } catch (error) {
+      dbError = dbError || String(error?.message || error).slice(0, 240);
+    }
+    if (command === "/errors") {
+      const errors = collectProjectErrors(project);
+      const output = [
+        "🧾 UNTRACED SAVED ERRORS",
+        "Project: " + String(project?.topic || project?.project_id || "No project found"),
+        ...(errors.length ? errors.map((item, index) => (index + 1) + ". [" + item.stage + "] " + item.message) : ["No saved production errors found."]),
+        "",
+        "This command shows saved project errors; Cloudflare live runtime logs are not exposed by the Bot."
+      ].join("\n");
+      await sendText(env, chatId, output);
+      return;
+    }
+    await sendText(env, chatId, buildDiagnostics({
+      project,
+      dbOk,
+      dbError,
+      env,
+      now: Date.now(),
+      detailed: command === "/doctor"
+    }));
+    return;
+  }
   if (command === "/connectall") {
     try {
       const [youtubeUrl, driveUrl, metaUrl] = await Promise.all([
@@ -2170,7 +2214,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
