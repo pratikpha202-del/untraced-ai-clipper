@@ -47,5 +47,60 @@ class AudioMuxTests(unittest.TestCase):
                 encode_video(frames, root / "out.mp4", narration=root / "missing.wav")
 
 
+
+    def test_encode_video_synthesizes_local_bgm_and_ducks_under_narration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            frames = root / "frames"
+            frames.mkdir()
+            (frames / "frame_000001.png").write_bytes(b"frame")
+            (frames / "frame_000002.png").write_bytes(b"frame")
+            voice = root / "voice.wav"
+            voice.write_bytes(b"audio")
+            output = root / "final.mp4"
+            generated = {}
+
+            def fake_bgm(path, duration, mood, *, ffmpeg):
+                generated.update(path=path, duration=duration, mood=mood, ffmpeg=ffmpeg)
+                Path(path).write_bytes(b"RIFF" + b"0" * 64)
+                return path
+
+            def fake_ffmpeg(command, **kwargs):
+                output.write_bytes(b"mp4")
+                return None
+
+            with patch("untraced_2d_engine.engine.generate_procedural_bgm", side_effect=fake_bgm), \\
+                 patch("untraced_2d_engine.engine.subprocess.run", side_effect=fake_ffmpeg) as run:
+                result = encode_video(
+                    frames, output, fps=2, narration=voice,
+                    procedural_bgm_mood="dark_mystery",
+                )
+
+            self.assertEqual(result, str(output))
+            self.assertEqual(generated["duration"], 1.0)
+            self.assertEqual(generated["mood"], "dark_mystery")
+            command = run.call_args.args[0]
+            graph = command[command.index("-filter_complex") + 1]
+            self.assertIn("sidechaincompress", graph)
+            self.assertIn("[voice][ducked_music]amix", graph)
+            self.assertFalse(Path(generated["path"]).exists())
+
+    def test_encode_video_rejects_explicit_and_procedural_music_together(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            frames = root / "frames"
+            frames.mkdir()
+            voice = root / "voice.wav"
+            music = root / "music.wav"
+            voice.write_bytes(b"audio")
+            music.write_bytes(b"audio")
+            with patch("untraced_2d_engine.engine.subprocess.run") as run:
+                with self.assertRaisesRegex(EngineError, "either background_music or procedural_bgm_mood"):
+                    encode_video(
+                        frames, root / "out.mp4", narration=voice,
+                        background_music=music, procedural_bgm_mood="dark_mystery",
+                    )
+                run.assert_not_called()
+
 if __name__ == "__main__":
     unittest.main()
