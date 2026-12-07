@@ -20,7 +20,6 @@ const config = {
   main: "src/index.js",
   compatibility_date: "2026-12-01",
   observability: { enabled: true },
-  ai: { binding: "AI" },
   d1_databases: [{ binding: "DB", database_name: "untraced-telegram-projects", database_id: database.uuid, migrations_dir: "migrations" }],
   services: [{ binding: "IMAGE_WORKER", service: "untraced-image-engine" }],
   workflows: [{ name: "untraced-telegram-update", binding: "TELEGRAM_WORKFLOW", class_name: "TelegramUpdateWorkflow" }],
@@ -33,8 +32,7 @@ const imageWorkerConfig = {
   main: "src/image-worker.js",
   compatibility_date: "2026-12-01",
   observability: { enabled: true },
-  workers_dev: false,
-  ai: { binding: "AI" }
+  workers_dev: false
 };
 await writeFile(new URL("../image-worker.wrangler.jsonc", import.meta.url), JSON.stringify(imageWorkerConfig, null, 2) + "\n");
 console.log("Prepared main and dedicated image Worker configs with D1 database:", database.uuid);
