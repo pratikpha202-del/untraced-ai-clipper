@@ -14,6 +14,9 @@ from services.video_renderer import render_slideshow
 from render_mode import resolve_render_mode
 from final_video_qc import run_final_video_qc
 from animation_assets import build_private_character_asset_map
+from automatic_scene_authoring import (
+    AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
+)
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
@@ -111,14 +114,37 @@ def main() -> dict:
     scenes = sorted(production.get("scenes", []), key=lambda item: int(item.get("scene", 0)))
     voice = project.get("voice") or {}
     animation_project = production.get("animation_project")
+    animation_assets = production.get("animation_assets")
+    animation_drive_assets = production.get("animation_drive_assets")
+    generated_backgrounds: dict[str, bytes] = {}
+    if (production.get("animation_auto_authoring") or {}).get("enabled") is True:
+        try:
+            prepared = prepare_automatic_owned_animation(
+                project,
+                worker_url=os.environ.get("UNTRACED_WORKER_URL", ""),
+                token=os.environ.get("RENDER_RUNNER_TOKEN", ""),
+                session=requests,
+            )
+            animation_project = prepared["animation_project"]
+            animation_drive_assets = prepared["animation_drive_assets"]
+            generated_backgrounds = prepared["generated_backgrounds"]
+            production["animation_project"] = animation_project
+            production["animation_drive_assets"] = animation_drive_assets
+            print(
+                "Automatic scene authoring complete: "
+                + str(prepared["scene_count"]) + " scenes, "
+                + str(prepared["character_count"]) + " locked characters, "
+                + str(prepared["background_count"]) + " separate procedural backgrounds.",
+                flush=True,
+            )
+        except AutomaticSceneAuthoringError as exc:
+            raise SystemExit("Automatic owned 2D scene authoring is blocked: " + str(exc)) from exc
     if animation_project is None and production.get("animation_scene_authoring"):
         try:
             animation_project = compile_telegram_production_project(project)
             production["animation_project"] = animation_project
         except TelegramProjectCompileError as exc:
             raise SystemExit("Saved Telegram animation authoring is incomplete: " + str(exc)) from exc
-    animation_assets = production.get("animation_assets")
-    animation_drive_assets = production.get("animation_drive_assets")
     if (animation_project and animation_project.get("image_less_mode") is not True
             and not animation_assets and animation_drive_assets is None):
         scene_character_ids = {
@@ -173,9 +199,12 @@ def main() -> dict:
             source = root / f"source_{aspect.replace(':', 'x')}.mp4"
             final = root / f"UNTRACED_{aspect.replace(':', 'x')}.mp4"
             if use_owned_2d:
-                rendered = _render_owned_2d(token, animation_project, animation_assets,
-                                            voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
-                                            animation_drive_assets, str(project.get("project_id") or ""), user_id)
+                rendered = _render_owned_2d(
+                    token, animation_project, animation_assets,
+                    voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
+                    animation_drive_assets, str(project.get("project_id") or ""), user_id,
+                    generated_backgrounds,
+                )
                 source = rendered
             else:
                 render_slideshow(image_paths, str(audio), str(source), aspect=aspect)

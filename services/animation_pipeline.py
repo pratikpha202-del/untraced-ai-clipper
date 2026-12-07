@@ -60,12 +60,21 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         if not scene_id or scene_id in seen_scene_ids:
             raise AnimationPlanError(f"scene {index} has a missing or duplicate id")
         seen_scene_ids.add(scene_id)
-        try:
-            duration = int(scene.get("duration_seconds", 8))
-        except (TypeError, ValueError) as exc:
-            raise AnimationPlanError(f"{scene_id}.duration_seconds must be an integer") from exc
-        if duration not in _ALLOWED_DURATIONS:
-            raise AnimationPlanError(f"{scene_id}.duration_seconds must be 4, 6, or 8")
+        if project.get("duration_policy") == "owned_renderer":
+            try:
+                duration = float(scene.get("duration_seconds", 8))
+            except (TypeError, ValueError) as exc:
+                raise AnimationPlanError(f"{scene_id}.duration_seconds must be numeric") from exc
+            if not 0.1 <= duration <= 180 or duration != duration or duration in (float("inf"), float("-inf")):
+                raise AnimationPlanError(f"{scene_id}.duration_seconds must be finite and between 0.1 and 180")
+            duration = round(duration, 3)
+        else:
+            try:
+                duration = int(scene.get("duration_seconds", 8))
+            except (TypeError, ValueError) as exc:
+                raise AnimationPlanError(f"{scene_id}.duration_seconds must be an integer") from exc
+            if duration not in _ALLOWED_DURATIONS:
+                raise AnimationPlanError(f"{scene_id}.duration_seconds must be 4, 6, or 8")
         required = ("narration", "visual_description", "action", "emotion", "camera")
         values = {key: str(scene.get(key, "")).strip() for key in required}
         missing = [key for key, value in values.items() if not value]
@@ -97,6 +106,7 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         })
     return {
         "title": title, "aspect_ratio": aspect,
+        "duration_policy": str(project.get("duration_policy", "provider_clip")),
         "style_guide": str(project.get("style_guide", "")).strip(),
         "characters": normalized_characters, "scenes": normalized_scenes,
     }

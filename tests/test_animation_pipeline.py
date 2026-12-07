@@ -76,6 +76,21 @@ class AnimationPipelineTests(unittest.TestCase):
             validate_animation_project(project)
 
 
+    def test_owned_renderer_preserves_exact_long_scene_timing(self):
+        project = sample_project()
+        project["duration_policy"] = "owned_renderer"
+        project["scenes"][0]["duration_seconds"] = 12.375
+        checked = validate_animation_project(project)
+        self.assertEqual(checked["scenes"][0]["duration_seconds"], 12.375)
+        self.assertEqual(checked["duration_policy"], "owned_renderer")
+
+    def test_owned_renderer_rejects_nonfinite_or_unbounded_scene_timing(self):
+        project = sample_project()
+        project["duration_policy"] = "owned_renderer"
+        project["scenes"][0]["duration_seconds"] = 181
+        with self.assertRaisesRegex(AnimationPlanError, "finite and between 0.1 and 180"):
+            validate_animation_project(project)
+
     def test_scene_transition_choice_and_duration_are_preserved(self):
         project = sample_project()
         project["scenes"][0]["transition_in"] = "cut"

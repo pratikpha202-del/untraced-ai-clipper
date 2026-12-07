@@ -16,7 +16,41 @@ class SceneDirectorError(ValueError):
 
 
 def _words(value: str) -> set[str]:
-    return set(re.findall(r"[a-z0-9']+", value.lower()))
+    text = str(value or "").lower()
+    words = set(re.findall(r"[a-z0-9']+", text))
+    # Scene actions and emotions may be authored in Marathi or Hindi. Map
+    # common Devanagari forms to the same motion intents used by English prompts.
+    equivalents = {
+        "walk": ("चालत", "चालतो", "चालते", "चलत", "जाता", "जाते", "चलना", "चलता", "चलती"),
+        "run": ("धावत", "पळत", "दौड़", "भागता", "भागती", "भागत"),
+        "turn": ("वळतो", "वळते", "वळून", "मागे वळ", "मुड़ता", "मुड़ती", "मुड़कर"),
+        "look": ("पाहतो", "पाहते", "बघतो", "बघते", "देखता", "देखती", "देखकर", "नजर"),
+        "sit": ("बसतो", "बसते", "बसला", "बसली", "बैठता", "बैठती", "बैठा", "बैठी"),
+        "stand": ("उभा", "उभी", "उभे", "खड़ा", "खड़ी"),
+        "afraid": ("घाबर", "भय", "डरता", "डरती", "डरकर"),
+        "cry": ("रडतो", "रडते", "रडत", "रोता", "रोती", "आंसू", "अश्रू"),
+        "smile": ("हसतो", "हसते", "हसत", "मुस्कुर", "हसरा"),
+        "wave": ("हात हलव", "हात हलवतो", "हात हलवते"),
+        "rain": ("पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"),
+        "fog": ("धुक", "कोहरा", "धुंध"),
+        "night": ("रात्र", "अंधार", "रात"),
+        "phone": ("फोन", "मोबाईल", "मोबाइल"),
+        "screen": ("स्क्रीन", "पडदा"),
+        "message": ("मेसेज", "संदेश"),
+        "push": ("जवळ ये", "जवळ", "करीब", "नजदीक"),
+        "zoom": ("झूम", "जूम"),
+        "out": ("दूर", "बाहर"),
+        "left": ("डावीकडे", "बाईं ओर", "बाएं"),
+        "right": ("उजवीकडे", "दाईं ओर", "दाएं"),
+        "up": ("वर", "ऊपर"),
+        "down": ("खाली", "नीचे"),
+        "pan": ("पॅन", "पैन"),
+        "tilt": ("टिल्ट", "झुका", "झुकवा"),
+    }
+    for intent, tokens in equivalents.items():
+        if any(token in text for token in tokens):
+            words.add(intent)
+    return words
 
 
 def _track(duration: float, start: dict[str, float], end: dict[str, float],
@@ -236,7 +270,9 @@ def compile_owned_scene_project(
             "left leg": any("leg" in role and "left" in role for role in roles),
             "right leg": any("leg" in role and "right" in role for role in roles),
             "eyes": has_role("eye", "eyes"), "mouth": has_role("mouth", "lips"),
-            "hair": has_role("hair", "fringe", "bang"),
+            # The production 16-part contract keeps hair attached to the head;
+            # a separate hair sprite is optional.
+            "hair": has_role("hair", "fringe", "bang") or has_role("head"),
         }
         missing = [name for name, present in required.items() if not present]
         if missing:
@@ -248,7 +284,11 @@ def compile_owned_scene_project(
             raise SceneDirectorError(f"character {character_id} eyes need open/default and closed image states")
         if not {"open", "closed"}.issubset(set(mouth_states)):
             raise SceneDirectorError(f"character {character_id} mouth needs open and closed image states")
-        characters[character_id] = {"identity_lock": True, "rig": [dict(part) for part in rig]}
+        characters[character_id] = {
+            "identity_lock": True,
+            "rig": [dict(part) for part in rig],
+            "ik_chains": [dict(chain) for chain in (definition.get("ik_chains") or [])],
+        }
 
     scenes_out = []
     for scene in checked["scenes"]:

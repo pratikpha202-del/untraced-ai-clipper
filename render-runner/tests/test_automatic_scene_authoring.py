@@ -1,0 +1,203 @@
+import hashlib
+import io
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import sys
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "render-runner"))
+
+from PIL import Image, ImageDraw
+
+from automatic_scene_authoring import (
+    _apply_visual_revision_plan,
+    _make_vertical_variant,
+    prepare_automatic_owned_animation,
+)
+from untraced_2d_engine.rig_assembler import build_character_rig_layout
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+
+
+def png_bytes(size=(120, 160), transparent=True):
+    image = Image.new("RGBA", size, (0, 0, 0, 0) if transparent else (40, 60, 90, 255))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((size[0] * 0.2, size[1] * 0.1, size[0] * 0.8, size[1] * 0.9), fill=(210, 180, 160, 255))
+    stream = io.BytesIO()
+    image.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class FakeResponse:
+    def __init__(self, content, content_type):
+        self.content = content
+        self.ok = True
+        self.headers = {"content-type": content_type}
+
+    def json(self):
+        return json.loads(self.content.decode("utf-8"))
+
+
+class FakeSession:
+    def __init__(self, assets):
+        self.assets = assets
+
+    def get(self, url, headers=None, params=None, timeout=None):
+        key = (params["asset_type"], params["asset_name"])
+        content = self.assets[key]
+        mime = "application/json" if key[0] == "manifest" else "image/png"
+        return FakeResponse(content, mime)
+
+
+class AutomaticSceneAuthoringTests(unittest.TestCase):
+    def test_vertical_expression_variant_preserves_canvas_and_alpha(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "mouth.png"
+            destination = root / "mouth_open.png"
+            source.write_bytes(png_bytes())
+            _make_vertical_variant(source, destination, 2.0)
+            with Image.open(source) as original, Image.open(destination) as variant:
+                self.assertEqual(original.size, variant.size)
+                self.assertEqual(variant.mode, "RGBA")
+                self.assertEqual(variant.getchannel("A").getextrema()[0], 0)
+                self.assertGreater(variant.getchannel("A").getbbox()[3] - variant.getchannel("A").getbbox()[1],
+                                   original.getchannel("A").getbbox()[3] - original.getchannel("A").getbbox()[1])
+
+    def test_visual_feedback_revision_is_applied_to_source_scene_before_compile(self):
+        project = {
+            "render": {"revision_feedback": {"plan": {
+                "summary": "Make the corridor darker and slow the reveal",
+                "scene_changes": [{
+                    "scene_id": "scene_001",
+                    "visual_change": "deeper shadows and a flickering ceiling light",
+                    "action_change": "the character pauses before turning",
+                    "camera_change": "a slower push-in",
+                    "timing_change": "hold the reveal a little longer",
+                }],
+                "audio_changes": [],
+            }}},
+            "production": {"scenes": [{
+                "scene": 1,
+                "visual_description": "A deserted corridor",
+                "action": "The character walks",
+                "camera": "eye-level",
+            }]},
+        }
+        count, summary = _apply_visual_revision_plan(project)
+        scene = project["production"]["scenes"][0]
+        self.assertEqual(count, 1)
+        self.assertIn("deeper shadows", scene["visual_description"])
+        self.assertIn("pauses before turning", scene["action"])
+        self.assertIn("slower push-in", scene["camera"])
+        self.assertIn("hold the reveal", scene["continuity_notes"])
+        self.assertEqual(summary, "Make the corridor darker and slow the reveal")
+
+    def test_visual_revision_refuses_to_silently_ignore_audio_changes(self):
+        project = {
+            "render": {"revision_feedback": {"plan": {
+                "scene_changes": [],
+                "audio_changes": [{"scene_id": "scene_001", "sync_change": "align the spoken line"}],
+            }}},
+            "production": {"scenes": []},
+        }
+        from automatic_scene_authoring import AutomaticSceneAuthoringError
+        with self.assertRaisesRegex(AutomaticSceneAuthoringError, "Voice regeneration is required"):
+            _apply_visual_revision_plan(project)
+
+    def test_compiles_saved_telegram_scene_with_private_rig_and_separate_background(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets = {}
+            reference = png_bytes()
+            assets[("reference", "character_reference")] = reference
+            character_root = root / "rig"
+            character_root.mkdir()
+            for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
+                part_data = png_bytes((100, 120))
+                (character_root / (part_id + ".png")).write_bytes(part_data)
+                assets[("rig_part", part_id)] = part_data
+            layout = build_character_rig_layout("hero", character_root)
+            part_entries = [
+                {"id": part_id, "filename": part_id + ".png", "sha256": sha(assets[("rig_part", part_id)])}
+                for part_id in REQUIRED_CHARACTER_ASSET_PARTS
+            ]
+            manifest = {
+                "schema_version": 2,
+                "character_id": "hero",
+                "identity_lock": True,
+                "reference_sha256": sha(reference),
+                "assets": part_entries,
+                "rig": layout["rig"],
+                "ik_chains": layout["ik_chains"],
+                "rig_layout": {"schema_version": 1, "helper_anchor_count": 4, "visual_qc_required": True},
+                "visual_qc": {"status": "passed"},
+            }
+            manifest_data = json.dumps(manifest).encode("utf-8")
+            assets[("manifest", "character_asset_manifest")] = manifest_data
+            pack = {
+                "status": "ready",
+                "reference": {"drive_file_id": "reference-id", "sha256": sha(reference)},
+                "rig_parts": {
+                    part_id: {"drive_file_id": "part-" + part_id, "sha256": sha(assets[("rig_part", part_id)])}
+                    for part_id in REQUIRED_CHARACTER_ASSET_PARTS
+                },
+                "manifest": {"drive_file_id": "manifest-id", "sha256": sha(manifest_data)},
+            }
+            project = {
+                "project_id": "project_horror_test_123456",
+                "owner_user_id": "12345",
+                "topic": "The abandoned station",
+                "production": {
+                    "character_bible": {
+                        "visual_style": "cinematic 2D anime horror",
+                        "characters": [{
+                            "id": "hero", "character_id": "hero", "name": "Mira",
+                            "face_and_hair": "long dark hair, expressive eyes",
+                            "body_and_posture": "slim build, cautious posture",
+                            "fixed_costume": "dark blue jacket",
+                            "distinctive_details": "silver pendant",
+                        }],
+                    },
+                    "character_asset_generation": {"status": "ready"},
+                    "character_assets": {"hero": pack},
+                    "scenes": [{
+                        "scene": 1,
+                        "drive_file_id": "scene-image-drive-id",
+                        "qc": {"status": "passed"},
+                        "visual_description": "Mira walks along a deserted railway platform at night in heavy rain and fog",
+                        "narration_beat": "Mira hears footsteps behind her.",
+                        "action": "Mira walks slowly and turns toward the sound",
+                        "emotion": "afraid and alert",
+                        "camera": "slow push in",
+                        "character_ids": ["hero"],
+                        "duration_seconds": 6,
+                    }],
+                },
+            }
+            result = prepare_automatic_owned_animation(
+                project, worker_url="https://worker.example", token="test-token",
+                session=FakeSession(assets),
+            )
+            animation = result["animation_project"]
+            self.assertEqual(len(animation["scenes"]), 1)
+            self.assertEqual(animation["scenes"][0]["sprites"][0]["character_id"], "hero")
+            self.assertEqual(animation["scenes"][0]["background"], "backgrounds/scene_001.png")
+            self.assertIn("characters/hero/eyes_closed.png", result["generated_backgrounds"])
+            self.assertIn("characters/hero/mouth_half.png", result["generated_backgrounds"])
+            self.assertIn("characters/hero/mouth_open.png", result["generated_backgrounds"])
+            self.assertIn("backgrounds/scene_001.png", result["generated_backgrounds"])
+            self.assertEqual(result["character_count"], 1)
+            self.assertEqual(result["background_count"], 1)
+            self.assertEqual(len(result["animation_drive_assets"]), 18)
+            self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
+
+
+if __name__ == "__main__":
+    unittest.main()

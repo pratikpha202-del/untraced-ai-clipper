@@ -1528,6 +1528,14 @@ export async function handleRenderEvent(env, update) {
     return { skipped: true, reason: "project owner mismatch" };
   }
   const now = new Date().toISOString();
+  if (project.production?.animation_auto_authoring?.enabled) {
+    project.production.animation_auto_authoring = {
+      ...project.production.animation_auto_authoring,
+      status: eventType === "completed" ? "completed" : "failed",
+      completed_at: eventType === "completed" ? now : undefined,
+      last_error: eventType === "failed" ? String(event.error || "Render runner failed").slice(0, 500) : null
+    };
+  }
   project.render = {
     ...(project.render || {}),
     status: eventType === "completed" ? "delivered_for_approval" : "failed",
@@ -1572,8 +1580,8 @@ export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
-    throw new Error("Final render is blocked until every scene prompt and the Flow manifest are complete.");
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
+    throw new Error("Final render is blocked until every saved scene prompt is complete.");
   }
   if (project.status === "awaiting_video_approval" || project.status === "video_approved") {
     return { skipped: true, status: project.status };
@@ -1636,18 +1644,28 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "character_asset_visual_qc_pending" };
     }
     if (characterStatus === "ready") {
-      project.production.status = "character_assets_ready";
+      const authoringQueuedAt = new Date().toISOString();
+      project.production.animation_auto_authoring = {
+        enabled: true,
+        status: "queued",
+        schema_version: 1,
+        provider: "owned_local_2d_engine",
+        background_provider: "local_procedural_art",
+        paid_services_allowed: false,
+        slideshow_fallback: false,
+        queued_at: authoringQueuedAt
+      };
+      project.production.status = "animation_authoring_queued";
       project.render = {
         ...(project.render || {}),
-        status: "blocked",
-        runner: "owned-2d-animation",
-        queue_reason: "Canonical character references and 16-part rig assets are ready in private Drive. The script-to-animation scene authoring manifest is the next missing stage.",
-        blocked_at: new Date().toISOString()
+        status: "queued",
+        runner: "UNTRACED automatic Telegram scene authoring + owned 2D renderer",
+        queue_reason: "QC-approved private character rigs are ready; the free render runner will compile scene timing, character motion and separate procedural backgrounds locally.",
+        queued_at: authoringQueuedAt
       };
       await saveProject(env, project);
       await updateProductionProgress(env, update,
-        "✅ Character references आणि 16-part rig assets private Drive मध्ये तयार आहेत. पुढचा blocker: प्रत्येक script scene साठी animation project, background plates, character placement आणि keyframes तयार करणे. Slideshow fallback बंदच आहे.");
-      return { status: project.status, blocked: true, reason: "animation_scene_authoring_missing", character_assets_ready: true };
+        "🧩 Character rigs QC-passed. आता आपला owned engine प्रत्येक approved scene साठी character placement, body motion, camera आणि स्वतंत्र local background तयार करून render करणार आहे. Flow किंवा paid fallback नाही.");
     }
     if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
       const generationRecord = project.production?.character_asset_generation || {};
@@ -1669,6 +1687,7 @@ export async function dispatchApprovedRender(env, update) {
       characterStatus = "failed";
     }
 
+    if (characterStatus !== "ready") {
     const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
       .bind(String(project.owner_user_id)).first();
     if (!driveConnection) {
@@ -1835,6 +1854,7 @@ export async function dispatchApprovedRender(env, update) {
       return { status: project.status, blocked: true, reason: "character_asset_workflow_dispatch_failed" };
     }
     return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
+    }
   }
   const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
@@ -1875,13 +1895,68 @@ export async function dispatchApprovedRender(env, update) {
     owner_user_id: project.owner_user_id,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
-    render: { revision: renderRevision },
+    render: {
+      revision: renderRevision,
+      revision_feedback: project.render?.revision_feedback?.plan || null
+    },
     production: {
       scenes: (project.production?.scenes || []).map((scene) => ({
         scene: scene.scene,
         drive_file_id: scene.drive_file_id || null,
-        image_file_id: scene.image_file_id || null
+        image_file_id: scene.image_file_id || null,
+        qc: { status: scene.qc?.status || "pending" },
+        visual_description: String(scene.visual_description || scene.image_prompt || "").slice(0, 1000),
+        narration_beat: scene.narration_beat || scene.narration_text || "",
+        action: scene.action || "",
+        emotion: scene.emotion || "",
+        camera: scene.camera || "",
+        character_ids: Array.isArray(scene.character_ids) && scene.character_ids.length
+          ? scene.character_ids : (scene.characters || []),
+        duration_seconds: scene.duration_seconds,
+        start_seconds: scene.start_seconds,
+        end_seconds: scene.end_seconds,
+        transition_in: scene.transition_in || "",
+        continuity_notes: scene.continuity_notes || ""
       })),
+      character_bible: project.production?.character_bible ? {
+        visual_style: project.production.character_bible.visual_style || "",
+        characters: (project.production.character_bible.characters || []).map((character) => ({
+          id: character.id || character.character_id || "",
+          character_id: character.character_id || character.id || "",
+          name: character.name || character.display_name || "",
+          description: character.description || "",
+          role: character.role || "",
+          face_and_hair: character.face_and_hair || "",
+          body_and_posture: character.body_and_posture || "",
+          fixed_costume: character.fixed_costume || "",
+          distinctive_details: character.distinctive_details || "",
+          face: character.face || "",
+          hair: character.hair || "",
+          skin_description: character.skin_description || "",
+          outfit: character.outfit || "",
+          palette: character.palette || "",
+          identity_anchors: character.identity_anchors || ""
+        }))
+      } : null,
+      character_assets: Object.fromEntries(Object.entries(project.production?.character_assets || {}).map(([characterId, pack]) => [
+        characterId,
+        {
+          status: pack.status || "in_progress",
+          reference: pack.reference ? {
+            drive_file_id: pack.reference.drive_file_id,
+            sha256: pack.reference.sha256
+          } : null,
+          rig_parts: Object.fromEntries(Object.entries(pack.rig_parts || {}).map(([partId, asset]) => [
+            partId, { drive_file_id: asset.drive_file_id, sha256: asset.sha256 }
+          ])),
+          manifest: pack.manifest ? {
+            drive_file_id: pack.manifest.drive_file_id,
+            sha256: pack.manifest.sha256
+          } : null
+        }
+      ])),
+      character_asset_generation: project.production?.character_asset_generation || {},
+      animation_auto_authoring: project.production?.animation_auto_authoring || null,
       animation_required: true,
       animation_project: animationProject,
       animation_assets: animationAssets || {}
@@ -1894,9 +1969,21 @@ export async function dispatchApprovedRender(env, update) {
     aspects: ["9:16", "16:9", "4:5"]
   };
   const payloadJson = JSON.stringify(payload);
-  if (payloadJson.length > 60000) throw new Error("Render payload is too large for GitHub Actions dispatch.");
+  if (payloadJson.length > 60000) {
+    const message = "Render payload is too large for GitHub Actions dispatch.";
+    project.status = "images_ready";
+    project.render = { ...(project.render || {}), status: "failed", error: message, failed_at: new Date().toISOString() };
+    if (project.production?.animation_auto_authoring?.enabled) {
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring, status: "failed", last_error: message
+      };
+    }
+    await saveProject(env, project);
+    throw new Error(message);
+  }
   project.status = "awaiting_video_approval";
   project.render = {
+    ...(project.render || {}),
     status: "queued",
     revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
@@ -1928,11 +2015,25 @@ export async function dispatchApprovedRender(env, update) {
     }
   } catch (error) {
     project.status = "images_ready";
-    project.render = { status: "failed", error: String(error?.message || error).slice(0, 500), failed_at: new Date().toISOString() };
+    project.render = {
+      ...(project.render || {}),
+      status: "failed",
+      error: String(error?.message || error).slice(0, 500),
+      failed_at: new Date().toISOString()
+    };
+    if (project.production?.animation_auto_authoring?.enabled) {
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring,
+        status: "failed",
+        last_error: String(error?.message || error).slice(0, 500)
+      };
+    }
     await saveProject(env, project);
     throw error;
   }
-  await updateProductionProgress(env, update, "☁️ Free cloud render started. GitHub Actions is downloading the scene images, rendering the MP4 and sending it here for final approval.");
+  await updateProductionProgress(env, update, project.production?.animation_auto_authoring?.enabled
+    ? "🎬 Owned 2D render started. The runner is compiling the saved story into character motion and separate local backgrounds, then rendering the MP4 for approval."
+    : "☁️ Free cloud render started. The owned renderer is preparing the MP4 and sending it here for final approval.");
   return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
@@ -1961,12 +2062,70 @@ async function handleVideoRevisionFeedbackText(env, chatId, userId, text) {
       throw new Error("Gemini returned an incomplete video revision plan.");
     }
     project.render.revision_feedback = { ...request, status: "plan_ready", plan, provider: planResult.provider };
+    const hasAutomaticAuthoring = project.production?.animation_auto_authoring?.enabled === true
+      && project.production?.character_asset_generation?.status === "ready";
+    if (!project.production?.animation_project?.scenes?.length && hasAutomaticAuthoring) {
+      const audioChanges = (Array.isArray(plan.audio_changes) ? plan.audio_changes : []).filter((item) => item && (
+        String(item.narration_or_dialogue || "").trim()
+        || String(item.sync_change || "").trim()
+        || String(item.music_sfx_change || "").trim()
+      ));
+      if (audioChanges.length) {
+        project.render.status = "revision_blocked";
+        project.render.feedback_request = { ...request, status: "audio_revision_requires_voice_regeneration" };
+        await saveProject(env, project);
+        await sendText(env, chatId,
+          "Visual correction plan saved, but it also requests narration/audio changes. I won't silently reuse the old voice track or claim audio was fixed. The voice-regeneration stage must be connected before this revision can be rendered.\n\nPlan: " + plan.summary);
+        return true;
+      }
+      const nextRevision = Number(project.render.revision || 1) + 1;
+      project.status = "images_ready";
+      project.render.revision = nextRevision;
+      project.render.status = "queued";
+      project.render.feedback_request = null;
+      project.render.regeneration = {
+        status: "queued",
+        revision: nextRevision,
+        requested_at: new Date().toISOString(),
+        reason: "gemini_feedback_revision",
+        correction_summary: plan.summary,
+        both_outputs_required: true
+      };
+      project.production.animation_auto_authoring = {
+        ...project.production.animation_auto_authoring,
+        status: "queued",
+        revision: nextRevision
+      };
+      await saveProject(env, project);
+      await sendText(env, chatId,
+        "🧩 Visual feedback plan saved. The owned engine is rebuilding both 9:16 and 16:9 previews from the original approved scene checkpoints; character IDs and private rigs remain locked.\n\nPlan: " + plan.summary);
+      const callbackRef = await env.DB.prepare(
+        "SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1"
+      ).bind(project.project_id).first();
+      if (!callbackRef?.ref) {
+        project.render.status = "revision_blocked";
+        project.render.feedback_request = { ...request, status: "approval_callback_reference_missing" };
+        await saveProject(env, project);
+        await sendText(env, chatId,
+          "Visual revision plan saved, but the original approval callback reference is missing. No render was dispatched; the saved scene and character checkpoints remain safe.");
+        return true;
+      }
+      const revisionUpdate = {
+        callback_query: {
+          data: "approve:" + String(callbackRef.ref),
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(chatId) }, message_id: Number(project.telegram_status?.message_id || 0) }
+        }
+      };
+      await dispatchApprovedRender(env, revisionUpdate);
+      return true;
+    }
     if (!project.production?.animation_project?.scenes?.length) {
       project.render.status = "revision_blocked";
       project.render.feedback_request = { ...request, status: "saved_animation_manifest_missing" };
       await saveProject(env, project);
       await sendText(env, chatId,
-        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project still has no structured animation_project/character-rig manifest. I saved your feedback and plan; I will not claim both videos were rebuilt. The animation-manifest generation stage must be completed first.\n\nPlan: " + plan.summary);
+        "Gemini prepared the correction plan, but automatic regeneration is blocked: this project has no saved animation manifest or ready automatic-authoring checkpoints. I saved your feedback and plan; no rebuilt video is claimed.\n\nPlan: " + plan.summary);
       return true;
     }
     const animation = project.production.animation_project;

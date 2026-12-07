@@ -8,6 +8,7 @@ COPY services ./services
 COPY untraced_2d_engine ./untraced_2d_engine
 COPY render-runner/app.py ./app.py
 COPY render-runner/animation_assets.py ./animation_assets.py
+COPY render-runner/automatic_scene_authoring.py ./automatic_scene_authoring.py
 COPY render-runner/brand_end_card.py ./brand_end_card.py
 COPY render-runner/final_video_qc.py ./final_video_qc.py
 EXPOSE 8080

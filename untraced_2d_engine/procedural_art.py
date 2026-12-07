@@ -32,10 +32,10 @@ def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int], tup
 
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
-    night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार"))
-    rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस"))
-    train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन"))
-    fog = any(word in text for word in ("fog", "mist", "धुक"))
+    night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार", "रात"))
+    rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"))
+    train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन", "ट्रेन", "रेल"))
+    fog = any(word in text for word in ("fog", "mist", "धुक", "कोहरा", "धुंध"))
     path.parent.mkdir(parents=True, exist_ok=True)
     w, h = SIZE
     top = (8, 15, 31) if night else (74, 111, 145)
@@ -62,10 +62,167 @@ def _background(description: str, path: Path, scene_id: str) -> None:
             half = (y - 660) * 0.72
             d.line((270-half, y, 270+half, y), fill=(91, 91, 93, 210), width=4)
     else:
-        night_room = night and any(word in text for word in (
-            "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा"
+        classroom = any(word in text for word in (
+            "classroom", "class room", "lecture hall", "college room", "school room",
+            "वर्ग", "क्लासरूम", "कक्षा"
         ))
-        if night_room:
+        corridor = any(word in text for word in (
+            "corridor", "hallway", "hospital", "clinic", "school hallway", "stairwell",
+            "passage", "कॉरिडॉर", "दवाखाना", "रुग्णालय", "अस्पताल", "गलियारा"
+        ))
+        forest = any(word in text for word in (
+            "forest", "woods", "jungle", "tree line", "वन", "जंगल"
+        ))
+        village = any(word in text for word in (
+            "village", "abandoned house", "haunted house", "mansion", "bungalow",
+            "घर", "वाडा", "गाव", "गांव", "मकान", "हवेली"
+        ))
+        cemetery = any(word in text for word in (
+            "cemetery", "graveyard", "grave", "tombstone", "कब्र", "कब्रिस्तान", "स्मशान", "श्मशान"
+        ))
+        temple = any(word in text for word in (
+            "temple", "shrine", "mandir", "देऊळ", "मंदिर"
+        ))
+        night_room = night and any(word in text for word in (
+            "room", "bedroom", "window", "texting", "phone", "खिडकी", "कमरा", "फोन", "मोबाईल", "मोबाइल"
+        ))
+        if classroom:
+            wall = (18, 24, 39, 255) if night else (117, 135, 145, 255)
+            d.rectangle((0, 0, w, h), fill=wall)
+            d.rectangle((55, 150, 485, 475), fill=(8, 18, 32, 255),
+                        outline=(137, 143, 144, 220), width=7)
+            d.rectangle((72, 170, 468, 445), fill=(22, 49, 52, 255))
+            # Chalk marks and a ledge keep the board readable without tiny text.
+            for index in range(7):
+                x = 100 + index * 48
+                y = 225 + (index % 3) * 44
+                d.line((x, y, x+27, y-8), fill=(197, 204, 190, 125), width=3)
+            d.rectangle((52, 475, 488, 495), fill=(90, 76, 61, 255))
+            for x in (22, 395):
+                d.rectangle((x, 120, x+110, 360), fill=(8, 18, 34, 255),
+                            outline=(125, 140, 151, 220), width=6)
+                d.line((x+55, 120, x+55, 360), fill=(105, 122, 139, 180), width=3)
+            # Desk rows recede toward the board; foreground desks are larger.
+            for row, y in enumerate((570, 675, 790, 900)):
+                scale = 0.55 + row * 0.18
+                for x in (75, 270, 465):
+                    width = int(100 * scale)
+                    height = int(38 * scale)
+                    d.polygon([(x-width//2, y), (x+width//2, y),
+                               (x+width//2-8, y+height), (x-width//2-8, y+height)],
+                              fill=(49, 39, 35, 255), outline=(125, 104, 84, 210))
+                    d.line((x-width//2+10, y+height, x-width//2+6, y+height+38*scale),
+                           fill=(31, 30, 31, 255), width=max(2, int(4*scale)))
+                    d.line((x+width//2-10, y+height, x+width//2-6, y+height+38*scale),
+                           fill=(31, 30, 31, 255), width=max(2, int(4*scale)))
+            if night:
+                glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+                gd = ImageDraw.Draw(glow)
+                gd.ellipse((190, 90, 360, 280), fill=(219, 181, 119, 65))
+                im = Image.alpha_composite(im.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(55)))
+                d = ImageDraw.Draw(im, "RGBA")
+        elif corridor:
+            wall = (19, 24, 39, 255) if night else (112, 121, 126, 255)
+            floor = (12, 18, 31, 255) if night else (69, 77, 83, 255)
+            d.polygon([(0, 0), (208, 0), (252, 650), (0, 760)], fill=wall)
+            d.polygon([(332, 0), (540, 0), (540, 760), (288, 650)], fill=wall)
+            d.polygon([(252, 650), (288, 650), (540, 960), (0, 960)], fill=floor)
+            # Repeating door frames and converging wall seams create clear depth.
+            for side in (0, 1):
+                for index, y in enumerate((120, 270, 420, 545)):
+                    scale = 1.0 - index * 0.17
+                    if side == 0:
+                        x = int(28 + index * 43)
+                    else:
+                        x = int(512 - index * 43)
+                    width = int(62 * scale)
+                    height = int(145 * scale)
+                    d.rectangle((x-width//2, y, x+width//2, y+height),
+                                fill=(8, 13, 25, 255), outline=(103, 113, 128, 220), width=max(2, int(5*scale)))
+                    d.rectangle((x-width//2+7, y+8, x+width//2-7, y+height-6),
+                                outline=(61, 74, 92, 220), width=max(1, int(2*scale)))
+                    d.ellipse((x+width//2-14, y+height//2, x+width//2-8, y+height//2+6),
+                              fill=(227, 174, 103, 220))
+            for y in (95, 235, 380, 520):
+                d.ellipse((238, y, 302, y+22), fill=(246, 211, 156, 100))
+                d.line((270, y+10, 270, y+55), fill=(159, 173, 188, 110), width=2)
+            for y in (710, 785, 870, 940):
+                half = (y-640) * 0.88
+                d.line((270-half, y, 270+half, y), fill=(117, 126, 137, 110), width=2)
+            if night:
+                glow = Image.new("RGBA", SIZE, (0, 0, 0, 0))
+                gd = ImageDraw.Draw(glow)
+                gd.ellipse((210, 60, 330, 230), fill=(225, 185, 120, 75))
+                im = Image.alpha_composite(im.convert("RGBA"), glow.filter(ImageFilter.GaussianBlur(48)))
+                d = ImageDraw.Draw(im, "RGBA")
+        elif forest:
+            ground = (13, 25, 28, 255) if night else (39, 76, 61, 255)
+            d.rectangle((0, 0, w, h), fill=(9, 19, 28, 255) if night else (48, 83, 91, 255))
+            # Layered trunks, canopy silhouettes and a receding path.
+            for index in range(13):
+                x = (index * 79 + 17) % w
+                width = 16 + (index * 11) % 24
+                height = 360 + (index * 67) % 360
+                shade = 13 + (index * 7) % 20
+                d.rectangle((x, h-height, x+width, h), fill=(shade, shade+9, shade+7, 255))
+                d.polygon([(x-width*2, h-height+35), (x+width//2, h-height-170),
+                           (x+width*3, h-height+40)], fill=(12, 27+index%9, 26+index%8, 245))
+                d.line((x+width//2, h-height+70, x+width//2-9, h-120),
+                       fill=(45, 61, 47, 170), width=3)
+            d.polygon([(0, 720), (170, 620), (270, 665), (390, 610), (540, 735), (540, 960), (0, 960)], fill=ground)
+            d.polygon([(230, 960), (258, 720), (282, 720), (340, 960)], fill=(31, 38, 39, 220))
+            for index in range(24):
+                x = (index * 97 + 31) % w
+                y = 360 + (index * 61) % 390
+                d.ellipse((x, y, x+4, y+4), fill=(220, 204, 137, 150))
+        elif village:
+            ground = (19, 25, 31, 255) if night else (99, 111, 89, 255)
+            d.rectangle((0, 0, w, h), fill=(12, 20, 34, 255) if night else (113, 151, 173, 255))
+            d.polygon([(0, 560), (105, 470), (205, 560), (330, 445), (440, 545), (540, 470),
+                       (540, 960), (0, 960)], fill=(22, 37, 40, 255))
+            for x, y, scale in ((38, 505, 1.0), (185, 455, 0.8), (360, 490, 1.15)):
+                bw, bh = int(115*scale), int(155*scale)
+                d.rectangle((x, y, x+bw, y+bh), fill=(27, 28, 33, 255),
+                            outline=(91, 83, 72, 230), width=4)
+                d.polygon([(x-12, y+18), (x+bw//2, y-55*scale), (x+bw+12, y+18)],
+                          fill=(18, 20, 27, 255), outline=(89, 78, 68, 220))
+                d.rectangle((x+bw//2-18, y+bh-70, x+bw//2+18, y+bh),
+                            fill=(9, 14, 21, 255))
+                d.rectangle((x+18, y+42, x+42, y+72),
+                            fill=(231, 173, 100, 170) if night else (43, 58, 67, 255))
+            d.polygon([(0, 780), (180, 690), (340, 735), (540, 690), (540, 960), (0, 960)], fill=ground)
+            d.line((0, 835, 540, 790), fill=(132, 124, 105, 110), width=5)
+        elif cemetery:
+            d.rectangle((0, 0, w, h), fill=(8, 16, 30, 255) if night else (68, 87, 102, 255))
+            d.polygon([(0, 650), (540, 610), (540, 960), (0, 960)], fill=(14, 23, 29, 255))
+            d.rectangle((72, 410, 468, 710), fill=(8, 13, 22, 255), outline=(93, 105, 119, 220), width=5)
+            for x in range(88, 470, 28):
+                d.line((x, 410, x, 710), fill=(111, 120, 131, 210), width=3)
+                d.polygon([(x-7, 410), (x, 392), (x+7, 410)], fill=(135, 143, 151, 220))
+            for index, x in enumerate((42, 140, 245, 350, 465)):
+                y = 720 + (index % 2) * 35
+                d.rounded_rectangle((x-27, y-72, x+27, y+12), radius=22,
+                                    fill=(45, 51, 58, 255), outline=(119, 124, 129, 190), width=3)
+                d.line((x, y-58, x, y-25), fill=(154, 157, 155, 170), width=2)
+            for x in (20, 500):
+                d.line((x, 300, x-8, 720), fill=(20, 31, 28, 255), width=22)
+                d.ellipse((x-85, 210, x+85, 390), fill=(13, 28, 24, 230))
+        elif temple:
+            d.rectangle((0, 0, w, h), fill=(15, 22, 35, 255) if night else (121, 144, 155, 255))
+            d.polygon([(0, 650), (540, 650), (540, 960), (0, 960)], fill=(42, 42, 43, 255))
+            d.polygon([(55, 420), (270, 155), (485, 420)], fill=(35, 31, 35, 255),
+                      outline=(151, 119, 80, 235))
+            d.rectangle((80, 410, 460, 720), fill=(48, 42, 38, 255), outline=(161, 132, 92, 220), width=5)
+            for x in (115, 205, 335, 425):
+                d.rectangle((x-17, 405, x+17, 720), fill=(112, 91, 69, 255))
+                d.ellipse((x-28, 390, x+28, 420), fill=(168, 137, 96, 230))
+            d.rectangle((205, 515, 335, 720), fill=(8, 13, 22, 255))
+            for y in (745, 795, 850, 910):
+                d.line((40, y, 500, y-8), fill=(162, 145, 119, 180), width=7)
+            for x in (150, 390):
+                d.ellipse((x-24, 560, x+24, 620), fill=(255, 172, 82, 125))
+                d.line((x, 600, x, 665), fill=(203, 159, 101, 240), width=5)
+        elif night_room:
             # Layered bedroom interior: window, distant bokeh skyline, curtains,
             # bedside furniture and a warm practical lamp. Rain is also animated
             # by the engine's scene effects, while these glass trails add depth.

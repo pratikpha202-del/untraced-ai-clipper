@@ -58,7 +58,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
 
 
     def test_private_drive_png_is_downloaded_only_after_sha256_and_mime_validation(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"test-image-payload"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"test-image-payload"
         digest = hashlib.sha256(content).hexdigest()
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
@@ -73,7 +73,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             self.assertEqual(session.calls[0][2]["asset_name"], "head")
 
     def test_private_drive_asset_rejects_hash_mismatch_without_writing_file(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"changed"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"changed"
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
             target = Path(directory) / "head.png"
@@ -101,7 +101,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             self.assertEqual(json.loads(result.read_text())["identity_lock"], True)
 
     def test_private_drive_asset_rejects_unsafe_path_and_missing_hash(self):
-        content = b"\\x89PNG\\r\\n\\x1a\\n" + b"image"
+        content = bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"image"
         digest = hashlib.sha256(content).hexdigest()
         session = FakeDownloadSession(content, "image/png")
         with TemporaryDirectory() as directory:
@@ -181,6 +181,60 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertEqual(rig[2]["asset"], "characters/mira/torso.png")
         self.assertEqual(rig[1]["asset"], "characters/mira/head.png")
         self.assertTrue(result["characters"]["mira"]["identity_lock"])
+
+    def test_private_manifest_attach_preserves_generated_eye_and_mouth_states(self):
+        assets = [
+            {"id": part, "filename": part + ".png", "sha256": hashlib.sha256(part.encode()).hexdigest()}
+            for part in ("head", "torso", "eyes", "mouth")
+        ]
+        manifest = {
+            "character_id": "mira", "identity_lock": True,
+            "visual_qc": {"status": "passed"},
+            "assets": assets,
+            "rig": [
+                {"id": "torso", "asset": "torso.png"},
+                {"id": "head", "asset": "head.png"},
+                {"id": "eyes", "asset": "eyes.png"},
+                {"id": "mouth", "asset": "mouth.png"},
+            ],
+            "ik_chains": [],
+        }
+        descriptors = {
+            "characters/mira/character_asset_manifest.json": {
+                "character_id": "mira", "asset_type": "manifest",
+            },
+        }
+        for part in ("head", "torso", "eyes", "mouth"):
+            descriptors["characters/mira/" + part + ".png"] = {
+                "character_id": "mira", "asset_type": "rig_part",
+                "asset_name": part, "sha256": hashlib.sha256(part.encode()).hexdigest(),
+            }
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest_path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            for name in ("head.png", "torso.png", "eyes.png", "mouth.png",
+                         "eyes_closed.png", "mouth_half.png", "mouth_open.png"):
+                (manifest_path.parent / name).write_bytes(b"test-image")
+            project = {
+                "scenes": [{"sprites": [{"character_id": "mira"}]}],
+                "characters": {"mira": {"rig": [
+                    {"id": "eyes", "asset": "characters/mira/eyes.png",
+                     "states": {"open": "characters/mira/eyes.png", "closed": "characters/mira/eyes_closed.png"}},
+                    {"id": "mouth", "asset": "characters/mira/mouth.png",
+                     "states": {"closed": "characters/mira/mouth.png",
+                                "half": "characters/mira/mouth_half.png",
+                                "open": "characters/mira/mouth_open.png"},
+                     "transition_seconds": 0.08},
+                ]}},
+            }
+            result = attach_private_character_manifests(project, descriptors, root)
+        by_id = {part["id"]: part for part in result["characters"]["mira"]["rig"]}
+        self.assertEqual(by_id["eyes"]["states"]["closed"], "characters/mira/eyes_closed.png")
+        self.assertEqual(by_id["mouth"]["states"]["half"], "characters/mira/mouth_half.png")
+        self.assertEqual(by_id["mouth"]["states"]["open"], "characters/mira/mouth_open.png")
+        self.assertEqual(by_id["mouth"]["transition_seconds"], 0.08)
 
     def test_qc_unapproved_private_manifest_cannot_attach_to_render(self):
         manifest = {

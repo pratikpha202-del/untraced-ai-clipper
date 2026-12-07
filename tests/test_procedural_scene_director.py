@@ -69,12 +69,43 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertIn("keyframes", result["scenes"][0]["camera"])
 
 
+    def test_complete_head_layer_can_supply_hair_and_ik_chains_are_preserved(self):
+        prepared = rig()
+        prepared["hero"]["rig"] = [
+            part for part in prepared["hero"]["rig"] if part["id"] != "hair"
+        ]
+        prepared["hero"]["ik_chains"] = [{"id": "left_arm", "upper_part": "left_arm"}]
+        result = compile_owned_scene_project(
+            plan(), scene_backgrounds={"scene_001": "backgrounds/bedroom.png"},
+            character_rigs=prepared,
+        )
+        self.assertEqual(result["characters"]["hero"]["ik_chains"], prepared["hero"]["ik_chains"])
+
+    def test_marathi_scene_actions_compile_to_walk_turn_and_fear_motion(self):
+        source = plan()
+        source["scenes"][0]["action"] = "ती हळू चालते आणि आवाजाकडे वळून पाहते"
+        source["scenes"][0]["emotion"] = "ती खूप घाबरलेली आहे"
+        result = compile_owned_scene_project(
+            source, scene_backgrounds={"scene_001": "backgrounds/hallway.png"},
+            character_rigs=rig(),
+        )
+        sprite = result["scenes"][0]["sprites"][0]
+        self.assertEqual(len(sprite["part_motion"]["left_leg"]["keyframes"]), 5)
+        self.assertEqual(len(sprite["part_motion"]["right_leg"]["keyframes"]), 5)
+        self.assertIn("head", sprite["part_motion"])
+        self.assertIn("mouth", sprite["part_states"])
+
     def test_camera_description_compiles_to_real_zoom_keyframes(self):
         camera = _camera_motion("slow controlled push-in, eye-level", 8)
         self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
         self.assertEqual(camera["keyframes"][-1]["scale"], 1.08)
         self.assertEqual(camera["keyframes"][-1]["time"], 8)
 
+
+    def test_marathi_camera_directions_compile_to_pan_and_tilt(self):
+        camera = _camera_motion("उजवीकडे पॅन करा आणि वर टिल्ट करा", 6)
+        self.assertEqual(camera["keyframes"][-1]["x"], 36.0)
+        self.assertEqual(camera["keyframes"][-1]["y"], -24.0)
 
     def test_camera_description_compiles_zoom_out(self):
         camera = _camera_motion("slow zoom out", 6)

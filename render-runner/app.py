@@ -22,6 +22,9 @@ from untraced_2d_engine.procedural_art import build_image_less_project
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
+from automatic_scene_authoring import (
+    AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
+)
 
 TELEGRAM_API = "https://api.telegram.org"
 app = FastAPI(title="UNTRACED Render Runner", version="1.1.0")
@@ -77,11 +80,23 @@ def _render_owned_2d(
     narration_file_id: str, root: Path, aspect: str,
     private_drive_assets: dict[str, dict[str, str]] | None = None,
     project_id: str = "", user_id: str = "",
+    generated_backgrounds: dict[str, bytes] | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
         raise ValueError("animation_project must contain structured 2D scenes.")
     render_project_data = animation_project
+    if generated_backgrounds:
+        if not isinstance(generated_backgrounds, dict) or len(generated_backgrounds) > 1000:
+            raise ValueError("Generated background asset map is invalid or too large.")
+        for relative, content in generated_backgrounds.items():
+            if not isinstance(content, bytes) or not content:
+                raise ValueError("Generated background asset is empty: " + str(relative))
+            destination = safe_asset_destination(root, str(relative))
+            if len(content) > 20 * 1024 * 1024:
+                raise ValueError("Generated background asset exceeds the 20 MB limit: " + str(relative))
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(content)
     if animation_project.get("image_less_mode") is True:
         if asset_file_ids or private_drive_assets:
             raise ValueError("Image-less mode must not receive image-provider assets.")
@@ -187,13 +202,28 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
     if payload.aspect not in {"16:9", "9:16", "4:5"}:
         raise HTTPException(status_code=422, detail="Aspect must be 16:9, 9:16 or 4:5.")
     animation_project = payload.animation_project
-    if animation_project is None and (project.get("production") or {}).get("animation_scene_authoring"):
+    generated_backgrounds: dict[str, bytes] = {}
+    drive_assets = payload.animation_drive_assets
+    production = project.get("production") or {}
+    if (production.get("animation_auto_authoring") or {}).get("enabled") is True:
+        try:
+            prepared = prepare_automatic_owned_animation(
+                project,
+                worker_url=os.getenv("UNTRACED_WORKER_URL", ""),
+                token=os.getenv("RENDER_RUNNER_TOKEN", ""),
+                session=requests,
+            )
+            animation_project = prepared["animation_project"]
+            drive_assets = prepared["animation_drive_assets"]
+            generated_backgrounds = prepared["generated_backgrounds"]
+        except AutomaticSceneAuthoringError as exc:
+            raise HTTPException(status_code=422, detail="Automatic owned 2D scene authoring is blocked: " + str(exc)) from exc
+    if animation_project is None and production.get("animation_scene_authoring"):
         try:
             animation_project = compile_telegram_production_project(project)
         except TelegramProjectCompileError as exc:
             raise HTTPException(status_code=422, detail=f"Saved Telegram animation authoring is incomplete: {exc}") from exc
     animation_requested = animation_project is not None or payload.animation_assets is not None or payload.animation_drive_assets is not None
-    drive_assets = payload.animation_drive_assets
     if (drive_assets is None and animation_project is not None
             and animation_project.get("image_less_mode") is not True
             and not payload.animation_assets):
@@ -234,6 +264,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                     voice["file_id"], root, payload.aspect,
                     drive_assets,
                     str(project.get("project_id") or ""), str(project.get("owner_user_id") or ""),
+                    generated_backgrounds,
                 )
                 render_mode = "owned_2d_animation"
                 scene_count = len(animation_project["scenes"])

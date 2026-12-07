@@ -1,0 +1,332 @@
+"""Automatic, free-only Telegram story-to-owned-2D render preparation.
+
+The compiler reuses approved Character Bible entries, QC-approved private Drive
+rig packs and saved scene prompts. It authors independent procedural background
+plates locally, derives face-state drawings from the already-approved eye/mouth
+layers, and compiles real rig motion. It never uses flattened scene images as
+backgrounds and never enables slideshow fallback.
+"""
+from __future__ import annotations
+
+import copy
+import math
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from animation_assets import (
+    attach_private_character_manifests,
+    build_private_character_asset_map,
+    download_private_drive_character_asset,
+    safe_asset_destination,
+)
+from services.procedural_scene_director import compile_owned_scene_project
+from services.telegram_animation_compiler import compile_telegram_project_animation_plan
+from untraced_2d_engine.procedural_backgrounds import build_procedural_background_plate
+
+
+class AutomaticSceneAuthoringError(ValueError):
+    """Saved Telegram checkpoints cannot safely become a complete 2D project."""
+
+
+def _character_ids(project: dict[str, Any]) -> list[str]:
+    bible = (project.get("production") or {}).get("character_bible") or {}
+    values = bible.get("characters") if isinstance(bible, dict) else None
+    if not isinstance(values, list) or not values:
+        raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
+    result: list[str] = []
+    for item in values:
+        if not isinstance(item, dict):
+            raise AutomaticSceneAuthoringError("Character Bible entries must be objects.")
+        identifier = str(item.get("character_id") or item.get("id") or "").strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", identifier):
+            raise AutomaticSceneAuthoringError("Character Bible contains an invalid stable character ID.")
+        if identifier in result:
+            raise AutomaticSceneAuthoringError("Character Bible contains duplicate character IDs.")
+        result.append(identifier)
+    return result
+
+
+def _make_vertical_variant(source: Path, destination: Path, factor: float) -> None:
+    with Image.open(source) as opened:
+        image = opened.convert("RGBA")
+    bbox = image.getchannel("A").getbbox()
+    if bbox is None:
+        raise AutomaticSceneAuthoringError("Eye/mouth layer is fully transparent.")
+    crop = image.crop(bbox)
+    width = max(2, round(crop.width * (1.0 if factor < 1 else min(1.12, factor))))
+    height = max(2, round(crop.height * factor))
+    resized = crop.resize((width, height), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    left = max(0, min(image.width - width, round((bbox[0] + bbox[2] - width) / 2)))
+    top = max(0, min(image.height - height, round((bbox[1] + bbox[3] - height) / 2)))
+    canvas.alpha_composite(resized, (left, top))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(destination, format="PNG", optimize=True)
+
+
+def _prepare_expression_states(characters: dict[str, Any], root: Path) -> None:
+    """Add derived blink and three-mouth-state drawings without changing source art."""
+    for character_id, definition in characters.items():
+        rig = definition.get("rig") if isinstance(definition, dict) else None
+        if not isinstance(rig, list):
+            raise AutomaticSceneAuthoringError("Character " + character_id + " has no assembled rig.")
+        for part in rig:
+            if not isinstance(part, dict):
+                continue
+            part_id = str(part.get("id") or "")
+            if part_id not in {"eyes", "mouth"}:
+                continue
+            source_rel = str(part.get("asset") or "")
+            source = safe_asset_destination(root, source_rel)
+            if not source.is_file():
+                raise AutomaticSceneAuthoringError("Missing local " + part_id + " art for " + character_id)
+            base = Path(source_rel)
+            if part_id == "eyes":
+                closed_rel = str(base.with_name("eyes_closed.png")).replace("\\", "/")
+                _make_vertical_variant(source, safe_asset_destination(root, closed_rel), 0.12)
+                part["states"] = {"open": source_rel, "closed": closed_rel}
+            else:
+                half_rel = str(base.with_name("mouth_half.png")).replace("\\", "/")
+                open_rel = str(base.with_name("mouth_open.png")).replace("\\", "/")
+                _make_vertical_variant(source, safe_asset_destination(root, half_rel), 1.55)
+                _make_vertical_variant(source, safe_asset_destination(root, open_rel), 2.15)
+                part["states"] = {"closed": source_rel, "half": half_rel, "open": open_rel}
+            part["transition_seconds"] = 0.08
+
+
+def _apply_visual_revision_plan(project: dict[str, Any]) -> tuple[int, str]:
+    render = project.get("render") or {}
+    feedback = render.get("revision_feedback") or {}
+    plan = feedback.get("plan") if isinstance(feedback, dict) else None
+    if not isinstance(plan, dict):
+        return 0, ""
+    audio_changes = [
+        item for item in (plan.get("audio_changes") or [])
+        if isinstance(item, dict) and (
+            str(item.get("narration_or_dialogue") or "").strip()
+            or str(item.get("sync_change") or "").strip()
+            or str(item.get("music_sfx_change") or "").strip()
+        )
+    ]
+    if audio_changes:
+        raise AutomaticSceneAuthoringError(
+            "The saved feedback plan requests narration/audio changes, but this automatic render path only applies visual scene corrections. Voice regeneration is required; the old audio will not be silently reused."
+        )
+    changes = {
+        str(item.get("scene_id") or "").strip(): item
+        for item in (plan.get("scene_changes") or [])
+        if isinstance(item, dict) and str(item.get("scene_id") or "").strip()
+    }
+    scenes = (project.get("production") or {}).get("scenes") or []
+    applied = 0
+    for index, scene in enumerate(scenes, start=1):
+        if not isinstance(scene, dict):
+            continue
+        number = scene.get("scene", index)
+        scene_id = "scene_" + str(int(number)).zfill(3) if str(number).isdigit() else "scene_" + str(index).zfill(3)
+        change = changes.get(scene_id) or changes.get(str(number))
+        if not change:
+            continue
+        visual = str(change.get("visual_change") or "").strip()
+        action = str(change.get("action_change") or "").strip()
+        camera = str(change.get("camera_change") or "").strip()
+        timing = str(change.get("timing_change") or "").strip()
+        if visual:
+            base = str(scene.get("visual_description") or scene.get("image_prompt") or "").strip()
+            scene["visual_description"] = (base + " Revision direction: " + visual).strip()[:1800]
+        if action:
+            base = str(scene.get("action") or "").strip()
+            scene["action"] = (base + " Revision direction: " + action).strip()[:1200]
+        if camera:
+            base = str(scene.get("camera") or "").strip()
+            scene["camera"] = (base + " Revision direction: " + camera).strip()[:600]
+        if timing:
+            base = str(scene.get("continuity_notes") or "").strip()
+            scene["continuity_notes"] = (base + " Timing direction: " + timing).strip()[:600]
+        applied += 1
+    return applied, str(plan.get("summary") or "")
+
+
+def prepare_automatic_owned_animation(
+    project: dict[str, Any],
+    *,
+    worker_url: str,
+    token: str,
+    session: Any,
+) -> dict[str, Any]:
+    """Return a renderer project, private-Drive descriptors and generated BG bytes."""
+    if not isinstance(project, dict):
+        raise AutomaticSceneAuthoringError("Telegram project payload must be an object.")
+    project = copy.deepcopy(project)
+    revised_scene_count, revision_summary = _apply_visual_revision_plan(project)
+    production = project.get("production") or {}
+    scenes = production.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        raise AutomaticSceneAuthoringError("Saved scene prompt checkpoints are missing.")
+    if production.get("character_asset_generation", {}).get("status") != "ready":
+        raise AutomaticSceneAuthoringError("All canonical character rig packs must be QC-ready first.")
+    if not isinstance(production.get("character_bible"), dict):
+        raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
+    if any(
+        not isinstance(scene, dict)
+        or not scene.get("drive_file_id")
+        or (scene.get("qc") or {}).get("status") != "passed"
+        for scene in scenes
+    ):
+        raise AutomaticSceneAuthoringError("Every scene must have a QC-passed private Drive image checkpoint.")
+
+    all_ids = _character_ids(project)
+    references = {identifier: ["characters/" + identifier + "/character_reference.png"] for identifier in all_ids}
+    try:
+        plan_result = compile_telegram_project_animation_plan(
+            project, character_reference_paths=references, aspect_ratio="9:16"
+        )
+    except Exception as exc:
+        raise AutomaticSceneAuthoringError("Saved story could not be compiled: " + str(exc)) from exc
+    plan = plan_result["animation_project"]
+    # The provider prompt adapter rounds to supported 4/6/8-second clips. The
+    # owned renderer is not bound by that provider limit, so restore exact saved
+    # narration timing whenever the Telegram checkpoint contains it.
+    source_timing = {
+        str(item.get("scene_id")): item
+        for item in (plan_result.get("source_timing") or [])
+        if isinstance(item, dict)
+    }
+    for scene in plan.get("scenes", []):
+        timing = source_timing.get(str(scene.get("id") or ""), {})
+        raw_duration = timing.get("source_duration_seconds")
+        if raw_duration is None and timing.get("source_start_seconds") is not None and timing.get("source_end_seconds") is not None:
+            try:
+                raw_duration = float(timing["source_end_seconds"]) - float(timing["source_start_seconds"])
+            except (TypeError, ValueError):
+                raw_duration = None
+        if raw_duration is not None:
+            try:
+                exact_duration = float(raw_duration)
+            except (TypeError, ValueError) as exc:
+                raise AutomaticSceneAuthoringError("Saved scene timing is not numeric for " + str(scene.get("id"))) from exc
+            if not math.isfinite(exact_duration) or not 0.1 <= exact_duration <= 180:
+                raise AutomaticSceneAuthoringError("Saved scene timing is outside the owned renderer's safe range for " + str(scene.get("id")))
+            scene["duration_seconds"] = round(exact_duration, 3)
+    plan["duration_policy"] = "owned_renderer"
+    used_ids = {
+        str(identifier)
+        for scene in plan.get("scenes", [])
+        for identifier in scene.get("character_ids", [])
+    }
+    if not used_ids:
+        raise AutomaticSceneAuthoringError(
+            "No Character Bible identities could be matched to the saved scene prompts; refusing to invent character placement."
+        )
+
+    try:
+        descriptors = build_private_character_asset_map(
+            production.get("character_assets") or {}, character_ids=used_ids
+        )
+    except Exception as exc:
+        raise AutomaticSceneAuthoringError("A scene-referenced private rig is incomplete: " + str(exc)) from exc
+
+    with tempfile.TemporaryDirectory(prefix="untraced-auto-author-") as directory:
+        root = Path(directory)
+        for relative, spec in descriptors.items():
+            destination = safe_asset_destination(root, relative)
+            try:
+                download_private_drive_character_asset(
+                    worker_url=worker_url,
+                    token=token,
+                    project_id=str(project.get("project_id") or ""),
+                    user_id=str(project.get("owner_user_id") or ""),
+                    character_id=str(spec.get("character_id") or ""),
+                    asset_type=str(spec.get("asset_type") or ""),
+                    asset_name=str(spec.get("asset_name") or ""),
+                    expected_sha256=str(spec.get("sha256") or ""),
+                    destination=destination,
+                    session=session,
+                )
+            except Exception as exc:
+                raise AutomaticSceneAuthoringError(
+                    "Could not restore QC-approved private rig asset " + relative + ": " + str(exc)
+                ) from exc
+
+        # Keep only characters actually used by the approved scene prompts.
+        plan["characters"] = {
+            key: value for key, value in plan.get("characters", {}).items() if key in used_ids
+        }
+        try:
+            attached = attach_private_character_manifests(plan, descriptors, root)
+        except Exception as exc:
+            raise AutomaticSceneAuthoringError("Private rig manifest validation failed: " + str(exc)) from exc
+        _prepare_expression_states(attached.get("characters") or {}, root)
+
+        background_paths: dict[str, str] = {}
+        background_bytes: dict[str, bytes] = {}
+        # Expression drawings are derived from the approved eye/mouth source PNGs.
+        # Ship them alongside background plates so the render worker can recreate
+        # the same stateful rig after its own private-Drive download/manifest attach.
+        for character_id, definition in (attached.get("characters") or {}).items():
+            for part in definition.get("rig") or []:
+                states = part.get("states") or {}
+                for state_path in states.values():
+                    if state_path and state_path != part.get("asset"):
+                        state_file = safe_asset_destination(root, str(state_path))
+                        background_bytes[str(state_path)] = state_file.read_bytes()
+        for scene in plan.get("scenes", []):
+            scene_id = str(scene.get("id") or "")
+            description = " ".join(
+                str(scene.get(key) or "")
+                for key in ("visual_description", "action", "emotion", "camera")
+            ).strip()
+            relative = "backgrounds/" + scene_id + ".png"
+            destination = safe_asset_destination(root, relative)
+            try:
+                build_procedural_background_plate(description, destination, scene_id)
+            except Exception as exc:
+                raise AutomaticSceneAuthoringError("Background authoring failed for " + scene_id + ": " + str(exc)) from exc
+            background_paths[scene_id] = relative
+            background_bytes[relative] = destination.read_bytes()
+
+        try:
+            compiled = compile_owned_scene_project(
+                plan,
+                scene_backgrounds=background_paths,
+                character_rigs=attached.get("characters") or {},
+                fps=24,
+            )
+        except Exception as exc:
+            raise AutomaticSceneAuthoringError("Owned animation scene compilation failed: " + str(exc)) from exc
+
+        compiled["automatic_scene_authoring"] = {
+            "schema_version": 1,
+            "compiler": "telegram_story_to_owned_2d",
+            "background_provider": "local_procedural_art",
+            "background_scene_count": len(background_paths),
+            "background_qc": "structural_file_validation_only",
+            "final_visual_review_required": True,
+            "character_count": len(used_ids),
+            "character_ids": sorted(used_ids),
+            "slideshow_fallback": False,
+            "paid_services_allowed": False,
+            "revision_applied": revised_scene_count > 0,
+            "revision_scene_count": revised_scene_count,
+            "revision_summary": revision_summary,
+        }
+        compiled["script_metadata"] = {
+            **(compiled.get("script_metadata") or {}),
+            "source_timing": plan_result.get("source_timing") or [],
+        }
+        filtered_descriptors = {
+            path: spec for path, spec in descriptors.items()
+            if str(spec.get("character_id") or "") in used_ids
+        }
+        return {
+            "animation_project": compiled,
+            "animation_drive_assets": filtered_descriptors,
+            "generated_backgrounds": background_bytes,
+            "scene_count": len(compiled.get("scenes") or []),
+            "character_count": len(used_ids),
+            "background_count": len(background_paths),
+        }

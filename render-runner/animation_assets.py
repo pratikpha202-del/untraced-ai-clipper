@@ -76,7 +76,7 @@ def download_private_drive_character_asset(
         if not isinstance(manifest, dict) or manifest.get("identity_lock") is not True:
             raise RuntimeError("Private character rig manifest is missing its identity lock.")
     else:
-        if not content.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if not content.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10))):
             raise RuntimeError("Private character rig image is not a PNG.")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_bytes(content)
@@ -179,6 +179,41 @@ def attach_private_character_manifests(
                     or descriptor.get("sha256") != expected_parts[asset_id].get("sha256")):
                 raise ValueError(f"Character {character_id} rig part {part_id} is missing its verified Drive descriptor.")
             part["asset"] = asset_path
+            # Preserve locally derived blink/lip drawings from the approved base
+            # eye/mouth layers. Only the three fixed expression filenames are
+            # accepted, and each must already exist inside this render workspace.
+            previous = characters.get(character_id) or {}
+            previous_parts = {
+                str(item.get("id")): item for item in (previous.get("rig") or [])
+                if isinstance(item, dict)
+            }
+            prior_part = previous_parts.get(part_id) or {}
+            prior_states = prior_part.get("states") or {}
+            allowed_states = (
+                {"open", "closed"} if part_id == "eyes"
+                else {"closed", "half", "open"} if part_id == "mouth"
+                else set()
+            )
+            if part_id in {"eyes", "mouth"} and isinstance(prior_states, dict):
+                if not set(prior_states).issubset(allowed_states):
+                    raise ValueError(f"Character {character_id} has unsupported derived {part_id} states.")
+                checked_states = {}
+                for state_name, state_path in prior_states.items():
+                    relative_state = str(state_path or "")
+                    expected_names = {
+                        "eyes": {"eyes_closed.png", "eyes.png"},
+                        "mouth": {"mouth.png", "mouth_half.png", "mouth_open.png"},
+                    }[part_id]
+                    if (Path(relative_state).parent.as_posix() != f"characters/{character_id}"
+                            or Path(relative_state).name not in expected_names):
+                        raise ValueError(f"Character {character_id} has an unsafe derived {part_id} state path.")
+                    state_file = safe_asset_destination(asset_root, relative_state)
+                    if not state_file.is_file():
+                        raise ValueError(f"Character {character_id} derived {part_id} state is missing: {relative_state}")
+                    checked_states[state_name] = relative_state
+                if checked_states:
+                    part["states"] = checked_states
+                    part["transition_seconds"] = float(prior_part.get("transition_seconds", 0.08))
         characters[character_id] = {
             "display_name": character_id,
             "identity_lock": True,
