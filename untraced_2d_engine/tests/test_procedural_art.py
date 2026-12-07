@@ -50,14 +50,18 @@ class ImageLessProceduralArtTests(unittest.TestCase):
             corridor = root / "corridor.png"
             forest = root / "forest.png"
             cemetery = root / "cemetery.png"
+            classroom = root / "classroom.png"
             _background("abandoned hospital corridor at night", corridor, "same-seed")
             _background("dense forest at night with mist", forest, "same-seed")
             _background("old cemetery at night", cemetery, "same-seed")
+            _background("abandoned classroom at night", classroom, "same-seed")
             with Image.open(corridor) as a, Image.open(forest) as b:
                 self.assertIsNotNone(ImageChops.difference(a, b).getbbox())
             with Image.open(forest) as b, Image.open(cemetery) as c:
                 self.assertIsNotNone(ImageChops.difference(b, c).getbbox())
-            for path in (corridor, forest, cemetery):
+            with Image.open(classroom) as a, Image.open(cemetery) as b:
+                self.assertIsNotNone(ImageChops.difference(a, b).getbbox())
+            for path in (corridor, forest, cemetery, classroom):
                 with Image.open(path) as image:
                     self.assertEqual(image.size, (540, 960))
 
