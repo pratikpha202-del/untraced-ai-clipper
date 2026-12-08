@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
+import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
   const agents = listProductionAgents();
@@ -107,6 +108,14 @@ test("pending image checkpoints hold QC/render agents until a later durable resu
   assert.equal(called.includes("render"), false);
 });
 
+
+test("image continuation IDs are stable per parent workflow and distinct across parent retries", () => {
+  const first = createImageResumeWorkflowId("project-123", 51, "parent-workflow-a");
+  assert.equal(first, createImageResumeWorkflowId("project-123", 51, "parent-workflow-a"));
+  assert.notEqual(first, createImageResumeWorkflowId("project-123", 51, "parent-workflow-b"));
+  assert.match(first, /^image-resume-project-123-51-parent-workflow-a$/);
+  assert.throws(() => createImageResumeWorkflowId("project-123", 51, ""), /parent workflow ID/);
+});
 
 test("queued image continuation completes the handoff instead of waiting on images_generating", async () => {
   const plan = buildProductionAgentPlan("images");
