@@ -2232,7 +2232,7 @@ async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
       "/diagnose — combined health and error report",
       "/bothelp — this command list",
       "Diagnostics are read-only; they do not restart jobs or change saved checkpoints."
-    ].join("\n"));
+    ].join("\\n"));
     return true;
   }
 
@@ -2299,7 +2299,7 @@ async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
     }
   }
   lines.push("", "Read-only diagnostics: no project, media, approvals or checkpoints were changed.");
-  await sendText(env, chatId, lines.join("\n").slice(0, 3900));
+  await sendText(env, chatId, lines.join("\\n").slice(0, 3900));
   return true;
 }
 
@@ -2485,7 +2485,7 @@ async function handleMessage(env, update) {
         createMetaAuthorizationUrl(env, userId)
       ]);
       await sendText(env, chatId,
-        "🔐 UNTRACED — CONNECT ALL ACCOUNTS\nComplete each permission screen below using the same Google/Meta accounts you want UNTRACED to publish to.\n\n1) YouTube upload permission\n2) Private Google Drive file permission\n3) Facebook Page + linked Instagram Professional permissions\n\nTokens are encrypted before storage. Connecting does not upload or publish anything. After all three, send /connections.",
+        "🔐 UNTRACED — CONNECT ALL ACCOUNTS\\nComplete each permission screen below using the same Google/Meta accounts you want UNTRACED to publish to.\\n\\n1) YouTube upload permission\\n2) Private Google Drive file permission\\n3) Facebook Page + linked Instagram Professional permissions\\n\\nTokens are encrypted before storage. Connecting does not upload or publish anything. After all three, send /connections.",
         { inline_keyboard: [
           [{ text: "1. Connect YouTube", url: youtubeUrl }],
           [{ text: "2. Connect Private Drive", url: driveUrl }],
@@ -2582,7 +2582,7 @@ async function handleMessage(env, update) {
       repair_previous_status: project.status
     };
     await saveProject(env, project);
-    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
     return;
   }
   if (command === "/render") {
@@ -2616,7 +2616,7 @@ async function handleMessage(env, update) {
   if (command === "/useproject" || command === "/selectproject") {
     const requestedId = text.split(/\s+/)[1] || "";
     if (!requestedId) {
-      await sendText(env, chatId, "Usage: /useproject PROJECT_ID\nSelect the original approved project using its full project ID.");
+      await sendText(env, chatId, "Usage: /useproject PROJECT_ID\\nSelect the original approved project using its full project ID.");
       return;
     }
     const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(requestedId).first();
@@ -2630,7 +2630,7 @@ async function handleMessage(env, update) {
       return;
     }
     await setLatestProject(env, userId, requestedId);
-    await sendText(env, chatId, "Selected your saved approved project.\nTopic: " + project.topic + "\nStatus: " + project.status + "\nProject: " + project.project_id + "\n\nIf script approval is already complete, automatic production will resume in the background.");
+    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nIf script approval is already complete, automatic production will resume in the background.");
     return;
   }
   if (command === "/produce") {
@@ -2757,8 +2757,8 @@ async function handleMessage(env, update) {
       project.last_production_error = failure;
       await saveProject(env, project);
       const statusText = waitingForProvider
-        ? "🟡 WAITING FOR FREE AI PROVIDER\nReason: " + failure.message.slice(0, 650) + "\nSaved character bible and scene prompts are preserved. The supervisor will resume from the next missing scene when a free provider cooldown ends. Do not resend /produce."
-        : "🔴 PRODUCTION STOPPED\nReason: " + failure.message.slice(0, 700) + "\nSaved script and narration are preserved. Manual review is required before retry.";
+        ? "🟡 WAITING FOR FREE AI PROVIDER\\nReason: " + failure.message.slice(0, 650) + "\\nSaved character bible and scene prompts are preserved. The supervisor will resume from the next missing scene when a free provider cooldown ends. Do not resend /produce."
+        : "🔴 PRODUCTION STOPPED\\nReason: " + failure.message.slice(0, 700) + "\\nSaved script and narration are preserved. Manual review is required before retry.";
       await updateProductionProgress(env, statusUpdate, statusText, project);
     }
     return;
@@ -2792,9 +2792,9 @@ async function handleMessage(env, update) {
       await sendJsonDocument(env, chatId, manifest, filename,
         `Google Flow manifest ready: ${manifest.scenes.length} scenes and ${manifest.character_bible.characters.length} locked character references. Download this JSON and use it with the UNTRACED desktop Flow connector.`);
       await sendText(env, chatId,
-        "FLOW PACK READY\nCharacter Bible + scene-to-character mapping exported.\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
+        "FLOW PACK READY\\nCharacter Bible + scene-to-character mapping exported.\\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
     } catch (error) {
-      await sendText(env, chatId, "FLOW PACK ERROR\n" + String(error?.message || error).slice(0, 500));
+      await sendText(env, chatId, "FLOW PACK ERROR\\n" + String(error?.message || error).slice(0, 500));
     }
     return;
   }
@@ -2975,11 +2975,11 @@ async function handleCallback(env, callback) {
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'published', remote_id = ?, remote_url = ?, error = NULL, updated_at = ? WHERE idempotency_key = ?")
           .bind(result.video_id, result.url, new Date().toISOString(), idempotencyKey).run();
         successes += 1;
-        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\n" + result.url);
+        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\\n" + result.url);
       } catch (error) {
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?")
           .bind(String(error?.message || error).slice(0, 700), new Date().toISOString(), idempotencyKey).run();
-        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\nYou can use /publish to retry only failed destinations.");
+        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
       }
     }
     await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
