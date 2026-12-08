@@ -14,18 +14,17 @@ import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
-// Every resume attempt gets a fresh Workflow instance ID. Cloudflare Workflow
-// IDs are not reusable after a prior instance has existed, even if that
-// instance is no longer making progress. The project lock remains the
-// concurrency guard, so fresh IDs cannot run duplicate production in parallel.
-export function createImageResumeWorkflowId(projectId, nextScene) {
+// Derive the continuation ID from its parent workflow. A durable-step retry
+// must reuse the same ID (so an ambiguous create response cannot fan out jobs),
+// while a later parent workflow gets a fresh ID for the same project/scene.
+export function createImageResumeWorkflowId(projectId, nextScene, parentWorkflowId) {
   const projectToken = String(projectId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-32);
+  const parentToken = String(parentWorkflowId || "").replace(/[^A-Za-z0-9_-]/g, "").slice(-24);
   const scene = Number(nextScene);
-  if (!projectToken || !Number.isInteger(scene) || scene < 1) {
-    throw new Error("Image resume requires a valid project ID and scene number.");
+  if (!projectToken || !parentToken || !Number.isInteger(scene) || scene < 1) {
+    throw new Error("Image resume requires a valid project ID, scene number, and parent workflow ID.");
   }
-  const nonce = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-  return "image-resume-" + projectToken + "-" + scene + "-" + nonce;
+  return "image-resume-" + projectToken + "-" + scene + "-" + parentToken;
 }
 
 // Telegram bot replies stay plain text. Convert Markdown tables into readable
