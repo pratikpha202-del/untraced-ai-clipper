@@ -1,3 +1,4 @@
+import { recordUsage } from "./usage.js";
 const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 const GROQ_API = "https://api.groq.com/openai/v1/chat/completions";
 const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
@@ -181,6 +182,21 @@ async function setProviderHealth(env, provider, cooldownUntil, status, message) 
     ON CONFLICT(provider) DO UPDATE SET cooldown_until=excluded.cooldown_until,last_status=excluded.last_status,last_error=excluded.last_error,updated_at=excluded.updated_at`)
     .bind(provider, cooldownUntil, status, String(message || "").slice(0, 500), new Date().toISOString()).run();
 }
+async function recordProviderAttempt(env, provider, resultOrError, status) {
+  const usage = resultOrError?.usage || {};
+  await recordUsage(env, {
+    request_id: crypto.randomUUID(),
+    user_id: "system",
+    project_id: null,
+    model: provider + ":" + String(usage.model || "unknown"),
+    usage_type: "provider_attempt",
+    status,
+    prompt_tokens: usage.prompt_tokens || 0,
+    output_tokens: usage.output_tokens || 0,
+    total_tokens: usage.total_tokens || 0,
+    error_code: status === "failed" ? String(resultOrError?.httpStatus || resultOrError?.code || "provider_error") : null
+  });
+}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function generateWithFallback(env, prompt, {
@@ -228,10 +244,12 @@ export async function generateWithFallback(env, prompt, {
           throw error;
         }
         await setProviderHealth(env, provider, null, "success", "");
+        await recordProviderAttempt(env, provider, result, "success");
         return result;
       } catch (error) {
         const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
         await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
+        await recordProviderAttempt(env, provider, error, "failed");
         if (error.usage) {
           failedUsage.prompt_tokens += Number(error.usage.prompt_tokens || 0);
           failedUsage.output_tokens += Number(error.usage.output_tokens || 0);
