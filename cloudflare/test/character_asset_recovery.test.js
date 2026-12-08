@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects } from "../src/character_asset_recovery.js";
+import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, resumePausedCharacterReferenceProjects } from "../src/character_asset_recovery.js";
 
 const NOW = new Date("2026-12-07T00:02:00.000Z");
 
@@ -103,4 +103,38 @@ test("stale Character Agent recovery ignores duplicate checkpoint workflow IDs",
   };
   const result = await resumeStaleCharacterAssetProjects(env, new Date("2026-12-07T11:10:00.000Z"));
   assert.deepEqual(result, { checked: 1, queued: 0 });
+});
+
+
+test("daily Neuron reset resumes paused canonical character references without requiring scene images", async () => {
+  const { env, queries, workflows } = envWithRows([
+    { project_id: "project_reference_123", user_id: "123456789" }
+  ]);
+  const result = await resumePausedCharacterReferenceProjects(env, NOW);
+  assert.deepEqual(result, { checked: 1, queued: 1 });
+  assert.match(queries[0].sql, /character_references\.status/);
+  assert.match(queries[0].sql, /character_references\.paused_at/);
+  assert.match(queries[0].sql, /character_bible\.characters/);
+  assert.doesNotMatch(queries[0].sql, /production\.scenes/);
+  assert.deepEqual(queries[0].values, ["2026-12-07"]);
+  assert.equal(workflows.length, 1);
+  assert.equal(workflows[0].id, "resume-character-references-project_reference_123-2026-12-07");
+  assert.equal(workflows[0].params.update.message.text, "/render");
+  assert.equal(workflows[0].params.update.message.chat.type, "private");
+  assert.equal(workflows[0].params.update.message.chat.id, 123456789);
+});
+
+test("daily canonical reference resume skips invalid project and owner identifiers", async () => {
+  const { env, workflows } = envWithRows([
+    { project_id: "bad-id", user_id: "123456789" },
+    { project_id: "project_reference_123", user_id: "not-a-number" }
+  ]);
+  const result = await resumePausedCharacterReferenceProjects(env, NOW);
+  assert.deepEqual(result, { checked: 2, queued: 0 });
+  assert.equal(workflows.length, 0);
+});
+
+test("daily canonical reference resume is a no-op without required bindings", async () => {
+  assert.deepEqual(await resumePausedCharacterReferenceProjects({}, NOW), { checked: 0, queued: 0 });
+  assert.deepEqual(await resumePausedCharacterReferenceProjects({ DB: {} }, NOW), { checked: 0, queued: 0 });
 });

@@ -8,7 +8,7 @@ import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
-import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects } from "./character_asset_recovery.js";
+import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, resumePausedCharacterReferenceProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 export { TelegramUpdateWorkflow };
@@ -204,6 +204,13 @@ export default {
       await resumeStaleCharacterAssetProjects(env, new Date());
     } catch (error) {
       console.error("Could not inspect stale character asset checkpoints", error);
+    }
+    // Canonical references are generated before scene images; recover their daily
+    // quota pause independently of the later rig-assets stage.
+    try {
+      await resumePausedCharacterReferenceProjects(env, new Date());
+    } catch (error) {
+      console.error("Could not inspect daily canonical character reference resumes", error);
     }
 
     // Recover stale QC for images stored in either private Drive or Telegram.
