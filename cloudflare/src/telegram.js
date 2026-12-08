@@ -2843,6 +2843,8 @@ async function handleMessage(env, update) {
       ...progress.lines,
       "STORY ETA: " + eta.label,
       ...eta.lines,
+      "Workers AI Neurons: " + (project.images?.status === "paused_daily_neuron_limit" ? "daily free allocation exhausted (explicit provider signal)" : "live remaining balance unavailable; no exhaustion signal saved for this project"),
+      "Image generation requests: " + (Number(project.images?.generated || 0)) + "/" + (Number(project.images?.total || target)),
       "Scene prompts: " + scenes.filter((scene) => Boolean(scene?.image_prompt)).length + "/" + target,
       "",
       resource
