@@ -13,6 +13,10 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.paused_at'), '') != '' " +
     "AND date(json_extract(p.project_json, '$.production.character_asset_generation.paused_at')) < date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
+    "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
+    "AND json_extract(p.project_json, '$.images.qc.status') = 'passed' " +
+    "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
+    
     "AND json_extract(p.project_json, '$.images.qc.status') = 'passed' " +
     "AND EXISTS (SELECT 1 FROM google_drive_tokens t WHERE t.user_id = p.user_id) " +
     "AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) " +
