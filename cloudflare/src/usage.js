@@ -58,7 +58,7 @@ export function buildProjectEta(project) {
   };
 }
 
-export async function usageSummary(env, now = new Date()) {
+export async function usageSummary(env, now = new Date(), { includeUsers = true } = {}) {
   const today = now.toISOString().slice(0, 10);
   const month = today.slice(0, 7);
   const [daily, monthly, lifetime, users, providers, imageUsage, providerHealth] = await Promise.all([
@@ -66,12 +66,12 @@ export async function usageSummary(env, now = new Date()) {
     env.DB.prepare("SELECT COUNT(*) AS calls,COALESCE(SUM(prompt_tokens),0) AS input_tokens,COALESCE(SUM(output_tokens),0) AS output_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens FROM usage_events WHERE substr(created_at,1,7)=? AND status='success'").bind(month).first(),
     env.DB.prepare("SELECT COUNT(*) AS calls,COALESCE(SUM(prompt_tokens),0) AS input_tokens,COALESCE(SUM(output_tokens),0) AS output_tokens,COALESCE(SUM(total_tokens),0) AS total_tokens FROM usage_events WHERE status='success'").first(),
     env.DB.prepare("SELECT user_id,COUNT(*) AS calls,COALESCE(SUM(total_tokens),0) AS total_tokens FROM usage_events WHERE status='success' GROUP BY user_id ORDER BY total_tokens DESC LIMIT 20").all(),
-    env.DB.prepare("SELECT model,status,COUNT(*) AS calls,COALESCE(SUM(total_tokens),0) AS total_tokens FROM usage_events WHERE substr(created_at,1,10)=? GROUP BY model,status ORDER BY calls DESC").bind(today).all(),
+    env.DB.prepare("SELECT model,status,COUNT(*) AS calls,COALESCE(SUM(total_tokens),0) AS total_tokens FROM usage_events WHERE substr(created_at,1,10)=? AND usage_type='provider_attempt' GROUP BY model,status ORDER BY calls DESC").bind(today).all(),
     env.DB.prepare("SELECT image_count FROM ai_image_daily_usage WHERE usage_date=?").bind(today).first(),
     env.DB.prepare("SELECT provider,last_status,last_error,cooldown_until,updated_at FROM ai_provider_health ORDER BY provider").all()
   ]);
   const fmt = (r) => "Calls: " + (r?.calls || 0) + " | Input: " + (r?.input_tokens || 0) + " | Output: " + (r?.output_tokens || 0) + " | Total: " + (r?.total_tokens || 0) + " tokens";
-  const userLines = (users?.results || []).map((r) => "• " + r.user_id + ": " + r.calls + " calls, " + r.total_tokens + " tokens").join("\n") || "No usage recorded yet.";
+  const userLines = includeUsers ? ((users?.results || []).map((r) => "• " + r.user_id + ": " + r.calls + " calls, " + r.total_tokens + " tokens").join("\n") || "No usage recorded yet.") : "Hidden in project reports.";
   const providerLines = (providers?.results || []).map((r) =>
     "• " + (r.model || "unknown provider") + " — " + r.status + ": " + r.calls + " calls, " + (r.total_tokens || 0) + " tokens"
   ).join("\n") || "No provider call breakdown recorded today.";
