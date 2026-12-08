@@ -92,14 +92,34 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
                 { retries: { limit: 5, delay: "1 second", backoff: "exponential" }, timeout: "30 seconds" },
                 async () => {
                   try {
+                    const workflowId = createImageResumeWorkflowId(
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                    );
                     await this.env.TELEGRAM_WORKFLOW.create({
-                      id: createImageResumeWorkflowId(result.project_id, Number(result.next_scene)),
+                      id: workflowId,
                       params: { update: { ...update, auto_approved_project: true, auto_image_resume: true } }
                     });
+                    return { queued: true, workflow_id: workflowId };
                   } catch (error) {
-                    if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error;
+                    const message = String(error?.message || error);
+                    if (!message.includes("(instance.already_exists)")) throw error;
+                    const workflowId = createImageResumeWorkflowId(
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                    );
+                    const existing = await this.env.TELEGRAM_WORKFLOW.get(workflowId);
+                    const status = await existing.status();
+                    if (["queued", "running", "waiting", "waitingForPause"].includes(status.status)) {
+                      return { queued: true, existing: true, workflow_id: workflowId };
+                    }
+                    if (status.status === "complete") {
+                      return { queued: true, already_completed: true, workflow_id: workflowId };
+                    }
+                    throw new Error(
+                      "Image continuation workflow " + workflowId + " already exists but is " +
+                      String(status.status || "unknown") + (status.error?.message ? ": " + status.error.message : "") +
+                      ". Refusing to report a false queued success."
+                    );
                   }
-                  return { queued: true };
                 }
               );
               return { ...result, queued: true };
