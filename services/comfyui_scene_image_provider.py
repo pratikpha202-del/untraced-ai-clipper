@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -68,15 +69,30 @@ class ComfyUISceneImageProvider:
         except (urllib.error.URLError, TimeoutError) as exc:
             raise ComfyUISceneImageError("Authenticated ComfyUI request failed.") from exc
 
+    @staticmethod
+    def _image_mime(data: bytes) -> str | None:
+        if data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return "image/png"
+        if data.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+            return "image/webp"
+        return None
+
     def _upload_reference(self, image: Path) -> str:
-        mime = mimetypes.guess_type(image.name)[0]
-        if mime not in {"image/png", "image/jpeg", "image/webp"}:
-            raise ValueError("Character references must be PNG, JPEG or WEBP images.")
+        content = image.read_bytes()
+        mime = self._image_mime(content)
+        if mime is None:
+            raise ValueError("Character references must contain valid PNG, JPEG or WEBP image bytes.")
+        # Never interpolate a user-controlled path into a multipart header.
+        safe_filename = "untraced_character_reference." + {
+            "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"
+        }[mime]
         boundary = "----UNTRACEDSceneImageBoundary"
         body = (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{image.name}"\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="image"; filename="{safe_filename}"\r\n'
             f"Content-Type: {mime}\r\n\r\n"
-        ).encode() + image.read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+        ).encode() + content + f"\r\n--{boundary}--\r\n".encode()
         result = json.loads(self._request("/upload/image", body, f"multipart/form-data; boundary={boundary}"))
         name = result.get("name")
         if not isinstance(name, str) or not name:
@@ -102,13 +118,21 @@ class ComfyUISceneImageProvider:
             raise ComfyUISceneImageError("Could not read ComfyUI API workflow JSON.") from exc
         if not isinstance(workflow, dict) or not workflow:
             raise ValueError("ComfyUI API workflow must be a non-empty object.")
+        scene_token = re.sub(r"[^A-Za-z0-9_-]+", "_", str(scene.get("scene", "keyframe"))).strip("_")[:48] or "keyframe"
         replacements = {
             "__UNTRACED_PROMPT__": prompt,
-            "__UNTRACED_OUTPUT_PREFIX__": "untraced_scene_" + str(scene.get("scene", "keyframe")),
+            "__UNTRACED_OUTPUT_PREFIX__": "untraced_scene_" + scene_token,
         }
         for index, ref in enumerate(refs, 1):
             replacements[f"__UNTRACED_CHARACTER_REF_{index}__"] = self._upload_reference(ref)
         api_workflow = self._replace(workflow, replacements)
+        serialized_workflow = json.dumps(api_workflow)
+        unresolved = re.findall(r"__UNTRACED_[A-Z0-9_]+__", serialized_workflow)
+        if unresolved:
+            raise ComfyUISceneImageError(
+                "ComfyUI workflow contains unresolved UNTRACED placeholders: "
+                + ", ".join(sorted(set(unresolved)))
+            )
         queued = json.loads(self._request("/prompt", json.dumps({"prompt": api_workflow}).encode()))
         prompt_id = queued.get("prompt_id")
         if not isinstance(prompt_id, str) or not prompt_id:
@@ -133,8 +157,8 @@ class ComfyUISceneImageProvider:
                     "type": item.get("type", "output"),
                 })
                 content = self._request("/view?" + query)
-                if len(content) < 8192:
-                    raise ComfyUISceneImageError("ComfyUI returned an empty or truncated scene image.")
+                if len(content) < 8192 or self._image_mime(content) is None:
+                    raise ComfyUISceneImageError("ComfyUI returned an empty, truncated or unsupported scene image.")
                 target = Path(output_file).expanduser().resolve()
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(content)
