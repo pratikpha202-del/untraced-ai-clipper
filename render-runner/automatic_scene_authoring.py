@@ -26,6 +26,7 @@ from animation_assets import (
 from services.procedural_scene_director import compile_owned_scene_project
 from services.telegram_animation_compiler import compile_telegram_project_animation_plan
 from untraced_2d_engine.procedural_backgrounds import build_procedural_background_plate
+from untraced_2d_engine.procedural_art import build_image_less_project
 
 
 class AutomaticSceneAuthoringError(ValueError):
@@ -167,10 +168,92 @@ def prepare_automatic_owned_animation(
     scenes = production.get("scenes")
     if not isinstance(scenes, list) or not scenes:
         raise AutomaticSceneAuthoringError("Saved scene prompt checkpoints are missing.")
-    if production.get("character_asset_generation", {}).get("status") != "ready":
-        raise AutomaticSceneAuthoringError("All canonical character rig packs must be QC-ready first.")
     if not isinstance(production.get("character_bible"), dict):
         raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
+
+    # Explicit quota-free mode: build original stylized character rigs and scene
+    # plates locally from the approved Character Bible and saved scene prompts.
+    # It intentionally does not claim visual parity with reference-image rigs;
+    # independent final visual review remains mandatory. Existing image
+    # checkpoints are neither read nor modified by this path.
+    if str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural":
+        all_ids = _character_ids(project)
+        references = {identifier: ["procedural-only/" + identifier + "/reference-not-used.png"] for identifier in all_ids}
+        try:
+            plan_result = compile_telegram_project_animation_plan(
+                project, character_reference_paths=references, aspect_ratio="9:16"
+            )
+            plan = plan_result["animation_project"]
+            source_timing = {
+                str(item.get("scene_id")): item
+                for item in (plan_result.get("source_timing") or [])
+                if isinstance(item, dict)
+            }
+            for scene in plan.get("scenes", []):
+                timing = source_timing.get(str(scene.get("id") or ""), {})
+                raw_duration = timing.get("source_duration_seconds")
+                if raw_duration is None and timing.get("source_start_seconds") is not None and timing.get("source_end_seconds") is not None:
+                    raw_duration = float(timing["source_end_seconds"]) - float(timing["source_start_seconds"])
+                if raw_duration is not None:
+                    exact_duration = float(raw_duration)
+                    if not math.isfinite(exact_duration) or not 0.1 <= exact_duration <= 180:
+                        raise AutomaticSceneAuthoringError("Saved scene timing is outside the owned renderer's safe range for " + str(scene.get("id")))
+                    scene["duration_seconds"] = round(exact_duration, 3)
+            used_ids = {
+                str(identifier)
+                for scene in plan.get("scenes", [])
+                for identifier in scene.get("character_ids", [])
+            }
+            if not used_ids:
+                raise AutomaticSceneAuthoringError(
+                    "No Character Bible identities could be matched to saved scene prompts; refusing to invent character placement."
+                )
+            plan["characters"] = {
+                key: value for key, value in plan.get("characters", {}).items() if key in used_ids
+            }
+            plan["image_less_mode"] = True
+            plan["duration_policy"] = "owned_renderer"
+            with tempfile.TemporaryDirectory(prefix="untraced-procedural-author-") as directory:
+                generated = build_image_less_project(plan, Path(directory))
+                if not generated.get("image_less_generated"):
+                    raise AutomaticSceneAuthoringError("Local procedural art generation did not complete.")
+            generated["image_less_mode"] = True
+            generated["automatic_scene_authoring"] = {
+                "schema_version": 1,
+                "compiler": "telegram_story_to_quota_free_procedural_2d",
+                "character_mode": "locally_generated_stylized_rigs",
+                "external_image_provider": "none",
+                "external_ai_required": False,
+                "visual_qc": "structural_only",
+                "final_visual_review_required": True,
+                "character_count": len(used_ids),
+                "character_ids": sorted(used_ids),
+                "slideshow_fallback": False,
+                "paid_services_allowed": False,
+                "existing_scene_image_checkpoints_modified": False,
+                "revision_applied": revised_scene_count > 0,
+                "revision_scene_count": revised_scene_count,
+                "revision_summary": revision_summary,
+            }
+            generated["script_metadata"] = {
+                **(generated.get("script_metadata") or {}),
+                "source_timing": plan_result.get("source_timing") or [],
+            }
+            return {
+                "animation_project": generated,
+                "animation_drive_assets": {},
+                "generated_backgrounds": {},
+                "scene_count": len(generated.get("scenes") or []),
+                "character_count": len(used_ids),
+                "background_count": len(generated.get("scenes") or []),
+            }
+        except AutomaticSceneAuthoringError:
+            raise
+        except Exception as exc:
+            raise AutomaticSceneAuthoringError("Quota-free procedural authoring failed: " + str(exc)) from exc
+
+    if production.get("character_asset_generation", {}).get("status") != "ready":
+        raise AutomaticSceneAuthoringError("All canonical character rig packs must be QC-ready first.")
     if any(
         not isinstance(scene, dict)
         or not scene.get("drive_file_id")

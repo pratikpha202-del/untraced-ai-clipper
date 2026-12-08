@@ -199,5 +199,58 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
 
 
+    def test_quota_free_procedural_mode_builds_local_animation_without_provider_rigs(self):
+        project = {
+            "project_id": "project_procedural_test_123456",
+            "owner_user_id": "12345",
+            "topic": "The abandoned station",
+            "production": {
+                "render_engine_mode": "quota_free_procedural",
+                "character_bible": {
+                    "visual_style": "cinematic 2D anime horror",
+                    "characters": [{
+                        "id": "hero",
+                        "name": "Mira",
+                        "face_and_hair": "long dark hair, expressive eyes",
+                        "body_and_posture": "slim build, cautious posture",
+                        "fixed_costume": "dark blue jacket",
+                        "distinctive_details": "silver pendant",
+                    }],
+                },
+                "character_asset_generation": {"status": "paused_daily_neuron_limit"},
+                "scenes": [{
+                    "scene": 1,
+                    "visual_description": "Mira walks along a deserted railway platform at night in heavy rain and fog",
+                    "narration_beat": "Mira hears footsteps behind her.",
+                    "action": "Mira walks slowly and turns toward the sound",
+                    "emotion": "afraid and alert",
+                    "camera": "slow push in",
+                    "character_ids": ["hero"],
+                    "duration_seconds": 5.5,
+                    # Existing approved image checkpoint is intentionally absent:
+                    # procedural mode must not depend on it or modify it.
+                }],
+            },
+        }
+        result = prepare_automatic_owned_animation(
+            project, worker_url="", token="", session=None,
+        )
+        animation = result["animation_project"]
+        self.assertTrue(animation["image_less_mode"])
+        self.assertTrue(animation["image_less_generated"])
+        self.assertEqual(animation["image_generation_provider"], "none")
+        self.assertEqual(animation["scenes"][0]["sprites"][0]["character_id"], "hero")
+        self.assertEqual(animation["scenes"][0]["duration"], 5.5)
+        self.assertEqual(result["animation_drive_assets"], {})
+        self.assertEqual(result["generated_backgrounds"], {})
+        self.assertEqual(result["character_count"], 1)
+        self.assertEqual(
+            animation["automatic_scene_authoring"]["visual_qc"],
+            "structural_only",
+        )
+        self.assertTrue(animation["automatic_scene_authoring"]["final_visual_review_required"])
+        self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
+
+
 if __name__ == "__main__":
     unittest.main()
