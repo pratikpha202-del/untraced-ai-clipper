@@ -250,7 +250,7 @@ def prepare_automatic_owned_animation(
                 "generated_backgrounds": {},
                 "scene_count": len(animation.get("scenes") or []),
                 "character_count": len(used_ids),
-                "background_count": len(generated.get("scenes") or []),
+                "background_count": len(animation.get("scenes") or []),
             }
         except AutomaticSceneAuthoringError:
             raise
