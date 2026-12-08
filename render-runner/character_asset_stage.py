@@ -255,7 +255,7 @@ def generate_character_references_for_project(
     if not project_id or not user_id:
         raise CharacterAssetStageError("Project ID and owner user ID are required.")
     store = PrivateCharacterAssetStore(worker, runner_token, session=session)
-    generator = CloudflareWorkersAIImageGenerator(
+    generator = _build_image_generator(
         worker_url=worker, token=runner_token, project_id=project_id,
         user_id=user_id, session=session,
     )
