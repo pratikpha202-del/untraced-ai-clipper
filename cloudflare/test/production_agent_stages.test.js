@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { generateProductionPack } from "../src/production.js";
+import { generateProductionPack, buildStoryProductionBlueprint } from "../src/production.js";
 
 function mockEnv() {
   const writes = [];
@@ -101,4 +101,59 @@ test("parallel scene workers can defer project writes until their merged group c
   assert.equal(updated.production.scene_count, 2);
   assert.equal(updated.production.scene_status, "ready");
   assert.equal(env.writes.length, 0, "parallel workers must not overwrite each other's project_json before the merged checkpoint");
+});
+
+
+test("Story Blueprint freezes script-derived scene and character counts before production", () => {
+  const blueprint = buildStoryProductionBlueprint({
+    topic: "The Missing Letter",
+    script: "Cast: Asha, Dev, Kaka. Asha finds a letter. Kaka arrives.",
+    sceneExtraction: {
+      status: "ready",
+      scenes: [
+        { scene: 1, heading: "The Letter", text: "Asha finds an old letter while Dev waits nearby." },
+        { scene: 2, heading: "The Visitor", text: "Kaka arrives at the old house and speaks to Asha." }
+      ]
+    },
+    characterBible: {
+      characters: [
+        { id: "CHAR_01", name: "Asha", role: "lead", age_range: "young adult" },
+        { id: "CHAR_02", name: "Dev", role: "friend" },
+        { id: "CHAR_03", name: "Kaka", role: "supporting" }
+      ]
+    }
+  });
+  assert.equal(blueprint.status, "ready");
+  assert.equal(blueprint.scene_count, 2);
+  assert.equal(blueprint.character_count, 3);
+  assert.deepEqual(blueprint.scenes[0].character_ids, ["CHAR_01", "CHAR_02"]);
+  assert.deepEqual(blueprint.scenes[1].character_ids, ["CHAR_01", "CHAR_03"]);
+  assert.equal(blueprint.scenes[1].character_mapping, "explicit_name_mention");
+  assert.equal(blueprint.gates.scene_prompt_authoring_requires_character_references, true);
+  assert.equal(blueprint.gates.slideshow_fallback_allowed, false);
+  assert.equal(blueprint.gates.paid_provider_fallback_allowed, false);
+});
+
+test("Story Blueprint rejects missing cast, incomplete extraction and duplicate identities", () => {
+  const base = {
+    script: "An approved story.",
+    sceneExtraction: { status: "ready", scenes: [{ scene: 1, heading: "Opening", text: "The opening beat." }] },
+    characterBible: { characters: [{ id: "CHAR_01", name: "Asha" }] }
+  };
+  assert.throws(() => buildStoryProductionBlueprint({ ...base, characterBible: { characters: [] } }), /non-empty cast/);
+  assert.throws(() => buildStoryProductionBlueprint({ ...base, sceneExtraction: { status: "pending", scenes: [] } }), /ready, non-empty scene extraction/);
+  assert.throws(() => buildStoryProductionBlueprint({
+    ...base,
+    characterBible: { characters: [{ id: "CHAR_01", name: "Asha" }, { id: "CHAR_01", name: "Dev" }] }
+  }), /duplicate character/);
+});
+
+test("Story Blueprint never guesses a character's scene placement from an unrelated scene", () => {
+  const blueprint = buildStoryProductionBlueprint({
+    script: "Approved story.",
+    sceneExtraction: { status: "ready", scenes: [{ scene: 1, text: "An empty corridor at midnight." }] },
+    characterBible: { characters: [{ id: "CHAR_01", name: "Asha" }] }
+  });
+  assert.deepEqual(blueprint.scenes[0].character_ids, []);
+  assert.equal(blueprint.scenes[0].character_mapping, "not_explicitly_resolved");
 });

@@ -182,6 +182,93 @@ export function extractScriptScenes(script, fallbackSceneCount = null) {
   }
   return output;
 }
+/**
+ * Freeze the approved script extraction and cast into one versioned production
+ * blueprint before any character reference/rig or scene-prompt work begins.
+ * Character/scene membership is only assigned when the script explicitly
+ * names the character in that scene; the compiler never invents placements.
+ */
+export function buildStoryProductionBlueprint({ topic = "", script, sceneExtraction, characterBible }) {
+  const source = String(script || "").trim();
+  if (!source) throw new Error("Story Blueprint requires the approved script.");
+  if (!sceneExtraction || sceneExtraction.status !== "ready" ||
+      !Array.isArray(sceneExtraction.scenes) || !sceneExtraction.scenes.length) {
+    throw new Error("Story Blueprint requires a ready, non-empty scene extraction checkpoint.");
+  }
+  const sourceCharacters = characterBible?.characters;
+  if (!Array.isArray(sourceCharacters) || !sourceCharacters.length) {
+    throw new Error("Story Blueprint requires the Character Agent's non-empty cast checkpoint.");
+  }
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const characters = sourceCharacters.map((item, index) => {
+    const id = String(item?.id || item?.character_id || "").trim();
+    const name = String(item?.name || item?.display_name || "").trim();
+    if (!id || !name) throw new Error("Story Blueprint character " + (index + 1) + " requires a stable ID and display name.");
+    if (seenIds.has(id) || seenNames.has(name.toLocaleLowerCase())) {
+      throw new Error("Story Blueprint contains duplicate character IDs or names.");
+    }
+    seenIds.add(id);
+    seenNames.add(name.toLocaleLowerCase());
+    return {
+      character_id: id,
+      display_name: name,
+      role: String(item.role || "unspecified"),
+      age_range: String(item.age_range || ""),
+      identity_lock: true
+    };
+  });
+  const scenes = sceneExtraction.scenes.map((item, index) => {
+    const scene = Number(item?.scene ?? index + 1);
+    const heading = String(item?.heading || ("Scene " + scene)).trim();
+    const narration = String(item?.text || "").trim();
+    if (!Number.isInteger(scene) || scene !== index + 1 || !narration) {
+      throw new Error("Story Blueprint scene extraction must be complete, ordered and non-empty.");
+    }
+    const lower = narration.toLocaleLowerCase();
+    const characterIds = characters
+      .filter((character) => lower.includes(character.display_name.toLocaleLowerCase()))
+      .map((character) => character.character_id);
+    return {
+      scene,
+      heading,
+      narration_beat: narration,
+      character_ids: characterIds,
+      character_mapping: characterIds.length ? "explicit_name_mention" : "not_explicitly_resolved"
+    };
+  });
+  return {
+    schema_version: 1,
+    status: "ready",
+    source: "approved_script",
+    topic: String(topic || "").trim(),
+    created_at: new Date().toISOString(),
+    scene_count: scenes.length,
+    character_count: characters.length,
+    characters,
+    scenes,
+    production_order: [
+      "story_extraction",
+      "character_references_and_rigs",
+      "scene_prompt_authoring",
+      "scene_animation",
+      "independent_qc",
+      "audio_mix",
+      "final_video_render",
+      "final_video_audit"
+    ],
+    gates: {
+      character_references_require_blueprint: true,
+      scene_prompt_authoring_requires_character_references: true,
+      animation_requires_qc_approved_scene_assets: true,
+      audio_mix_requires_approved_animation: true,
+      final_render_requires_animation_and_audio: true,
+      slideshow_fallback_allowed: false,
+      paid_provider_fallback_allowed: false
+    }
+  };
+}
+
 export function allocateSceneTimings(scenes, audioDurationSeconds) {
   if (!Array.isArray(scenes) || !scenes.length) throw new Error('At least one scene is required for timing.');
   const duration = Number(audioDurationSeconds);
@@ -416,7 +503,10 @@ Output rules: JSON only; use double quotes for every key and string; no markdown
   }
 
   if (stage === "character") {
-    project.production = { ...(project.production || {}), character_bible: characterBible, scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene), scene_count: scenesByNumber.size, target_scene_count: targetSceneCount, character_status: "ready", status: "character_ready" };
+    const storyBlueprint = buildStoryProductionBlueprint({
+      topic, script, sceneExtraction, characterBible
+    });
+    project.production = { ...(project.production || {}), character_bible: characterBible, story_blueprint: storyBlueprint, scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene), scene_count: scenesByNumber.size, target_scene_count: targetSceneCount, character_status: "ready", status: "character_ready" };
     project.status = "character_ready";
     project.updated_at = new Date().toISOString();
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
