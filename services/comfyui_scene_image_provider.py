@@ -11,7 +11,6 @@ nodes and save at least one image. No hosted/paid fallback is provided.
 from __future__ import annotations
 
 import json
-import mimetypes
 import re
 import time
 import urllib.error
