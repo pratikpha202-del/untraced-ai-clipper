@@ -213,12 +213,17 @@ def prepare_automatic_owned_animation(
             }
             plan["image_less_mode"] = True
             plan["duration_policy"] = "owned_renderer"
+            # Validate that local procedural assets can be built, but do not return
+            # the generated rig paths from this temporary directory. The render
+            # worker must build the assets again inside its own persistent render
+            # workspace; otherwise those paths point to deleted temporary files.
             with tempfile.TemporaryDirectory(prefix="untraced-procedural-author-") as directory:
-                generated = build_image_less_project(plan, Path(directory))
-                if not generated.get("image_less_generated"):
+                validation = build_image_less_project(copy.deepcopy(plan), Path(directory))
+                if not validation.get("image_less_generated"):
                     raise AutomaticSceneAuthoringError("Local procedural art generation did not complete.")
-            generated["image_less_mode"] = True
-            generated["automatic_scene_authoring"] = {
+            animation = dict(plan)
+            animation["image_less_mode"] = True
+            animation["automatic_scene_authoring"] = {
                 "schema_version": 1,
                 "compiler": "telegram_story_to_quota_free_procedural_2d",
                 "character_mode": "locally_generated_stylized_rigs",
@@ -235,17 +240,17 @@ def prepare_automatic_owned_animation(
                 "revision_scene_count": revised_scene_count,
                 "revision_summary": revision_summary,
             }
-            generated["script_metadata"] = {
-                **(generated.get("script_metadata") or {}),
+            animation["script_metadata"] = {
+                **(animation.get("script_metadata") or {}),
                 "source_timing": plan_result.get("source_timing") or [],
             }
             return {
-                "animation_project": generated,
+                "animation_project": animation,
                 "animation_drive_assets": {},
                 "generated_backgrounds": {},
-                "scene_count": len(generated.get("scenes") or []),
+                "scene_count": len(animation.get("scenes") or []),
                 "character_count": len(used_ids),
-                "background_count": len(generated.get("scenes") or []),
+                "background_count": len(animation.get("scenes") or []),
             }
         except AutomaticSceneAuthoringError:
             raise

@@ -19,6 +19,7 @@ from automatic_scene_authoring import (
 )
 from untraced_2d_engine.rig_assembler import build_character_rig_layout
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+from untraced_2d_engine.procedural_art import build_image_less_project
 
 
 def png_bytes(size=(120, 160), transparent=True):
@@ -237,10 +238,20 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
         )
         animation = result["animation_project"]
         self.assertTrue(animation["image_less_mode"])
-        self.assertTrue(animation["image_less_generated"])
-        self.assertEqual(animation["image_generation_provider"], "none")
-        self.assertEqual(animation["scenes"][0]["sprites"][0]["character_id"], "hero")
-        self.assertEqual(animation["scenes"][0]["duration"], 5.5)
+        self.assertNotIn("image_less_generated", animation)
+        self.assertNotIn("rig", animation["characters"]["hero"])
+        self.assertEqual(animation["scenes"][0]["character_ids"], ["hero"])
+        self.assertEqual(animation["scenes"][0]["duration_seconds"], 5.5)
+        # The render worker rebuilds the procedural assets in its own workspace.
+        # Verify those paths exist there, rather than leaking authoring-temp paths.
+        with TemporaryDirectory() as render_directory:
+            rendered_plan = build_image_less_project(animation, Path(render_directory))
+            self.assertTrue(rendered_plan["image_less_generated"])
+            self.assertEqual(rendered_plan["image_generation_provider"], "none")
+            self.assertEqual(rendered_plan["scenes"][0]["sprites"][0]["character_id"], "hero")
+            self.assertEqual(rendered_plan["scenes"][0]["duration"], 5.5)
+            for part in rendered_plan["characters"]["hero"]["rig"]:
+                self.assertTrue((Path(render_directory) / part["asset"]).is_file())
         self.assertEqual(result["animation_drive_assets"], {})
         self.assertEqual(result["generated_backgrounds"], {})
         self.assertEqual(result["character_count"], 1)

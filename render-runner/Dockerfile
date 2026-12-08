@@ -11,5 +11,6 @@ COPY render-runner/animation_assets.py ./animation_assets.py
 COPY render-runner/automatic_scene_authoring.py ./automatic_scene_authoring.py
 COPY render-runner/brand_end_card.py ./brand_end_card.py
 COPY render-runner/final_video_qc.py ./final_video_qc.py
+COPY render-runner/procedural_mp4_smoke.py ./procedural_mp4_smoke.py
 EXPOSE 8080
 CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8080"]
