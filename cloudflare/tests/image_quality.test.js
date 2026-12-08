@@ -23,19 +23,22 @@ test("basic image validation checks supported formats, size and dimensions", () 
   assert.throws(() => detectImageMimeType(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12])), /supports PNG, JPEG and WEBP/);
 });
 
-test("scene image review does not call visual AI worker", async () => {
-  const result = await reviewGeneratedImage({
-    IMAGE_WORKER: { fetch: async () => { throw new Error("must not call vision worker"); } }
-  }, makePngFixture(), { scene: 1 }, []);
-  assert.equal(result.pass, true);
-  assert.equal(result.review_mode, "structural_only");
-  assert.equal(result.visual_review_skipped, true);
+test("scene image review fails closed instead of treating structural validation as visual QC", async () => {
+  await assert.rejects(
+    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
+    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
+  );
 });
 
-test("scene image review works when visual AI worker is absent", async () => {
-  const result = await reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []);
-  assert.equal(result.pass, true);
-  assert.equal(result.review_mode, "structural_only");
+test("scene image review does not silently skip visual QC when an image worker exists", async () => {
+  let called = false;
+  await assert.rejects(
+    () => reviewGeneratedImage({
+      IMAGE_WORKER: { fetch: async () => { called = true; throw new Error("not configured"); } }
+    }, makePngFixture(), { scene: 1 }, []),
+    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE"
+  );
+  assert.equal(called, false);
 });
 
 test("HTTP 524 retry classification remains available for other image worker operations", () => {
