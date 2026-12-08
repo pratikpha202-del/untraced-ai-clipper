@@ -67,6 +67,38 @@ Set the runtime to construct this callable and pass it to
 through the existing independent QC and private Drive SHA-256 checkpoints. Do not
 disable QC to make a job appear complete.
 
+## Runtime selection and local visual QC
+
+To route both character reference generation and separated rig-part generation through
+the local ComfyUI host, set these render-runner environment variables:
+
+- `UNTRACED_IMAGE_FORGE_MODE=local_comfyui`
+- `UNTRACED_COMFYUI_URL`
+- `UNTRACED_COMFYUI_WORKFLOW`
+- `UNTRACED_COMFYUI_INPUT_DIR`
+- `UNTRACED_COMFYUI_CACHE_DIR`
+- `UNTRACED_COMFYUI_NODE_IDS` — JSON object, for example
+  `{"positive_prompt":"6","negative_prompt":"7","reference_image":"10","seed":"3"}`
+- `UNTRACED_COMFYUI_OUTPUT_NODE`
+
+Local mode also requires a separate ComfyUI vision workflow for rig QC:
+
+- `UNTRACED_COMFYUI_QC_WORKFLOW`
+- `UNTRACED_COMFYUI_QC_NODE_IDS` — JSON object mapping `image_input` and `prompt`
+- `UNTRACED_COMFYUI_QC_OUTPUT_NODE`
+
+The QC graph must load the staged contact sheet, pass the supplied inspection
+instructions to a local vision-language model, and expose its JSON answer as text
+on the configured output node. The local supervisor fails closed on missing text,
+invalid JSON, low confidence, missing checks or any defect. It can request targeted
+regeneration of exact rig parts. It is not allowed to mark uncertain assets passed.
+
+Local mode selects both local image generation and local vision QC; it does not
+silently use Cloudflare Workers AI if either local workflow is unavailable. Private
+Drive remains the durable owner-scoped asset store. The image generation and QC
+models execute on the ComfyUI host, so its GPU capacity, storage and uptime are
+production dependencies even though there is no daily provider quota.
+
 ## Verification boundary
 
 Offline tests validate workflow input mapping, output extraction, configuration
