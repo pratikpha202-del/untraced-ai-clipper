@@ -1,6 +1,6 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { buildDiagnostics, collectProjectErrors } from "./diagnostics.js";
-import { recordUsage, usageSummary } from "./usage.js";
+import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
@@ -120,6 +120,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
     : "🔵 WORKING";
   // Keep the active task visible while also showing the latest durable pipeline progress.
   const progress = calculateProductionProgress(latestProject || project || {});
+  const eta = buildProjectEta(latestProject || project || {});
   const production = (latestProject || project || {}).production || {};
   const render = (latestProject || project || {}).render || {};
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
@@ -132,6 +133,8 @@ async function updateProductionProgress(env, update, text, projectContext = null
     "Project stage: " + String((latestProject || project || {}).status || "unknown"),
     "OVERALL PROGRESS: " + progress.percent + "%",
     ...progress.lines,
+    "STORY COMPLETION ETA: " + eta.label,
+    ...eta.lines,
     "Scene prompts saved: " + promptCount + (target ? "/" + target : ""),
     "Render: " + String(render.status || "not queued"),
     "",
@@ -2818,6 +2821,32 @@ async function handleMessage(env, update) {
       await saveProject(env, project);
       throw error;
     }
+    return;
+  }
+  if (command === "/report") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project) {
+      await sendText(env, chatId, "UNTRACED REPORT\\nNo active story project found. Send /story to start one.");
+      return;
+    }
+    const progress = calculateProductionProgress(project);
+    const eta = buildProjectEta(project);
+    const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+    const target = Number(project.production?.target_scene_count || scenes.length || 0);
+    const resource = await usageSummary(env);
+    await sendText(env, chatId, [
+      "🎬 UNTRACED STORY + RESOURCE REPORT",
+      "Project: " + String(project.topic || project.project_id),
+      "Stage: " + String(project.status || "unknown"),
+      "Progress: " + progress.percent + "%",
+      ...progress.lines,
+      "STORY ETA: " + eta.label,
+      ...eta.lines,
+      "Scene prompts: " + scenes.filter((scene) => Boolean(scene?.image_prompt)).length + "/" + target,
+      "",
+      resource
+    ].join("\\n"));
     return;
   }
   if (command === "/usage" || command === "/admin") {
