@@ -168,7 +168,11 @@ class ComfyUIImageForge:
         ).hexdigest()
         cached = self.cache_dir / (cache_key + ".png")
         if cached.is_file() and cached.stat().st_size:
-            return cached.read_bytes()
+            cached_bytes = cached.read_bytes()
+            if cached_bytes.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10))):
+                return cached_bytes
+            # A truncated/corrupt cache entry is never treated as a valid checkpoint.
+            cached.unlink(missing_ok=True)
 
         _set_input(workflow, self.node_ids["positive_prompt"], self.positive_input, positive)
         _set_input(workflow, self.node_ids["negative_prompt"], self.negative_input, negative)
