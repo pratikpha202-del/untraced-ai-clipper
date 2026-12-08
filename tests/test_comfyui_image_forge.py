@@ -100,10 +100,10 @@ class ComfyUIImageForgeTests(unittest.TestCase):
             ).hexdigest()
             cache_file = root / "cache" / (key + ".png")
             cache_file.parent.mkdir(parents=True)
-            cache_file.write_bytes(b"cached-png")
+            cache_file.write_bytes(bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"cached-png")
             self.assertEqual(
                 provider(prompt="a detailed anime character", reference_image=reference),
-                b"cached-png",
+                bytes((137, 80, 78, 71, 13, 10, 26, 10)) + b"cached-png",
             )
 
 
