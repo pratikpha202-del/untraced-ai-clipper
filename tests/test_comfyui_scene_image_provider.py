@@ -67,6 +67,24 @@ class SceneImageProviderTests(unittest.TestCase):
         self.assertGreaterEqual(len(calls), 4)
 
 
+
+    def test_multipart_filename_is_constant_not_user_controlled(self):
+        unsafe = self.root / 'evil"\\r\\nX-Injected: yes.png'
+        unsafe.write_bytes(self.ref.read_bytes())
+        captured = {}
+        def request(path, data=None, content_type="application/json"):
+            captured["body"] = data
+            return b'{"name":"ref.png"}'
+        with patch.object(self.provider, "_request", side_effect=request):
+            self.provider._upload_reference(unsafe)
+        self.assertIn(b'filename="untraced_character_reference.png"', captured["body"])
+        self.assertNotIn(b"X-Injected", captured["body"])
+
+    def test_rejects_reference_with_non_image_bytes(self):
+        self.ref.write_bytes(b"this is not a PNG")
+        with self.assertRaises(ValueError):
+            self.provider._upload_reference(self.ref)
+
     def test_rejects_unresolved_character_reference_placeholders(self):
         self.workflow.write_text(json.dumps({"1": {"inputs": {
             "text": "__UNTRACED_PROMPT__",
