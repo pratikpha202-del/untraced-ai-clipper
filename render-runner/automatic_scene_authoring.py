@@ -218,7 +218,7 @@ def prepare_automatic_owned_animation(
             # worker must build the assets again inside its own persistent render
             # workspace; otherwise those paths point to deleted temporary files.
             with tempfile.TemporaryDirectory(prefix="untraced-procedural-author-") as directory:
-                validation = build_image_less_project(plan, Path(directory))
+                validation = build_image_less_project(copy.deepcopy(plan), Path(directory))
                 if not validation.get("image_less_generated"):
                     raise AutomaticSceneAuthoringError("Local procedural art generation did not complete.")
             animation = dict(plan)
