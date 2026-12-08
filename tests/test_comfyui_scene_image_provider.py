@@ -66,6 +66,38 @@ class SceneImageProviderTests(unittest.TestCase):
         self.assertTrue(output.is_file())
         self.assertGreaterEqual(len(calls), 4)
 
+
+    def test_rejects_unresolved_character_reference_placeholders(self):
+        self.workflow.write_text(json.dumps({"1": {"inputs": {
+            "text": "__UNTRACED_PROMPT__",
+            "image_a": "__UNTRACED_CHARACTER_REF_1__",
+            "image_b": "__UNTRACED_CHARACTER_REF_2__",
+            "prefix": "__UNTRACED_OUTPUT_PREFIX__",
+        }}}))
+        with patch.object(self.provider, "_request", return_value=b'{"name":"ref.png"}') as request:
+            with self.assertRaises(ComfyUISceneImageError):
+                self.provider.generate(
+                    {"scene": 1, "image_prompt": "scene"},
+                    [str(self.ref)], str(self.root / "out.png"),
+                )
+        self.assertEqual(request.call_count, 1)
+
+    def test_rejects_non_image_comfyui_output(self):
+        def request(path, data=None, content_type="application/json"):
+            if path == "/prompt":
+                return b'{"prompt_id":"abc123"}'
+            if path == "/history/abc123":
+                return b'{"abc123":{"status":{"status_str":"success"},"outputs":{"9":{"images":[{"filename":"scene.png"}]}}}}'
+            if path.startswith("/view?"):
+                return b"not-an-image" + b"x" * 9000
+            raise AssertionError(path)
+        with patch.object(self.provider, "_request", side_effect=request):
+            with self.assertRaises(ComfyUISceneImageError):
+                self.provider.generate(
+                    {"scene": 1, "image_prompt": "scene"}, [],
+                    str(self.root / "invalid.png"),
+                )
+
     def test_fails_closed_without_workflow(self):
         provider = ComfyUISceneImageProvider(
             "https://gpu.example.test", str(self.root / "missing.json"), "token"
