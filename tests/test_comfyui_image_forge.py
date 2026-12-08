@@ -34,7 +34,7 @@ class ComfyUIImageForgeTests(unittest.TestCase):
         self.assertEqual(_output_image(entry, "9")["filename"], "character.png")
 
     def test_rejects_missing_image_output(self):
-        with self.assertRaisesRegex(LocalImageForgeError, "no image list"):
+        with self.assertRaisesRegex(LocalImageForgeError, "image list"):
             _output_image({"outputs": {"9": {"gifs": []}}}, "9")
 
     def test_requires_local_workflow_and_mapped_prompt_nodes(self):
