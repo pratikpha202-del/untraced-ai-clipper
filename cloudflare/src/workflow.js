@@ -2,7 +2,7 @@ import { WorkflowEntrypoint } from "cloudflare:workers";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent, createImageResumeWorkflowId } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -83,7 +83,48 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           },
           images: async () => {
             currentStage = "AI scene image generation (Image Agent)";
-            return generateApprovedImagesStage(this.env, update);
+            const result = await generateApprovedImagesStage(this.env, update);
+            // Retry a transient queue failure inside this durable workflow. Do not
+            // defer the next image to the scheduled recovery scan.
+            if (result?.next_scene && result.queued === false) {
+              await step.do(
+                "retry-image-continuation-" + Number(result.next_scene),
+                { retries: { limit: 5, delay: "1 second", backoff: "exponential" }, timeout: "30 seconds" },
+                async () => {
+                  try {
+                    const workflowId = createImageResumeWorkflowId(
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                    );
+                    await this.env.TELEGRAM_WORKFLOW.create({
+                      id: workflowId,
+                      params: { update: { ...update, auto_approved_project: true, auto_image_resume: true } }
+                    });
+                    return { queued: true, workflow_id: workflowId };
+                  } catch (error) {
+                    const message = String(error?.message || error);
+                    if (!message.includes("(instance.already_exists)")) throw error;
+                    const workflowId = createImageResumeWorkflowId(
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                    );
+                    const existing = await this.env.TELEGRAM_WORKFLOW.get(workflowId);
+                    const status = await existing.status();
+                    if (["queued", "running", "waiting", "waitingForPause"].includes(status.status)) {
+                      return { queued: true, existing: true, workflow_id: workflowId };
+                    }
+                    if (status.status === "complete") {
+                      return { queued: true, already_completed: true, workflow_id: workflowId };
+                    }
+                    throw new Error(
+                      "Image continuation workflow " + workflowId + " already exists but is " +
+                      String(status.status || "unknown") + (status.error?.message ? ": " + status.error.message : "") +
+                      ". Refusing to report a false queued success."
+                    );
+                  }
+                }
+              );
+              return { ...result, queued: true };
+            }
+            return result;
           },
           image_qc: async () => {
             currentStage = "Scene image inspection and correction (Image Quality Supervisor)";

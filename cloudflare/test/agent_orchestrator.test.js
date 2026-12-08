@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
+import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
   const agents = listProductionAgents();
@@ -104,6 +105,32 @@ test("pending image checkpoints hold QC/render agents until a later durable resu
   assert.equal(result.waiting_on, "images");
   assert.deepEqual(called, ["character", "character_references", "images"]);
   assert.equal(statuses.includes("waiting:image"), true);
+  assert.equal(called.includes("render"), false);
+});
+
+
+test("image continuation IDs are stable per parent workflow and distinct across parent retries", () => {
+  const first = createImageResumeWorkflowId("project-123", 51, "parent-workflow-a");
+  assert.equal(first, createImageResumeWorkflowId("project-123", 51, "parent-workflow-a"));
+  assert.notEqual(first, createImageResumeWorkflowId("project-123", 51, "parent-workflow-b"));
+  assert.match(first, /^image-resume-project-123-51-parent-workflow-a$/);
+  assert.throws(() => createImageResumeWorkflowId("project-123", 51, ""), /parent workflow ID/);
+});
+
+test("queued image continuation completes the handoff instead of waiting on images_generating", async () => {
+  const plan = buildProductionAgentPlan("images");
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "images") return { status: "images_generating", generated: 50, total: 69, queued: true, next_scene: 51 };
+    if (task.task_id === "image_qc") return { status: "pending", approved: 50, total: 69 };
+    return { status: "passed" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.waiting_on, "image_qc");
+  assert.deepEqual(called, ["character", "character_references", "images", "image_qc"]);
   assert.equal(called.includes("render"), false);
 });
 
