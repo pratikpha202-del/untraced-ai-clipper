@@ -65,4 +65,5 @@ jobs:
           fi
           docker exec untraced-runner-test ffmpeg -version
           docker exec untraced-runner-test python -c "from app import app; print(app.title)"
+          docker exec untraced-runner-test python /app/procedural_mp4_smoke.py
           docker rm -f untraced-runner-test
