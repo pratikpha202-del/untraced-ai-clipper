@@ -1,6 +1,6 @@
 import { buildScriptPrompt, createProjectManifest, parseStoryRequest, splitMessage } from "./logic.js";
 import { buildDiagnostics, collectProjectErrors } from "./diagnostics.js";
-import { recordUsage, usageSummary } from "./usage.js";
+import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
@@ -120,6 +120,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
     : "🔵 WORKING";
   // Keep the active task visible while also showing the latest durable pipeline progress.
   const progress = calculateProductionProgress(latestProject || project || {});
+  const eta = buildProjectEta(latestProject || project || {});
   const production = (latestProject || project || {}).production || {};
   const render = (latestProject || project || {}).render || {};
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
@@ -132,6 +133,8 @@ async function updateProductionProgress(env, update, text, projectContext = null
     "Project stage: " + String((latestProject || project || {}).status || "unknown"),
     "OVERALL PROGRESS: " + progress.percent + "%",
     ...progress.lines,
+    "STORY COMPLETION ETA: " + eta.label,
+    ...eta.lines,
     "Scene prompts saved: " + promptCount + (target ? "/" + target : ""),
     "Render: " + String(render.status || "not queued"),
     "",
@@ -2607,7 +2610,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -2820,6 +2823,34 @@ async function handleMessage(env, update) {
     }
     return;
   }
+  if (command === "/report") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project) {
+      await sendText(env, chatId, "UNTRACED REPORT\nNo active story project found. Send /story to start one.");
+      return;
+    }
+    const progress = calculateProductionProgress(project);
+    const eta = buildProjectEta(project);
+    const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+    const target = Number(project.production?.target_scene_count || scenes.length || 0);
+    const resource = await usageSummary(env, new Date(), { includeUsers: false });
+    await sendText(env, chatId, [
+      "🎬 UNTRACED STORY + RESOURCE REPORT",
+      "Project: " + String(project.topic || project.project_id),
+      "Stage: " + String(project.status || "unknown"),
+      "Progress: " + progress.percent + "%",
+      ...progress.lines,
+      "STORY ETA: " + eta.label,
+      ...eta.lines,
+      "Workers AI Neurons: " + (project.images?.status === "paused_daily_neuron_limit" ? "daily free allocation exhausted (explicit provider signal)" : "live remaining balance unavailable; no exhaustion signal saved for this project"),
+      "Image generation requests: " + (Number(project.images?.generated || 0)) + "/" + (Number(project.images?.total || target)),
+      "Scene prompts: " + scenes.filter((scene) => Boolean(scene?.image_prompt)).length + "/" + target,
+      "",
+      resource
+    ].join("\n"));
+    return;
+  }
   if (command === "/usage" || command === "/admin") {
     if (!admin) { await sendText(env, chatId, "Admin access required."); return; }
     await sendText(env, chatId, await usageSummary(env));
@@ -2951,7 +2982,26 @@ async function handleCallback(env, callback) {
         await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
       }
     }
-    await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
+    const publishedRows = await env.DB.prepare(
+      "SELECT platform,status,remote_url,updated_at,error FROM publishing_jobs WHERE project_id = ? ORDER BY platform"
+    ).bind(project.project_id).all();
+    const publishLines = (publishedRows.results || []).map((row) =>
+      "• " + row.platform + ": " + String(row.status || "unknown").toUpperCase()
+      + (row.remote_url ? "\\n  " + row.remote_url : "")
+      + (row.updated_at ? "\\n  Updated: " + row.updated_at : "")
+      + (row.error ? "\\n  Error: " + String(row.error).slice(0, 180) : "")
+    );
+    const resources = await usageSummary(env, new Date(), { includeUsers: false });
+    await sendText(env, chatId, [
+      "🎬 UNTRACED FINAL UPLOAD REPORT",
+      "Story: " + String(project.topic || project.project_id),
+      "YouTube destinations published in this run: " + successes + "/2",
+      "",
+      "UPLOAD RESULTS (all recorded destinations)",
+      ...(publishLines.length ? publishLines : ["No platform upload records found."]),
+      "",
+      resources
+    ].join("\\n"));
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
