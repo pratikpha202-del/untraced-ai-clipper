@@ -83,6 +83,8 @@ test("stale Character Agent recovery queues one /render for the exact old checkp
   assert.match(queries[0].sql, /character_asset_generation\.status/);
   assert.match(queries[0].sql, /production\.scenes/);
   assert.match(queries[0].sql, /lease_expires_at/);
+  assert.match(queries[0].sql, /user_latest_projects active/);
+  assert.match(queries[0].sql, /user_latest_projects active/);
   assert.match(queries[0].sql, /google_drive_tokens/);
   assert.equal(queries[0].values[0], "2026-12-07T10:40:00.000Z");
   assert.equal(workflows.length, 1);

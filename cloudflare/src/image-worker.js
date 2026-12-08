@@ -126,16 +126,35 @@ async function inspectCharacterRig(body, env) {
     "Return ONLY valid JSON with this schema: {\"status\":\"pass\"|\"manual_review\",\"confidence\":0.0,\"checks\":{\"identity_match\":\"pass\"|\"fail\",\"face_hair_consistency\":\"pass\"|\"fail\",\"outfit_palette_consistency\":\"pass\"|\"fail\",\"anatomy_and_proportions\":\"pass\"|\"fail\",\"joint_alignment\":\"pass\"|\"fail\",\"all_parts_present\":\"pass\"|\"fail\"},\"defects\":[\"specific observed issue\"],\"correction_instructions\":[{\"part\":\"exact affected rig part or whole_pack\",\"instruction\":\"specific visual correction needed\"}]}.",
     "Set status pass, defects [], and correction_instructions [] only when every listed check clearly passes. Otherwise set manual_review, list each observed defect, and give concise actionable correction instructions naming the affected rig part. Confidence must reflect visual certainty."
   ].join("\n");
-  const result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
-    task: "query",
-    image,
-    question,
-    reasoning: true,
-    max_tokens: 1100,
-    stream: false
-  });
+  // Moondream can transiently return an empty answer under provider load.
+  // Retry only this visual-QC inference; never retry a daily quota exhaustion.
+  let result = null;
+  let lastError = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      result = await env.AI.run("@cf/moondream/moondream3.1-9B-A2B", {
+        task: "query",
+        image,
+        question,
+        reasoning: true,
+        max_tokens: 1100,
+        stream: false
+      });
+      if (typeof result?.answer === "string" && result.answer.trim()) break;
+      console.warn("Character rig visual QC returned an empty answer; retrying", { attempt: attempt + 1 });
+    } catch (error) {
+      if (isDailyNeuronLimit(error)) throw error;
+      lastError = error;
+      console.warn("Character rig visual QC inference failed; retrying", {
+        attempt: attempt + 1,
+        detail: String(error?.message || error).slice(0, 180)
+      });
+    }
+    if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
+  }
   if (typeof result?.answer !== "string" || !result.answer.trim()) {
-    return Response.json({ error: "empty_character_qc_answer" }, { status: 502 });
+    if (lastError) throw lastError;
+    return Response.json({ error: "empty_character_qc_answer", retryable: true }, { status: 502 });
   }
   return Response.json({
     answer: result.answer,

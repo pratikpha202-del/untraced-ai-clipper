@@ -296,3 +296,43 @@ test("scene visual QC reports the free daily Neuron quota without paid fallback"
   assert.equal(response.status, 429);
   assert.equal((await response.json()).error, "workers_ai_daily_neuron_limit");
 });
+
+
+test("character rig visual QC retries a transient empty model answer and then succeeds", async () => {
+  const jpeg = new Uint8Array(120);
+  jpeg[0] = 0xff; jpeg[1] = 0xd8; jpeg[2] = 0xff;
+  jpeg[118] = 0xff; jpeg[119] = 0xd9;
+  let calls = 0;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-character-rig", {
+    contact_sheet_base64: btoa(String.fromCharCode(...jpeg)),
+    mime_type: "image/jpeg",
+    character_name: "Mira",
+    identity_summary: "Locked identity"
+  }), {
+    AI: { run: async () => {
+      calls += 1;
+      return calls < 2 ? { answer: "" } : { answer: '{"status":"pass"}' };
+    } }
+  });
+  assert.equal(response.status, 200);
+  assert.equal(calls, 2);
+  assert.equal((await response.json()).answer, '{"status":"pass"}');
+});
+
+test("character rig visual QC stops after three empty answers with a retryable error", async () => {
+  const jpeg = new Uint8Array(120);
+  jpeg[0] = 0xff; jpeg[1] = 0xd8; jpeg[2] = 0xff;
+  jpeg[118] = 0xff; jpeg[119] = 0xd9;
+  let calls = 0;
+  const response = await handleImageWorkerRequest(jsonRequest("/inspect-character-rig", {
+    contact_sheet_base64: btoa(String.fromCharCode(...jpeg)),
+    mime_type: "image/jpeg",
+    character_name: "Mira",
+    identity_summary: "Locked identity"
+  }), {
+    AI: { run: async () => { calls += 1; return { answer: "  " }; } }
+  });
+  assert.equal(response.status, 502);
+  assert.equal(calls, 3);
+  assert.deepEqual(await response.json(), { error: "empty_character_qc_answer", retryable: true });
+});
