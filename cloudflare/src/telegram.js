@@ -2982,7 +2982,26 @@ async function handleCallback(env, callback) {
         await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
       }
     }
-    await sendText(env, chatId, "YOUTUBE RESULT: " + successes + "/2 destinations published. Instagram and Facebook are not included in this publishing run.");
+    const publishedRows = await env.DB.prepare(
+      "SELECT platform,status,remote_url,updated_at,error FROM publishing_jobs WHERE project_id = ? ORDER BY platform"
+    ).bind(project.project_id).all();
+    const publishLines = (publishedRows.results || []).map((row) =>
+      "• " + row.platform + ": " + String(row.status || "unknown").toUpperCase()
+      + (row.remote_url ? "\\n  " + row.remote_url : "")
+      + (row.updated_at ? "\\n  Updated: " + row.updated_at : "")
+      + (row.error ? "\\n  Error: " + String(row.error).slice(0, 180) : "")
+    );
+    const resources = await usageSummary(env, new Date(), { includeUsers: false });
+    await sendText(env, chatId, [
+      "🎬 UNTRACED FINAL UPLOAD REPORT",
+      "Story: " + String(project.topic || project.project_id),
+      "YouTube destinations published in this run: " + successes + "/2",
+      "",
+      "UPLOAD RESULTS (all recorded destinations)",
+      ...(publishLines.length ? publishLines : ["No platform upload records found."]),
+      "",
+      resources
+    ].join("\\n"));
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
