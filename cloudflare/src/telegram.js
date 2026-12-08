@@ -4,7 +4,7 @@ import { recordUsage, usageSummary } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
@@ -548,9 +548,38 @@ export async function generateApprovedCharacterStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
   if (project.production?.character_bible?.characters?.length) {
-    // Reuse is a successful Character Agent checkpoint. Do not return the stale
-    // project status (often images_generating), or the Master Agent will stop here.
-    return { skipped: true, status: "ready", project_status: project.status, reason: "saved character bible reused" };
+    // Reuse the saved Character Bible, but make sure the explicit story-first
+    // blueprint checkpoint exists before references/rigs or scene prompts proceed.
+    if (project.production?.story_blueprint?.status !== "ready") {
+      const script = project.files?.["scripts/narration.txt"];
+      const estimated = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
+      const extracted = project.production?.scene_extraction?.status === "ready"
+        ? project.production.scene_extraction
+        : {
+            status: "ready",
+            source: "approved_script",
+            scenes: extractScriptScenes(script, estimated).map((scene, index) => ({
+              scene: index + 1,
+              heading: String(scene.heading || ("Scene " + (index + 1))),
+              text: String(scene.text || ""),
+              extraction_method: String(scene.extraction_method || "deterministic_narration_beats")
+            }))
+          };
+      project.production = {
+        ...(project.production || {}),
+        scene_extraction: extracted,
+        story_blueprint: buildStoryProductionBlueprint({
+          topic: project.topic,
+          script,
+          sceneExtraction: extracted,
+          characterBible: project.production.character_bible
+        })
+      };
+      await saveProject(env, project);
+    }
+    // Do not return the stale project status (often images_generating), or the
+    // Master Agent will stop here.
+    return { skipped: true, status: "ready", project_status: project.status, reason: "saved Character Bible and Story Blueprint reused" };
   }
   project.status = "production_pack_generating";
   project.production = { ...(project.production || {}), status: "character_generating", character_status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
@@ -571,6 +600,9 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const bible = project.production?.character_bible;
   const characters = Array.isArray(bible?.characters) ? bible.characters : [];
   if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
+  if (project.production?.story_blueprint?.status !== "ready") {
+    throw new Error("Character references and 2D rigs are blocked until the approved-script Story Blueprint checkpoint is ready.");
+  }
   if (project.production?.character_references?.status === "ready") {
     return { skipped: true, status: "ready", character_count: characters.length };
   }
@@ -674,6 +706,9 @@ export async function generateApprovedSceneStage(env, update, step) {
   let project = context.project;
   if (!project.production?.character_bible?.characters?.length) {
     throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
+  }
+  if (project.production?.story_blueprint?.status !== "ready") {
+    throw new Error("Scene Agent cannot start before the approved-script Story Blueprint checkpoint is ready.");
   }
   if (project.production.character_references?.status !== "ready") {
     throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
