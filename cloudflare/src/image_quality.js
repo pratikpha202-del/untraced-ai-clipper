@@ -115,8 +115,15 @@ function isQuotaExhaustion(error) {
 }
 
 export async function reviewGeneratedImage(_env, imageBytes, _scene, _characterDescriptions = []) {
-  // Visual AI review is intentionally disabled. Keep only local file-format,
-  // minimum-size and dimensions checks so existing checkpoints can continue
-  // without a vision-provider dependency or quota.
-  return buildStructuralImageReview(imageBytes);
+  // Structural checks establish only that bytes form a plausible image. They
+  // cannot verify anime art direction, character identity, anatomy or scene
+  // accuracy. Never promote structural validation to a visual-QC PASS.
+  buildStructuralImageReview(imageBytes);
+  const error = new Error(
+    "Independent scene visual QC is unavailable; image remains unapproved. "
+    + "A local vision reviewer must return a validated PASS before rendering."
+  );
+  error.code = "SCENE_VISUAL_QC_UNAVAILABLE";
+  error.status = 503;
+  throw error;
 }
