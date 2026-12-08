@@ -2834,7 +2834,7 @@ async function handleMessage(env, update) {
     const eta = buildProjectEta(project);
     const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
     const target = Number(project.production?.target_scene_count || scenes.length || 0);
-    const resource = await usageSummary(env);
+    const resource = await usageSummary(env, new Date(), { includeUsers: false });
     await sendText(env, chatId, [
       "🎬 UNTRACED STORY + RESOURCE REPORT",
       "Project: " + String(project.topic || project.project_id),
