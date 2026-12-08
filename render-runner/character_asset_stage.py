@@ -7,6 +7,7 @@ saved files and generates only missing assets.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ import requests
 from untraced_2d_engine.character_auto_generation import generate_character_asset_packs_from_bible
 from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
+from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
 from untraced_2d_engine.character_rig_qc import CloudflareCharacterRigQC
 
 
@@ -97,6 +99,50 @@ class PrivateCharacterAssetStore:
         return bytes(response.content)
 
 
+def _build_image_generator(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
+    """Select the explicitly configured image backend; never silently fall back."""
+    mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
+    if mode in {"local_comfyui", "comfyui"}:
+        required = {
+            "UNTRACED_COMFYUI_URL": os.environ.get("UNTRACED_COMFYUI_URL", "").strip(),
+            "UNTRACED_COMFYUI_WORKFLOW": os.environ.get("UNTRACED_COMFYUI_WORKFLOW", "").strip(),
+            "UNTRACED_COMFYUI_INPUT_DIR": os.environ.get("UNTRACED_COMFYUI_INPUT_DIR", "").strip(),
+            "UNTRACED_COMFYUI_CACHE_DIR": os.environ.get("UNTRACED_COMFYUI_CACHE_DIR", "").strip(),
+            "UNTRACED_COMFYUI_NODE_IDS": os.environ.get("UNTRACED_COMFYUI_NODE_IDS", "").strip(),
+            "UNTRACED_COMFYUI_OUTPUT_NODE": os.environ.get("UNTRACED_COMFYUI_OUTPUT_NODE", "").strip(),
+        }
+        missing = [key for key, value in required.items() if not value]
+        if missing:
+            raise CharacterAssetStageError(
+                "Local ComfyUI image forge is selected but configuration is incomplete: " + ", ".join(missing)
+            )
+        try:
+            node_ids = json.loads(required["UNTRACED_COMFYUI_NODE_IDS"])
+        except json.JSONDecodeError as exc:
+            raise CharacterAssetStageError("UNTRACED_COMFYUI_NODE_IDS must be valid JSON.") from exc
+        if not isinstance(node_ids, dict):
+            raise CharacterAssetStageError("UNTRACED_COMFYUI_NODE_IDS must be a JSON object.")
+        try:
+            return ComfyUIImageForge(
+                server_url=required["UNTRACED_COMFYUI_URL"],
+                workflow_file=required["UNTRACED_COMFYUI_WORKFLOW"],
+                input_dir=required["UNTRACED_COMFYUI_INPUT_DIR"],
+                cache_dir=required["UNTRACED_COMFYUI_CACHE_DIR"],
+                node_ids={str(key): str(value) for key, value in node_ids.items()},
+                output_node_id=required["UNTRACED_COMFYUI_OUTPUT_NODE"],
+            )
+        except LocalImageForgeError as exc:
+            raise CharacterAssetStageError("Local ComfyUI image forge configuration failed: " + str(exc)) from exc
+    if mode in {"cloudflare_workers_ai", "workers_ai"}:
+        return CloudflareWorkersAIImageGenerator(
+            worker_url=worker_url, token=token, project_id=project_id,
+            user_id=user_id, session=session,
+        )
+    raise CharacterAssetStageError(
+        "Unsupported UNTRACED_IMAGE_FORGE_MODE. Use local_comfyui or cloudflare_workers_ai."
+    )
+
+
 def generate_character_assets_for_project(
     project: dict[str, Any],
     output_dir: str | Path,
@@ -138,7 +184,7 @@ def generate_character_assets_for_project(
     if not project_id or not user_id:
         raise CharacterAssetStageError("Project ID and owner user ID are required.")
     store = PrivateCharacterAssetStore(worker, runner_token, session=session)
-    generator = CloudflareWorkersAIImageGenerator(
+    generator = _build_image_generator(
         worker_url=worker, token=runner_token, project_id=project_id,
         user_id=user_id, session=session,
     )
