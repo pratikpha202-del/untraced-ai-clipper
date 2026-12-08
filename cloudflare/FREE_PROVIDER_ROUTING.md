@@ -27,7 +27,7 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 - SambaNova remains opt-in; verify its current free-tier eligibility before enabling it.
 - Cloudflare text inference is deliberately last in the default order so image generation and rig visual QC retain priority.
 - Google Flow is a separate image-only desktop connector. It is not currently invoked automatically by Telegram production. Do not report Telegram-generated images as Flow-generated.
-- Scene-image visual AI QC is not currently invoked by the Telegram scene pipeline. Scene images use structural validation and the existing approval gate; do not label structural validation as visual QC.
+- Scene-image visual AI QC is not currently available in the Telegram scene pipeline. Structural checks validate only file format/size/dimensions and must never be labelled visual QC or marked as a visual pass. The current review gate fails closed and preserves generated sources as unapproved until an independent reviewer is configured.
 - Character rig QC is separate and does use Moondream. A rig pack is not ready until its independent visual checks pass.
 
 ## Quota and checkpoint behavior
