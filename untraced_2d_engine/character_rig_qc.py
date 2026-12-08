@@ -98,6 +98,7 @@ class CloudflareCharacterRigQC:
         reference_path: str | Path,
         asset_root: str | Path,
         rig_layout: dict[str, Any],
+        _attempt: int = 1,
     ) -> dict[str, Any]:
         character_id = str(profile.get("character_id") or profile.get("id") or "")
         sheet_path = build_character_rig_qc_contact_sheet(
@@ -146,12 +147,35 @@ class CloudflareCharacterRigQC:
                 quota=body.get("quota") or {},
                 provider=body.get("provider") or self.MODEL,
             )
+        # Empty model answers and transient 5xx responses are provider glitches,
+        # not visual defects. Retry the QC request immediately (no long polling or
+        # cooldown); the image itself remains checkpointed and is not regenerated.
+        transient_qc_failure = (
+            status_code >= 500
+            or (status_code == 429 and body.get("error") == "empty_character_qc_answer")
+        )
+        if transient_qc_failure and _attempt < 3:
+            return self(
+                profile=profile,
+                reference_path=reference_path,
+                asset_root=asset_root,
+                rig_layout=rig_layout,
+                _attempt=_attempt + 1,
+            )
         if not 200 <= status_code < 300:
             raise WorkersAIGenerationError(
                 "Private character visual QC service returned HTTP "
                 + str(status_code) + ": " + str(body.get("error") or "provider_unavailable")
             )
         if not isinstance(body.get("answer"), str) or not body["answer"].strip():
+            if _attempt < 3:
+                return self(
+                    profile=profile,
+                    reference_path=reference_path,
+                    asset_root=asset_root,
+                    rig_layout=rig_layout,
+                    _attempt=_attempt + 1,
+                )
             raise CharacterRigQCError(
                 "Private character visual QC returned an empty answer; manual review is required.",
                 {"status": "manual_review", "defects": ["empty_model_answer"]},
