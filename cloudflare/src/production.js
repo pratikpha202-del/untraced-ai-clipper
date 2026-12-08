@@ -1,4 +1,5 @@
 import { generateWithFallback } from "./ai.js";
+import { recordUsage } from "./usage.js";
 
 export async function claimScenePrompt(db, projectId, sceneNumber, claimToken, leaseMs = 15 * 60 * 1000) {
   const scene = Number(sceneNumber);
@@ -653,6 +654,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
   for (let i = 0; i < chunks.length; i += 1) {
     await onProgress(`Generating narration audio part ${i + 1} of ${chunks.length}...`);
     const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+    const requestId = crypto.randomUUID();
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
@@ -663,6 +665,19 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
     });
     let body = {};
     try { body = await response.json(); } catch {}
+    const usage = body?.usageMetadata || {};
+    await recordUsage(env, {
+      request_id: requestId,
+      user_id: String(project.owner_user_id || "system"),
+      project_id: project.project_id || null,
+      model: "gemini_tts:" + model,
+      usage_type: "tts",
+      status: response.ok ? "success" : "failed",
+      prompt_tokens: Number(usage.promptTokenCount || 0),
+      output_tokens: Number(usage.candidatesTokenCount || 0),
+      total_tokens: Number(usage.totalTokenCount || 0),
+      error_code: response.ok ? null : "http_" + response.status
+    });
     if (!response.ok) throw new Error(body?.error?.message || `Gemini TTS failed with HTTP ${response.status}`);
     const part = body?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
     if (!part) throw new Error(`Gemini TTS returned no audio for part ${i + 1}. Check TTS model access/quota.`);
