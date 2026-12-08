@@ -28,7 +28,7 @@ class LocalCharacterRigQCTests(unittest.TestCase):
         self.assertIn('"status"', _extract_text(entry, "7"))
 
     def test_parses_json_wrapped_in_markdown_fence(self):
-        report = _parse_report('\`\`\`json\\n{"status":"pass","confidence":0.9}\`\`\`')
+        report = _parse_report('```json\n{"status":"pass","confidence":0.9}```')
         self.assertEqual(report["status"], "pass")
 
     def test_rejects_malformed_model_answer_for_manual_review(self):
