@@ -43,7 +43,12 @@ test("daily resource report distinguishes image request cap from unavailable Neu
               }
             };
           },
-          async first() { return { calls: 3, input_tokens: 100, output_tokens: 50, total_tokens: 150 }; }
+          async first() { return { calls: 3, input_tokens: 100, output_tokens: 50, total_tokens: 150 }; },
+          async all() {
+            if (sql.includes("ai_provider_health")) return { results: [{ provider: "gemini", last_status: "success", last_error: null }] };
+            if (sql.includes("GROUP BY model")) return { results: [{ model: "gemini:flash", status: "success", calls: 2, total_tokens: 80 }] };
+            return { results: [{ user_id: "system", calls: 2, total_tokens: 80 }] };
+          }
         };
       }
     }
