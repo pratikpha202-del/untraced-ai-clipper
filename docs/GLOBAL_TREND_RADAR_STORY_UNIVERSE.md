@@ -69,6 +69,52 @@ For each shortlisted trend generate:
 - Adapt metadata per platform; preserve user approval before publishing.
 - Telegram sends status and video previews only; do not send generated image assets.
 
+
+### 11. UNTRACED Original Ideas: Opportunity Watchtower
+- Let the user pin topics and competitors/creator channels to a watchlist using only public, permitted data.
+- Detect meaningful changes: sudden search growth, new cross-platform mentions, rising questions, or a topic becoming saturated.
+- Send concise alerts only when a configurable threshold is crossed; include evidence, source links, region, and timestamps.
+- Provide a "why now?" explanation and a clear uncertainty/confidence label. Avoid noisy alerts and duplicate notifications.
+
+### 12. Content Gap and Differentiation Finder
+- Compare public topic coverage, titles, formats, and recurring audience questions across accessible sources.
+- Identify unanswered questions, underserved languages/regions, weak explainers, and overused angles.
+- Recommend a distinct UNTRACED angle rather than copying a competitor's script, thumbnail, characters, or visual identity.
+- Never claim private competitor analytics or exact view data unless the user has authorized access to that data.
+
+### 13. Smart Publishing Calendar
+- Turn approved ideas into a suggested 7-day/30-day content calendar based on trend urgency, production effort, story continuity, and channel capacity.
+- Balance fast trend-responsive videos with evergreen stories so the channel is not dependent on short-lived trends.
+- Show dependencies and estimated workload; do not schedule production or publishing without approval.
+
+### 14. Trend Lifecycle & Evergreen Library
+- Track each topic as emerging, rising, peak, cooling, or evergreen using timestamped observations.
+- Warn when a trend is likely stale based on observed decline, but do not predict an exact expiry without evidence.
+- Save useful evergreen topics separately from short-lived trends and periodically resurface them with fresh angles.
+
+### 15. Creative Experiment Lab
+- Offer a small set of testable variations for hooks, title framing, thumbnail composition, story opening, and Short cut points.
+- Explain the hypothesis for each variation and define measurable outcomes (CTR, first-30-second retention, average view duration) only when analytics are connected.
+- Keep experiments small and user-approved; do not change a published asset automatically.
+
+### 16. Trust, Rights & Safety Gate
+- Attach source provenance and rights notes to trend research, generated scripts, music, sound effects, and visual assets.
+- Flag copyrighted characters, logos, footage, music, misleading claims, privacy concerns, tragedy exploitation, and potentially harmful misinformation for review.
+- Prefer original fictional characters and original/licensed assets; do not imply that a public trend grants reuse rights.
+- Require human review for sensitive breaking news, allegations, health/financial claims, and content involving real people.
+
+### 17. Multilingual & Regional Adaptation
+- Adapt approved concepts for Marathi, Hindi, and English audiences with culturally appropriate phrasing, examples, pacing, and thumbnail text.
+- Keep names, facts, dates, and story canon consistent across languages; do not perform literal translation when it damages meaning.
+- Show regional trend evidence separately so a global trend is not incorrectly presented as popular in India (or vice versa).
+
+### 18. Reliability & Cost Guard
+- Give each source an availability state, last successful fetch, freshness window, rate-limit state, and reliability note.
+- Cache results, deduplicate requests, use backoff, and provide a graceful partial digest when a source is unavailable.
+- Enforce a hard free-only policy: no paid endpoint, hidden trial, billing activation, R2 dependency, or automatic paid fallback.
+- Expose quota usage and pause safely before exhausting free limits; never spend image-generation quota just to scan trends.
+
+
 ## Telegram experience
 - One editable/live status message where supported; no message flooding.
 - Daily digest by default: Top 5 Worldwide + Top 5 India opportunities, with source links, score, confidence, age of data, and suggested formats.
