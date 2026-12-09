@@ -12,9 +12,18 @@ from untraced_2d_engine.character_auto_generation import (
     generate_character_asset_packs_from_bible, _write_png,
 )
 from untraced_2d_engine.script_to_pipeline import parse_script
+from services.local_vlm_character_rig_qc import _normalize_check_value
 
 
 class AutomaticCharacterGenerationTests(unittest.TestCase):
+    def test_qwen_boolean_qc_checks_normalize_without_weakening_unknowns(self):
+        self.assertEqual(_normalize_check_value(True), "pass")
+        self.assertEqual(_normalize_check_value(False), "fail")
+        self.assertEqual(_normalize_check_value("pass"), "pass")
+        self.assertEqual(_normalize_check_value("fail"), "fail")
+        self.assertEqual(_normalize_check_value(None), "fail")
+        self.assertEqual(_normalize_check_value("unknown"), "fail")
+
     @staticmethod
     def qc_pass(**kwargs):
         return {
