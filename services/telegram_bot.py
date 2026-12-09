@@ -12,13 +12,10 @@ import os
 import re
 import time
 from pathlib import Path
-from datetime import datetime
-from zoneinfo import ZoneInfo
 from typing import Any
 
 from services.gemini_script import generate_video_script
 from services.studio_project import create_project
-from services.india_trends import fetch_india_top_trends
 
 LOGGER = logging.getLogger("untraced.telegram")
 API_ROOT = "https://api.telegram.org"
@@ -64,8 +61,6 @@ class TelegramStudioBot:
         self.allowed_user_ids = allowed_user_ids
         self.base_url = f"{API_ROOT}/bot{token}"
         self.offset = 0
-        self.last_daily_trends_date: str | None = None
-        self.last_trend_scan_attempt_at = 0.0
         self.last_project_by_user: dict[int, str] = {}
         self.project_refs_path = Path("projects") / ".telegram_refs.json"
         self.project_refs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -167,97 +162,6 @@ class TelegramStudioBot:
             self._keyboard(project_id),
         )
 
-    def _run_india_trends(self, chat_id: int, language: str = "Hindi") -> None:
-        """Create up to five sourced India trend scripts and request explicit approval."""
-        trends = fetch_india_top_trends(limit=5)
-        if not trends:
-            self.send_text(chat_id, "India Trend Radar could not verify any current topics from the free Google Trends feed. No scripts were invented.")
-            return
-        self.send_text(
-            chat_id,
-            f"UNTRACED INDIA TREND RADAR\n"
-            f"Observed: {trends[0]['observed_at']}\n"
-            f"Source coverage: Google Trends Trending Now (India) — one free public source\n"
-            f"Evidence-backed topics found: {len(trends)}\n"
-            f"Preparing up to {len(trends)} {language} script drafts. Each needs your approval."
-        )
-        completed = 0
-        for item in trends:
-            topic = item["topic"]
-            evidence_lines = [
-                f"Trend: {topic}",
-                f"Source: {item['source']} ({item['source_url']})",
-                f"Observed at: {item['observed_at']}",
-                f"Google displayed traffic label: {item.get('traffic_label') or 'not supplied'}",
-                "Note: this is a single-source trend signal, not proof of national audience size.",
-            ]
-            for news in item.get("news_evidence", []):
-                evidence_lines.append(
-                    f"Related coverage: {news.get('title') or 'Untitled'} | "
-                    f"{news.get('source') or 'Unknown publisher'} | {news['url']}"
-                )
-            try:
-                script = generate_video_script(
-                topic,
-                language=language,
-                target_minutes=8,
-                style="evidence-led India trend explainer",
-                    research_context="\n".join(evidence_lines),
-                )
-                project = create_project(topic)
-                self._save_script(project, script, language, 8, status="awaiting_approval")
-            except Exception as error:
-                LOGGER.exception("Could not prepare script for India trend: %s", topic)
-                self.send_text(chat_id, f"Could not prepare a script for trend: {topic}\nReason: {error}")
-                continue
-            manifest_path = Path(project["folder"]) / "project.json"
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            manifest["trend_radar"] = {
-                **item,
-                "editorial_status": "awaiting_script_approval",
-                "script_language": language,
-                "script_status": "awaiting_approval",
-                "production_queued": False,
-            }
-            manifest_path.write_text(
-                json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-            self.send_text(
-                chat_id,
-                f"INDIA TREND #{item['rank']} — SCRIPT READY FOR APPROVAL\n"
-                f"Topic: {topic}\n"
-                f"Trend evidence: {item.get('traffic_label') or 'not supplied'}\n"
-                f"Source: {item['source_url']}\n"
-                f"Project: {project['project_id']}\n\n{script}",
-                self._keyboard(project["project_id"]),
-            )
-            completed += 1
-        self.send_text(
-            chat_id,
-            f"Trend scan complete: {completed}/{len(trends)} script drafts generated. "
-            "Nothing has entered production; approve only the topics you want."
-        )
-
-    def _maybe_run_daily_trends(self) -> None:
-        """Run once daily after 06:00 India time while the bot worker is alive."""
-        now = datetime.now(ZoneInfo("Asia/Kolkata"))
-        day_key = now.date().isoformat()
-        if now.hour < 6 or self.last_daily_trends_date == day_key:
-            return
-        if time.time() - self.last_trend_scan_attempt_at < 1800:
-            return
-        self.last_trend_scan_attempt_at = time.time()
-        chat_id = next(iter(self.allowed_user_ids))
-        try:
-            self._run_india_trends(chat_id, language="Hindi")
-            self.last_daily_trends_date = day_key
-        except Exception:
-            LOGGER.exception("Scheduled India trend scan failed; it will retry on the next poll")
-            try:
-                self.send_text(chat_id, "Daily India trend scan failed. No topics were approved or queued; the worker will retry.")
-            except Exception:
-                LOGGER.exception("Could not report daily trend scan failure")
-
     def _handle_callback(self, callback: dict) -> None:
         user = callback.get("from", {})
         user_id = int(user.get("id", 0))
@@ -281,9 +185,6 @@ class TelegramStudioBot:
                 status = "approved" if action == "approve" else "rejected"
                 manifest.setdefault("script", {})["status"] = status
                 manifest["status"] = "script_" + status
-                if isinstance(manifest.get("trend_radar"), dict):
-                    manifest["trend_radar"]["script_status"] = status
-                    manifest["trend_radar"]["editorial_status"] = "approved" if status == "approved" else "rejected"
                 manifest_path.write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
@@ -327,17 +228,10 @@ class TelegramStudioBot:
                 "/story topic | English | 8\n"
                 "/script topic | Marathi | 10\n"
                 "/status - latest project status\n"
-                "/trends [Hindi|Marathi|English] - India Top 5 + script drafts\n"
                 "/help - commands\n\n"
                 "The bot writes a full script and sends it here with Approve, Regenerate and Reject buttons. "
                 "Default is English, 8 minutes. Supported languages: English, Hindi, Marathi."
             )
-        elif command == "/trends":
-            language = text.split(maxsplit=1)[1].strip().title() if len(text.split(maxsplit=1)) > 1 else "Hindi"
-            if language.lower() not in {"hindi", "marathi", "english"}:
-                self.send_text(chat_id, "Choose Hindi, Marathi or English: /trends Marathi")
-            else:
-                self._run_india_trends(chat_id, language=language)
         elif command == "/status":
             project_id = self.last_project_by_user.get(user_id)
             if not project_id:
@@ -365,7 +259,6 @@ class TelegramStudioBot:
                     "timeout": POLL_TIMEOUT,
                     "allowed_updates": ["message", "callback_query"],
                 }, timeout=POLL_TIMEOUT + 10)
-                self._maybe_run_daily_trends()
                 for update in updates or []:
                     self.offset = max(self.offset, int(update["update_id"]) + 1)
                     try:
@@ -399,7 +292,3 @@ def run_from_environment() -> None:
     allowed = _allowed_user_ids()
     bot = TelegramStudioBot(token, allowed)
     bot.run_forever()
-
-
-if __name__ == "__main__":
-    run_from_environment()
