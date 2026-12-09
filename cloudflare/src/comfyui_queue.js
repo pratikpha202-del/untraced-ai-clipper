@@ -1,4 +1,4 @@
-import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveImage } from "./youtube_publishing.js";
+import { downloadPrivateDriveImage, uploadPrivateDriveImage } from "./youtube_publishing.js";
 
 function jsonError(error, status = 400) {
   return Response.json({ error: String(error).slice(0, 400) }, { status });
@@ -77,7 +77,7 @@ export async function handleComfyuiQueueRequest(request, env) {
       "UPDATE comfyui_scene_jobs SET status='failed', error='claim lease expired after maximum attempts', updated_at=? WHERE status='claimed' AND julianday(lease_expires_at) < julianday('now') AND attempts >= 3"
     ).bind(now).run();
     const claimToken = crypto.randomUUID();
-    const lease = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+    const lease = new Date(Date.now() + 25 * 60 * 1000).toISOString();
     const job = await env.DB.prepare(
       "UPDATE comfyui_scene_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_scene_jobs WHERE attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, scene_number, prompt, reference_drive_file_ids_json, attempts"
     ).bind(claimToken, lease, now).first();
