@@ -181,14 +181,14 @@ export async function handleComfyuiQueueRequest(request, env) {
     const sourceCheckpoint = {
       type: "private_google_drive", drive_file_id: stored.drive_file_id,
       drive_file_name: stored.drive_file_name, sha256: digest, mime_type: mime,
-      source: "kaggle_comfyui", received_at: now
+      source: "colab_comfyui", received_at: now
     };
-    const pendingQc = { status: "pending", source: "kaggle_comfyui", checked_at: null, visual_review_required: true };
+    const pendingQc = { status: "pending", source: "colab_comfyui", checked_at: null, visual_review_required: true };
     // json_set updates only this scene's durable path. Concurrent scene callbacks
     // therefore cannot overwrite one another's Drive IDs in a stale project snapshot.
     const scenePath = "$.production.scenes[" + index + "]";
     await env.DB.prepare(
-      "UPDATE projects SET status='images_generating', updated_at=?, project_json=json_set(project_json, ?, ?, ?, ?, ?, 'generated_unreviewed', ?, json(?), ?, json(?), '$.images.provider', 'Kaggle Tesla T4 / local ComfyUI', '$.images.status', 'generating', '$.updated_at', ?) WHERE project_id=? AND user_id=?"
+      "UPDATE projects SET status='images_generating', updated_at=?, project_json=json_set(project_json, ?, ?, ?, ?, ?, 'generated_unreviewed', ?, json(?), ?, json(?), '$.images.provider', 'Colab GPU / local ComfyUI', '$.images.status', 'generating', '$.updated_at', ?) WHERE project_id=? AND user_id=?"
     ).bind(
       now,
       scenePath + ".drive_file_id", stored.drive_file_id,
