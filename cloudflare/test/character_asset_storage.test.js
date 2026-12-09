@@ -650,3 +650,58 @@ test("renderer cannot download a character asset until the complete pack is chec
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "character_asset_pack_not_qc_approved_for_render");
 });
+
+
+test("workflow cleanup failure cannot overwrite an already recorded daily Neuron pause", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      status: "character_assets_paused_daily_neuron_limit",
+      character_bible: BIBLE,
+      character_asset_generation: {
+        status: "paused_daily_neuron_limit",
+        provider: "Cloudflare Workers AI",
+        daily_limit_neurons: 10000,
+        paused_at: "2026-12-09T02:00:00.000Z",
+        retry_after: "next provider daily reset",
+        paid_fallback: false
+      },
+      character_assets: { [CHARACTER_ID]: { status: "in_progress", rig_parts: {} } }
+    }
+  };
+  let persisted;
+  const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) {
+              return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            }
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "failed",
+      error: "GitHub Actions cleanup ran after the quota handler"
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.status, "paused_daily_neuron_limit");
+  assert.equal(result.retry_after, "next provider daily reset");
+  assert.equal(persisted.production.character_asset_generation.status, "paused_daily_neuron_limit");
+  assert.equal(persisted.production.character_asset_generation.daily_limit_neurons, 10000);
+  assert.equal(persisted.production.character_asset_generation.paid_fallback, false);
+  assert.equal(persisted.production.status, "character_assets_paused_daily_neuron_limit");
+});
