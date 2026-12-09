@@ -263,7 +263,10 @@ def main() -> None:
     animation_project = production.get("animation_project") or {}
     image_less = isinstance(animation_project, dict) and animation_project.get("image_less_mode") is True
     has_animation_scenes = isinstance(animation_project.get("scenes"), list) and bool(animation_project["scenes"])
-    has_rig_assets = isinstance(production.get("animation_assets"), dict) and bool(production["animation_assets"])
+    has_rig_assets = (
+        (isinstance(production.get("animation_assets"), dict) and bool(production["animation_assets"]))
+        or (isinstance(production.get("animation_drive_assets"), dict) and bool(production["animation_drive_assets"]))
+    )
 
     if not image_less and (not has_animation_scenes or not has_rig_assets):
         if needs_character_asset_stage(production):
