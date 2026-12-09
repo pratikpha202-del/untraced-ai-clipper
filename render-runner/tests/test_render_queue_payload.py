@@ -6,10 +6,20 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "render-runner"))
 
-from poll_d1_render_queue import build_render_payload_project
+from poll_d1_render_queue import build_render_payload_project, has_owned_rig_assets
 
 
 class RenderQueuePayloadTests(unittest.TestCase):
+    def test_private_drive_rig_assets_count_as_owned_rig_assets(self):
+        self.assertTrue(has_owned_rig_assets({"animation_drive_assets": {"characters/lead/head.png": {"sha256": "a" * 64}}}))
+
+    def test_telegram_rig_assets_count_as_owned_rig_assets(self):
+        self.assertTrue(has_owned_rig_assets({"animation_assets": {"characters/lead/head.png": "telegram-file-id"}}))
+
+    def test_missing_rig_assets_do_not_count_as_ready(self):
+        self.assertFalse(has_owned_rig_assets({"animation_drive_assets": {}}))
+        self.assertFalse(has_owned_rig_assets({}))
+
     def test_owned_animation_and_private_asset_checkpoints_survive_queue_handoff(self):
         animation_project = {"title": "Story", "scenes": [{"id": "scene-1", "sprites": []}]}
         animation_assets = {"backgrounds/bg.png": "telegram-file-id"}
