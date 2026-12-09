@@ -17,6 +17,19 @@ from untraced_2d_engine.rig_assembler import build_character_rig_qc_contact_shee
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
 
 
+def _has_safe_part_corrections(value: Any) -> bool:
+    """Return true only when QC supplied an actionable instruction for an exact rig part."""
+    if not isinstance(value, list):
+        return False
+    allowed = set(REQUIRED_CHARACTER_ASSET_PARTS)
+    return bool(value) and all(
+        isinstance(item, dict)
+        and str(item.get("part") or "").strip() in allowed
+        and bool(str(item.get("instruction") or "").strip())
+        for item in value
+    )
+
+
 class LocalVisionQcError(CharacterRigQCError):
     """Local GPU vision QC could not produce a trustworthy report."""
 
@@ -161,7 +174,7 @@ class QwenCharacterRigQC:
             and isinstance(corrections_first, list) and not corrections_first
         )
         correction_retry_used = False
-        if not first_pass and (not isinstance(corrections_first, list) or not corrections_first):
+        if not first_pass and not _has_safe_part_corrections(corrections_first):
             correction_retry_used = True
             retry_instructions = {
                 "task": "second_pass_part_specific_visual_qc_correction_mapping",
