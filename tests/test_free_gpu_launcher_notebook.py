@@ -52,6 +52,22 @@ class FreeGpuLauncherNotebookTests(unittest.TestCase):
         self.assertNotIn("no checkpoint is downloaded", self.source.lower())
         self.assertIn("downloaded by the earlier Drive setup cell", self.source)
 
+    def test_google_colab_is_the_only_gpu_runtime(self):
+        forbidden_artifacts = (
+            Path("docs/KAGGLE_FREE_GPU_SETUP.md"),
+            Path("notebooks/UNTRACED_Kaggle_Free_GPU_Launcher.ipynb"),
+            Path("scripts/bootstrap_kaggle_comfyui_worker.py"),
+            Path("tests/test_kaggle_gpu_bootstrap.py"),
+        )
+        for artifact in forbidden_artifacts:
+            with self.subTest(artifact=str(artifact)):
+                self.assertFalse(artifact.exists(), f"obsolete GPU runtime artifact remains: {artifact}")
+
+        telegram_source = Path("cloudflare/src/telegram.js").read_text(encoding="utf-8").lower()
+        self.assertNotIn("kaggle", telegram_source)
+        self.assertIn('provider: "colab_comfyui"', telegram_source)
+        self.assertIn("Google Colab GPU queue active", telegram_source)
+
 
 if __name__ == "__main__":
     unittest.main()
