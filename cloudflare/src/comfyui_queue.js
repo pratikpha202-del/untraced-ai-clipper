@@ -29,10 +29,18 @@ async function sha256(bytes) {
 function referenceIdsForScene(project, scene) {
   const bible = project.production?.character_bible || {};
   const names = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
-  let records = (bible.characters || []).filter((character) =>
+  const allCharacters = bible.characters || [];
+  const unmatched = names.filter((name) =>
+    !allCharacters.some((character) => name === String(character.id || "") || name === String(character.name || ""))
+  );
+  if (unmatched.length) throw new Error("Scene " + scene.scene + " references characters missing from the Character Bible: " + unmatched.join(", "));
+  let records = allCharacters.filter((character) =>
     names.includes(String(character.id || "")) || names.includes(String(character.name || ""))
   );
-  if (!records.length && (bible.characters || []).length <= 4) records = bible.characters || [];
+  if (!records.length && allCharacters.length <= 4) records = allCharacters;
+  if (!records.length && allCharacters.length > 4) {
+    throw new Error("Scene " + scene.scene + " must identify its locked characters before ComfyUI generation.");
+  }
   if (records.length > 4) throw new Error("A ComfyUI scene cannot use more than four locked character references.");
   return records.map((character) => {
     const id = String(character.character_id || character.id || "");
