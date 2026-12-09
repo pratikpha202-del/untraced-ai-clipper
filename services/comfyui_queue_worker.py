@@ -139,15 +139,9 @@ def _process_character_job(queue_url: str, token: str, job: dict) -> None:
         raise ValueError("Character queue payload is missing its approved project.")
     if str(project.get("project_id") or "") != str(job.get("project_id") or ""):
         raise ValueError("Character queue project identity mismatch.")
-    render_token = os.environ.get("RENDER_RUNNER_TOKEN", "").strip()
-    if not render_token:
-        secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
-        if secret:
-            render_token = hashlib.sha256(
-                ("UNTRACED_RENDER_UPLOAD_V2:" + secret).encode("utf-8")
-            ).hexdigest()
-    if not render_token:
-        raise RuntimeError("Private Drive checkpoint authentication is unavailable in the Colab worker.")
+    # The authenticated ComfyUI queue token is also accepted by the private
+    # character-asset endpoints, so Colab does not need a second OAuth secret.
+    render_token = os.environ.get("RENDER_RUNNER_TOKEN", "").strip() or token
     os.environ["RENDER_RUNNER_TOKEN"] = render_token
     os.environ["UNTRACED_WORKER_URL"] = queue_url
     os.environ["UNTRACED_IMAGE_FORGE_MODE"] = "local_comfyui"
