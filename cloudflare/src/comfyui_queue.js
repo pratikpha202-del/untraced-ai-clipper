@@ -1,4 +1,4 @@
-import { downloadPrivateDriveImage, uploadPrivateDriveImage } from "./youtube_publishing.js";
+import { downloadPrivateDriveImage, uploadPrivateDriveImage, deriveRenderUploadToken } from "./youtube_publishing.js";
 
 function jsonError(error, status = 400) {
   return Response.json({ error: String(error).slice(0, 400) }, { status });
@@ -14,6 +14,12 @@ async function authorized(request, env) {
   for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
   return diff === 0;
 }
+async function authorizedRender(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = bearer(request);
+  return Boolean(expected && supplied && supplied.length === expected.length && supplied === expected);
+}
+
 function imageMime(bytes) {
   if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71
       && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) return "image/png";
@@ -94,8 +100,110 @@ export async function enqueueComfyuiSceneJobs(env, project, scenes) {
 export async function handleComfyuiQueueRequest(request, env) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/internal/comfyui/")) return null;
-  if (!(await authorized(request, env))) return jsonError("unauthorized", 401);
+  const isCharacterEnqueue = url.pathname === "/internal/comfyui/character/enqueue";
+  const isCharacterStatus = url.pathname === "/internal/comfyui/character/status";
+  const workerAuth = await authorized(request, env);
+  const renderAuth = (isCharacterEnqueue || isCharacterStatus) && await authorizedRender(request, env);
+  if (!workerAuth && !renderAuth) return jsonError("unauthorized", 401);
   if (!env.DB) return jsonError("database_unavailable", 503);
+
+  if (request.method === "POST" && isCharacterEnqueue) {
+    let body;
+    try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
+    const payload = body?.payload;
+    const project = payload?.project;
+    const projectId = String(body?.project_id || project?.project_id || "");
+    const userId = String(project?.owner_user_id || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId)
+        || String(project?.project_id || "") !== projectId || project?.script?.status !== "approved") {
+      return jsonError("invalid_or_unapproved_character_project", 400);
+    }
+    const scenes = project.production?.scenes || [];
+    if (!Array.isArray(scenes) || !scenes.length
+        || project.images?.qc?.status !== "passed"
+        || scenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+      return jsonError("scene_images_not_fully_qc_approved", 409);
+    }
+    const payloadJson = JSON.stringify(payload);
+    if (payloadJson.length > 1_500_000) return jsonError("character_payload_too_large", 413);
+    const jobId = "ccu_" + (await sha256(new TextEncoder().encode(projectId))).slice(0, 40);
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO comfyui_character_jobs (job_id, project_id, user_id, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?)"
+    ).bind(jobId, projectId, userId, payloadJson, now, now).run();
+    const state = await env.DB.prepare(
+      "SELECT job_id, status, error, updated_at FROM comfyui_character_jobs WHERE project_id=?"
+    ).bind(projectId).first();
+    if (!state) return jsonError("character_job_enqueue_failed", 500);
+    return Response.json({ ok: true, job_id: state.job_id, status: state.status, error: state.error || null });
+  }
+
+  if (request.method === "GET" && isCharacterStatus) {
+    const projectId = String(url.searchParams.get("project_id") || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId)) return jsonError("invalid_project_id", 400);
+    const state = await env.DB.prepare(
+      "SELECT job_id, status, error, result_json, updated_at FROM comfyui_character_jobs WHERE project_id=?"
+    ).bind(projectId).first();
+    if (!state) return jsonError("character_job_not_found", 404);
+    return Response.json({
+      job_id: state.job_id, status: state.status, error: state.error || null,
+      result: state.result_json ? JSON.parse(state.result_json) : null, updated_at: state.updated_at
+    });
+  }
+
+  if (!workerAuth) return jsonError("worker_token_required", 401);
+
+  if (request.method === "GET" && url.pathname === "/internal/comfyui/character/claim") {
+    const projectId = String(url.searchParams.get("project_id") || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId)) return jsonError("invalid_project_id", 400);
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE comfyui_character_jobs SET status='failed', error='Colab character job lease expired after maximum attempts', claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE project_id=? AND status='claimed' AND julianday(lease_expires_at) < julianday('now') AND attempts >= 3"
+    ).bind(now, projectId).run();
+    const claimToken = crypto.randomUUID();
+    const lease = new Date(Date.now() + 120 * 60 * 1000).toISOString();
+    const job = await env.DB.prepare(
+      "UPDATE comfyui_character_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_character_jobs WHERE project_id=? AND attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, payload_json, attempts"
+    ).bind(claimToken, lease, now, projectId).first();
+    if (!job) return Response.json({ job: null });
+    return Response.json({ job: {
+      job_id: job.job_id, project_id: job.project_id, user_id: job.user_id,
+      payload: JSON.parse(job.payload_json), attempts: Number(job.attempts),
+      claim_token: claimToken, lease_expires_at: lease
+    } });
+  }
+
+  if (request.method === "POST" && url.pathname === "/internal/comfyui/character/complete") {
+    let body;
+    try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
+    const jobId = String(body?.job_id || "");
+    const claimToken = String(body?.claim_token || "");
+    const resultJson = JSON.stringify(body?.result || {});
+    if (!/^ccu_[a-f0-9]{40}$/.test(jobId) || !claimToken || resultJson.length > 100_000) {
+      return jsonError("invalid_character_job_completion", 400);
+    }
+    const now = new Date().toISOString();
+    const saved = await env.DB.prepare(
+      "UPDATE comfyui_character_jobs SET status='completed', result_json=?, error=NULL, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(resultJson, now, jobId, claimToken).run();
+    if (!saved?.meta?.changes) return jsonError("stale_or_invalid_character_claim", 409);
+    return Response.json({ ok: true, status: "completed" });
+  }
+
+  if (request.method === "POST" && url.pathname === "/internal/comfyui/character/fail") {
+    let body;
+    try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
+    const jobId = String(body?.job_id || "");
+    const claimToken = String(body?.claim_token || "");
+    const error = String(body?.error || "Local Colab character generation failed").slice(0, 500);
+    if (!/^ccu_[a-f0-9]{40}$/.test(jobId) || !claimToken) return jsonError("invalid_character_job_claim", 400);
+    const now = new Date().toISOString();
+    const saved = await env.DB.prepare(
+      "UPDATE comfyui_character_jobs SET status=CASE WHEN attempts < 3 THEN 'queued' ELSE 'failed' END, error=?, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(error, now, jobId, claimToken).run();
+    if (!saved?.meta?.changes) return jsonError("stale_or_invalid_character_claim", 409);
+    return Response.json({ ok: true, status: "retry_queued_or_failed" });
+  }
 
   if (request.method === "GET" && url.pathname === "/internal/comfyui/claim") {
     const projectId = String(url.searchParams.get("project_id") || "");
