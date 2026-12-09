@@ -2375,6 +2375,17 @@ async function handleMessage(env, update) {
     }
   }
 
+  if (command === "/trends") {
+    if (!admin) {
+      await sendText(env, chatId, "Daily India Trend Radar is available to the studio admin only.");
+      return;
+    }
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+    await runDailyIndiaTrendScan(env, parts.year + "-" + parts.month + "-" + parts.day);
+    return;
+  }
   if (command === "/demo") {
     const jobId = crypto.randomUUID();
     try {
@@ -2680,7 +2691,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -3220,7 +3231,9 @@ async function handleCallback(env, callback) {
   }
   if (action === "approve" || action === "reject") {
     const status = action === "approve" ? "approved" : "rejected";
-    project.script = { ...project.script, status }; project.status = `script_${status}`; await saveProject(env, project);
+    project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
+    await saveProject(env, project);
     const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
     await answerCallback(env, callbackId, reply);
     if (action === "approve") await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
