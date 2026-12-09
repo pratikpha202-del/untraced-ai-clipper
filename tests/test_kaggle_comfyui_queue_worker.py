@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from services.kaggle_comfyui_queue_worker import _mime, _multipart, _normalize_scene_jpeg
+from services.kaggle_comfyui_queue_worker import _mime, _multipart, _normalize_scene_jpeg, _build_reference_contact_sheet
 
 
 class KaggleComfyUIQueueWorkerTests(unittest.TestCase):
@@ -16,6 +16,27 @@ class KaggleComfyUIQueueWorkerTests(unittest.TestCase):
     def test_rejects_unknown_image_signature(self):
         with self.assertRaises(ValueError):
             _mime(b"not-an-image")
+
+    def test_contact_sheet_handles_zero_to_four_locked_characters(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            refs = []
+            for index in range(4):
+                path = root / f"ref_{index}.png"
+                Image.new("RGB", (80 + index * 10, 120), "white").save(path)
+                refs.append(str(path))
+            one = _build_reference_contact_sheet(refs[:1], root / "one.png")
+            two = _build_reference_contact_sheet(refs[:2], root / "two.png")
+            four = _build_reference_contact_sheet(refs, root / "four.png")
+            blank = _build_reference_contact_sheet([], root / "blank.png")
+            with Image.open(one) as image:
+                self.assertEqual(image.size, (512, 512))
+            with Image.open(two) as image:
+                self.assertEqual(image.size, (1024, 512))
+            with Image.open(four) as image:
+                self.assertEqual(image.size, (1024, 1024))
+            with Image.open(blank) as image:
+                self.assertEqual(image.size, (512, 512))
 
     def test_normalizes_vertical_9_by_16_scene_to_jpeg(self):
         with tempfile.TemporaryDirectory() as folder:
