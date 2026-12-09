@@ -1013,7 +1013,7 @@ export async function generateApprovedImagesStage(env, update) {
       project.status = "images_generating";
       project.images = { ...(project.images || {}), provider: "ComfyUI GPU worker", status: "needs_attention", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
       await saveProject(env, project);
-      await updateProductionProgress(env, update, "🔴 Kaggle ComfyUI scene queue has " + queue.failed + " permanently failed job(s). No scene was marked QC-approved; checkpoints are preserved for retry.");
+      await updateProductionProgress(env, update, "🔴 ComfyUI scene queue has " + queue.failed + " permanently failed job(s). No scene was marked QC-approved; checkpoints are preserved for retry.");
       return { status: "failed", blocked: true, queue };
     }
     if (queue.pending > 0) {
