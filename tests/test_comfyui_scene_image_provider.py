@@ -85,6 +85,19 @@ class SceneImageProviderTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.provider._upload_reference(self.ref)
 
+    def test_refuses_workflow_that_ignores_canonical_character_reference(self):
+        self.workflow.write_text(json.dumps({"1": {"inputs": {
+            "text": "__UNTRACED_PROMPT__",
+            "prefix": "__UNTRACED_OUTPUT_PREFIX__",
+        }}}))
+        with patch.object(self.provider, "_request") as request:
+            with self.assertRaisesRegex(ComfyUISceneImageError, "reference-conditioning placeholder"):
+                self.provider.generate(
+                    {"scene": 1, "image_prompt": "scene"},
+                    [str(self.ref)], str(self.root / "out.png"),
+                )
+        request.assert_not_called()
+
     def test_rejects_unresolved_character_reference_placeholders(self):
         self.workflow.write_text(json.dumps({"1": {"inputs": {
             "text": "__UNTRACED_PROMPT__",
