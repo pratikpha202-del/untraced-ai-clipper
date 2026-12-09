@@ -66,7 +66,7 @@ class FreeGpuLauncherNotebookTests(unittest.TestCase):
         telegram_source = Path("cloudflare/src/telegram.js").read_text(encoding="utf-8").lower()
         self.assertNotIn("kaggle", telegram_source)
         self.assertIn('provider: "colab_comfyui"', telegram_source)
-        self.assertIn("Google Colab GPU queue active", telegram_source)
+        self.assertIn("google colab gpu queue active", telegram_source)
 
 
 if __name__ == "__main__":
