@@ -532,7 +532,8 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   if (trendMetadata) {
     const { research_context, ...savedTrend } = trendMetadata;
     project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };
-  }\n  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
+  }
+  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
