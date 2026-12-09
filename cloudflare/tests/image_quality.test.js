@@ -30,15 +30,58 @@ test("scene image review fails closed instead of treating structural validation 
   );
 });
 
-test("scene image review does not silently skip visual QC when an image worker exists", async () => {
-  let called = false;
+test("scene image review sends image and locked scene brief to the independent Moondream worker", async () => {
+  let requestUrl, request;
+  const env = {
+    IMAGE_WORKER: {
+      fetch: async (url, init) => {
+        requestUrl = url;
+        request = JSON.parse(init.body);
+        return Response.json({
+          answer: JSON.stringify({ pass: true, issues: [], correction_prompt: "", confidence: 0.94 }),
+          model: "@cf/moondream/moondream3.1-9B-A2B",
+          provider: "Cloudflare Workers AI Moondream 3.1"
+        });
+      }
+    }
+  };
+  const review = await reviewGeneratedImage(env, makePngFixture(), {
+    scene: 3, image_prompt: "A girl opens an old door in a rainy house", location: "abandoned house"
+  }, ["Mira: long black hair, red coat"]);
+  assert.equal(requestUrl, "https://image-worker/inspect-scene");
+  assert.equal(request.mime_type, "image/png");
+  assert.equal(typeof request.image_base64, "string");
+  assert.match(request.qc_prompt, /Scene 3/);
+  assert.match(request.qc_prompt, /long black hair, red coat/);
+  assert.equal(review.pass, true);
+  assert.equal(review.review_mode, "vision_ai");
+  assert.equal(review.visual_review_skipped, false);
+  assert.equal(review.model, "@cf/moondream/moondream3.1-9B-A2B");
+});
+
+test("scene image review fails closed when independent visual QC rejects the image", async () => {
+  const env = {
+    IMAGE_WORKER: {
+      fetch: async () => Response.json({
+        answer: JSON.stringify({
+          pass: false, issues: ["wrong character outfit"],
+          correction_prompt: "Restore the locked red coat", confidence: 0.91
+        }),
+        model: "moondream", provider: "Workers AI"
+      })
+    }
+  };
+  const review = await reviewGeneratedImage(env, makePngFixture(), { scene: 1 }, ["Mira"]);
+  assert.equal(review.pass, false);
+  assert.deepEqual(review.issues, ["wrong character outfit"]);
+  assert.equal(review.review_mode, "vision_ai");
+});
+
+test("scene image review reports missing vision binding as a hard blocker", async () => {
   await assert.rejects(
-    () => reviewGeneratedImage({
-      IMAGE_WORKER: { fetch: async () => { called = true; throw new Error("not configured"); } }
-    }, makePngFixture(), { scene: 1 }, []),
-    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE"
+    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
+    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
   );
-  assert.equal(called, false);
 });
 
 test("HTTP 524 retry classification remains available for other image worker operations", () => {
