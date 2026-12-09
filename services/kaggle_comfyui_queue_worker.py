@@ -55,6 +55,21 @@ def _mime(data: bytes) -> str:
     raise ValueError("ComfyUI produced an unsupported image signature")
 
 
+def _normalize_scene_jpeg(image_path: str | Path) -> bytes:
+    from PIL import Image
+    import io
+
+    with Image.open(image_path) as frame:
+        width, height = frame.size
+        if height <= 0 or abs((width / height) - (9 / 16)) > 0.01:
+            raise ValueError(
+                f"ComfyUI scene frame must be vertical 9:16; received {width}x{height}"
+            )
+        converted = io.BytesIO()
+        frame.convert("RGB").save(converted, format="JPEG", quality=92, optimize=True)
+        return converted.getvalue()
+
+
 def run() -> None:
     queue_url = os.environ["UNTRACED_QUEUE_URL"].rstrip("/")
     token = os.environ["UNTRACED_COMFYUI_WORKER_TOKEN"].strip()
@@ -98,19 +113,8 @@ def run() -> None:
                         {"scene": job["scene_number"], "image_prompt": job["prompt"]},
                         refs, output,
                     )
-                    # Cloudflare's private scene-image uploader stores JPEG metadata;
-                    # normalize the ComfyUI frame before upload so bytes and MIME agree.
-                    from PIL import Image
-                    import io
-                    with Image.open(result["image_path"]) as frame:
-                        width, height = frame.size
-                        if height <= 0 or abs((width / height) - (9 / 16)) > 0.01:
-                            raise ValueError(
-                                f"ComfyUI scene frame must be vertical 9:16; received {width}x{height}"
-                            )
-                        converted = io.BytesIO()
-                        frame.convert("RGB").save(converted, format="JPEG", quality=92, optimize=True)
-                        image_bytes = converted.getvalue()
+                    # Cloudflare stores JPEG metadata; validate vertical 9:16 and normalize.
+                    image_bytes = _normalize_scene_jpeg(result["image_path"])
                     mime = _mime(image_bytes)
                     if mime != "image/jpeg":
                         raise ValueError("Scene frame could not be normalized to JPEG")
