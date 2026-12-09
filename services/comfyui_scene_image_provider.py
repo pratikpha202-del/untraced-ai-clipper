@@ -6,7 +6,7 @@ The caller supplies an API-format workflow with placeholders:
   __UNTRACED_CHARACTER_REF_1__
   __UNTRACED_CHARACTER_REF_WEIGHT__
 
-The Kaggle worker combines up to four canonical character references into one
+The GPU queue worker combines up to four canonical character references into one
 contact sheet. The workflow must route that image and weight placeholder into
 its IP-Adapter/reference-conditioning node and save at least one image. No
 hosted/paid fallback is provided.

@@ -16,12 +16,12 @@ existing Python bot.
 - Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
-After script approval, the Telegram worker creates a locked character bible, visual style guide, scene prompts and narration audio. The currently wired Image Worker still uses Cloudflare Workers AI FLUX models; its daily free-generation cap and provider quota can pause work, and there is no paid fallback. **Important QC status:** scene visual-AI review is currently disabled. Structural checks can validate image bytes and dimensions, but cannot verify character identity, anatomy, anime style or scene accuracy. The scene pipeline now fails closed and must not mark a new image QC-passed until an independent vision reviewer returns a validated PASS. The authenticated ComfyUI scene queue is implemented on draft PR #260 and is wired into the Telegram Image Agent behind the optional `COMFYUI_WORKER_TOKEN` secret. It is not enabled on production until the PR is merged, the token is installed, and the Kaggle worker is started. Until then, Telegram continues to use its existing free FLUX route. Do not describe any generated frame as visually QC-approved until the independent supervisor returns a validated PASS. Generated image assets are never sent to Telegram; approved private Drive checkpoints are used by the renderer. FLUX storyboard outputs are source keyframes, not final video frames.
+After script approval, the Telegram worker creates a locked character bible, visual style guide, scene prompts and narration audio. The currently wired Image Worker still uses Cloudflare Workers AI FLUX models; its daily free-generation cap and provider quota can pause work, and there is no paid fallback. **Important QC status:** the independent Image Quality Worker is wired into the Telegram image-review path and is designed to fail closed when its reviewer or validated response is unavailable. Structural checks alone do not prove character identity, anatomy, anime style or scene accuracy; a live generated frame passing visual review is not yet proven. The authenticated ComfyUI scene queue is merged into the mainline through PR #260 and is wired into the Telegram Image Agent behind the optional `COMFYUI_WORKER_TOKEN` secret. It becomes usable only after the token is installed and the Colab helper is running with a compatible model and tested API workflow. Until then, Telegram may continue using its existing free FLUX route, subject to provider quota. Do not describe any generated frame as visually QC-approved until the independent supervisor returns a validated PASS. Do not describe any generated frame as visually QC-approved until the independent supervisor returns a validated PASS. Generated image assets are never sent to Telegram; approved private Drive checkpoints are used by the renderer. FLUX storyboard outputs are source keyframes, not final video frames.
 
-## Kaggle ComfyUI scene-image queue
+## ComfyUI scene-image queue
 
-The optional production ComfyUI backend uses an outbound Kaggle poller and a
-Cloudflare D1 queue. Kaggle does not expose port 8188 or create a public tunnel:
+The optional production ComfyUI backend uses an outbound Colab GPU worker and a
+Cloudflare D1 queue. Colab does not expose port 8188 or create a public tunnel:
 the notebook calls the authenticated Cloudflare Worker, fetches only the
 project's allow-listed private character references, runs the local ComfyUI API,
 and posts JPEG keyframes back. Cloudflare stores each frame in the owner's
@@ -31,17 +31,17 @@ QC gate must pass before rendering.
 To enable this backend, add a high-entropy `UNTRACED_COMFYUI_WORKER_TOKEN`
 GitHub Actions secret. The deployment workflow installs it as the Cloudflare
 `COMFYUI_WORKER_TOKEN` secret and applies migration 0014. Put the same token
-in the Kaggle notebook's secret manager as `UNTRACED_COMFYUI_WORKER_TOKEN`.
+in the Colab helper's secret manager as `UNTRACED_COMFYUI_WORKER_TOKEN`.
 The notebook runtime also needs `UNTRACED_QUEUE_URL` set to
 `https://untraced-telegram-control.pratikpha202.workers.dev`,
 `COMFYUI_URL=http://127.0.0.1:8188`, and `COMFYUI_API_WORKFLOW` pointing
 to an exported ComfyUI API-format workflow JSON. Keep ComfyUI bound to loopback;
 never expose port 8188 publicly. Run
-`python services/kaggle_comfyui_queue_worker.py` after ComfyUI is healthy.
+`python services/comfyui_queue_worker.py` after ComfyUI is healthy.
 If the token is absent, the Telegram Image Agent retains its existing free
-Workers AI provider path; it never silently treats the Kaggle queue as active.
+Workers AI provider path; it never silently treats the GPU queue as active.
 
-Kaggle worker status is separate from visual QC: uploaded frames are
+GPU worker status is separate from visual QC: uploaded frames are
 `generated_unreviewed` and cannot be used for rendering until the Telegram
 Image Quality Supervisor reviews them.
 

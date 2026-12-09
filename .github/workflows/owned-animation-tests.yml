@@ -12,9 +12,11 @@ on:
       - "tests/test_comfyui_video_provider.py"
       - "services/comfyui_scene_image_provider.py"
       - "tests/test_comfyui_scene_image_provider.py"
-      - "services/kaggle_comfyui_queue_worker.py"
-      - "tests/test_kaggle_comfyui_queue_worker.py"
-      - "notebooks/UNTRACED_Kaggle_ComfyUI_Queue_Worker.ipynb"
+      - "services/comfyui_queue_worker.py"
+      - "tests/test_comfyui_queue_worker.py"
+      - "notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb"
+      - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
+      - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
       - "cloudflare/tests/image_quality.test.js"
       - "services/local_2d_video_provider.py"
@@ -63,6 +65,18 @@ jobs:
           python-version: "3.11"
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13"
+      - name: Validate optional Colab helper notebook JSON and required cells
+        run: |
+          python -m json.tool notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb > /dev/null
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          notebook = json.loads(Path("notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb").read_text())
+          assert notebook.get("nbformat") == 4
+          source = "\\n".join("".join(cell.get("source", [])) for cell in notebook.get("cells", []))
+          for required in ("GPU_READY", "COMFYUI_API_WORKFLOW", "UNTRACED_COMFYUI_WORKER_TOKEN", "127.0.0.1", "MyDrive/UNTRACED/models"):
+              assert required in source, f"missing notebook contract: {required}"
+          PY
       - name: Test character asset brief and transparent PNG intake QC
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_character_asset_pipeline.py" -v
       - name: Test character dialogue and scene soundscape contracts
@@ -83,8 +97,8 @@ jobs:
         run: python -m unittest discover -s tests -p "test_comfyui_video_provider.py" -v
       - name: Test authenticated ComfyUI scene image provider
         run: python -m unittest discover -s tests -p "test_comfyui_scene_image_provider.py" -v
-      - name: Test outbound Kaggle ComfyUI queue worker
-        run: python -m unittest discover -s tests -p "test_kaggle_comfyui_queue_worker.py" -v
+      - name: Test outbound ComfyUI queue worker
+        run: python -m unittest discover -s tests -p "test_comfyui_queue_worker.py" -v
       - name: Test fail-closed independent scene visual QC gate
         working-directory: cloudflare
         run: node --test tests/image_quality.test.js

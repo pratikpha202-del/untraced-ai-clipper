@@ -1,6 +1,6 @@
-"""Outbound Kaggle poller for the UNTRACED authenticated ComfyUI scene queue.
+"""Outbound ComfyUI queue worker for the UNTRACED authenticated ComfyUI scene queue.
 
-Runs beside a local ComfyUI server on the Kaggle GPU notebook. It never exposes
+Runs beside a local ComfyUI server on the temporary GPU runtime. It never exposes
 ComfyUI to the internet: only this agent makes outbound HTTPS requests to the
 Cloudflare queue and ComfyUI stays on 127.0.0.1.
 """
@@ -34,7 +34,7 @@ def _request(url: str, token: str, method: str = "GET", data: bytes | None = Non
 
 
 def _multipart(fields: dict[str, str], file_bytes: bytes, filename: str, mime: str) -> tuple[bytes, str]:
-    boundary = "----UNTRACEDKaggle" + hashlib.sha256(os.urandom(32)).hexdigest()[:24]
+    boundary = "----UNTRACEDQueue" + hashlib.sha256(os.urandom(32)).hexdigest()[:24]
     chunks: list[bytes] = []
     for key, value in fields.items():
         chunks.append((f"--{boundary}\r\nContent-Disposition: form-data; name=\"{key}\"\r\n\r\n{value}\r\n").encode())
@@ -101,7 +101,7 @@ def run() -> None:
     poll_seconds = max(2, int(os.environ.get("UNTRACED_POLL_SECONDS", "5")))
     provider = ComfyUISceneImageProvider(comfy_url, workflow, comfy_token, timeout_seconds=900)
 
-    print("UNTRACED Kaggle worker started; ComfyUI URL:", comfy_url)
+    print("UNTRACED ComfyUI queue worker started; ComfyUI URL:", comfy_url)
     while True:
         try:
             claim = json.loads(_request(queue_url + "/internal/comfyui/claim", token))
