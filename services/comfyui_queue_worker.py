@@ -154,7 +154,7 @@ def _process_character_job(queue_url: str, token: str, job: dict) -> None:
         "claim_token": str(job["claim_token"]),
         "result": {
             "status": result.get("status"),
-            "character_count": len(result.get("character_packs", [])),
+            "character_count": len(((project.get("production") or {}).get("character_bible") or {}).get("characters") or []),
             "storage": result.get("storage"),
             "paid_services_allowed": False,
             "existing_scene_images_modified": False,
