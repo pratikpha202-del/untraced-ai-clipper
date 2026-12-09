@@ -413,3 +413,29 @@ The following are code changes in this PR, not live-production acceptance claims
 - No real Colab T4 startup, authenticated ComfyUI queue, reference-conditioned frame, independent vision QC pass or final horror MP4 has been proven by CI.
 
 Latest branch head at this audit: `161e2edadd528323e00ffc32f883ad2b68cdf367`. The workflow results for the preceding code commit are still being checked; the notebook regression assertion was corrected after CI exposed a case-normalization mismatch. Do not merge until the latest head has fresh green required checks and the final diff has been reviewed.
+
+
+## Daily India trends → approved scripts → morning publishing pipeline (new P0 product requirement — 2026-12-09)
+
+This is a reusable daily editorial and publishing workflow, not a one-off research task. It must run alongside production hardening and must not silently block the active episode.
+
+### Required daily workflow
+
+1. **Scheduled India trend scan:** run every day on an India-local schedule (Asia/Kolkata). Collect current India-wide trending topics from multiple available, free sources; record source URLs, observed timestamps, trend signals and evidence. Distinguish verified trends from editorial suggestions, detect duplicates and stale items, and never fabricate trend rank or search volume.
+2. **Ranked Top 5:** produce exactly five eligible topic candidates when source evidence supports five; otherwise report fewer and explain the evidence gap. Rank using freshness, cross-source momentum, audience relevance, explainability, visual/story potential and suitability for UNTRACED formats. Include a concise rationale and source links for each topic.
+3. **Five script drafts for approval:** prepare a complete draft for each shortlisted topic, with a strong opening hook, factual claims tied to sources, narrative structure, proposed duration, title, thumbnail concept and 1–2 Shorts/Reels angles. Support Hindi, Marathi and English. Clearly flag uncertainty and sensitive/current claims for fact-checking.
+4. **Human approval gate:** deliver the Top 5 and their scripts in the existing Telegram approval workflow. Record approval/rejection per topic and revision feedback. No topic may enter production or publishing without explicit approval; never infer approval from silence.
+5. **Production scheduling:** queue the selected approved topic(s) for the overnight production window, preserving durable checkpoints and reusing completed assets. Prioritize one complete long-form video plus 1–2 vertical Shorts/Reels derived from the approved story; do not create a slideshow fallback.
+6. **Morning delivery and publishing:** target a configurable morning publish time in Asia/Kolkata. Run final technical and visual QC, then deliver separate long-video and Shorts/Reels previews for approval. Publish to connected YouTube, Instagram and Facebook destinations only after the required final approval and platform checks. If a preview is rejected, capture the reason and regenerate the affected outputs without losing approved script/assets.
+7. **Daily report and recovery:** report scan time, source coverage, Top 5, script approval state, production stage, QC state, scheduled/published URLs, failures and next retry. Use idempotent daily run IDs, durable checkpoints, bounded retries and a single editable Telegram status message. Never claim a morning publish if generation, approval or platform publishing did not complete.
+
+### Acceptance gates
+
+- Free-only sources and tools by default; no paid trend APIs or paid production fallback.
+- Timezone is explicitly Asia/Kolkata; scan, approval cutoff, overnight production and morning publish time are configurable.
+- Source provenance and observed timestamps are retained for every trend and factual script claim.
+- Top 5 ranking is evidence-based and reproducible; fewer than five is allowed only with an explicit source-coverage explanation.
+- Every script has an explicit pending/approved/rejected/revision state; production is blocked until approval.
+- Long-form and vertical previews are separate approval artifacts; publication is gated on final approval.
+- Scheduler/recovery tests cover missed scans, stale trends, provider outages, late approvals, duplicate runs and failed publishing.
+- This requirement is added to PR #280's implementation scope; it is not yet implemented or live-verified merely by being documented.
