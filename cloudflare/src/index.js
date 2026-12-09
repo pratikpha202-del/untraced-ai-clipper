@@ -7,7 +7,7 @@ import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
 import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
-import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender } from "./telegram.js";
+import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender, runDailyIndiaTrendScan } from "./telegram.js";
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
 import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, resumePausedCharacterReferenceProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
@@ -31,6 +31,58 @@ async function webhookSecret(token) {
 export default {
   async scheduled(controller, env, ctx) {
     if (!env.DB || !env.TELEGRAM_WORKFLOW) return;
+
+    // Daily India Top 5 trend-to-script workflow. Runs after 06:00 Asia/Kolkata,
+    // persists an idempotency lease in D1, and requires per-script Telegram approval.
+    try {
+      const scheduledAt = new Date(controller.scheduledTime || Date.now());
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", hourCycle: "h23"
+      }).formatToParts(scheduledAt).map((part) => [part.type, part.value]));
+      const dayKey = parts.year + "-" + parts.month + "-" + parts.day;
+      if (Number(parts.hour) >= 6) {
+        const existing = await env.DB.prepare(
+          "SELECT run_id, status, updated_at FROM daily_trend_runs WHERE day_key = ?"
+        ).bind(dayKey).first();
+        const ageMs = existing?.updated_at ? Date.now() - Date.parse(existing.updated_at) : Infinity;
+        const retryable = existing?.status === "failed" && ageMs >= 15 * 60 * 1000;
+        const abandoned = existing?.status === "running" && ageMs >= 30 * 60 * 1000;
+        if (!existing || retryable || abandoned) {
+          const runId = crypto.randomUUID();
+          const nowIso = new Date().toISOString();
+          if (!existing) {
+            await env.DB.prepare(
+              "INSERT OR IGNORE INTO daily_trend_runs (day_key, run_id, status, started_at, updated_at) VALUES (?, ?, 'running', ?, ?)"
+            ).bind(dayKey, runId, nowIso, nowIso).run();
+          } else {
+            await env.DB.prepare(
+              "UPDATE daily_trend_runs SET run_id = ?, status = 'running', started_at = ?, updated_at = ?, error = NULL WHERE day_key = ? AND run_id = ? AND status = ?"
+            ).bind(runId, nowIso, nowIso, dayKey, existing.run_id, existing.status).run();
+          }
+          const claim = await env.DB.prepare(
+            "SELECT run_id FROM daily_trend_runs WHERE day_key = ?"
+          ).bind(dayKey).first();
+          if (claim?.run_id === runId) {
+            ctx.waitUntil((async () => {
+              try {
+                const result = await runDailyIndiaTrendScan(env, dayKey);
+                await env.DB.prepare(
+                  "UPDATE daily_trend_runs SET status = 'complete', topic_count = ?, script_count = ?, updated_at = ?, error = NULL WHERE day_key = ? AND run_id = ?"
+                ).bind(Number(result.scanned || 0), Number(result.scripts || 0), new Date().toISOString(), dayKey, runId).run();
+              } catch (error) {
+                console.error("Daily India trend scan failed", error);
+                await env.DB.prepare(
+                  "UPDATE daily_trend_runs SET status = 'failed', updated_at = ?, error = ? WHERE day_key = ? AND run_id = ?"
+                ).bind(new Date().toISOString(), String(error?.message || error).slice(0, 500), dayKey, runId).run();
+              }
+            })());
+          }
+        }
+      }
+    } catch (error) {
+      console.error("Daily India trend scheduler could not claim its run", error);
+    }
 
     // AI Production Supervisor: recover interrupted approved production packs.
     // Retries are bounded and reuse the saved character bible, scene prompts,
