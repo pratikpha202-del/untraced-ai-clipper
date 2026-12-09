@@ -98,15 +98,17 @@ export async function handleComfyuiQueueRequest(request, env) {
   if (!env.DB) return jsonError("database_unavailable", 503);
 
   if (request.method === "GET" && url.pathname === "/internal/comfyui/claim") {
+    const projectId = String(url.searchParams.get("project_id") || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId)) return jsonError("invalid_project_id", 400);
     const now = new Date().toISOString();
     await env.DB.prepare(
-      "UPDATE comfyui_scene_jobs SET status='failed', error='claim lease expired after maximum attempts', updated_at=? WHERE status='claimed' AND julianday(lease_expires_at) < julianday('now') AND attempts >= 3"
-    ).bind(now).run();
+      "UPDATE comfyui_scene_jobs SET status='failed', error='claim lease expired after maximum attempts', updated_at=? WHERE project_id=? AND status='claimed' AND julianday(lease_expires_at) < julianday('now') AND attempts >= 3"
+    ).bind(now, projectId).run();
     const claimToken = crypto.randomUUID();
     const lease = new Date(Date.now() + 25 * 60 * 1000).toISOString();
     const job = await env.DB.prepare(
-      "UPDATE comfyui_scene_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_scene_jobs WHERE attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, scene_number, prompt, reference_drive_file_ids_json, attempts"
-    ).bind(claimToken, lease, now).first();
+      "UPDATE comfyui_scene_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_scene_jobs WHERE project_id=? AND attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, scene_number, prompt, reference_drive_file_ids_json, attempts"
+    ).bind(claimToken, lease, now, projectId).first();
     if (!job) return Response.json({ job: null });
     return Response.json({ job: {
       job_id: job.job_id, project_id: job.project_id, user_id: job.user_id,
@@ -158,6 +160,7 @@ export async function handleComfyuiQueueRequest(request, env) {
     const jobId = String(form.get("job_id") || "");
     const claimToken = String(form.get("claim_token") || "");
     const file = form.get("image");
+    const testMode = String(form.get("test_mode") || "") === "1";
     if (!/^cui_[a-f0-9]{40}$/.test(jobId) || !claimToken || !file || typeof file.arrayBuffer !== "function") {
       return jsonError("invalid_job_completion", 400);
     }
@@ -206,7 +209,7 @@ export async function handleComfyuiQueueRequest(request, env) {
     const pending = await env.DB.prepare(
       "SELECT COUNT(*) AS count FROM comfyui_scene_jobs WHERE project_id=? AND status IN ('queued','claimed')"
     ).bind(job.project_id).first();
-    if (Number(pending?.count || 0) === 0 && env.TELEGRAM_WORKFLOW) {
+    if (!testMode && Number(pending?.count || 0) === 0 && env.TELEGRAM_WORKFLOW) {
       const callback = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id=? ORDER BY created_at DESC LIMIT 1").bind(job.project_id).first();
       if (callback?.ref) {
         const userId = String(job.user_id);
