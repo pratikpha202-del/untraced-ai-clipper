@@ -15,6 +15,21 @@ import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
+const SELECTABLE_PRODUCTION_STATUSES = new Set([
+  "script_approved", "production_pack_generating", "production_pack_ready",
+  "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending",
+  "images_ready"
+]);
+
+// images_ready is a downstream checkpoint. Allow selecting it for diagnostics
+// even if legacy project JSON lost script.status; /produce and render dispatch
+// retain their independent approved-script guards.
+export function canSelectProjectForProduction(project) {
+  if (!project || !SELECTABLE_PRODUCTION_STATUSES.has(project.status)) return false;
+  return project.status === "images_ready" || project.script?.status === "approved";
+}
+
+
 // Derive the continuation ID from its parent workflow. A durable-step retry
 // must reuse the same ID (so an ambiguous create response cannot fan out jobs),
 // while a later parent workflow gets a fresh ID for the same project/scene.
@@ -2625,7 +2640,7 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Project not found or it does not belong to your Telegram account. Nothing was changed.");
       return;
     }
-    if (project.script?.status !== "approved" || !["script_approved", "production_pack_generating", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending"].includes(project.status)) {
+    if (!canSelectProjectForProduction(project)) {
       await sendText(env, chatId, "This project does not have an approved script, so it cannot be selected for production. Current status: " + project.status);
       return;
     }
