@@ -488,26 +488,48 @@ async function setLatestProject(env, userId, projectId) {
     VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET project_id=excluded.project_id, updated_at=excluded.updated_at`)
     .bind(String(userId), projectId, new Date().toISOString()).run();
 }
+export function chooseLatestProjectId(pointer, newest) {
+  if (!pointer?.project_id) return newest?.project_id ? String(newest.project_id) : null;
+  if (!newest?.project_id) return String(pointer.project_id);
+  const pointerCreated = Date.parse(String(pointer.created_at || ""));
+  const newestCreated = Date.parse(String(newest.created_at || ""));
+  if (Number.isFinite(newestCreated) && (!Number.isFinite(pointerCreated) || newestCreated > pointerCreated)) {
+    return String(newest.project_id);
+  }
+  return String(pointer.project_id);
+}
+
 async function getLatestProject(env, userId) {
   const ownerId = String(userId);
-  // Prefer the fast pointer, but do not let a missing/stale pointer hide a
-  // project that is still durably stored in the projects table.
+  let pointerProject = null;
   try {
-    const row = await env.DB.prepare("SELECT project_id FROM user_latest_projects WHERE user_id = ?")
+    const pointer = await env.DB.prepare("SELECT project_id FROM user_latest_projects WHERE user_id = ?")
       .bind(ownerId).first();
-    if (row?.project_id) {
-      const owned = await env.DB.prepare("SELECT project_id FROM projects WHERE project_id = ? AND user_id = ?")
-        .bind(String(row.project_id), ownerId).first();
-      if (owned?.project_id) return String(owned.project_id);
+    if (pointer?.project_id) {
+      pointerProject = await env.DB.prepare(
+        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ?"
+      ).bind(String(pointer.project_id), ownerId).first();
     }
   } catch (error) {
-    console.warn("Latest-project pointer lookup failed; falling back to owned projects", error);
+    console.warn("Latest-project pointer lookup failed; checking owned projects", error);
   }
-  const fallback = await env.DB.prepare(
-    "SELECT project_id FROM projects WHERE user_id = ? ORDER BY updated_at DESC, created_at DESC LIMIT 1"
+  // The pointer is a cache and may lag behind a newly-created project.
+  const newest = await env.DB.prepare(
+    "SELECT project_id, created_at FROM projects WHERE user_id = ? ORDER BY created_at DESC, updated_at DESC LIMIT 1"
   ).bind(ownerId).first();
-  return fallback?.project_id ? String(fallback.project_id) : null;
+  const selected = chooseLatestProjectId(pointerProject, newest);
+  if (selected && selected !== String(pointerProject?.project_id || "")) {
+    try {
+      await env.DB.prepare(
+        "INSERT INTO user_latest_projects (user_id, project_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET project_id=excluded.project_id, updated_at=excluded.updated_at"
+      ).bind(ownerId, selected, new Date().toISOString()).run();
+    } catch (error) {
+      console.warn("Could not repair stale latest-project pointer", error);
+    }
+  }
+  return selected;
 }
+
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
   await sendText(env, chatId, `UNTRACED is writing your ${durationLabel}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
