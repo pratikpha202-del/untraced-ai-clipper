@@ -392,3 +392,24 @@ This checklist is part of the single Colab-only production integration PR. Do no
 - No paid API, paid fallback, billing activation, R2, public ComfyUI endpoint or slideshow fallback.
 - No merge/deploy until latest-head required CI is green and the final diff is inspected. Live Colab/render acceptance remains a separately recorded gate.
 - Active project `20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6`: preserve all existing approved scene checkpoints; never re-run/regenerate them as part of synthetic tests.
+
+
+## PR #280 implementation progress — 2026-12-09 (latest branch audit)
+
+The following are code changes in this PR, not live-production acceptance claims:
+
+- **Colab-only runtime guard:** the Telegram ComfyUI queue label/provider now identifies Google Colab; CI rejects legacy GPU runtime references and a regression test checks the queue label and removed artifacts.
+- **Final-video temporal motion screen:** the technical QC samples nine points across the MP4, compares adjacent normalized frames, and reports a possible freeze/static hold when almost all sampled pairs are near-identical. It explicitly keeps semantic vision review required; this screen cannot prove character identity, anatomy, lip-sync or artistic quality.
+- **Rig-compatible phoneme timing:** timed phoneme events are now mapped against the selected character's actual mouth-part state names. Phoneme lip-sync requires an explicit character ID and a declared mouth rig part; incompatible state mappings fail closed instead of crashing later in frame rendering or silently selecting invalid artwork.
+- **Existing event-driven continuation confirmed in source:** character-rig-ready events call the approved render continuation with the saved callback reference, with duplicate-render status guards and a recoverable notification if the callback reference is missing. This is code-path evidence only; the active horror project's real event/queue handoff still needs runtime verification.
+- **Existing compiler path confirmed in source:** API and GitHub Actions render entry points call the automatic owned-animation authoring path when enabled; it compiles saved scene checkpoints, attaches ready private rig manifests and creates separate procedural background plates. The real active-project render and a multi-character synthetic MP4 still need inspection.
+
+### Remaining acceptance gaps (do not mark complete)
+
+- Local Montreal Forced Aligner adapter exists, but automatic alignment is not yet wired to narration generation/render dispatch; supported Hindi/Marathi/English acoustic models and dictionaries are not bundled or proven. The amplitude-based lip movement remains approximate unless valid phoneme events are supplied.
+- Semantic temporal review of sampled MP4 frames (identity drift, anatomy, occlusion, flicker, camera-edge defects, transitions and scene/audio sync) and bounded targeted scene repair are not implemented by the pixel-change screen.
+- Separate foreground/background/occluder authoring is only partially covered by procedural background plates; no automatic character-aware occluder-mask authoring is proven.
+- Cross-stage recovery still needs a complete fault-injection acceptance suite spanning canonical reference, rig part generation/QC, background plates, manifest, render, final QC and Drive checkpoint reuse.
+- No real Colab T4 startup, authenticated ComfyUI queue, reference-conditioned frame, independent vision QC pass or final horror MP4 has been proven by CI.
+
+Latest branch head at this audit: `161e2edadd528323e00ffc32f883ad2b68cdf367`. The workflow results for the preceding code commit are still being checked; the notebook regression assertion was corrected after CI exposed a case-normalization mismatch. Do not merge until the latest head has fresh green required checks and the final diff has been reviewed.
