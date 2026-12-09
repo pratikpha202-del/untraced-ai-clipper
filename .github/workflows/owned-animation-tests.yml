@@ -67,6 +67,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      - name: Enforce Google Colab-only GPU runtime
+        run: |
+          if grep -RniE 'kaggle|kaggle_comfyui' . --exclude-dir=.git; then
+            echo "Unsupported GPU runtime reference found; Google Colab is the only supported runtime."
+            exit 1
+          fi
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13" requests
       - name: Validate optional Colab helper notebook JSON and required cells
