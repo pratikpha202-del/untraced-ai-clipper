@@ -42,7 +42,7 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update } });
       queued += 1;
-      console.log("Queued daily Neuron-reset character asset resume", projectId, utcDay);
+      console.log("Queued local Colab GPU recovery for legacy paused character assets", projectId, utcDay);
     } catch (error) {
       if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
         console.error("Could not queue daily character asset resume", projectId, error);
@@ -155,7 +155,7 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update } });
       queued += 1;
-      console.log("Queued daily Neuron-reset canonical reference resume", projectId, utcDay);
+      console.log("Queued local Colab GPU recovery for legacy paused character references", projectId, utcDay);
     } catch (error) {
       if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
         console.error("Could not queue daily canonical reference resume", projectId, error);
