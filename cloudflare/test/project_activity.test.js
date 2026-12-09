@@ -30,3 +30,10 @@ test("delayed workflow for a project superseded by a newer selection is suppress
 test("missing project record fails closed", async () => {
   assert.equal(await isCurrentProjectForOwner(dbWith(null), "project_old_123456789"), false);
 });
+
+test("missing active-project pointer fails closed", async () => {
+  assert.equal(await isCurrentProjectForOwner(
+    dbWith({ project_id: "project_old_123456789", active_project_id: null }),
+    "project_old_123456789"
+  ), false);
+});
