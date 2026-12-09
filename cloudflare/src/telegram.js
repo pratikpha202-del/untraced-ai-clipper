@@ -1018,10 +1018,10 @@ export async function generateApprovedImagesStage(env, update) {
     }
     if (queue.pending > 0) {
       project.status = "images_generating";
-      project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / local ComfyUI", status: "generating", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
+      project.images = { ...(project.images || {}), provider: "Google Colab T4 / local ComfyUI", status: "generating", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
       await saveProject(env, project);
-      await updateProductionProgress(env, update, "🟠 Kaggle GPU queue active: " + queue.pending + " scene(s) waiting/processing. ComfyUI outputs return to private Drive and must pass the Image Quality Supervisor before rendering.");
-      return { status: "waiting", pending: queue.pending, total: queue.total, provider: "kaggle_comfyui" };
+      await updateProductionProgress(env, update, "🟠 Google Colab GPU queue active: " + queue.pending + " scene(s) waiting/processing. ComfyUI outputs return to private Drive and must pass the Image Quality Supervisor before rendering.");
+      return { status: "waiting", pending: queue.pending, total: queue.total, provider: "colab_comfyui" };
     }
   }
 
