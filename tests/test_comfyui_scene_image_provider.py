@@ -19,6 +19,7 @@ class SceneImageProviderTests(unittest.TestCase):
             "text": "__UNTRACED_PROMPT__",
             "image": "__UNTRACED_CHARACTER_REF_1__",
             "prefix": "__UNTRACED_OUTPUT_PREFIX__",
+            "weight": "__UNTRACED_CHARACTER_REF_WEIGHT__",
         }}}))
         self.ref = self.root / "ref.png"
         self.ref.write_bytes(b"\x89PNG\r\n\x1a\n" + b"x" * 100)
@@ -49,6 +50,7 @@ class SceneImageProviderTests(unittest.TestCase):
                 node = payload["prompt"]["1"]["inputs"]
                 self.assertEqual(node["text"], "cinematic anime scene")
                 self.assertEqual(node["image"], "ref.png")
+                self.assertEqual(node["weight"], 0.65)
                 return b'{"prompt_id":"abc123"}'
             if path == "/history/abc123":
                 return b'{"abc123":{"status":{"status_str":"success"},"outputs":{"9":{"images":[{"filename":"scene.png","type":"output"}]}}}}'
@@ -104,6 +106,7 @@ class SceneImageProviderTests(unittest.TestCase):
             "image_a": "__UNTRACED_CHARACTER_REF_1__",
             "image_b": "__UNTRACED_CHARACTER_REF_2__",
             "prefix": "__UNTRACED_OUTPUT_PREFIX__",
+            "weight": "__UNTRACED_CHARACTER_REF_WEIGHT__",
         }}}))
         with patch.object(self.provider, "_request", return_value=b'{"name":"ref.png"}') as request:
             with self.assertRaises(ComfyUISceneImageError):
