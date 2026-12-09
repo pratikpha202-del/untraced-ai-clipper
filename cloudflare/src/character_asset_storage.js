@@ -440,6 +440,14 @@ export async function handleCharacterAssetStageEvent(request, env) {
       paused_at: now
     };
     project.production.status = "character_references_paused_daily_neuron_limit";
+  } else if (event === "failed" && generation.status === "paused_daily_neuron_limit") {
+    // The GitHub Actions cleanup step runs after the generator has already
+    // reported quota_exhausted. Preserve that paused state so the daily-reset
+    // recovery scanner can resume it instead of converting it to terminal failed.
+    generation.retryable = true;
+    generation.paid_fallback = false;
+    generation.cleanup_failure_at = now;
+    project.production.status = "character_assets_paused_daily_neuron_limit";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
@@ -495,6 +503,12 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Live remaining balance: not exposed by provider",
     "Already checkpointed private Drive assets are preserved.",
     "Retry: after the provider's next UTC daily reset. No paid fallback."
+  ].join("\n") : event === "failed" && generation.status === "paused_daily_neuron_limit" ? [
+    "UNTRACED PRODUCTION",
+    "⏸️ Character rig generation remains paused at the free daily Neuron limit",
+    "Provider: " + String(generation.provider || "Cloudflare Workers AI"),
+    "Daily free allocation reached: " + String(generation.daily_limit_neurons || 10000) + " Neurons/day",
+    "Saved private Drive checkpoints are preserved. Automatic retry is scheduled after the next UTC daily reset. No paid fallback."
   ].join("\n") : event === "completed" ? [
     "UNTRACED PRODUCTION",
     "🟢 Character references and 16-part rig assets passed QC",
