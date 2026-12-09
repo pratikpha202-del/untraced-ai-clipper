@@ -519,7 +519,28 @@ export async function handleCharacterAssetStageEvent(request, env) {
     "Provider: " + String(generation.provider || "Cloudflare Workers AI"),
     "Daily free allocation reached: " + String(generation.daily_limit_neurons || 10000) + " Neurons/day",
     "Saved private Drive checkpoints are preserved. Automatic retry is scheduled after the next UTC daily reset. No paid fallback."
-  ].join("\n") : event === "completed" ? [
+  ].join("\n") : event === "failed" && generation.status === "manual_review" ? (() => {
+    const report = generation.visual_qc_report && typeof generation.visual_qc_report === "object"
+      ? generation.visual_qc_report : {};
+    const defects = Array.isArray(report.defects)
+      ? report.defects.slice(0, 4).map((item) => String(item).slice(0, 180)) : [];
+    const corrections = Array.isArray(report.correction_instructions)
+      ? report.correction_instructions.slice(0, 4).map((item) => String(item).slice(0, 180)) : [];
+    const checks = report.checks && typeof report.checks === "object"
+      ? Object.entries(report.checks).filter(([, value]) => value !== "pass").slice(0, 6)
+        .map(([name, value]) => name + ": " + String(value).slice(0, 60)) : [];
+    return [
+      "UNTRACED PRODUCTION",
+      "🟠 Character rig visual QC needs manual review",
+      String(generation.last_error || "Independent visual QC did not approve the rig.").slice(0, 500),
+      "Character: " + String(generation.character_id || report.character_id || "not reported"),
+      defects.length ? "Observed defects: " + defects.join(" | ") : "Observed defects: none supplied by QC",
+      corrections.length ? "Targeted corrections: " + corrections.join(" | ") : "Targeted corrections: none supplied; do not auto-regenerate",
+      checks.length ? "Failed checks: " + checks.join(" | ") : "",
+      "Saved Drive checkpoints and the 69 QC-approved scene images are preserved. Rendering remains blocked until QC passes.",
+      "No paid fallback."
+    ].filter(Boolean).join("\\n");
+  })() : event === "completed" ? [
     "UNTRACED PRODUCTION",
     "🟢 Character references and 16-part rig assets passed QC",
     "PNG, alpha, hierarchy, IK, visual identity and manifest hash checks passed.",
