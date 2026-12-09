@@ -2432,6 +2432,33 @@ async function handleMessage(env, update) {
       "CURRENT WORK",
       currentWork
     ];
+    // Surface the persisted character QC evidence in /status so a manual-review
+    // stop is actionable; never trigger generation or alter saved assets here.
+    const characterGeneration = production.character_asset_generation || {};
+    const characterQc = characterGeneration.visual_qc_report ||
+      production.character_assets?.[characterGeneration.character_id]?.visual_qc_report || null;
+    if (characterGeneration.status === "manual_review" || characterQc) {
+      const qcChecks = characterQc?.checks && typeof characterQc.checks === "object"
+        ? Object.entries(characterQc.checks).filter(([, value]) => value !== "pass")
+          .slice(0, 8).map(([name, value]) => name + ": " + String(value).slice(0, 100)) : [];
+      const qcDefects = Array.isArray(characterQc?.defects)
+        ? characterQc.defects.slice(0, 6).map((item) => String(item).slice(0, 180)) : [];
+      const qcCorrections = Array.isArray(characterQc?.correction_instructions)
+        ? characterQc.correction_instructions.slice(0, 6).map((item) =>
+          typeof item === "object" ? String(item.part || "unknown part") + ": " + String(item.instruction || "").slice(0, 160) : String(item).slice(0, 180)) : [];
+      lines.push(
+        "",
+        "CHARACTER VISUAL QC DIAGNOSTIC",
+        "Character: " + String(characterGeneration.character_id || characterQc?.character_id || "not reported"),
+        "QC status: " + String(characterQc?.status || characterGeneration.status || "report unavailable"),
+        "Confidence: " + (Number.isFinite(Number(characterQc?.confidence)) ? String(characterQc.confidence) : "not supplied"),
+        "Failed checks: " + (qcChecks.length ? qcChecks.join(" | ") : "not identified in saved report"),
+        "Observed defects: " + (qcDefects.length ? qcDefects.join(" | ") : "none supplied"),
+        "Targeted corrections: " + (qcCorrections.length ? qcCorrections.join(" | ") : "none supplied; do not regenerate blindly"),
+        "QC model: " + String(characterQc?.model || "not recorded"),
+        "QC response: " + String(characterQc?.raw_answer || "not retained").slice(0, 900)
+      );
+    }
     if (saved.updated_at) lines.push("", "Last progress update: " + saved.updated_at);
     const statusBody = lines.join("\n").slice(0, 3500);
     // Register /status as the persistent live-status message. Production stage
