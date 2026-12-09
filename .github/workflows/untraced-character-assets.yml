@@ -22,7 +22,7 @@ concurrency:
 jobs:
   generate-character-assets:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 360
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v7
@@ -50,11 +50,12 @@ jobs:
           # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Generate and checkpoint character reference and rig PNGs
+      - name: Queue character generation on Colab T4 and wait for QC checkpoints
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          PROJECT_ID: ${{ inputs.project_id }}
           UNTRACED_CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
-        run: python render-runner/generate_character_assets.py
+        run: python render-runner/queue_character_assets.py
       - name: Mark interrupted character asset generation as retryable
         if: failure() || cancelled()
         env:
