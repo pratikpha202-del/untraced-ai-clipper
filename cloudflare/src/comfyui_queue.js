@@ -114,7 +114,7 @@ export async function handleComfyuiQueueRequest(request, env) {
     const project = payload?.project;
     const projectId = String(body?.project_id || project?.project_id || "");
     const userId = String(project?.owner_user_id || "");
-    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId)
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId)
         || String(project?.project_id || "") !== projectId || project?.script?.status !== "approved") {
       return jsonError("invalid_or_unapproved_character_project", 400);
     }
