@@ -103,6 +103,11 @@ def run() -> None:
                     from PIL import Image
                     import io
                     with Image.open(result["image_path"]) as frame:
+                        width, height = frame.size
+                        if height <= 0 or abs((width / height) - (9 / 16)) > 0.01:
+                            raise ValueError(
+                                f"ComfyUI scene frame must be vertical 9:16; received {width}x{height}"
+                            )
                         converted = io.BytesIO()
                         frame.convert("RGB").save(converted, format="JPEG", quality=92, optimize=True)
                         image_bytes = converted.getvalue()
