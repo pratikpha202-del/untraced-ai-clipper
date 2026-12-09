@@ -78,17 +78,33 @@ def _build_reference_contact_sheet(reference_paths: list[str], output_path: str 
 
 
 def _normalize_scene_jpeg(image_path: str | Path) -> bytes:
-    from PIL import Image
+    """Return a full-bleed 9:16 JPEG, cropping portrait inputs only.
+
+    Slightly wider portrait outputs (for example SDXL 3:4) are center-cropped
+    to the requested vertical canvas. Landscape/square inputs fail closed so
+    the worker never silently turns a landscape composition into a portrait.
+    """
+    from PIL import Image, ImageOps
     import io
 
-    with Image.open(image_path) as frame:
-        width, height = frame.size
-        if height <= 0 or abs((width / height) - (9 / 16)) > 0.01:
-            raise ValueError(
-                f"ComfyUI scene frame must be vertical 9:16; received {width}x{height}"
-            )
+    with Image.open(image_path) as source:
+        width, height = source.size
+        if width <= 0 or height <= 0:
+            raise ValueError("ComfyUI returned an image with invalid dimensions")
+        ratio = width / height
+        target_ratio = 9 / 16
+        if abs(ratio - target_ratio) > 0.01:
+            if ratio <= target_ratio or ratio > 0.90:
+                raise ValueError(
+                    f"ComfyUI scene frame must be portrait (9:16 or crop-safe portrait); received {width}x{height}"
+                )
+            # Crop excess horizontal area only; no black bars or stretching.
+            target_width = max(1, int(round(height * target_ratio)))
+            left = max(0, (width - target_width) // 2)
+            source = source.crop((left, 0, left + target_width, height))
+        frame = ImageOps.fit(source.convert("RGB"), (576, 1024), method=Image.Resampling.LANCZOS)
         converted = io.BytesIO()
-        frame.convert("RGB").save(converted, format="JPEG", quality=92, optimize=True)
+        frame.save(converted, format="JPEG", quality=92, optimize=True)
         return converted.getvalue()
 
 
