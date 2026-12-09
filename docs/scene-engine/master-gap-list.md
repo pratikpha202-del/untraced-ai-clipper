@@ -439,3 +439,22 @@ This is a reusable daily editorial and publishing workflow, not a one-off resear
 - Long-form and vertical previews are separate approval artifacts; publication is gated on final approval.
 - Scheduler/recovery tests cover missed scans, stale trends, provider outages, late approvals, duplicate runs and failed publishing.
 - This requirement is added to PR #280's implementation scope; it is not yet implemented or live-verified merely by being documented.
+
+
+## Daily India trends → script approval — implementation progress (2026-12-09)
+
+### Implemented in PR #280 branch; CI/live verification pending
+
+- Added a free Google Trends Trending Now RSS adapter for India (geo=IN) with observed/source timestamps, displayed traffic label, related headline URLs, deduplication and evidence-backed ranking. It returns fewer than five rather than inventing missing topics.
+- Added a Cloudflare scheduled trigger path after 06:00 Asia/Kolkata, with a D1 daily-run ledger, overlap protection, and bounded retries for failed/abandoned scans.
+- Added an admin /trends command for an on-demand scan.
+- For each available Top 5 topic, the Worker creates an eight-minute Hindi script draft using the existing free-provider rotation, attaches trend provenance to the project, and sends the existing Approve / Regenerate / Reject controls in Telegram.
+- Trend scripts remain awaiting_approval; no project enters production until the user explicitly approves its script. Approval uses the existing production workflow; rejection does not queue production.
+- Added Cloudflare adapter tests for RSS parsing, traffic suffixes, timestamps, provenance, deduplication, partial results and HTTP failures; added a D1 migration for the daily run ledger.
+
+### Still open before calling the complete daily publishing pipeline done
+
+- Only Google Trends RSS is currently wired as a live trend source. Multi-source corroboration, source coverage reporting beyond that feed, richer fact-check research, and trend lifecycle/velocity history remain open.
+- The current scheduled scan prepares script drafts; it does not yet guarantee that a video finishes overnight, passes final visual QC, receives final video approval, and publishes at a configured morning time.
+- Morning long-form + 1–2 Shorts/Reels scheduling, separate final preview approvals, platform readiness checks, publish retries and a daily published-URL report remain open.
+- A successful code test does not prove the deployed Worker cron, D1 migration, admin Telegram delivery or live Google Trends feed. Verify after deployment before claiming the daily scan is live.
