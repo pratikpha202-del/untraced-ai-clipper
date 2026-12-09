@@ -29,6 +29,14 @@ def _has_safe_part_corrections(value: Any) -> bool:
         for item in value
     )
 
+def _normalize_check_value(value: Any) -> str:
+    """Normalize strict boolean or textual QC check results without treating unknowns as passes."""
+    if value is True or (isinstance(value, str) and value.strip().lower() == "pass"):
+        return "pass"
+    if value is False or (isinstance(value, str) and value.strip().lower() == "fail"):
+        return "fail"
+    return "fail"
+
 
 class LocalVisionQcError(CharacterRigQCError):
     """Local GPU vision QC could not produce a trustworthy report."""
@@ -230,7 +238,8 @@ class QwenCharacterRigQC:
                 # Preserve the original failed report; never convert retry errors to a pass.
                 pass
 
-        checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+        raw_checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+        checks = {name: _normalize_check_value(raw_checks.get(name)) for name in self.REQUIRED_CHECKS}
         try:
             confidence = float(report.get("confidence", 0))
         except (TypeError, ValueError):
@@ -248,7 +257,7 @@ class QwenCharacterRigQC:
             **report,
             "status": "pass" if passed else "fail",
             "confidence": confidence,
-            "checks": {name: checks.get(name, "fail") for name in self.REQUIRED_CHECKS},
+            "checks": checks,
             "defects": defects if isinstance(defects, list) else ["invalid_defects_list"],
             "correction_instructions": corrections if isinstance(corrections, list) else [],
             "model": self.MODEL_TAG,
