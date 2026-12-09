@@ -41,6 +41,7 @@ test("daily Neuron reset queues one private /render workflow for paused rig asse
   assert.match(queries[0].sql, /character_asset_generation\.paused_at/);
   assert.match(queries[0].sql, /character_asset_generation\.daily_limit_neurons/);
   assert.match(queries[0].sql, /character_asset_generation\.retryable/);
+  assert.match(queries[0].sql, /character_asset_generation\.last_error/);
   assert.deepEqual(queries[0].values, ["2026-12-07"]);
   assert.equal(workflows.length, 1);
   assert.equal(workflows[0].id, "resume-character-assets-project_horror_123-2026-12-07");
@@ -118,6 +119,7 @@ test("daily Neuron reset resumes paused canonical character references without r
   assert.match(queries[0].sql, /character_references\.paused_at/);
   assert.match(queries[0].sql, /character_references\.daily_limit_neurons/);
   assert.match(queries[0].sql, /character_references\.retryable/);
+  assert.match(queries[0].sql, /character_references\.last_error/);
   assert.match(queries[0].sql, /character_bible\.characters/);
   assert.doesNotMatch(queries[0].sql, /production\.scenes/);
   assert.deepEqual(queries[0].values, ["2026-12-07"]);
