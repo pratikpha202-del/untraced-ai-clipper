@@ -5,14 +5,14 @@ This section supersedes older status snapshots below where they conflict. The ol
 ## Verified in repository code / integration
 
 - **Independent scene-image visual QC is wired:** Telegram's `reviewGeneratedImage()` calls the dedicated Image Worker `/inspect-scene` endpoint. The Image Worker uses Cloudflare Workers AI Moondream 3.1. Structural checks run first; the vision response is strictly parsed and confidence below 0.75 fails. If the worker binding or valid response is unavailable, the scene stays unapproved. Unit tests cover this contract. A live generated image passing QC is not yet proven.
-- **Authenticated optional ComfyUI queue is merged:** PR #260 adds the D1 scene queue, atomic claims/leases, bounded retries, authenticated Cloudflare endpoints, private Drive callbacks and an outbound Kaggle poller. Frames return as `generated_unreviewed` and still require the independent Image Worker review. A live GPU generation and full image-QC pass are not yet proven; the queue needs matching runtime secrets and a tested API workflow/model.
+- **Authenticated optional ComfyUI queue is merged:** PR #260 adds the D1 scene queue, atomic claims/leases, bounded retries, authenticated Cloudflare endpoints, private Drive callbacks and an outbound ComfyUI worker. Frames return as `generated_unreviewed` and still require the independent Image Worker review. A live GPU generation and full image-QC pass are not yet proven; the queue needs matching runtime secrets and a tested API workflow/model.
 - **Owned story-to-animation authoring is connected to render entry points:** `render-runner/app.py` and `render-runner/github_actions_render.py` call `prepare_automatic_owned_animation()`. It compiles saved Telegram scene prompts/timing into an owned animation plan, resolves only the characters used by scenes, attaches ready private rig manifests, and authors separate procedural background plates. The explicit `quota_free_procedural` mode can build local stylized rigs without an external image provider, but its art quality is not equivalent to reference-guided anime artwork.
 - **Owned renderer is the primary production renderer:** Pillow/OpenCV/FFmpeg rig rendering, camera/motion and scene assembly do not require Colab. Slideshow fallback remains disabled for production.
 - **Technical final-video QC exists:** the render path checks MP4/audio integrity and technical output constraints. This is not equivalent to temporal visual QC.
 
 ## Still requiring proof or implementation
 
-1. **Real GPU helper acceptance:** restore a compatible model, validate the API-format reference-conditioned workflow, start the authenticated Colab/Kaggle worker, generate a real scene frame, and verify that Moondream QC reviews it correctly. Colab helper PR #261 is optional convenience only.
+1. **Real GPU helper acceptance:** restore a compatible model, validate the API-format reference-conditioned workflow, start the authenticated Colab worker, generate a real scene frame, and verify that Moondream QC reviews it correctly. Colab helper PR #261 is optional convenience only.
 2. **Character rig and scene art quality:** prove the complete Character Bible → separated assets → per-part identity QC → ready rig path with a real multi-character story. Keep procedural mode clearly labelled when it is selected.
 3. **Temporal visual QC:** inspect sampled and continuous MP4 frames for identity drift, anatomy, flicker, duplicate/vanishing parts, occlusion, camera edges, motion continuity, transitions and scene-to-audio sync. Add bounded targeted scene repair/rerender; uncertain cases must go to manual review.
 4. **True speech alignment and lip-sync:** verify waveform/word alignment and phoneme/viseme timing against the approved narration; do not describe amplitude-only mouth movement as phoneme-accurate lip-sync.
@@ -21,7 +21,7 @@ This section supersedes older status snapshots below where they conflict. The ol
 
 ## Simple operating rule
 
-UNTRACED owns project state, durable checkpoints, animation compilation, rig rendering, audio assembly and final QC. Colab/Kaggle is an optional image-generation worker only. If it is offline, the engine must not lose work or falsely complete a GPU-dependent stage. No paid API, billing, credit fallback or R2 dependency is permitted.
+UNTRACED owns project state, durable checkpoints, animation compilation, rig rendering, audio assembly and final QC. Colab is an optional image-generation worker only. If it is offline, the engine must not lose work or falsely complete a GPU-dependent stage. No paid API, billing, credit fallback or R2 dependency is permitted.
 
 ---
 
@@ -92,7 +92,7 @@ This audit distinguishes **code exists**, **connected to the production workflow
 - Authenticated ComfyUI adapter added with reference-image signature checks, safe multipart filenames, sanitized scene prefixes, unresolved-placeholder rejection and explicit `generated_unreviewed` output.
 - Production Image Worker still routes generation to Cloudflare Workers AI; no production ComfyUI endpoint/token is configured.
 - Independent visual QC is intentionally fail-closed until a local vision reviewer is connected. Do not count structural-only checks as visual approval.
-- No live Kaggle GPU generation, scene QC, animation render or final MP4 has been verified by this PR.
+- No live Colab GPU generation, scene QC, animation render or final MP4 has been verified by this PR.
 
 ### Confirmed integration gaps — consolidated work scope
 
