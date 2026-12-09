@@ -1,4 +1,5 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
+import { isCurrentProjectForOwner } from "./project_activity.js";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
@@ -213,7 +214,17 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       } catch (saveError) {
         console.error("Could not persist production failure", saveError);
       }
-      if (chatId) {
+      let shouldNotify = Boolean(chatId && failureProjectId);
+      if (shouldNotify && this.env.DB) {
+        try {
+          shouldNotify = await isCurrentProjectForOwner(this.env.DB, failureProjectId);
+        } catch (activityError) {
+          // Fail closed: an old workflow must never overwrite the active project's Telegram status.
+          shouldNotify = false;
+          console.error("Could not verify active project before sending failure alert", activityError);
+        }
+      }
+      if (shouldNotify) {
         try {
           await step.do("notify-telegram-error", async () => {
             const reason = String(finalError?.message || finalError).slice(0, 350);
@@ -245,6 +256,8 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         } catch (notifyError) {
           console.error("Could not notify Telegram user", notifyError);
         }
+      } else if (chatId) {
+        console.log("Suppressed stale-project Telegram failure alert", failureProjectId || "unknown");
       }
       throw finalError;
     } finally {
