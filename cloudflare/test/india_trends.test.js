@@ -49,3 +49,12 @@ test("fetch adapter reports HTTP failures instead of returning an empty trend li
     /HTTP 503/
   );
 });
+
+
+test("D1 migration creates an idempotent daily trend run ledger", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const sql = await readFile(new URL("../migrations/9999_daily_india_trend_runs.sql", import.meta.url), "utf8");
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS daily_trend_runs/);
+  assert.match(sql, /day_key TEXT PRIMARY KEY/);
+  assert.match(sql, /run_id TEXT NOT NULL/);
+});
