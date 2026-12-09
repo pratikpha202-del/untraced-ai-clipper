@@ -49,8 +49,26 @@ export async function enqueueComfyuiSceneJobs(env, project, scenes) {
   for (const scene of scenes) {
     if (scene.drive_file_id && scene.qc?.status === "passed") continue;
     if (scene.drive_file_id) continue;
-    const prompt = String(scene.image_prompt || "").trim();
-    if (!prompt) throw new Error("Scene " + scene.scene + " has no approved image prompt.");
+    const bible = project.production?.character_bible || {};
+    const names = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
+    let characterRecords = (bible.characters || []).filter((character) =>
+      names.includes(String(character.id || "")) || names.includes(String(character.name || ""))
+    );
+    if (!characterRecords.length && (bible.characters || []).length <= 4) characterRecords = bible.characters || [];
+    const characterDescriptions = characterRecords.map((character) =>
+      [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
+    );
+    const prompt = [
+      "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional cel shading, detailed hair strands and fabric folds, painterly environment, cinematic colour grading, atmospheric perspective and believable depth.",
+      bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
+      characterDescriptions.length ? "LOCKED CHARACTER MODEL — reproduce exactly: " + characterDescriptions.join("; ") : "",
+      "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; coherent anatomy; one specific action frozen at its most expressive instant.",
+      scene.location || "",
+      String(scene.image_prompt || "").trim(),
+      (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
+      "One coherent cinematic frame. No collage, duplicate people, broken anatomy, floating limbs, captions, lettering or watermark."
+    ].filter(Boolean).join(" ").slice(0, 2048);
+    if (!String(scene.image_prompt || "").trim()) throw new Error("Scene " + scene.scene + " has no approved image prompt.");
     const refs = referenceIdsForScene(project, scene);
     const idDigest = await sha256(new TextEncoder().encode(project.project_id + ":" + Number(scene.scene)));
     const jobId = "cui_" + idDigest.slice(0, 40);
