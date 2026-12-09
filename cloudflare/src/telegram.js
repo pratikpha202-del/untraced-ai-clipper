@@ -6,6 +6,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
+import { enqueueComfyuiSceneJobs } from "./comfyui_queue.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -1000,6 +1001,28 @@ export async function generateApprovedImagesStage(env, update) {
   if ((project.production?.character_bible?.characters || []).length
       && project.production?.character_references?.status !== "ready") {
     throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
+  }
+
+  // When the dedicated worker token is configured, use the user's own Kaggle GPU
+  // through the outbound D1 queue. The notebook never exposes its ComfyUI port.
+  // Returned keyframes are deliberately marked unreviewed; this same Image Agent
+  // re-enters after delivery and runs the existing independent visual QC gate.
+  if (env.COMFYUI_WORKER_TOKEN) {
+    const queue = await enqueueComfyuiSceneJobs(env, project, scenes);
+    if (queue.failed > 0) {
+      project.status = "images_generating";
+      project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / ComfyUI", status: "needs_attention", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update, "🔴 Kaggle ComfyUI scene queue has " + queue.failed + " permanently failed job(s). No scene was marked QC-approved; checkpoints are preserved for retry.");
+      return { status: "failed", blocked: true, queue };
+    }
+    if (queue.pending > 0) {
+      project.status = "images_generating";
+      project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / local ComfyUI", status: "generating", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update, "🟠 Kaggle GPU queue active: " + queue.pending + " scene(s) waiting/processing. ComfyUI outputs return to private Drive and must pass the Image Quality Supervisor before rendering.");
+      return { status: "waiting", pending: queue.pending, total: queue.total, provider: "kaggle_comfyui" };
+    }
   }
 
   // Process at most two independent scenes inside this one project-locked

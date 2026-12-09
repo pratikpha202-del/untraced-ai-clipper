@@ -10,6 +10,13 @@ on:
       - "tests/test_flow_image_to_video.py"
       - "services/comfyui_video_provider.py"
       - "tests/test_comfyui_video_provider.py"
+      - "services/comfyui_scene_image_provider.py"
+      - "tests/test_comfyui_scene_image_provider.py"
+      - "services/kaggle_comfyui_queue_worker.py"
+      - "tests/test_kaggle_comfyui_queue_worker.py"
+      - "notebooks/UNTRACED_Kaggle_ComfyUI_Queue_Worker.ipynb"
+      - "cloudflare/src/image_quality.js"
+      - "cloudflare/tests/image_quality.test.js"
       - "services/local_2d_video_provider.py"
       - "services/openbone_video_provider.py"
       - "tests/test_openbone_video_provider.py"
@@ -74,6 +81,13 @@ jobs:
         run: python -m unittest discover -s tests -p "test_flow_image_to_video.py" -v
       - name: Test zero-paid ComfyUI video provider
         run: python -m unittest discover -s tests -p "test_comfyui_video_provider.py" -v
+      - name: Test authenticated ComfyUI scene image provider
+        run: python -m unittest discover -s tests -p "test_comfyui_scene_image_provider.py" -v
+      - name: Test outbound Kaggle ComfyUI queue worker
+        run: python -m unittest discover -s tests -p "test_kaggle_comfyui_queue_worker.py" -v
+      - name: Test fail-closed independent scene visual QC gate
+        working-directory: cloudflare
+        run: node --test tests/image_quality.test.js
       - name: Test rig anchor placement regression
         run: python -m unittest discover -s tests -p "test_engine_rig_offsets.py" -v
       - name: Test full-frame camera pan and zoom

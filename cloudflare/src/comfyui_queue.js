@@ -1,0 +1,230 @@
+import { downloadPrivateDriveImage, uploadPrivateDriveImage } from "./youtube_publishing.js";
+
+function jsonError(error, status = 400) {
+  return Response.json({ error: String(error).slice(0, 400) }, { status });
+}
+function bearer(request) {
+  return String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+}
+async function authorized(request, env) {
+  const expected = String(env.COMFYUI_WORKER_TOKEN || "");
+  const supplied = bearer(request);
+  if (!expected || !supplied || supplied.length !== expected.length) return false;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i += 1) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return diff === 0;
+}
+function imageMime(bytes) {
+  if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71
+      && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF"
+      && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") return "image/webp";
+  return "";
+}
+async function sha256(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+function referenceIdsForScene(project, scene) {
+  const bible = project.production?.character_bible || {};
+  const names = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
+  const allCharacters = bible.characters || [];
+  const unmatched = names.filter((name) =>
+    !allCharacters.some((character) => name === String(character.id || "") || name === String(character.name || ""))
+  );
+  if (unmatched.length) throw new Error("Scene " + scene.scene + " references characters missing from the Character Bible: " + unmatched.join(", "));
+  let records = allCharacters.filter((character) =>
+    names.includes(String(character.id || "")) || names.includes(String(character.name || ""))
+  );
+  if (!records.length && allCharacters.length <= 4) records = allCharacters;
+  if (!records.length && allCharacters.length > 4) {
+    throw new Error("Scene " + scene.scene + " must identify its locked characters before ComfyUI generation.");
+  }
+  if (records.length > 4) throw new Error("A ComfyUI scene cannot use more than four locked character references.");
+  return records.map((character) => {
+    const id = String(character.character_id || character.id || "");
+    const reference = project.production?.character_assets?.[id]?.reference_preview;
+    if (!reference?.drive_file_id) throw new Error("Missing private Drive character reference for " + (character.name || id));
+    return String(reference.drive_file_id);
+  });
+}
+
+export async function enqueueComfyuiSceneJobs(env, project, scenes) {
+  if (!env.DB || !env.COMFYUI_WORKER_TOKEN) throw new Error("Kaggle ComfyUI worker token is not configured.");
+  const now = new Date().toISOString();
+  let inserted = 0;
+  for (const scene of scenes) {
+    if (scene.drive_file_id && scene.qc?.status === "passed") continue;
+    if (scene.drive_file_id) continue;
+    const bible = project.production?.character_bible || {};
+    const names = Array.isArray(scene.characters) ? scene.characters.map(String) : [];
+    let characterRecords = (bible.characters || []).filter((character) =>
+      names.includes(String(character.id || "")) || names.includes(String(character.name || ""))
+    );
+    if (!characterRecords.length && (bible.characters || []).length <= 4) characterRecords = bible.characters || [];
+    const characterDescriptions = characterRecords.map((character) =>
+      [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
+    );
+    const prompt = [
+      "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional cel shading, detailed hair strands and fabric folds, painterly environment, cinematic colour grading, atmospheric perspective and believable depth.",
+      bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
+      characterDescriptions.length ? "LOCKED CHARACTER MODEL — reproduce exactly: " + characterDescriptions.join("; ") : "",
+      "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; coherent anatomy; one specific action frozen at its most expressive instant.",
+      scene.location || "",
+      String(scene.image_prompt || "").trim(),
+      (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
+      "One coherent cinematic frame. No collage, duplicate people, broken anatomy, floating limbs, captions, lettering or watermark."
+    ].filter(Boolean).join(" ").slice(0, 2048);
+    if (!String(scene.image_prompt || "").trim()) throw new Error("Scene " + scene.scene + " has no approved image prompt.");
+    const refs = referenceIdsForScene(project, scene);
+    const idDigest = await sha256(new TextEncoder().encode(project.project_id + ":" + Number(scene.scene)));
+    const jobId = "cui_" + idDigest.slice(0, 40);
+    const result = await env.DB.prepare(
+      "INSERT OR IGNORE INTO comfyui_scene_jobs (job_id, project_id, user_id, scene_number, prompt, reference_drive_file_ids_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?)"
+    ).bind(jobId, project.project_id, String(project.owner_user_id), Number(scene.scene), prompt, JSON.stringify(refs), now, now).run();
+    inserted += Number(result?.meta?.changes || 0);
+  }
+  const state = await env.DB.prepare(
+    "SELECT SUM(CASE WHEN status IN ('queued','claimed') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed, COUNT(*) AS total FROM comfyui_scene_jobs WHERE project_id = ?"
+  ).bind(project.project_id).first();
+  return { inserted, pending: Number(state?.pending || 0), failed: Number(state?.failed || 0), total: Number(state?.total || 0) };
+}
+
+export async function handleComfyuiQueueRequest(request, env) {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith("/internal/comfyui/")) return null;
+  if (!(await authorized(request, env))) return jsonError("unauthorized", 401);
+  if (!env.DB) return jsonError("database_unavailable", 503);
+
+  if (request.method === "GET" && url.pathname === "/internal/comfyui/claim") {
+    const now = new Date().toISOString();
+    await env.DB.prepare(
+      "UPDATE comfyui_scene_jobs SET status='failed', error='claim lease expired after maximum attempts', updated_at=? WHERE status='claimed' AND julianday(lease_expires_at) < julianday('now') AND attempts >= 3"
+    ).bind(now).run();
+    const claimToken = crypto.randomUUID();
+    const lease = new Date(Date.now() + 25 * 60 * 1000).toISOString();
+    const job = await env.DB.prepare(
+      "UPDATE comfyui_scene_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_scene_jobs WHERE attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, scene_number, prompt, reference_drive_file_ids_json, attempts"
+    ).bind(claimToken, lease, now).first();
+    if (!job) return Response.json({ job: null });
+    return Response.json({ job: {
+      job_id: job.job_id, project_id: job.project_id, user_id: job.user_id,
+      scene_number: Number(job.scene_number), prompt: job.prompt,
+      reference_drive_file_ids: JSON.parse(job.reference_drive_file_ids_json || "[]"),
+      attempts: Number(job.attempts), claim_token: claimToken, lease_expires_at: lease
+    } });
+  }
+
+  if (request.method === "GET" && url.pathname === "/internal/comfyui/reference") {
+    const projectId = String(url.searchParams.get("project_id") || "");
+    const userId = String(url.searchParams.get("user_id") || "");
+    const fileId = String(url.searchParams.get("file_id") || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !/^[A-Za-z0-9_-]{10,}$/.test(fileId)) {
+      return jsonError("invalid_reference_request", 400);
+    }
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id=?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return jsonError("project_owner_mismatch", 403);
+    const project = JSON.parse(row.project_json || "{}");
+    const assets = Object.values(project.production?.character_assets || {});
+    const allowed = assets.some((asset) => String(asset.reference_preview?.drive_file_id || "") === fileId);
+    if (!allowed) return jsonError("reference_not_in_project_character_bible", 403);
+    const bytes = await downloadPrivateDriveImage(env, userId, fileId);
+    const mime = imageMime(bytes);
+    if (!mime) return jsonError("stored_character_reference_is_not_a_supported_image", 415);
+    return new Response(bytes, { headers: { "content-type": mime, "cache-control": "no-store" } });
+  }
+
+  if (request.method === "POST" && url.pathname === "/internal/comfyui/fail") {
+    let body;
+    try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
+    const jobId = String(body?.job_id || "");
+    const claimToken = String(body?.claim_token || "");
+    const error = String(body?.error || "Kaggle ComfyUI generation failed").slice(0, 500);
+    if (!/^cui_[a-f0-9]{40}$/.test(jobId) || !claimToken) return jsonError("invalid_job_claim", 400);
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "UPDATE comfyui_scene_jobs SET status=CASE WHEN attempts < 3 THEN 'queued' ELSE 'failed' END, claim_token=NULL, lease_expires_at=NULL, error=?, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(error, now, jobId, claimToken).run();
+    if (!result?.meta?.changes) return jsonError("stale_or_invalid_claim", 409);
+    return Response.json({ ok: true, status: "retry_queued_or_failed" });
+  }
+
+  if (request.method === "POST" && url.pathname === "/internal/comfyui/complete") {
+    const declared = Number(request.headers.get("content-length") || 0);
+    if (declared > 16 * 1024 * 1024) return jsonError("image_too_large", 413);
+    let form;
+    try { form = await request.formData(); } catch { return jsonError("invalid_multipart", 400); }
+    const jobId = String(form.get("job_id") || "");
+    const claimToken = String(form.get("claim_token") || "");
+    const file = form.get("image");
+    if (!/^cui_[a-f0-9]{40}$/.test(jobId) || !claimToken || !file || typeof file.arrayBuffer !== "function") {
+      return jsonError("invalid_job_completion", 400);
+    }
+    if (Number(file.size || 0) < 8192 || Number(file.size || 0) > 15 * 1024 * 1024) return jsonError("image_size_out_of_range", 413);
+    const job = await env.DB.prepare(
+      "SELECT project_id, user_id, scene_number FROM comfyui_scene_jobs WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(jobId, claimToken).first();
+    if (!job) return jsonError("stale_or_invalid_claim", 409);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mime = imageMime(bytes);
+    if (!mime || String(file.type || "").toLowerCase() !== mime) return jsonError("image_signature_or_mime_mismatch", 415);
+    const projectRow = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id=?").bind(job.project_id).first();
+    if (!projectRow || String(projectRow.user_id) !== String(job.user_id)) return jsonError("project_owner_mismatch", 403);
+    const project = JSON.parse(projectRow.project_json || "{}");
+    const scenes = project.production?.scenes || [];
+    const index = scenes.findIndex((scene) => Number(scene.scene) === Number(job.scene_number));
+    if (index < 0) return jsonError("scene_checkpoint_missing", 409);
+    const stored = await uploadPrivateDriveImage(env, String(job.user_id), String(job.project_id), Number(job.scene_number), bytes);
+    const now = new Date().toISOString();
+    const digest = await sha256(bytes);
+    const sourceCheckpoint = {
+      type: "private_google_drive", drive_file_id: stored.drive_file_id,
+      drive_file_name: stored.drive_file_name, sha256: digest, mime_type: mime,
+      source: "kaggle_comfyui", received_at: now
+    };
+    const pendingQc = { status: "pending", source: "kaggle_comfyui", checked_at: null, visual_review_required: true };
+    // json_set updates only this scene's durable path. Concurrent scene callbacks
+    // therefore cannot overwrite one another's Drive IDs in a stale project snapshot.
+    const scenePath = "$.production.scenes[" + index + "]";
+    await env.DB.prepare(
+      "UPDATE projects SET status='images_generating', updated_at=?, project_json=json_set(project_json, ?, ?, ?, ?, ?, 'generated_unreviewed', ?, json(?), ?, json(?), '$.images.provider', 'Kaggle Tesla T4 / local ComfyUI', '$.images.status', 'generating', '$.updated_at', ?) WHERE project_id=? AND user_id=?"
+    ).bind(
+      now,
+      scenePath + ".drive_file_id", stored.drive_file_id,
+      scenePath + ".drive_file_name", stored.drive_file_name,
+      scenePath + ".image_status",
+      scenePath + ".source_image_checkpoint", JSON.stringify(sourceCheckpoint),
+      scenePath + ".qc", JSON.stringify(pendingQc),
+      now, job.project_id, String(job.user_id)
+    ).run();
+    const saved = await env.DB.prepare(
+      "UPDATE comfyui_scene_jobs SET status='completed', drive_file_id=?, drive_file_name=?, output_sha256=?, claim_token=NULL, lease_expires_at=NULL, error=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(stored.drive_file_id, stored.drive_file_name, digest, now, jobId, claimToken).run();
+    if (!saved?.meta?.changes) return jsonError("claim_changed_during_completion", 409);
+
+    const pending = await env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM comfyui_scene_jobs WHERE project_id=? AND status IN ('queued','claimed')"
+    ).bind(job.project_id).first();
+    if (Number(pending?.count || 0) === 0 && env.TELEGRAM_WORKFLOW) {
+      const callback = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id=? ORDER BY created_at DESC LIMIT 1").bind(job.project_id).first();
+      if (callback?.ref) {
+        const userId = String(job.user_id);
+        try {
+          await env.TELEGRAM_WORKFLOW.create({
+            id: "comfyui-ready-" + job.project_id + "-" + Math.floor(Date.now() / 60000),
+            params: { update: {
+              auto_approved_project: true, auto_image_resume: true,
+              callback_query: { from: { id: Number(userId) }, message: { chat: { id: Number(userId) } }, data: "approve:" + callback.ref }
+            } }
+          });
+        } catch (error) {
+          if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error;
+        }
+      }
+    }
+    return Response.json({ ok: true, status: "generated_unreviewed", drive_file_id: stored.drive_file_id, sha256: digest, mime_type: mime });
+  }
+
+  return jsonError("method_not_found", 404);
+}

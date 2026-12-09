@@ -114,9 +114,46 @@ function isQuotaExhaustion(error) {
     && /quota|resource exhausted|rate.?limit|limit reached|exceeded/i.test(String(error?.message || ""));
 }
 
-export async function reviewGeneratedImage(_env, imageBytes, _scene, _characterDescriptions = []) {
-  // Visual AI review is intentionally disabled. Keep only local file-format,
-  // minimum-size and dimensions checks so existing checkpoints can continue
-  // without a vision-provider dependency or quota.
-  return buildStructuralImageReview(imageBytes);
+export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = []) {
+  // Structural checks reject corrupt files first; Moondream then performs the
+  // independent visual gate for identity, anatomy, scene accuracy and 2D anime style.
+  buildStructuralImageReview(imageBytes);
+  if (!env?.IMAGE_WORKER?.fetch) {
+    const error = new Error("Independent scene visual QC is unavailable: IMAGE_WORKER binding is missing.");
+    error.code = "SCENE_VISUAL_QC_UNAVAILABLE";
+    error.status = 503;
+    throw error;
+  }
+  const mimeType = detectImageMimeType(imageBytes);
+  const response = await env.IMAGE_WORKER.fetch("https://image-worker/inspect-scene", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      image_base64: encodeBase64(imageBytes),
+      mime_type: mimeType,
+      qc_prompt: buildImageQualityPrompt(scene, characterDescriptions)
+    })
+  });
+  let payload;
+  try { payload = await response.json(); }
+  catch {
+    const error = new Error("Independent scene visual QC returned an unreadable response.");
+    error.status = response.status || 502;
+    error.retryable = isRetryableVisionStatus(error.status);
+    throw error;
+  }
+  if (!response.ok || typeof payload?.answer !== "string" || !payload.answer.trim()) {
+    const error = new Error("Independent scene visual QC failed: " + String(payload?.error || response.status));
+    error.status = response.status || 502;
+    error.retryable = isRetryableVisionStatus(error.status) || payload?.retryable === true;
+    throw error;
+  }
+  const review = parseImageQualityReview(payload.answer);
+  return {
+    ...review,
+    review_mode: "vision_ai",
+    visual_review_skipped: false,
+    model: String(payload.model || "unknown"),
+    provider: String(payload.provider || "independent_vision_worker")
+  };
 }

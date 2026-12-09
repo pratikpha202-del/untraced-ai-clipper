@@ -98,10 +98,36 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
   const folderId = await findOrCreatePrivateFolder(accessToken);
   const safeProject = String(projectId).replace(/[^A-Za-z0-9_-]/g, "_");
   const filename = "UNTRACED_" + safeProject + "_scene_" + String(sceneNumber).padStart(3, "0") + ".jpg";
-  const metadata = {
-    name: filename, mimeType: "image/jpeg", parents: [folderId],
-    appProperties: { untraced_project_id: String(projectId), untraced_scene: String(sceneNumber), untraced_asset_type: "scene_image" }
+  const digestBytes = await crypto.subtle.digest("SHA-256", imageBytes);
+  const digest = [...new Uint8Array(digestBytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const properties = {
+    untraced_project_id: String(projectId),
+    untraced_scene: String(sceneNumber),
+    untraced_asset_type: "scene_image",
+    untraced_sha256: digest
   };
+  const escapeQuery = (value) => String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\\\'");
+  const query = ["'" + folderId + "' in parents", "trashed = false",
+    ...Object.entries(properties).map(([key, value]) =>
+      "appProperties has { key='" + escapeQuery(key) + "' and value='" + escapeQuery(value) + "' }"
+    )].join(" and ");
+  const lookup = await fetch(
+    "https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(query) +
+    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)",
+    { headers: { authorization: "Bearer " + accessToken } }
+  );
+  const found = await lookup.json().catch(() => ({}));
+  if (!lookup.ok) throw new Error("Private Drive scene checkpoint lookup failed: " + String(found.error?.message || lookup.status));
+  if ((found.files || []).length > 1) throw new Error("Private Drive has duplicate matching scene checkpoints; refusing ambiguous reuse.");
+  if ((found.files || []).length === 1) {
+    const saved = found.files[0];
+    return {
+      drive_file_id: String(saved.id), drive_file_name: String(saved.name || filename),
+      size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private", reused_existing: true,
+      sha256: digest
+    };
+  }
+  const metadata = { name: filename, mimeType: "image/jpeg", parents: [folderId], appProperties: properties };
   const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
     method: "POST",
     headers: { authorization: "Bearer " + accessToken, "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "image/jpeg", "x-upload-content-length": String(imageBytes.byteLength) },
@@ -113,7 +139,7 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
   const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "image/jpeg" }, body: imageBytes });
   const saved = await uploaded.json().catch(() => ({}));
   if (!uploaded.ok || !saved.id) throw new Error("Private Drive image upload failed: " + String(saved.error?.message || uploaded.status));
-  return { drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private" };
+  return { drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private", sha256: digest };
 }
 
 export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, characterId, assetType, assetName, bytes, mimeType) {

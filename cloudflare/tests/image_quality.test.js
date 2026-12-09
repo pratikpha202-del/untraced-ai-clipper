@@ -23,19 +23,65 @@ test("basic image validation checks supported formats, size and dimensions", () 
   assert.throws(() => detectImageMimeType(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12])), /supports PNG, JPEG and WEBP/);
 });
 
-test("scene image review does not call visual AI worker", async () => {
-  const result = await reviewGeneratedImage({
-    IMAGE_WORKER: { fetch: async () => { throw new Error("must not call vision worker"); } }
-  }, makePngFixture(), { scene: 1 }, []);
-  assert.equal(result.pass, true);
-  assert.equal(result.review_mode, "structural_only");
-  assert.equal(result.visual_review_skipped, true);
+test("scene image review fails closed instead of treating structural validation as visual QC", async () => {
+  await assert.rejects(
+    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
+    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
+  );
 });
 
-test("scene image review works when visual AI worker is absent", async () => {
-  const result = await reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []);
-  assert.equal(result.pass, true);
-  assert.equal(result.review_mode, "structural_only");
+test("scene image review sends image and locked scene brief to the independent Moondream worker", async () => {
+  let requestUrl, request;
+  const env = {
+    IMAGE_WORKER: {
+      fetch: async (url, init) => {
+        requestUrl = url;
+        request = JSON.parse(init.body);
+        return Response.json({
+          answer: JSON.stringify({ pass: true, issues: [], correction_prompt: "", confidence: 0.94 }),
+          model: "@cf/moondream/moondream3.1-9B-A2B",
+          provider: "Cloudflare Workers AI Moondream 3.1"
+        });
+      }
+    }
+  };
+  const review = await reviewGeneratedImage(env, makePngFixture(), {
+    scene: 3, image_prompt: "A girl opens an old door in a rainy house", location: "abandoned house"
+  }, ["Mira: long black hair, red coat"]);
+  assert.equal(requestUrl, "https://image-worker/inspect-scene");
+  assert.equal(request.mime_type, "image/png");
+  assert.equal(typeof request.image_base64, "string");
+  assert.match(request.qc_prompt, /Scene 3/);
+  assert.match(request.qc_prompt, /long black hair, red coat/);
+  assert.equal(review.pass, true);
+  assert.equal(review.review_mode, "vision_ai");
+  assert.equal(review.visual_review_skipped, false);
+  assert.equal(review.model, "@cf/moondream/moondream3.1-9B-A2B");
+});
+
+test("scene image review fails closed when independent visual QC rejects the image", async () => {
+  const env = {
+    IMAGE_WORKER: {
+      fetch: async () => Response.json({
+        answer: JSON.stringify({
+          pass: false, issues: ["wrong character outfit"],
+          correction_prompt: "Restore the locked red coat", confidence: 0.91
+        }),
+        model: "moondream", provider: "Workers AI"
+      })
+    }
+  };
+  const review = await reviewGeneratedImage(env, makePngFixture(), { scene: 1 }, ["Mira"]);
+  assert.equal(review.pass, false);
+  assert.deepEqual(review.issues, ["wrong character outfit"]);
+  assert.equal(review.review_mode, "vision_ai");
+});
+
+test("scene image review reports missing vision binding as a hard blocker", async () => {
+  await assert.rejects(
+    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
+    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
+  );
 });
 
 test("HTTP 524 retry classification remains available for other image worker operations", () => {

@@ -16,7 +16,34 @@ existing Python bot.
 - Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
-After script approval, the Telegram worker automatically creates a locked character bible, visual style guide, recurring locations, dynamic scene prompts, and narration audio. The dedicated Image Worker uses Cloudflare Workers AI FLUX.1 schnell to generate scene images. Every generated image is reviewed by the Gemini-vision Image Quality Supervisor for character identity, colour, scene accuracy and anatomy; failed reviews trigger targeted regeneration, with a bounded three-attempt limit and manual-review escalation. Only QC-passed images are uploaded to the user's private `UNTRACED_PRIVATE_STORAGE` Google Drive folder. Generated images are never sent to Telegram. Rendering retrieves scene images through an authenticated Worker endpoint; legacy Telegram-only images are considered unreviewed and must be regenerated/migrated before rendering. Image generation has a hard safety cap of 100 actual generations per UTC day (including correction attempts); there is no paid image-provider fallback. The daily cap is tracked in D1, and paused projects automatically resume after the next daily reset. FLUX.1 schnell produces 512x512 storyboard assets rather than final 16:9 video frames. Narration audio continues to use its existing saved attachment flow.
+After script approval, the Telegram worker creates a locked character bible, visual style guide, scene prompts and narration audio. The currently wired Image Worker still uses Cloudflare Workers AI FLUX models; its daily free-generation cap and provider quota can pause work, and there is no paid fallback. **Important QC status:** scene visual-AI review is currently disabled. Structural checks can validate image bytes and dimensions, but cannot verify character identity, anatomy, anime style or scene accuracy. The scene pipeline now fails closed and must not mark a new image QC-passed until an independent vision reviewer returns a validated PASS. The authenticated ComfyUI scene queue is implemented on draft PR #260 and is wired into the Telegram Image Agent behind the optional `COMFYUI_WORKER_TOKEN` secret. It is not enabled on production until the PR is merged, the token is installed, and the Kaggle worker is started. Until then, Telegram continues to use its existing free FLUX route. Do not describe any generated frame as visually QC-approved until the independent supervisor returns a validated PASS. Generated image assets are never sent to Telegram; approved private Drive checkpoints are used by the renderer. FLUX storyboard outputs are source keyframes, not final video frames.
+
+## Kaggle ComfyUI scene-image queue
+
+The optional production ComfyUI backend uses an outbound Kaggle poller and a
+Cloudflare D1 queue. Kaggle does not expose port 8188 or create a public tunnel:
+the notebook calls the authenticated Cloudflare Worker, fetches only the
+project's allow-listed private character references, runs the local ComfyUI API,
+and posts JPEG keyframes back. Cloudflare stores each frame in the owner's
+private Drive and resumes the same Telegram Image Agent; the independent visual
+QC gate must pass before rendering.
+
+To enable this backend, add a high-entropy `UNTRACED_COMFYUI_WORKER_TOKEN`
+GitHub Actions secret. The deployment workflow installs it as the Cloudflare
+`COMFYUI_WORKER_TOKEN` secret and applies migration 0014. Put the same token
+in the Kaggle notebook's secret manager as `UNTRACED_COMFYUI_WORKER_TOKEN`.
+The notebook runtime also needs `UNTRACED_QUEUE_URL` set to
+`https://untraced-telegram-control.pratikpha202.workers.dev`,
+`COMFYUI_URL=http://127.0.0.1:8188`, and `COMFYUI_API_WORKFLOW` pointing
+to an exported ComfyUI API-format workflow JSON. Keep ComfyUI bound to loopback;
+never expose port 8188 publicly. Run
+`python services/kaggle_comfyui_queue_worker.py` after ComfyUI is healthy.
+If the token is absent, the Telegram Image Agent retains its existing free
+Workers AI provider path; it never silently treats the Kaggle queue as active.
+
+Kaggle worker status is separate from visual QC: uploaded frames are
+`generated_unreviewed` and cannot be used for rendering until the Telegram
+Image Quality Supervisor reviews them.
 
 ## Required GitHub repository secrets
 
@@ -55,9 +82,9 @@ Do not place any secret in source code or commit it.
 - Plain text topic messages
 - `/status`
 - Inline Approve / Regenerate / Reject
-- Script approval — automatically generates the character bible, script-based scene prompts, narration audio, and free FLUX scene images. No separate `/produce`, `/voice`, or desktop Google Flow step is required.
+- Script approval generates the character bible, script-based scene prompts and narration audio. Image generation remains provider-limited; scene visual QC is fail-closed until an independent reviewer is configured.
 
-The automatic Cloudflare stages now generate and deliver scene images without requiring desktop Google Flow. Cloud MP4 rendering, a Telegram final-video approval gate, and end-to-end YouTube/Instagram publishing are still unfinished integrations; do not treat image delivery as a completed video. Facebook suspense teaser generation remains a separate workflow.
+Scene generation is not yet a completed visual-QC stage, and local ComfyUI is not yet wired into the Telegram production path. Owned 2D animation, universal scene-to-animation handoff, independent temporal MP4 QC, final-video approval and end-to-end publishing must all be verified separately; never treat a scene keyframe as a completed video.
 
 ## Local checks
 
