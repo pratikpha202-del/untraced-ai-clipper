@@ -136,3 +136,41 @@ test("character GPU queue refuses unapproved or incomplete scene checkpoints", a
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "scene_images_not_fully_qc_approved");
 });
+
+
+test("worker can safely requeue an orphaned claimed character job without creating a new job", async () => {
+  const statements = [];
+  const env = {
+    COMFYUI_WORKER_TOKEN: "worker-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            statements.push({ sql, values });
+            return { run: async () => ({ meta: { changes: 1 } }) };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/requeue",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer worker-secret", "content-type": "application/json" },
+      body: JSON.stringify({
+        project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6",
+        job_id: "ccu_aba3527418003dadac38e8d7fdb0a8006e75b8d7"
+      })
+    }
+  ), env);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true, status: "queued", job_id: "ccu_aba3527418003dadac38e8d7fdb0a8006e75b8d7"
+  });
+  assert.match(statements[0].sql, /status='queued'/);
+  assert.match(statements[0].sql, /attempts=MAX\(0, attempts-1\)/);
+  assert.match(statements[0].sql, /status='claimed'/);
+  assert.equal(statements[0].values[1], "ccu_aba3527418003dadac38e8d7fdb0a8006e75b8d7");
+  assert.equal(statements[0].values[2], "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6");
+});
