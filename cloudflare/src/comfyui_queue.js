@@ -152,20 +152,26 @@ export async function handleComfyuiQueueRequest(request, env) {
     const stored = await uploadPrivateDriveImage(env, String(job.user_id), String(job.project_id), Number(job.scene_number), bytes);
     const now = new Date().toISOString();
     const digest = await sha256(bytes);
-    const scene = scenes[index];
-    scene.drive_file_id = stored.drive_file_id;
-    scene.drive_file_name = stored.drive_file_name;
-    scene.image_status = "generated_unreviewed";
-    scene.source_image_checkpoint = {
+    const sourceCheckpoint = {
       type: "private_google_drive", drive_file_id: stored.drive_file_id,
       drive_file_name: stored.drive_file_name, sha256: digest, mime_type: mime,
       source: "kaggle_comfyui", received_at: now
     };
-    scene.qc = { status: "pending", source: "kaggle_comfyui", checked_at: null, visual_review_required: true };
-    project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / local ComfyUI", status: "generating" };
-    project.updated_at = now;
-    await env.DB.prepare("UPDATE projects SET status='images_generating', updated_at=?, project_json=? WHERE project_id=? AND user_id=?")
-      .bind(now, JSON.stringify(project), job.project_id, String(job.user_id)).run();
+    const pendingQc = { status: "pending", source: "kaggle_comfyui", checked_at: null, visual_review_required: true };
+    // json_set updates only this scene's durable path. Concurrent scene callbacks
+    // therefore cannot overwrite one another's Drive IDs in a stale project snapshot.
+    const scenePath = "$.production.scenes[" + index + "]";
+    await env.DB.prepare(
+      "UPDATE projects SET status='images_generating', updated_at=?, project_json=json_set(project_json, ?, ?, ?, ?, ?, 'generated_unreviewed', ?, json(?), ?, json(?), '$.images.provider', 'Kaggle Tesla T4 / local ComfyUI', '$.images.status', 'generating', '$.updated_at', ?) WHERE project_id=? AND user_id=?"
+    ).bind(
+      now,
+      scenePath + ".drive_file_id", stored.drive_file_id,
+      scenePath + ".drive_file_name", stored.drive_file_name,
+      scenePath + ".image_status",
+      scenePath + ".source_image_checkpoint", JSON.stringify(sourceCheckpoint),
+      scenePath + ".qc", JSON.stringify(pendingQc),
+      now, job.project_id, String(job.user_id)
+    ).run();
     const saved = await env.DB.prepare(
       "UPDATE comfyui_scene_jobs SET status='completed', drive_file_id=?, drive_file_name=?, output_sha256=?, claim_token=NULL, lease_expires_at=NULL, error=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
     ).bind(stored.drive_file_id, stored.drive_file_name, digest, now, jobId, claimToken).run();
