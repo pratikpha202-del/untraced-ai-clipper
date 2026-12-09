@@ -113,12 +113,13 @@ def _character_worker_ready() -> tuple[bool, str]:
         "UNTRACED_COMFYUI_URL", "UNTRACED_COMFYUI_WORKFLOW",
         "UNTRACED_COMFYUI_INPUT_DIR", "UNTRACED_COMFYUI_CACHE_DIR",
         "UNTRACED_COMFYUI_NODE_IDS", "UNTRACED_COMFYUI_OUTPUT_NODE",
-        "UNTRACED_COMFYUI_QC_WORKFLOW", "UNTRACED_COMFYUI_QC_NODE_IDS",
-        "UNTRACED_COMFYUI_QC_OUTPUT_NODE",
     )
     missing = [name for name in required if not os.environ.get(name, "").strip()]
     if missing:
-        return False, "missing local GPU generation/QC settings: " + ", ".join(missing)
+        return False, "missing local GPU image-generation settings: " + ", ".join(missing)
+    if not (os.environ.get("RENDER_RUNNER_TOKEN", "").strip()
+            or os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()):
+        return False, "missing private Drive checkpoint authentication secret"
     return True, ""
 
 
