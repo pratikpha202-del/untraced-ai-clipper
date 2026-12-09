@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 
 class FinalVideoQCError(RuntimeError):
@@ -141,7 +141,7 @@ def run_final_video_qc(
     duration = media["duration_seconds"]
     timestamps = sorted({
         min(duration - 0.01, max(0.0, duration * fraction))
-        for fraction in (0.02, 0.25, 0.5, 0.75, 0.98)
+        for fraction in (0.02, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 0.98)
     })
     samples = []
     for timestamp in timestamps:
