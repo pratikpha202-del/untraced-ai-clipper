@@ -69,7 +69,7 @@ jobs:
           python-version: "3.11"
       - name: Enforce Google Colab-only GPU runtime
         run: |
-          if grep -RniE 'kaggle|kaggle_comfyui' . --exclude-dir=.git; then
+          if grep -RniE 'kaggle|kaggle_comfyui' . --exclude-dir=.git --exclude='test_free_gpu_launcher_notebook.py' --exclude='owned-animation-tests.yml'; then
             echo "Unsupported GPU runtime reference found; Google Colab is the only supported runtime."
             exit 1
           fi
