@@ -15,6 +15,8 @@ on:
       - "services/comfyui_queue_worker.py"
       - "tests/test_comfyui_queue_worker.py"
       - "notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb"
+      - "notebooks/UNTRACED_ComfyUI_Free_GPU_Launcher.ipynb"
+      - "tests/test_free_gpu_launcher_notebook.py"
       - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
       - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
@@ -77,6 +79,8 @@ jobs:
           for required in ("GPU_READY", "COMFYUI_API_WORKFLOW", "UNTRACED_COMFYUI_WORKER_TOKEN", "127.0.0.1", "MyDrive/UNTRACED/models"):
               assert required in source, f"missing notebook contract: {required}"
           PY
+      - name: Test free ComfyUI GPU launcher notebook contract
+        run: python -m unittest discover -s tests -p "test_free_gpu_launcher_notebook.py" -v
       - name: Test character asset brief and transparent PNG intake QC
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_character_asset_pipeline.py" -v
       - name: Test character dialogue and scene soundscape contracts
