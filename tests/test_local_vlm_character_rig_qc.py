@@ -25,6 +25,12 @@ class QwenCorrectionValidationTests(unittest.TestCase):
             {"part": "left_hand", "instruction": "Match the canonical sleeve edge."}
         ]))
 
+    def test_rejects_mixed_valid_and_invalid_corrections(self):
+        self.assertFalse(_has_safe_part_corrections([
+            {"part": "left_hand", "instruction": "Match the canonical sleeve edge."},
+            {"part": "whole_pack", "instruction": "Review everything"},
+        ]))
+
     def test_rejects_non_list(self):
         self.assertFalse(_has_safe_part_corrections({"left_hand": "fix sleeve"}))
 
