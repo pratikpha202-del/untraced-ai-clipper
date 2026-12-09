@@ -234,6 +234,18 @@ def main() -> None:
         if placeholder not in json.dumps(workflow):
             raise RuntimeError(f"Generated API workflow is missing {placeholder}")
 
+    # The scene worker consumes the scene workflow; the character image forge
+    # needs a concrete IP-Adapter weight and its own reusable workflow copy.
+    character_workflow = json.loads(json.dumps(workflow))
+    character_workflow["6"]["inputs"]["image"] = "untraced_character_reference.png"
+    character_workflow["7"]["inputs"]["weight"] = 0.72
+    character_workflow["8"]["inputs"]["seed"] = 424242
+    character_workflow["10"]["inputs"]["filename_prefix"] = "untraced_character_asset"
+    character_workflow_file = WORKFLOW_DIR / "character_asset_api.json"
+    character_workflow_file.write_text(
+        json.dumps(character_workflow, indent=2) + "\\n", encoding="utf-8"
+    )
+
     probe = requests.get(
         QUEUE_BASE + "/internal/comfyui/reference",
         headers={"Authorization": "Bearer " + token},
@@ -260,7 +272,7 @@ def main() -> None:
         "UNTRACED_TEST_MODE": "0",
         "UNTRACED_IMAGE_FORGE_MODE": "local_comfyui",
         "UNTRACED_COMFYUI_URL": "http://127.0.0.1:8188",
-        "UNTRACED_COMFYUI_WORKFLOW": str(workflow_file),
+        "UNTRACED_COMFYUI_WORKFLOW": str(character_workflow_file),
         "UNTRACED_COMFYUI_INPUT_DIR": str(COMFY_DIR / "input"),
         "UNTRACED_COMFYUI_CACHE_DIR": str(CACHE_DIR / "character-assets"),
         "UNTRACED_COMFYUI_NODE_IDS": json.dumps({
