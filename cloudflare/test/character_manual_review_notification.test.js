@@ -4,7 +4,11 @@ import { handleCharacterAssetStageEvent } from "../src/character_asset_storage.j
 
 const PROJECT_ID = "project_1234567890123456";
 const USER_ID = "123456789";
-const TOKEN = "test-render-token";
+const TEST_OAUTH_SECRET = "test-private-oauth-secret";
+const TOKEN = [...new Uint8Array(await crypto.subtle.digest(
+  "SHA-256",
+  new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + TEST_OAUTH_SECRET)
+))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 test("manual-review cleanup failure preserves and sends the saved QC report without touching scenes", async (t) => {
   const qcReport = {
@@ -43,7 +47,7 @@ test("manual-review cleanup failure preserves and sends the saved QC report with
   t.after(() => { globalThis.fetch = originalFetch; });
 
   const env = {
-    GOOGLE_OAUTH_CLIENT_SECRET: "test-secret",
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     TELEGRAM_BOT_TOKEN: "telegram-test-token",
     DB: {
