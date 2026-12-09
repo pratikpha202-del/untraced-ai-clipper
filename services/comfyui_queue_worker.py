@@ -174,11 +174,33 @@ def _claim_character_job(queue_url: str, token: str, project_id: str) -> dict | 
     return result.get("job")
 
 
-def _fail_character_job(queue_url: str, token: str, job: dict, error: Exception) -> None:
+def _report_character_qc_failure(queue_url: str, token: str, job: dict, error: Exception) -> bool:
+    report = getattr(error, "report", None)
+    if not isinstance(report, dict):
+        return False
+    payload = json.dumps({
+        "project_id": str(job.get("project_id") or ""),
+        "user_id": str(job.get("user_id") or ""),
+        "event": "qc_failed",
+        "character_id": str(report.get("character_id") or ""),
+        "error": str(error)[:500],
+        "qc_report": report,
+    }).encode("utf-8")
+    _request(
+        queue_url + "/internal/character-asset-event", token,
+        "POST", payload, timeout=45,
+    )
+    return True
+
+
+def _fail_character_job(
+    queue_url: str, token: str, job: dict, error: Exception, *, terminal: bool = False
+) -> None:
     payload = json.dumps({
         "job_id": str(job.get("job_id") or ""),
         "claim_token": str(job.get("claim_token") or ""),
         "error": str(error)[:500],
+        "terminal": terminal,
     }).encode("utf-8")
     _request(
         queue_url + "/internal/comfyui/character/fail", token,
@@ -217,11 +239,24 @@ def run() -> None:
                         _process_character_job(queue_url, token, character_job)
                         print("Character references and rig packs completed; Drive checkpoints preserved.", flush=True)
                     except Exception as character_error:
+                        terminal_qc = False
                         try:
-                            _fail_character_job(queue_url, token, character_job, character_error)
+                            terminal_qc = _report_character_qc_failure(
+                                queue_url, token, character_job, character_error
+                            )
+                        except Exception as qc_callback_error:
+                            print("Could not report visual QC decision:", str(qc_callback_error)[:200])
+                        try:
+                            _fail_character_job(
+                                queue_url, token, character_job, character_error,
+                                terminal=terminal_qc,
+                            )
                         except Exception as callback_error:
                             print("Could not report character job failure:", str(callback_error)[:200])
-                        print("Character GPU job failed:", str(character_error)[:400], flush=True)
+                        print(
+                            "Character GPU job requires manual QC review:" if terminal_qc else "Character GPU job failed:",
+                            str(character_error)[:400], flush=True
+                        )
                     claimed_jobs += 1
                     if max_jobs and claimed_jobs >= max_jobs:
                         print("TEST LIMIT REACHED: processed one scoped queue job; worker exiting.", flush=True)
