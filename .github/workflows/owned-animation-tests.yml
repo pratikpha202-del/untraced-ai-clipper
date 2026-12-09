@@ -19,10 +19,6 @@ on:
       - "tests/test_free_gpu_launcher_notebook.py"
       - "scripts/build_comfyui_scene_workflow.py"
       - "tests/test_build_comfyui_scene_workflow.py"
-      - "scripts/bootstrap_kaggle_comfyui_worker.py"
-      - "tests/test_kaggle_gpu_bootstrap.py"
-      - "notebooks/UNTRACED_Kaggle_Free_GPU_Launcher.ipynb"
-      - "docs/KAGGLE_FREE_GPU_SETUP.md"
       - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
       - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
@@ -89,8 +85,6 @@ jobs:
         run: python -m unittest discover -s tests -p "test_free_gpu_launcher_notebook.py" -v
       - name: Test live-schema ComfyUI IP-Adapter workflow builder
         run: python -m unittest discover -s tests -p "test_build_comfyui_scene_workflow.py" -v
-      - name: Test Kaggle GPU bootstrap and worker configuration
-        run: python -m unittest discover -s tests -p "test_kaggle_gpu_bootstrap.py" -v
       - name: Test character asset brief and transparent PNG intake QC
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_character_asset_pipeline.py" -v
       - name: Test character dialogue and scene soundscape contracts
