@@ -122,6 +122,14 @@ class ComfyUISceneImageProvider:
             "__UNTRACED_PROMPT__": prompt,
             "__UNTRACED_OUTPUT_PREFIX__": "untraced_scene_" + scene_token,
         }
+        workflow_source = json.dumps(workflow)
+        for index in range(1, len(refs) + 1):
+            placeholder = f"__UNTRACED_CHARACTER_REF_{index}__"
+            if placeholder not in workflow_source:
+                raise ComfyUISceneImageError(
+                    "ComfyUI API workflow is missing the reference-conditioning placeholder "
+                    + placeholder + "; refusing to generate a character-unlocked scene."
+                )
         for index, ref in enumerate(refs, 1):
             replacements[f"__UNTRACED_CHARACTER_REF_{index}__"] = self._upload_reference(ref)
         api_workflow = self._replace(workflow, replacements)
