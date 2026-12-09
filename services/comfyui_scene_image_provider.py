@@ -3,10 +3,13 @@
 The caller supplies an API-format workflow with placeholders:
   __UNTRACED_PROMPT__
   __UNTRACED_OUTPUT_PREFIX__
-  __UNTRACED_CHARACTER_REF_1__ ... __UNTRACED_CHARACTER_REF_4__
+  __UNTRACED_CHARACTER_REF_1__
+  __UNTRACED_CHARACTER_REF_WEIGHT__
 
-The workflow must route the reference placeholders into its image-conditioning
-nodes and save at least one image. No hosted/paid fallback is provided.
+The Kaggle worker combines up to four canonical character references into one
+contact sheet. The workflow must route that image and weight placeholder into
+its IP-Adapter/reference-conditioning node and save at least one image. No
+hosted/paid fallback is provided.
 """
 from __future__ import annotations
 
