@@ -30,7 +30,7 @@ async function webhookSecret(token) {
 }
 export default {
   async scheduled(controller, env, ctx) {
-    if (!env.DB || !env.TELEGRAM_WORKFLOW) return;
+    if (!env.DB) return;
 
     // Daily India trend scan runs after 06:00 IST. D1 lease prevents overlapping
     // cron ticks and retries failed/abandoned runs without duplicating completed days.
@@ -135,6 +135,8 @@ export default {
     } catch (error) {
       console.error("Daily India trend scheduler could not claim its run", error);
     }
+
+    if (!env.TELEGRAM_WORKFLOW) return;
 
     // AI Production Supervisor: recover interrupted approved production packs.
     // Retries are bounded and reuse the saved character bible, scene prompts,
