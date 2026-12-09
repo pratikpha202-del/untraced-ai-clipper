@@ -8,7 +8,7 @@ DEFAULT_TEXT_MODEL = os.getenv("GEMINI_TEXT_MODEL", "gemini-3.8-flash")
 
 
 def generate_video_script(topic: str, language: str = "English", target_minutes: int = 8,
-                          style: str = "engaging documentary") -> str:
+                          style: str = "engaging documentary", research_context: str | None = None) -> str:
     topic = topic.strip()
     if not topic:
         raise ValueError("Enter a topic before generating a script.")
@@ -30,7 +30,7 @@ def generate_video_script(topic: str, language: str = "English", target_minutes:
         raise RuntimeError("Install google-genai to generate scripts.") from exc
 
     words = target_minutes * 135
-    prompt = f"""
+    evidence_block = (\n        "\\n\\nResearch evidence (use only as factual grounding; do not invent details):\\n" + research_context.strip()\n        if research_context and research_context.strip() else ""\n    )\n    prompt = f"""
 Write a complete, original YouTube narration script about: {topic}
 Language: {language}. Style: {style}.
 Target duration: {target_minutes} minutes, approximately {words} spoken words.
