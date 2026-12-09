@@ -55,6 +55,28 @@ def _mime(data: bytes) -> str:
     raise ValueError("ComfyUI produced an unsupported image signature")
 
 
+def _build_reference_contact_sheet(reference_paths: list[str], output_path: str | Path) -> str:
+    from PIL import Image, ImageOps
+
+    paths = list(reference_paths[:4])
+    if not paths:
+        canvas = Image.new("RGB", (512, 512), (96, 96, 96))
+    else:
+        columns = 1 if len(paths) == 1 else 2
+        rows = (len(paths) + columns - 1) // columns
+        canvas = Image.new("RGB", (columns * 512, rows * 512), (28, 28, 28))
+        for index, path in enumerate(paths):
+            with Image.open(path) as source:
+                frame = ImageOps.contain(source.convert("RGB"), (464, 464))
+            x = (index % columns) * 512 + (512 - frame.width) // 2
+            y = (index // columns) * 512 + (512 - frame.height) // 2
+            canvas.paste(frame, (x, y))
+    target = Path(output_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(target, format="PNG", optimize=True)
+    return str(target)
+
+
 def _normalize_scene_jpeg(image_path: str | Path) -> bytes:
     from PIL import Image
     import io
@@ -108,10 +130,18 @@ def run() -> None:
                     refs.append(temp.name)
 
                 with tempfile.TemporaryDirectory(prefix="untraced_scene_") as tmp:
+                    # A single contact sheet supports scenes with 0–4 characters
+                    # while keeping one stable IP-Adapter node in the exported workflow.
+                    reference_sheet = _build_reference_contact_sheet(
+                        refs, Path(tmp) / "canonical_character_contact_sheet.png"
+                    )
                     output = str(Path(tmp) / f"scene_{int(job['scene_number']):04d}.png")
                     result = provider.generate(
-                        {"scene": job["scene_number"], "image_prompt": job["prompt"]},
-                        refs, output,
+                        {
+                            "scene": job["scene_number"], "image_prompt": job["prompt"],
+                            "character_reference_weight": 0.72 if refs else 0.0,
+                        },
+                        [reference_sheet], output,
                     )
                     # Cloudflare stores JPEG metadata; validate vertical 9:16 and normalize.
                     image_bytes = _normalize_scene_jpeg(result["image_path"])
