@@ -1003,7 +1003,7 @@ export async function generateApprovedImagesStage(env, update) {
     throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
   }
 
-  // When the dedicated worker token is configured, use the user's own Kaggle GPU
+  // When the dedicated worker token is configured, use an optional external GPU runtime
   // through the outbound D1 queue. The notebook never exposes its ComfyUI port.
   // Returned keyframes are deliberately marked unreviewed; this same Image Agent
   // re-enters after delivery and runs the existing independent visual QC gate.
@@ -1011,7 +1011,7 @@ export async function generateApprovedImagesStage(env, update) {
     const queue = await enqueueComfyuiSceneJobs(env, project, scenes);
     if (queue.failed > 0) {
       project.status = "images_generating";
-      project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / ComfyUI", status: "needs_attention", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
+      project.images = { ...(project.images || {}), provider: "ComfyUI GPU worker", status: "needs_attention", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
       await saveProject(env, project);
       await updateProductionProgress(env, update, "🔴 Kaggle ComfyUI scene queue has " + queue.failed + " permanently failed job(s). No scene was marked QC-approved; checkpoints are preserved for retry.");
       return { status: "failed", blocked: true, queue };
