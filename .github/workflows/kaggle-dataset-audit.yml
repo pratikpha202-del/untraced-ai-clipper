@@ -1,0 +1,42 @@
+name: Kaggle Dataset Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: python -m pip install --upgrade "kaggle>=2.2.5"
+
+      - name: Verify Kaggle token and inspect owned datasets
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        run: |
+          if [ -z "$KAGGLE_API_TOKEN" ]; then
+            echo "::error::GitHub Actions secret KAGGLE_API_TOKEN is not configured."
+            exit 1
+          fi
+          python tools/kaggle_dataset_audit.py
+
+      - name: Upload audit report
+        if: always() && hashFiles('kaggle-dataset-audit.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaggle-dataset-audit
+          path: kaggle-dataset-audit.txt
+          if-no-files-found: warn
+          retention-days: 7
