@@ -55,7 +55,7 @@ class AutomaticLipSyncTests(unittest.TestCase):
             self.assertEqual(result["status"], "phonemes_aligned")
             self.assertEqual(project["audio_lipsync"]["character_id"], "hero")
             self.assertEqual(project["audio_lipsync"]["part_id"], "mouth")
-            self.assertEqual(project["audio_lipsync"]["phoneme_count"], 2)
+            self.assertEqual(project["audio_lipsync"]["alignment"]["phoneme_count"], 2)
 
     def test_enabled_alignment_fails_closed_without_approved_transcript(self):
         with TemporaryDirectory() as directory:
