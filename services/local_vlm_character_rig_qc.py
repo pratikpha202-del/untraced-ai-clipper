@@ -1,0 +1,175 @@
+"""GPU-local Qwen2.5-VL supervisor for strict character rig visual QC.
+
+The model is loaded lazily once per worker process, quantized to 4-bit on CUDA,
+and never calls a hosted vision API. Any missing/uncertain check fails closed.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+from untraced_2d_engine.character_rig_qc import CharacterRigQCError
+from untraced_2d_engine.rig_assembler import build_character_rig_qc_contact_sheet
+
+
+class LocalVisionQcError(CharacterRigQCError):
+    """Local GPU vision QC could not produce a trustworthy report."""
+
+
+class QwenCharacterRigQC:
+    MODEL_ID = "Qwen/Qwen2.5-VL-3B-Instruct"
+    MODEL_TAG = "local_qwen2_5_vl_3b"
+    REQUIRED_CHECKS = (
+        "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+        "anatomy_and_proportions", "joint_alignment", "all_parts_present",
+    )
+    _model = None
+    _processor = None
+
+    @classmethod
+    def _load(cls):
+        if cls._model is not None and cls._processor is not None:
+            return cls._model, cls._processor
+        import torch
+        from transformers import AutoProcessor, BitsAndBytesConfig, Qwen2_5_VLForConditionalGeneration
+
+        if not torch.cuda.is_available():
+            raise LocalVisionQcError("Local character visual QC requires an available CUDA GPU.")
+        model_id = os.environ.get("UNTRACED_LOCAL_VLM_MODEL", cls.MODEL_ID).strip() or cls.MODEL_ID
+        quantization = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.float16,
+            bnb_4bit_use_double_quant=True,
+        )
+        cls._processor = AutoProcessor.from_pretrained(model_id)
+        cls._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
+            model_id,
+            quantization_config=quantization,
+            device_map="auto",
+            torch_dtype=torch.float16,
+            low_cpu_mem_usage=True,
+        )
+        cls.MODEL_ID = model_id
+        return cls._model, cls._processor
+
+    def __call__(
+        self,
+        *,
+        profile: dict[str, Any],
+        reference_path: str | Path,
+        asset_root: str | Path,
+        rig_layout: dict[str, Any],
+    ) -> dict[str, Any]:
+        character_id = str(profile.get("character_id") or profile.get("id") or "")
+        sheet_path = build_character_rig_qc_contact_sheet(
+            character_id, reference_path, asset_root, rig_layout,
+            Path(asset_root) / "local_character_rig_qc_contact_sheet.png",
+        )
+        instructions = {
+            "task": "independent_visual_quality_control",
+            "character_id": character_id,
+            "character_identity": {
+                key: profile.get(key) for key in (
+                    "description", "face", "hair", "skin_description", "outfit",
+                    "palette", "identity_anchors", "negative_constraints",
+                ) if profile.get(key) is not None
+            },
+            "review_panels": {
+                "top_left": "canonical approved reference",
+                "top_right": "assembled rig preview",
+                "bottom": "all 16 separated transparent rig parts with labels",
+            },
+            "required_checks": list(self.REQUIRED_CHECKS),
+            "check_definitions": {
+                "identity_match": "assembled rig and all parts preserve canonical identity",
+                "face_hair_consistency": "face shape, eyes, hairline, hairstyle and hair color match",
+                "outfit_palette_consistency": "garment design, colors and accessories match",
+                "anatomy_and_proportions": "body parts are plausible, complete and proportionate",
+                "joint_alignment": "shoulder, elbow, wrist, hip, knee and ankle joins align",
+                "all_parts_present": "all 16 labeled parts are present and visually usable",
+            },
+            "response_schema": {
+                "status": "pass or fail",
+                "confidence": "number from 0 to 1",
+                "checks": {name: "pass or fail" for name in self.REQUIRED_CHECKS},
+                "defects": ["specific visible defect strings"],
+                "correction_instructions": [{"part": "exact part id", "instruction": "targeted repair"}],
+            },
+            "rules": [
+                "Inspect only the supplied image; do not infer unseen details.",
+                "Fail uncertain checks. Never return pass with a defect or correction.",
+                "Return one JSON object only. Confidence must reflect visible evidence.",
+                "Use exact part IDs visible in the contact sheet for corrections.",
+            ],
+        }
+        model, processor = self._load()
+        try:
+            image = Image.open(sheet_path).convert("RGB")
+            messages = [{
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": json.dumps(instructions, ensure_ascii=False)},
+                ],
+            }]
+            prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            inputs = processor(text=[prompt], images=[image], padding=True, return_tensors="pt")
+            inputs = inputs.to(model.device)
+            generated = model.generate(**inputs, max_new_tokens=700, do_sample=False)
+            new_tokens = generated[:, inputs.input_ids.shape[1]:]
+            answer = processor.batch_decode(new_tokens, skip_special_tokens=True)[0].strip()
+        except Exception as exc:
+            raise LocalVisionQcError(
+                "Local Qwen GPU visual QC inference failed: " + str(exc)[:300],
+                {"status": "manual_review", "defects": ["local_vlm_inference_error"]},
+            ) from exc
+        finally:
+            try:
+                image.close()
+            except Exception:
+                pass
+
+        source = answer.replace("```json", "").replace("```", "").strip()
+        first, last = source.find("{"), source.rfind("}")
+        if first < 0 or last <= first:
+            raise LocalVisionQcError(
+                "Local Qwen GPU visual QC returned no JSON report.",
+                {"status": "manual_review", "defects": ["malformed_model_response"], "raw_answer": source[:1000]},
+            )
+        try:
+            report = json.loads(source[first:last + 1])
+        except json.JSONDecodeError as exc:
+            raise LocalVisionQcError(
+                "Local Qwen GPU visual QC returned malformed JSON.",
+                {"status": "manual_review", "defects": ["malformed_model_response"], "raw_answer": source[:1000]},
+            ) from exc
+        checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+        try:
+            confidence = float(report.get("confidence", 0))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        defects = report.get("defects")
+        corrections = report.get("correction_instructions")
+        passed = (
+            report.get("status") == "pass"
+            and confidence >= 0.85
+            and all(checks.get(name) == "pass" for name in self.REQUIRED_CHECKS)
+            and isinstance(defects, list) and not defects
+            and isinstance(corrections, list) and not corrections
+        )
+        return {
+            **report,
+            "status": "pass" if passed else "fail",
+            "confidence": confidence,
+            "checks": {name: checks.get(name, "fail") for name in self.REQUIRED_CHECKS},
+            "defects": defects if isinstance(defects, list) else ["invalid_defects_list"],
+            "correction_instructions": corrections if isinstance(corrections, list) else [],
+            "model": self.MODEL_TAG,
+            "model_id": self.MODEL_ID,
+            "supervisor": "independent_character_visual_qc",
+        }
