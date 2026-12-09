@@ -14,6 +14,7 @@ from PIL import Image
 
 from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 from untraced_2d_engine.rig_assembler import build_character_rig_qc_contact_sheet
+from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
 
 
 class LocalVisionQcError(CharacterRigQCError):
@@ -148,6 +149,74 @@ class QwenCharacterRigQC:
                 "Local Qwen GPU visual QC returned malformed JSON.",
                 {"status": "manual_review", "defects": ["malformed_model_response"], "raw_answer": source[:1000]},
             ) from exc
+        # Qwen can report a failed check but omit the required repair list.
+        # Ask once more for exact, visually supported part-level corrections.
+        # This does not weaken QC: unlocalizable defects remain hard failures.
+        corrections_first = report.get("correction_instructions")
+        checks_first = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+        first_pass = (
+            report.get("status") == "pass"
+            and all(checks_first.get(name) == "pass" for name in self.REQUIRED_CHECKS)
+            and isinstance(report.get("defects"), list) and not report["defects"]
+            and isinstance(corrections_first, list) and not corrections_first
+        )
+        correction_retry_used = False
+        if not first_pass and (not isinstance(corrections_first, list) or not corrections_first):
+            correction_retry_used = True
+            retry_instructions = {
+                "task": "second_pass_part_specific_visual_qc_correction_mapping",
+                "character_id": character_id,
+                "previous_qc_report": report,
+                "allowed_exact_part_ids": list(REQUIRED_CHARACTER_ASSET_PARTS),
+                "required_checks": list(self.REQUIRED_CHECKS),
+                "instructions": [
+                    "Reinspect the same supplied contact sheet carefully.",
+                    "For every failed check or visible defect, identify the exact affected part using allowed_exact_part_ids.",
+                    "Return correction_instructions as objects with exact keys part and instruction when a visible defect maps safely to a part.",
+                    "Do not use whole_pack, unknown IDs, or generic review instructions.",
+                    "If the defect cannot be localized from visible evidence, return an empty correction list and status fail; never guess.",
+                    "Do not change a failed check to pass unless the image visibly supports that decision.",
+                    "Return one JSON object only, matching the response schema.",
+                ],
+                "response_schema": {
+                    "status": "pass or fail",
+                    "confidence": "number from 0 to 1",
+                    "checks": {name: "pass or fail" for name in self.REQUIRED_CHECKS},
+                    "defects": ["specific visible defect strings"],
+                    "correction_instructions": [{"part": "exact allowed part id", "instruction": "specific visual repair"}],
+                },
+            }
+            try:
+                with Image.open(sheet_path) as retry_source:
+                    retry_image = retry_source.convert("RGB")
+                retry_messages = [{
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": retry_image},
+                        {"type": "text", "text": json.dumps(retry_instructions, ensure_ascii=False)},
+                    ],
+                }]
+                retry_prompt = processor.apply_chat_template(
+                    retry_messages, tokenize=False, add_generation_prompt=True
+                )
+                retry_inputs = processor(
+                    text=[retry_prompt], images=[retry_image], padding=True, return_tensors="pt"
+                ).to(model.device)
+                retry_generated = model.generate(**retry_inputs, max_new_tokens=700, do_sample=False)
+                retry_tokens = retry_generated[:, retry_inputs.input_ids.shape[1]:]
+                retry_answer = processor.batch_decode(retry_tokens, skip_special_tokens=True)[0].strip()
+                retry_image.close()
+                retry_source_text = retry_answer.replace("```json", "").replace("```", "").strip()
+                retry_first, retry_last = retry_source_text.find("{"), retry_source_text.rfind("}")
+                if retry_first >= 0 and retry_last > retry_first:
+                    retry_report = json.loads(retry_source_text[retry_first:retry_last + 1])
+                    if isinstance(retry_report, dict):
+                        report = retry_report
+                        answer = retry_answer
+            except Exception:
+                # Preserve the original failed report; never convert retry errors to a pass.
+                pass
+
         checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
         try:
             confidence = float(report.get("confidence", 0))
@@ -172,4 +241,6 @@ class QwenCharacterRigQC:
             "model": self.MODEL_TAG,
             "model_id": self.MODEL_ID,
             "supervisor": "independent_character_visual_qc",
+            "correction_retry_used": correction_retry_used,
+            "raw_answer": answer[:2000],
         }
