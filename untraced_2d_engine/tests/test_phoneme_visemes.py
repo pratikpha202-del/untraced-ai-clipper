@@ -1,7 +1,7 @@
 import unittest
 
 from untraced_2d_engine.engine import _prepare_scene_timing
-from untraced_2d_engine.lipsync import phonemes_to_viseme_timeline
+from untraced_2d_engine.lipsync import phonemes_to_rig_state_timeline, phonemes_to_viseme_timeline
 
 
 class PhonemeVisemeTimelineTests(unittest.TestCase):
@@ -71,6 +71,44 @@ class PhonemeVisemeTimelineTests(unittest.TestCase):
         )
         self.assertEqual(scenes[0]["sprites"][0]["part_states"]["mouth"], timeline)
         self.assertNotIn("part_states", scenes[0]["sprites"][1])
+
+
+    def test_phonemes_collapse_to_states_available_in_reference_rig(self):
+        timeline = phonemes_to_rig_state_timeline(
+            [
+                {"start": 0.0, "end": 0.1, "phoneme": "M"},
+                {"start": 0.1, "end": 0.2, "phoneme": "T"},
+                {"start": 0.2, "end": 0.4, "phoneme": "AA"},
+            ],
+            duration_seconds=0.5,
+            available_states=["closed", "half", "open"],
+        )
+        self.assertEqual(
+            timeline,
+            [
+                {"time": 0.0, "state": "closed"},
+                {"time": 0.1, "state": "half"},
+                {"time": 0.2, "state": "open"},
+                {"time": 0.4, "state": "closed"},
+            ],
+        )
+
+    def test_phoneme_map_cannot_reference_missing_rig_state(self):
+        with self.assertRaisesRegex(ValueError, "do not exist"):
+            phonemes_to_rig_state_timeline(
+                [{"start": 0, "end": 0.2, "phoneme": "M"}],
+                duration_seconds=1,
+                available_states=["closed", "open"],
+                phoneme_map={"M": "bilabial"},
+            )
+
+    def test_rig_phoneme_timeline_requires_closed_state(self):
+        with self.assertRaisesRegex(ValueError, "closed/silence"):
+            phonemes_to_rig_state_timeline(
+                [{"start": 0, "end": 0.2, "phoneme": "M"}],
+                duration_seconds=1,
+                available_states=["half", "open"],
+            )
 
 
 if __name__ == "__main__":

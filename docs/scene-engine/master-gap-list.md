@@ -368,3 +368,93 @@ Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipe
 - No full temporal visual QC / bounded visual repair loop.
 - No verified real-project end-to-end horror episode render. CI and synthetic renderer tests are not proof of live episode completion.
 
+
+
+# Integrated PR #280 — execution checklist (2026-12-09)
+
+This checklist is part of the single Colab-only production integration PR. Do not defer these items to a later planning pass. Each item must be marked complete only with code + focused tests; live/runtime-only acceptance must remain explicitly pending until a real Colab T4 run or inspected render artifact exists.
+
+## P0 implementation gates
+
+- [ ] **Colab GPU worker:** validate checkpoint download integrity and license metadata; validate ComfyUI API workflow against installed node schema; authenticated loopback-only worker startup/health/queue; bounded retries and clean shutdown; fail closed when GPU/model/VRAM is unavailable. Never claim CI proves a live T4 run.
+- [ ] **Character Bible → canonical reference → separated rig:** enforce stable character IDs and appearance locks; generate transparent parts and assembled preview; validate anatomy, identity, alpha bounds, part coverage and manifest hashes; QC failure regenerates only failed assets; manual review on uncertainty.
+- [ ] **Universal Telegram-project compiler:** compile immutable approved script/scene checkpoints, character references, QC-passed rigs, scene keyframes, timing, background layers, placements, action/motion, camera, depth/occlusion, expressions/visemes and transitions into a versioned renderer-ready manifest. Reject unresolved references, missing plates, invalid durations and empty required motion.
+- [ ] **Background and scene authoring:** independently author background/midground/foreground/occluder layers; never use a full scene image behind the same rigged character; validate layer geometry and per-scene coverage.
+- [ ] **Automatic stage progression:** after scene-image and rig QC, idempotently compile/validate the manifest, attach verified private Drive assets, enqueue owned render and advance one stage at a time. Preserve completed checkpoints and prevent duplicate dispatch.
+- [ ] **True narration alignment:** consume or produce word timestamps from approved narration; derive dialogue boundaries and phoneme/viseme events; validate timeline coverage, overlaps and speaker-to-character mapping. Amplitude-only mouth movement must remain labelled approximate.
+- [ ] **Temporal final-video QC:** sample frames across the full timeline and inspect identity, anatomy, flicker, missing/duplicated parts, occlusion, camera edges, motion continuity, transitions and audio sync; bounded targeted scene repair/rerender; uncertain defects route to manual review.
+- [ ] **Cross-stage recovery and observability:** durable idempotency keys/checkpoints for reference, rig, background, manifest, render and final QC; single Telegram status message with stage-specific counters, stale-stage detection, retries and truthful provider quota/cooldown reporting.
+- [ ] **Synthetic acceptance:** multi-character, multi-scene fixture through the real render entry point; inspect a genuinely animated (not slideshow) MP4 with narration; pass technical and temporal QC. Then separately verify the active horror project without modifying its approved 69 scene checkpoints.
+
+## Release evidence rules
+
+- CI pass proves tested code contracts only; it does not prove Colab GPU startup, VRAM fit, actual image quality, private Drive access, current project queue progress or a final episode.
+- No paid API, paid fallback, billing activation, R2, public ComfyUI endpoint or slideshow fallback.
+- No merge/deploy until latest-head required CI is green and the final diff is inspected. Live Colab/render acceptance remains a separately recorded gate.
+- Active project `20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6`: preserve all existing approved scene checkpoints; never re-run/regenerate them as part of synthetic tests.
+
+
+## PR #280 implementation progress — 2026-12-09 (latest branch audit)
+
+The following are code changes in this PR, not live-production acceptance claims:
+
+- **Colab-only runtime guard:** the Telegram ComfyUI queue label/provider now identifies Google Colab; CI rejects legacy GPU runtime references and a regression test checks the queue label and removed artifacts.
+- **Final-video temporal motion screen:** the technical QC samples nine points across the MP4, compares adjacent normalized frames, and reports a possible freeze/static hold when almost all sampled pairs are near-identical. It explicitly keeps semantic vision review required; this screen cannot prove character identity, anatomy, lip-sync or artistic quality.
+- **Rig-compatible phoneme timing:** timed phoneme events are now mapped against the selected character's actual mouth-part state names. Phoneme lip-sync requires an explicit character ID and a declared mouth rig part; incompatible state mappings fail closed instead of crashing later in frame rendering or silently selecting invalid artwork.
+- **Existing event-driven continuation confirmed in source:** character-rig-ready events call the approved render continuation with the saved callback reference, with duplicate-render status guards and a recoverable notification if the callback reference is missing. This is code-path evidence only; the active horror project's real event/queue handoff still needs runtime verification.
+- **Existing compiler path confirmed in source:** API and GitHub Actions render entry points call the automatic owned-animation authoring path when enabled; it compiles saved scene checkpoints, attaches ready private rig manifests and creates separate procedural background plates. The real active-project render and a multi-character synthetic MP4 still need inspection.
+
+### Remaining acceptance gaps (do not mark complete)
+
+- Local Montreal Forced Aligner adapter exists, but automatic alignment is not yet wired to narration generation/render dispatch; supported Hindi/Marathi/English acoustic models and dictionaries are not bundled or proven. The amplitude-based lip movement remains approximate unless valid phoneme events are supplied.
+- Semantic temporal review of sampled MP4 frames (identity drift, anatomy, occlusion, flicker, camera-edge defects, transitions and scene/audio sync) and bounded targeted scene repair are not implemented by the pixel-change screen.
+- Separate foreground/background/occluder authoring is only partially covered by procedural background plates; no automatic character-aware occluder-mask authoring is proven.
+- Cross-stage recovery still needs a complete fault-injection acceptance suite spanning canonical reference, rig part generation/QC, background plates, manifest, render, final QC and Drive checkpoint reuse.
+- No real Colab T4 startup, authenticated ComfyUI queue, reference-conditioned frame, independent vision QC pass or final horror MP4 has been proven by CI.
+
+Latest branch head at this audit: `161e2edadd528323e00ffc32f883ad2b68cdf367`. The workflow results for the preceding code commit are still being checked; the notebook regression assertion was corrected after CI exposed a case-normalization mismatch. Do not merge until the latest head has fresh green required checks and the final diff has been reviewed.
+
+
+## Daily India trends → approved scripts → morning publishing pipeline (new P0 product requirement — 2026-12-09)
+
+This is a reusable daily editorial and publishing workflow, not a one-off research task. It must run alongside production hardening and must not silently block the active episode.
+
+### Required daily workflow
+
+1. **Scheduled India trend scan:** run every day on an India-local schedule (Asia/Kolkata). Collect current India-wide trending topics from multiple available, free sources; record source URLs, observed timestamps, trend signals and evidence. Distinguish verified trends from editorial suggestions, detect duplicates and stale items, and never fabricate trend rank or search volume.
+2. **Ranked Top 5:** produce exactly five eligible topic candidates when source evidence supports five; otherwise report fewer and explain the evidence gap. Rank using freshness, cross-source momentum, audience relevance, explainability, visual/story potential and suitability for UNTRACED formats. Include a concise rationale and source links for each topic.
+3. **Five script drafts for approval:** prepare a complete draft for each shortlisted topic, with a strong opening hook, factual claims tied to sources, narrative structure, proposed duration, title, thumbnail concept and 1–2 Shorts/Reels angles. Support Hindi, Marathi and English. Clearly flag uncertainty and sensitive/current claims for fact-checking.
+4. **Human approval gate:** deliver the Top 5 and their scripts in the existing Telegram approval workflow. Record approval/rejection per topic and revision feedback. No topic may enter production or publishing without explicit approval; never infer approval from silence.
+5. **Production scheduling:** queue the selected approved topic(s) for the overnight production window, preserving durable checkpoints and reusing completed assets. Prioritize one complete long-form video plus 1–2 vertical Shorts/Reels derived from the approved story; do not create a slideshow fallback.
+6. **Morning delivery and publishing:** target a configurable morning publish time in Asia/Kolkata. Run final technical and visual QC, then deliver separate long-video and Shorts/Reels previews for approval. Publish to connected YouTube, Instagram and Facebook destinations only after the required final approval and platform checks. If a preview is rejected, capture the reason and regenerate the affected outputs without losing approved script/assets.
+7. **Daily report and recovery:** report scan time, source coverage, Top 5, script approval state, production stage, QC state, scheduled/published URLs, failures and next retry. Use idempotent daily run IDs, durable checkpoints, bounded retries and a single editable Telegram status message. Never claim a morning publish if generation, approval or platform publishing did not complete.
+
+### Acceptance gates
+
+- Free-only sources and tools by default; no paid trend APIs or paid production fallback.
+- Timezone is explicitly Asia/Kolkata; scan, approval cutoff, overnight production and morning publish time are configurable.
+- Source provenance and observed timestamps are retained for every trend and factual script claim.
+- Top 5 ranking is evidence-based and reproducible; fewer than five is allowed only with an explicit source-coverage explanation.
+- Every script has an explicit pending/approved/rejected/revision state; production is blocked until approval.
+- Long-form and vertical previews are separate approval artifacts; publication is gated on final approval.
+- Scheduler/recovery tests cover missed scans, stale trends, provider outages, late approvals, duplicate runs and failed publishing.
+- This requirement is added to PR #280's implementation scope; it is not yet implemented or live-verified merely by being documented.
+
+
+## Daily India trends → script approval — implementation progress (2026-12-09)
+
+### Implemented in PR #280 branch; CI/live verification pending
+
+- Added a free Google Trends Trending Now RSS adapter for India (geo=IN) with observed/source timestamps, displayed traffic label, related headline URLs, deduplication and evidence-backed ranking. It returns fewer than five rather than inventing missing topics.
+- Added a Cloudflare scheduled trigger path after 06:00 Asia/Kolkata, with a D1 daily-run ledger, overlap protection, and bounded retries for failed/abandoned scans.
+- Added an admin /trends command for an on-demand scan.
+- For each available Top 5 topic, the Worker creates an eight-minute Hindi script draft using the existing free-provider rotation, attaches trend provenance to the project, and sends the existing Approve / Regenerate / Reject controls in Telegram.
+- Trend scripts remain awaiting_approval; no project enters production until the user explicitly approves its script. Approval uses the existing production workflow; rejection does not queue production.
+- Added Cloudflare adapter tests for RSS parsing, traffic suffixes, timestamps, provenance, deduplication, partial results and HTTP failures; added a D1 migration for the daily run ledger.
+
+### Still open before calling the complete daily publishing pipeline done
+
+- Only Google Trends RSS is currently wired as a live trend source. Multi-source corroboration, source coverage reporting beyond that feed, richer fact-check research, and trend lifecycle/velocity history remain open.
+- The current scheduled scan prepares script drafts; it does not yet guarantee that a video finishes overnight, passes final visual QC, receives final video approval, and publishes at a configured morning time.
+- Morning long-form + 1–2 Shorts/Reels scheduling, separate final preview approvals, platform readiness checks, publish retries and a daily published-URL report remain open.
+- A successful code test does not prove the deployed Worker cron, D1 migration, admin Telegram delivery or live Google Trends feed. Verify after deployment before claiming the daily scan is live.

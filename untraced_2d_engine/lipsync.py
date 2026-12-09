@@ -173,3 +173,56 @@ def phonemes_to_viseme_timeline(
     if not timeline:
         timeline.append({"time": 0.0, "state": silence_state})
     return timeline
+
+
+def phonemes_to_rig_state_timeline(
+    phoneme_events: Sequence[dict],
+    *,
+    duration_seconds: float,
+    available_states: Sequence[str],
+    phoneme_map: dict[str, str] | None = None,
+    silence_state: str | None = None,
+) -> list[dict[str, float | str]]:
+    """Map timed phonemes onto states that the selected rig part actually owns.
+
+    Reference-guided rigs commonly expose closed/half/open mouth art rather than
+    a complete ARPAbet viseme atlas. This adapter keeps exact MFA timing while
+    collapsing phoneme classes only to available, validated rig states.
+    """
+    states = {str(value).strip() for value in available_states if str(value).strip()}
+    if not states:
+        raise ValueError("the selected rig mouth part has no declared expression states")
+    selected_silence = silence_state or ("closed" if "closed" in states else "sil" if "sil" in states else "")
+    if selected_silence not in states:
+        raise ValueError("the selected rig mouth part must provide a closed/silence state")
+
+    if set(DEFAULT_PHONEME_VISEMES.values()).issubset(states):
+        mapping = dict(DEFAULT_PHONEME_VISEMES)
+    else:
+        open_state = "open" if "open" in states else ""
+        medium_state = "half" if "half" in states else open_state
+        closed_state = "closed" if "closed" in states else selected_silence
+        if not open_state or not medium_state:
+            raise ValueError("rig requires open and/or half mouth states for phoneme lip-sync")
+        mapping = {}
+        bilabials = {"P", "B", "M"}
+        vowels = {"AA", "AH", "AO", "AE", "EH", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
+        for phoneme in DEFAULT_PHONEME_VISEMES:
+            mapping[phoneme] = closed_state if phoneme in bilabials else open_state if phoneme in vowels else medium_state
+    if phoneme_map is not None:
+        if not isinstance(phoneme_map, dict):
+            raise ValueError("phoneme_map must be an object")
+        for key, value in phoneme_map.items():
+            if not str(key).strip() or not str(value).strip():
+                raise ValueError("phoneme_map keys and states must be non-empty")
+            mapping[str(key).strip().upper()] = str(value).strip()
+
+    unknown = sorted({value for value in mapping.values() if value not in states})
+    if unknown:
+        raise ValueError("phoneme map references rig states that do not exist: " + ", ".join(unknown))
+    return phonemes_to_viseme_timeline(
+        phoneme_events,
+        duration_seconds=duration_seconds,
+        phoneme_map=mapping,
+        silence_state=selected_silence,
+    )

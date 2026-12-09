@@ -4,7 +4,7 @@ import json, math, os, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
 from PIL import Image
-from .lipsync import audio_file_to_mouth_timeline, phonemes_to_viseme_timeline
+from .lipsync import audio_file_to_mouth_timeline, phonemes_to_rig_state_timeline
 from .procedural_audio import generate_procedural_bgm
 from .performance import PerformanceError, sample_performance_pose
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
@@ -1402,11 +1402,23 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for scene in source_scenes
             )
             try:
-                mouth_timeline = phonemes_to_viseme_timeline(
+                if target_character_id is None:
+                    raise EngineError("phoneme lip-sync requires an explicit character_id so dialogue is not applied to every character")
+                rig_parts = (characters[target_character_id].get("rig") or [])
+                mouth_part_id = str(audio_lipsync["part_id"])
+                mouth_part = next(
+                    (part for part in rig_parts if isinstance(part, dict) and str(part.get("id")) == mouth_part_id),
+                    None,
+                )
+                mouth_states = mouth_part.get("states") if isinstance(mouth_part, dict) else None
+                if not isinstance(mouth_states, dict) or not mouth_states:
+                    raise EngineError(f"phoneme lip-sync rig part {mouth_part_id} has no declared mouth states")
+                mouth_timeline = phonemes_to_rig_state_timeline(
                     phoneme_events,
                     duration_seconds=episode_duration,
+                    available_states=list(mouth_states),
                     phoneme_map=audio_lipsync.get("phoneme_map"),
-                    silence_state=str(audio_lipsync.get("silence_state", "sil")),
+                    silence_state=audio_lipsync.get("silence_state"),
                 )
             except (TypeError, ValueError) as exc:
                 raise EngineError(f"invalid phoneme lip-sync timeline: {exc}") from exc

@@ -12,7 +12,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageStat
+from PIL import Image, ImageChops, ImageStat
 
 
 class FinalVideoQCError(RuntimeError):
@@ -122,6 +122,50 @@ def inspect_frame_bytes(data: bytes, timestamp: float) -> dict[str, Any]:
     }
 
 
+def compare_temporal_frames(previous: bytes, current: bytes, timestamp: float) -> dict[str, Any]:
+    """Measure coarse frame-to-frame change; this screens freezes, not semantics."""
+    if not previous or not current:
+        raise FinalVideoQCError(f"Could not compare temporal frames at {timestamp:.2f}s.")
+    try:
+        with Image.open(BytesIO(previous)) as first_source:
+            first_source.load()
+            first = first_source.convert("L").resize((64, 64), Image.Resampling.BILINEAR)
+        with Image.open(BytesIO(current)) as second_source:
+            second_source.load()
+            second = second_source.convert("L").resize((64, 64), Image.Resampling.BILINEAR)
+    except Exception as exc:
+        raise FinalVideoQCError(f"Temporal sample at {timestamp:.2f}s is unreadable.") from exc
+    if first.size != second.size:
+        raise FinalVideoQCError("Temporal sample dimensions changed unexpectedly.")
+    difference = ImageChops.difference(first, second)
+    mean_delta = float(ImageStat.Stat(difference).mean[0]) / 255.0
+    changed = sum(1 for value in difference.getdata() if value >= 8)
+    changed_ratio = changed / (64 * 64)
+    return {
+        "timestamp_seconds": round(timestamp, 3),
+        "mean_pixel_delta": round(mean_delta, 5),
+        "changed_pixel_ratio": round(changed_ratio, 5),
+        "near_duplicate": mean_delta < 0.003 and changed_ratio < 0.005,
+    }
+
+
+def summarize_temporal_motion(comparisons: list[dict[str, Any]]) -> dict[str, Any]:
+    """Flag an almost unchanged sampled timeline for human review, never auto-pass it."""
+    if not isinstance(comparisons, list) or len(comparisons) < 2:
+        raise FinalVideoQCError("Temporal motion screening requires at least three sampled frames.")
+    repeated = sum(1 for item in comparisons if item.get("near_duplicate") is True)
+    total = len(comparisons)
+    frozen_like = repeated >= total - 1
+    return {
+        "status": "possible_freeze_or_static_hold" if frozen_like else "motion_detected",
+        "comparison_count": total,
+        "near_duplicate_pairs": repeated,
+        "motion_detected_pairs": total - repeated,
+        "visual_review_required": True,
+        "note": "Pixel-change screening only; it cannot assess identity, anatomy, scene accuracy, lip-sync or artistic quality.",
+    }
+
+
 def run_final_video_qc(
     video_path: str | Path,
     *,
@@ -141,9 +185,10 @@ def run_final_video_qc(
     duration = media["duration_seconds"]
     timestamps = sorted({
         min(duration - 0.01, max(0.0, duration * fraction))
-        for fraction in (0.02, 0.25, 0.5, 0.75, 0.98)
+        for fraction in (0.02, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 0.98)
     })
     samples = []
+    frame_bytes = []
     for timestamp in timestamps:
         result = subprocess.run(
             [
@@ -154,12 +199,21 @@ def run_final_video_qc(
             check=True, capture_output=True,
         )
         samples.append(inspect_frame_bytes(result.stdout, timestamp))
-    if len(samples) < 2:
+        frame_bytes.append(result.stdout)
+    if len(samples) < 3:
         raise FinalVideoQCError("Final MP4 did not provide at least two distinct QC sample points.")
+    comparisons = [
+        compare_temporal_frames(frame_bytes[index - 1], frame_bytes[index], timestamps[index])
+        for index in range(1, len(frame_bytes))
+    ]
+    temporal_motion = summarize_temporal_motion(comparisons)
     return {
         "status": "passed",
-        "scope": "technical_mp4_integrity",
+        "scope": "technical_mp4_integrity_and_temporal_motion_screen",
         "vision_review": "not_performed",
+        "temporal_motion": temporal_motion,
+        "temporal_comparisons": comparisons,
+        "visual_review_required": True,
         **media,
         "sampled_frames": samples,
         "sample_count": len(samples),

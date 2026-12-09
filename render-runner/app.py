@@ -25,6 +25,9 @@ from untraced_2d_engine.telegram_project_compiler import (
 from automatic_scene_authoring import (
     AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
 )
+from services.automatic_lipsync import (
+    AutomaticLipSyncError, apply_configured_phoneme_alignment,
+)
 
 TELEGRAM_API = "https://api.telegram.org"
 app = FastAPI(title="UNTRACED Render Runner", version="1.1.0")
@@ -81,6 +84,7 @@ def _render_owned_2d(
     private_drive_assets: dict[str, dict[str, str]] | None = None,
     project_id: str = "", user_id: str = "",
     generated_backgrounds: dict[str, bytes] | None = None,
+    voice_config: dict[str, Any] | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
@@ -137,6 +141,12 @@ def _render_owned_2d(
             )
 
     narration = _telegram_file(token, narration_file_id, root / "narration.wav")
+    try:
+        apply_configured_phoneme_alignment(
+            render_project_data, voice_config or {}, narration,
+        )
+    except AutomaticLipSyncError as exc:
+        raise RuntimeError("Configured phoneme lip-sync could not be completed: " + str(exc)) from exc
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
@@ -265,6 +275,7 @@ def render(payload: RenderRequest, authorization: str | None = Header(default=No
                     drive_assets,
                     str(project.get("project_id") or ""), str(project.get("owner_user_id") or ""),
                     generated_backgrounds,
+                    voice_config=voice,
                 )
                 render_mode = "owned_2d_animation"
                 scene_count = len(animation_project["scenes"])

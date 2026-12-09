@@ -14,6 +14,7 @@ import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
+import { fetchIndiaTopTrends } from "./india_trends.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 const SELECTABLE_PRODUCTION_STATUSES = new Set([
@@ -387,8 +388,9 @@ async function keyboard(env, projectId) {
     { text: "Reject", callback_data: `reject:${ref}` }
   ]] };
 }
-async function generateScript(env, topic, language, minutes, durationLabel = String(minutes)) {
-  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel), { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
+async function generateScript(env, topic, language, minutes, durationLabel = String(minutes), researchContext = null) {
+  const evidence = researchContext ? "\\n\\nCURRENT INDIA TREND RESEARCH (source-linked; use as factual ground truth, do not invent additional current facts):\\n" + researchContext : "";
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel) + evidence, { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
   if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
@@ -506,7 +508,7 @@ async function getLatestProject(env, userId) {
   ).bind(ownerId).first();
   return fallback?.project_id ? String(fallback.project_id) : null;
 }
-async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null) {
+async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
   await sendText(env, chatId, `UNTRACED is writing your ${durationLabel}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
   const project = existingProject || createProjectManifest(topic);
@@ -514,7 +516,8 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const requestId = crypto.randomUUID();
   let generated;
   try {
-    generated = await generateScript(env, topic, language, minutes, durationLabel);
+    const generationEnv = trendMetadata ? { ...env, AI_PROVIDER_ORDER: "gemini,groq,cloudflare" } : env;
+    generated = await generateScript(generationEnv, topic, language, minutes, durationLabel, trendMetadata?.research_context || null);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
@@ -527,6 +530,10 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     usage: generated.usage, generation_request_id: requestId
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
+  if (trendMetadata) {
+    const { research_context, ...savedTrend } = trendMetadata;
+    project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };
+  }
   if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
@@ -1018,10 +1025,10 @@ export async function generateApprovedImagesStage(env, update) {
     }
     if (queue.pending > 0) {
       project.status = "images_generating";
-      project.images = { ...(project.images || {}), provider: "Kaggle Tesla T4 / local ComfyUI", status: "generating", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
+      project.images = { ...(project.images || {}), provider: "Google Colab T4 / local ComfyUI", status: "generating", generated: scenes.filter((scene) => Boolean(scene.drive_file_id)).length, total: scenes.length, queue };
       await saveProject(env, project);
-      await updateProductionProgress(env, update, "🟠 Kaggle GPU queue active: " + queue.pending + " scene(s) waiting/processing. ComfyUI outputs return to private Drive and must pass the Image Quality Supervisor before rendering.");
-      return { status: "waiting", pending: queue.pending, total: queue.total, provider: "kaggle_comfyui" };
+      await updateProductionProgress(env, update, "🟠 Google Colab GPU queue active: " + queue.pending + " scene(s) waiting/processing. ComfyUI outputs return to private Drive and must pass the Image Quality Supervisor before rendering.");
+      return { status: "waiting", pending: queue.pending, total: queue.total, provider: "colab_comfyui" };
     }
   }
 
@@ -2370,6 +2377,17 @@ async function handleMessage(env, update) {
     }
   }
 
+  if (command === "/trends") {
+    if (!admin) {
+      await sendText(env, chatId, "Daily India Trend Radar is available to the studio admin only.");
+      return;
+    }
+    const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+    await runDailyIndiaTrendScan(env, parts.year + "-" + parts.month + "-" + parts.day);
+    return;
+  }
   if (command === "/demo") {
     const jobId = crypto.randomUUID();
     try {
@@ -2675,7 +2693,7 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -3215,7 +3233,9 @@ async function handleCallback(env, callback) {
   }
   if (action === "approve" || action === "reject") {
     const status = action === "approve" ? "approved" : "rejected";
-    project.script = { ...project.script, status }; project.status = `script_${status}`; await saveProject(env, project);
+    project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
+    await saveProject(env, project);
     const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
     await answerCallback(env, callbackId, reply);
     if (action === "approve") await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
@@ -3285,6 +3305,62 @@ export async function clearProductionFailure(env, update) {
     await saveProject(env, project);
   }
   return { cleared: true };
+}
+
+export async function runDailyIndiaTrendScan(env, dayKey) {
+  const ownerId = String(adminUserId(env) || "");
+  if (!ownerId) throw new Error("Admin Telegram user ID is not configured; cannot deliver the daily trend digest.");
+  const trends = await fetchIndiaTopTrends();
+  const chatId = Number(ownerId);
+  if (!trends.length) {
+    await sendText(env, chatId, "UNTRACED INDIA TREND RADAR\nNo current topics could be verified from the free Google Trends India feed. No Top 5 or scripts were fabricated.");
+    return { scanned: 0, scripts: 0 };
+  }
+  await sendText(env, chatId,
+    "UNTRACED INDIA TREND RADAR — INDIA TOP 5\n" +
+    "Scan date: " + dayKey + " (Asia/Kolkata)\n" +
+    "Source coverage: Google Trends Trending Now RSS, India (one free public source)\n" +
+    "Topics found: " + trends.length + "\n" +
+    "Preparing sourced Hindi script drafts. Each script requires your approval; nothing is auto-published."
+  );
+  let scripts = 0;
+  const failures = [];
+  for (const trend of trends) {
+    const evidence = [
+      "Trend topic: " + trend.topic,
+      "Source: " + trend.source,
+      "Canonical source URL: " + trend.source_url,
+      "Observed at: " + trend.observed_at,
+      "Source updated at: " + (trend.source_updated_at || "not supplied"),
+      "Google displayed traffic label: " + (trend.traffic_label || "not supplied"),
+      "Interpretation limit: this is a single-source Google Trends signal, not proof of national audience size or a verified news fact."
+    ];
+    for (const news of trend.news_evidence || []) {
+      evidence.push("Related coverage title: " + (news.title || "not supplied") +
+        " | publisher: " + (news.source || "not supplied") + " | URL: " + news.url);
+    }
+    try {
+      await createOrUpdateScript(
+        env,
+        chatId,
+        ownerId,
+        "/story " + trend.topic + " | Hindi | 8",
+        null,
+        null,
+        { ...trend, scan_day: dayKey, research_context: evidence.join("\n") }
+      );
+      scripts += 1;
+    } catch (error) {
+      const reason = String(error?.message || error).slice(0, 240);
+      failures.push({ topic: trend.topic, reason });
+      await sendText(env, chatId, "Trend script failed for " + trend.topic + ": " + reason);
+    }
+  }
+  await sendText(env, chatId,
+    "India trend scan finished: " + trends.length + " topics found; " + scripts +
+    " scripts ready for approval; " + failures.length + " failed. Approve only the scripts you want produced."
+  );
+  return { scanned: trends.length, scripts, failures };
 }
 
 export async function processTelegramUpdate(env, update) {
