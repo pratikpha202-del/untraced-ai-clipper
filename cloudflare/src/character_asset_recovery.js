@@ -11,7 +11,8 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     "WHERE (json_extract(p.project_json, '$.production.character_asset_generation.status') = 'paused_daily_neuron_limit' " +
     "OR (json_extract(p.project_json, '$.production.character_asset_generation.status') = 'failed' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.daily_limit_neurons'), 0) > 0 " +
-    "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.retryable'), 0) = 1)) " +
+    "AND (COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.retryable'), 0) = 1 " +
+    "OR COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.last_error'), '') LIKE 'GitHub Actions character asset workflow failed%'))) " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.paused_at'), '') != '' " +
     "AND date(json_extract(p.project_json, '$.production.character_asset_generation.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
@@ -130,7 +131,8 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     "WHERE (json_extract(p.project_json, '$.production.character_references.status') = 'paused_daily_neuron_limit' " +
     "OR (json_extract(p.project_json, '$.production.character_references.status') = 'failed' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_references.daily_limit_neurons'), 0) > 0 " +
-    "AND COALESCE(json_extract(p.project_json, '$.production.character_references.retryable'), 0) = 1)) " +
+    "AND (COALESCE(json_extract(p.project_json, '$.production.character_references.retryable'), 0) = 1 " +
+    "OR COALESCE(json_extract(p.project_json, '$.production.character_references.last_error'), '') LIKE 'GitHub Actions character asset workflow failed%'))) " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_references.paused_at'), '') != '' " +
     "AND date(json_extract(p.project_json, '$.production.character_references.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
