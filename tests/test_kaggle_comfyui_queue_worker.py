@@ -1,6 +1,10 @@
 import unittest
+import tempfile
+from pathlib import Path
 
-from services.kaggle_comfyui_queue_worker import _mime, _multipart
+from PIL import Image
+
+from services.kaggle_comfyui_queue_worker import _mime, _multipart, _normalize_scene_jpeg
 
 
 class KaggleComfyUIQueueWorkerTests(unittest.TestCase):
@@ -12,6 +16,20 @@ class KaggleComfyUIQueueWorkerTests(unittest.TestCase):
     def test_rejects_unknown_image_signature(self):
         with self.assertRaises(ValueError):
             _mime(b"not-an-image")
+
+    def test_normalizes_vertical_9_by_16_scene_to_jpeg(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "frame.png"
+            Image.new("RGB", (90, 160), "white").save(path)
+            data = _normalize_scene_jpeg(path)
+            self.assertEqual(_mime(data), "image/jpeg")
+
+    def test_rejects_non_vertical_scene_frame(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "frame.png"
+            Image.new("RGB", (160, 90), "white").save(path)
+            with self.assertRaisesRegex(ValueError, "vertical 9:16"):
+                _normalize_scene_jpeg(path)
 
     def test_multipart_uses_fixed_safe_filename_and_claim_fields(self):
         body, boundary = _multipart(
