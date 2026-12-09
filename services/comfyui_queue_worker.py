@@ -23,7 +23,13 @@ def _request(url: str, token: str, method: str = "GET", data: bytes | None = Non
              content_type: str = "application/json", timeout: int = 60) -> bytes:
     req = urllib.request.Request(
         url, data=data, method=method,
-        headers={"Authorization": "Bearer " + token, "Content-Type": content_type},
+        headers={
+            "Authorization": "Bearer " + token,
+            "Content-Type": content_type,
+            # Cloudflare blocks Python-urllib default fingerprints (1010) on workers.dev.
+            # Match the already-verified Colab requests probe user agent.
+            "User-Agent": "python-requests/2.32.3",
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as response:
