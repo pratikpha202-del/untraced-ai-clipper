@@ -97,6 +97,15 @@ export async function enqueueComfyuiSceneJobs(env, project, scenes) {
   return { inserted, pending: Number(state?.pending || 0), failed: Number(state?.failed || 0), total: Number(state?.total || 0) };
 }
 
+function projectCharacterQcReport(projectJson, characterId) {
+  try {
+    const project = JSON.parse(projectJson || "{}");
+    return project.production?.character_assets?.[characterId]?.visual_qc_report || null;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleComfyuiQueueRequest(request, env) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/internal/comfyui/")) return null;
@@ -145,9 +154,26 @@ export async function handleComfyuiQueueRequest(request, env) {
       "SELECT job_id, status, error, result_json, updated_at FROM comfyui_character_jobs WHERE project_id=?"
     ).bind(projectId).first();
     if (!state) return jsonError("character_job_not_found", 404);
+    const projectRow = await env.DB.prepare(
+      "SELECT project_json FROM projects WHERE project_id=?"
+    ).bind(projectId).first();
+    let generation = {};
+    try {
+      const project = JSON.parse(projectRow?.project_json || "{}");
+      generation = project.production?.character_asset_generation || {};
+    } catch {
+      return jsonError("invalid_project_data", 409);
+    }
+    const qcReport = generation.visual_qc_report
+      || (generation.character_id
+        ? projectCharacterQcReport(projectRow?.project_json, generation.character_id)
+        : null);
     return Response.json({
       job_id: state.job_id, status: state.status, error: state.error || null,
-      result: state.result_json ? JSON.parse(state.result_json) : null, updated_at: state.updated_at
+      result: state.result_json ? JSON.parse(state.result_json) : null,
+      qc_report: qcReport || null,
+      character_id: generation.character_id || qcReport?.character_id || null,
+      updated_at: state.updated_at
     });
   }
 
