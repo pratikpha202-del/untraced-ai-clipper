@@ -65,6 +65,7 @@ class TelegramStudioBot:
         self.base_url = f"{API_ROOT}/bot{token}"
         self.offset = 0
         self.last_daily_trends_date: str | None = None
+        self.last_trend_scan_attempt_at = 0.0
         self.last_project_by_user: dict[int, str] = {}
         self.project_refs_path = Path("projects") / ".telegram_refs.json"
         self.project_refs_path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,15 +196,20 @@ class TelegramStudioBot:
                     f"Related coverage: {news.get('title') or 'Untitled'} | "
                     f"{news.get('source') or 'Unknown publisher'} | {news['url']}"
                 )
-            project = create_project(topic)
-            script = generate_video_script(
+            try:
+                script = generate_video_script(
                 topic,
                 language=language,
                 target_minutes=8,
                 style="evidence-led India trend explainer",
-                research_context="\n".join(evidence_lines),
-            )
-            self._save_script(project, script, language, 8, status="awaiting_approval")
+                    research_context="\n".join(evidence_lines),
+                )
+                project = create_project(topic)
+                self._save_script(project, script, language, 8, status="awaiting_approval")
+            except Exception as error:
+                LOGGER.exception("Could not prepare script for India trend: %s", topic)
+                self.send_text(chat_id, f"Could not prepare a script for trend: {topic}\nReason: {error}")
+                continue
             manifest_path = Path(project["folder"]) / "project.json"
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             manifest["trend_radar"] = {
@@ -238,6 +244,9 @@ class TelegramStudioBot:
         day_key = now.date().isoformat()
         if now.hour < 6 or self.last_daily_trends_date == day_key:
             return
+        if time.time() - self.last_trend_scan_attempt_at < 1800:
+            return
+        self.last_trend_scan_attempt_at = time.time()
         chat_id = next(iter(self.allowed_user_ids))
         try:
             self._run_india_trends(chat_id, language="Hindi")
@@ -272,6 +281,9 @@ class TelegramStudioBot:
                 status = "approved" if action == "approve" else "rejected"
                 manifest.setdefault("script", {})["status"] = status
                 manifest["status"] = "script_" + status
+                if isinstance(manifest.get("trend_radar"), dict):
+                    manifest["trend_radar"]["script_status"] = status
+                    manifest["trend_radar"]["editorial_status"] = "approved" if status == "approved" else "rejected"
                 manifest_path.write_text(
                     json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
@@ -387,3 +399,7 @@ def run_from_environment() -> None:
     allowed = _allowed_user_ids()
     bot = TelegramStudioBot(token, allowed)
     bot.run_forever()
+
+
+if __name__ == "__main__":
+    run_from_environment()
