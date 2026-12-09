@@ -22,6 +22,7 @@ on:
       - "scripts/bootstrap_kaggle_comfyui_worker.py"
       - "tests/test_kaggle_gpu_bootstrap.py"
       - "notebooks/UNTRACED_Kaggle_Free_GPU_Launcher.ipynb"
+      - "docs/KAGGLE_FREE_GPU_SETUP.md"
       - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
       - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
