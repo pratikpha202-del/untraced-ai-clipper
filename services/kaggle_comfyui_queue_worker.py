@@ -98,8 +98,17 @@ def run() -> None:
                         {"scene": job["scene_number"], "image_prompt": job["prompt"]},
                         refs, output,
                     )
-                    image_bytes = Path(result["image_path"]).read_bytes()
+                    # Cloudflare's private scene-image uploader stores JPEG metadata;
+                    # normalize the ComfyUI frame before upload so bytes and MIME agree.
+                    from PIL import Image
+                    import io
+                    with Image.open(result["image_path"]) as frame:
+                        converted = io.BytesIO()
+                        frame.convert("RGB").save(converted, format="JPEG", quality=92, optimize=True)
+                        image_bytes = converted.getvalue()
                     mime = _mime(image_bytes)
+                    if mime != "image/jpeg":
+                        raise ValueError("Scene frame could not be normalized to JPEG")
                     fields = {"job_id": job_id, "claim_token": claim_token}
                     body, boundary = _multipart(fields, image_bytes, "scene_keyframe", mime)
                     done = json.loads(_request(
