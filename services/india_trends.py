@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import email.utils
 import re
-import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any
@@ -15,11 +14,12 @@ USER_AGENT = "UNTRACED-India-Trend-Radar/1.0 (+https://github.com/pratikpha202-d
 
 def _traffic_score(value: str) -> int:
     """Parse Google's displayed traffic value as a ranking proxy, not search volume."""
-    match = re.search(r"(\d[\d,.]*)", value or "")
+    match = re.search(r"(\d[\d,.]*)\s*([KMB])?", value or "", re.I)
     if not match:
         return 0
     try:
-        return int(float(match.group(1).replace(",", "")))
+        multiplier = {"K": 1_000, "M": 1_000_000, "B": 1_000_000_000}.get((match.group(2) or "").upper(), 1)
+        return int(float(match.group(1).replace(",", "")) * multiplier)
     except ValueError:
         return 0
 
