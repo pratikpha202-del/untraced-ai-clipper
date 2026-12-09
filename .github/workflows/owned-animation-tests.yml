@@ -15,7 +15,6 @@ on:
       - "services/comfyui_queue_worker.py"
       - "tests/test_comfyui_queue_worker.py"
       - "notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb"
-      - "notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb"
       - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
       - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
