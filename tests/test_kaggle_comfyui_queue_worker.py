@@ -4,10 +4,10 @@ from pathlib import Path
 
 from PIL import Image
 
-from services.kaggle_comfyui_queue_worker import _mime, _multipart, _normalize_scene_jpeg, _build_reference_contact_sheet
+from services.comfyui_queue_worker import _mime, _multipart, _normalize_scene_jpeg, _build_reference_contact_sheet
 
 
-class KaggleComfyUIQueueWorkerTests(unittest.TestCase):
+class ComfyUIQueueWorkerTests(unittest.TestCase):
     def test_detects_supported_image_signatures(self):
         self.assertEqual(_mime(b"\x89PNG\r\n\x1a\n" + b"x" * 16), "image/png")
         self.assertEqual(_mime(b"\xff\xd8\xff" + b"x" * 16), "image/jpeg")
