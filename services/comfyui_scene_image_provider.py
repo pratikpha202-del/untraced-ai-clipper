@@ -46,7 +46,7 @@ class ComfyUISceneImageProvider:
             raise ValueError("timeout_seconds and poll_interval must be positive.")
 
     @staticmethod
-    def _replace(value: Any, replacements: dict[str, str]) -> Any:
+    def _replace(value: Any, replacements: dict[str, Any]) -> Any:
         if isinstance(value, dict):
             return {k: ComfyUISceneImageProvider._replace(v, replacements) for k, v in value.items()}
         if isinstance(value, list):
@@ -130,6 +130,14 @@ class ComfyUISceneImageProvider:
                     "ComfyUI API workflow is missing the reference-conditioning placeholder "
                     + placeholder + "; refusing to generate a character-unlocked scene."
                 )
+        if refs and "__UNTRACED_CHARACTER_REF_WEIGHT__" not in workflow_source:
+            raise ComfyUISceneImageError(
+                "ComfyUI API workflow must map __UNTRACED_CHARACTER_REF_WEIGHT__ to its IP-Adapter weight input."
+            )
+        reference_weight = float(scene.get("character_reference_weight", 0.65 if refs else 0.0))
+        if not 0.0 <= reference_weight <= 1.5:
+            raise ValueError("character_reference_weight must be between 0 and 1.5.")
+        replacements["__UNTRACED_CHARACTER_REF_WEIGHT__"] = reference_weight
         for index, ref in enumerate(refs, 1):
             replacements[f"__UNTRACED_CHARACTER_REF_{index}__"] = self._upload_reference(ref)
         api_workflow = self._replace(workflow, replacements)
