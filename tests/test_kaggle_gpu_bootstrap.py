@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -98,6 +99,23 @@ class KaggleGpuBootstrapTests(unittest.TestCase):
     def test_queue_secret_is_never_required_in_notebook_source(self):
         with patch.dict(os.environ, {"UNTRACED_COMFYUI_WORKER_TOKEN": "x" * 48}):
             self.assertEqual(get_queue_token(), "x" * 48)
+
+    def test_kaggle_launcher_notebook_is_valid_and_runs_the_bootstrap(self):
+        path = Path("notebooks/UNTRACED_Kaggle_Free_GPU_Launcher.ipynb")
+        notebook = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(notebook.get("nbformat"), 4)
+        source = "\\n".join(
+            "".join(cell.get("source", [])) for cell in notebook.get("cells", [])
+        )
+        for required in (
+            "/kaggle/working",
+            "UNTRACED_COMFYUI_WORKER_TOKEN",
+            "scripts/bootstrap_kaggle_comfyui_worker.py",
+            "feat/gpu-aware-end-to-end-production",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, source)
+        self.assertNotIn("print(QUEUE_TOKEN)", source)
 
 
 if __name__ == "__main__":
