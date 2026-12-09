@@ -225,6 +225,31 @@ test("rig parts require a PNG with an alpha channel", async () => {
   assert.equal((await response.json()).error, "rig_part_requires_alpha_channel");
 });
 
+test("Colab queue token can securely reuse a project-owned character checkpoint", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: {
+        [CHARACTER_ID]: {
+          reference: { drive_file_id: "drive-reference-id-123", sha256: digest, asset_name: "character_reference" },
+          rig_parts: {}
+        }
+      }
+    }
+  };
+  const workerEnv = env(project);
+  workerEnv.COMFYUI_WORKER_TOKEN = "colab-worker-secret";
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ bytes, token: "colab-worker-secret" }), workerEnv
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).reused, true);
+});
+
 test("a saved matching asset checkpoint is idempotently reused", async () => {
   const bytes = png(6);
   const digest = await sha(bytes);
