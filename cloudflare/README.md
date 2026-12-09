@@ -21,7 +21,7 @@ After script approval, the Telegram worker creates a locked character bible, vis
 ## ComfyUI scene-image queue
 
 The optional production ComfyUI backend uses an outbound Colab GPU worker and a
-Cloudflare D1 queue. Kaggle does not expose port 8188 or create a public tunnel:
+Cloudflare D1 queue. Colab does not expose port 8188 or create a public tunnel:
 the notebook calls the authenticated Cloudflare Worker, fetches only the
 project's allow-listed private character references, runs the local ComfyUI API,
 and posts JPEG keyframes back. Cloudflare stores each frame in the owner's
