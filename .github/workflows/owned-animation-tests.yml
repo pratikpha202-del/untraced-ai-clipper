@@ -99,7 +99,7 @@ jobs:
       - name: Test authenticated ComfyUI scene image provider
         run: python -m unittest discover -s tests -p "test_comfyui_scene_image_provider.py" -v
       - name: Test outbound ComfyUI queue worker
-        run: python -m unittest discover -s tests -p "test_kaggle_comfyui_queue_worker.py" -v
+        run: python -m unittest discover -s tests -p "test_comfyui_queue_worker.py" -v
       - name: Test fail-closed independent scene visual QC gate
         working-directory: cloudflare
         run: node --test tests/image_quality.test.js
