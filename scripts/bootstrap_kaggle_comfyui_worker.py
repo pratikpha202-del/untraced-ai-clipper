@@ -243,7 +243,7 @@ def main() -> None:
     character_workflow["10"]["inputs"]["filename_prefix"] = "untraced_character_asset"
     character_workflow_file = WORKFLOW_DIR / "character_asset_api.json"
     character_workflow_file.write_text(
-        json.dumps(character_workflow, indent=2) + "\\n", encoding="utf-8"
+        json.dumps(character_workflow, indent=2) + "\n", encoding="utf-8"
     )
 
     probe = requests.get(
