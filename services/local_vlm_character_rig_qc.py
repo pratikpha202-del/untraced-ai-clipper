@@ -22,7 +22,7 @@ def _has_safe_part_corrections(value: Any) -> bool:
     if not isinstance(value, list):
         return False
     allowed = set(REQUIRED_CHARACTER_ASSET_PARTS)
-    return any(
+    return bool(value) and all(
         isinstance(item, dict)
         and str(item.get("part") or "").strip() in allowed
         and bool(str(item.get("instruction") or "").strip())
