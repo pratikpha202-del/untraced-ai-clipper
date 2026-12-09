@@ -45,11 +45,22 @@ class ComfyUIQueueWorkerTests(unittest.TestCase):
             data = _normalize_scene_jpeg(path)
             self.assertEqual(_mime(data), "image/jpeg")
 
-    def test_rejects_non_vertical_scene_frame(self):
+    def test_crops_portrait_sdxl_frame_to_full_bleed_9_by_16(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "frame.png"
+            Image.new("RGB", (768, 1024), "white").save(path)
+            data = _normalize_scene_jpeg(path)
+            output = Path(folder) / "normalized.jpg"
+            output.write_bytes(data)
+            with Image.open(output) as frame:
+                self.assertEqual(frame.size, (576, 1024))
+                self.assertAlmostEqual(frame.width / frame.height, 9 / 16, places=3)
+
+    def test_rejects_landscape_scene_frame(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "frame.png"
             Image.new("RGB", (160, 90), "white").save(path)
-            with self.assertRaisesRegex(ValueError, "vertical 9:16"):
+            with self.assertRaisesRegex(ValueError, "must be portrait"):
                 _normalize_scene_jpeg(path)
 
     def test_multipart_uses_fixed_safe_filename_and_claim_fields(self):
