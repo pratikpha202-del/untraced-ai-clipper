@@ -104,7 +104,7 @@ test("character GPU enqueue requires approved project and render-token auth", as
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.status, "queued");
-  assert.match(statements[0].sql, /INSERT OR IGNORE INTO comfyui_character_jobs/);
+  assert.match(statements[0].sql, /INSERT INTO comfyui_character_jobs/);
   assert.equal(statements[0].values[1], project.project_id);
   assert.equal(JSON.parse(statements[0].values[3]).project.owner_user_id, "123456");
 });
