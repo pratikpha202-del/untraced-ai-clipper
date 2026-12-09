@@ -133,7 +133,7 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     "AND EXISTS (SELECT 1 FROM google_drive_tokens t WHERE t.user_id = p.user_id) " +
     "AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) " +
     "ORDER BY p.updated_at ASC LIMIT 5"
-  ).all();
+  ).bind(utcDay).all();
 
   let queued = 0;
   for (const row of result.results || []) {
