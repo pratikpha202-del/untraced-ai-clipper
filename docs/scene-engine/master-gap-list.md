@@ -368,3 +368,27 @@ Last updated: 2026-12-06 (sprite-sequence renderer integration + free asset pipe
 - No full temporal visual QC / bounded visual repair loop.
 - No verified real-project end-to-end horror episode render. CI and synthetic renderer tests are not proof of live episode completion.
 
+
+
+# Integrated PR #280 — execution checklist (2026-12-09)
+
+This checklist is part of the single Colab-only production integration PR. Do not defer these items to a later planning pass. Each item must be marked complete only with code + focused tests; live/runtime-only acceptance must remain explicitly pending until a real Colab T4 run or inspected render artifact exists.
+
+## P0 implementation gates
+
+- [ ] **Colab GPU worker:** validate checkpoint download integrity and license metadata; validate ComfyUI API workflow against installed node schema; authenticated loopback-only worker startup/health/queue; bounded retries and clean shutdown; fail closed when GPU/model/VRAM is unavailable. Never claim CI proves a live T4 run.
+- [ ] **Character Bible → canonical reference → separated rig:** enforce stable character IDs and appearance locks; generate transparent parts and assembled preview; validate anatomy, identity, alpha bounds, part coverage and manifest hashes; QC failure regenerates only failed assets; manual review on uncertainty.
+- [ ] **Universal Telegram-project compiler:** compile immutable approved script/scene checkpoints, character references, QC-passed rigs, scene keyframes, timing, background layers, placements, action/motion, camera, depth/occlusion, expressions/visemes and transitions into a versioned renderer-ready manifest. Reject unresolved references, missing plates, invalid durations and empty required motion.
+- [ ] **Background and scene authoring:** independently author background/midground/foreground/occluder layers; never use a full scene image behind the same rigged character; validate layer geometry and per-scene coverage.
+- [ ] **Automatic stage progression:** after scene-image and rig QC, idempotently compile/validate the manifest, attach verified private Drive assets, enqueue owned render and advance one stage at a time. Preserve completed checkpoints and prevent duplicate dispatch.
+- [ ] **True narration alignment:** consume or produce word timestamps from approved narration; derive dialogue boundaries and phoneme/viseme events; validate timeline coverage, overlaps and speaker-to-character mapping. Amplitude-only mouth movement must remain labelled approximate.
+- [ ] **Temporal final-video QC:** sample frames across the full timeline and inspect identity, anatomy, flicker, missing/duplicated parts, occlusion, camera edges, motion continuity, transitions and audio sync; bounded targeted scene repair/rerender; uncertain defects route to manual review.
+- [ ] **Cross-stage recovery and observability:** durable idempotency keys/checkpoints for reference, rig, background, manifest, render and final QC; single Telegram status message with stage-specific counters, stale-stage detection, retries and truthful provider quota/cooldown reporting.
+- [ ] **Synthetic acceptance:** multi-character, multi-scene fixture through the real render entry point; inspect a genuinely animated (not slideshow) MP4 with narration; pass technical and temporal QC. Then separately verify the active horror project without modifying its approved 69 scene checkpoints.
+
+## Release evidence rules
+
+- CI pass proves tested code contracts only; it does not prove Colab GPU startup, VRAM fit, actual image quality, private Drive access, current project queue progress or a final episode.
+- No paid API, paid fallback, billing activation, R2, public ComfyUI endpoint or slideshow fallback.
+- No merge/deploy until latest-head required CI is green and the final diff is inspected. Live Colab/render acceptance remains a separately recorded gate.
+- Active project `20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6`: preserve all existing approved scene checkpoints; never re-run/regenerate them as part of synthetic tests.
