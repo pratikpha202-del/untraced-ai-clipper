@@ -12,9 +12,14 @@ export const REQUIRED_CHARACTER_RIG_PARTS = [
 const noStore = { "cache-control": "no-store" };
 
 async function authorized(request, env) {
-  const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  return Boolean(expected && supplied && supplied === expected);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!supplied) return false;
+  const expectedRender = await deriveRenderUploadToken(env);
+  const expectedComfyui = String(env.COMFYUI_WORKER_TOKEN || "");
+  return Boolean(
+    (expectedRender && supplied.length === expectedRender.length && supplied === expectedRender)
+    || (expectedComfyui && supplied.length === expectedComfyui.length && supplied === expectedComfyui)
+  );
 }
 
 function validIdentity(projectId, userId, characterId) {
