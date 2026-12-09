@@ -77,3 +77,10 @@ The adapter runs the locally installed `mfa align_one` command, reads the Praat 
 **Model limitation:** this is an adapter, not a bundled Marathi/Hindi acoustic model. Users must supply compatible acoustic models and pronunciation dictionaries for the target language and dialect. MFA language/tokenization support alone does not prove that a suitable pretrained acoustic model exists. If no compatible model is installed, the adapter fails clearly rather than fabricating phoneme timings. Phone labels are preserved; phone-to-viseme mapping remains explicit.
 
 No MFA model is downloaded automatically. Marathi/Hindi model accuracy and perceptual lip-sync remain unverified until compatible models are installed and a real listening/render test is completed.
+
+
+## Automatic render-time phoneme alignment (opt-in)
+
+The owned render runner can now invoke the local Montreal Forced Aligner adapter when the saved project voice explicitly enables `voice.phoneme_alignment.enabled=true`. It requires the exact approved `voice.transcript`, an explicit `speaker_character_id`, a ready mouth rig, and compatible local model paths. Configure `UNTRACED_MFA_ACOUSTIC_MODEL` and `UNTRACED_MFA_DICTIONARY` (or project-level paths); `UNTRACED_MFA_PHONE_TIER` defaults to `phones`.
+
+The renderer attaches timed phone events only to the selected character's mouth part. Missing transcript, speaker, rig, model, invalid timing or MFA failure stops an explicitly enabled phoneme-alignment render rather than silently claiming accurate lip-sync. If the feature is not enabled, the existing amplitude-based mouth movement remains an approximate fallback. No Hindi/Marathi acoustic models are bundled or assumed; language/dialect model availability and perceptual sync still require a real runtime test.
