@@ -516,7 +516,8 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const requestId = crypto.randomUUID();
   let generated;
   try {
-    generated = await generateScript(env, topic, language, minutes, durationLabel, trendMetadata?.research_context || null);
+    const generationEnv = trendMetadata ? { ...env, AI_PROVIDER_ORDER: "gemini,groq,cloudflare" } : env;
+    generated = await generateScript(generationEnv, topic, language, minutes, durationLabel, trendMetadata?.research_context || null);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
