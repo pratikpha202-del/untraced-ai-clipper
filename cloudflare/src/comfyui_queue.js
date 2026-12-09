@@ -51,7 +51,7 @@ function referenceIdsForScene(project, scene) {
 }
 
 export async function enqueueComfyuiSceneJobs(env, project, scenes) {
-  if (!env.DB || !env.COMFYUI_WORKER_TOKEN) throw new Error("Kaggle ComfyUI worker token is not configured.");
+  if (!env.DB || !env.COMFYUI_WORKER_TOKEN) throw new Error("ComfyUI worker token is not configured.");
   const now = new Date().toISOString();
   let inserted = 0;
   for (const scene of scenes) {
@@ -140,7 +140,7 @@ export async function handleComfyuiQueueRequest(request, env) {
     try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
     const jobId = String(body?.job_id || "");
     const claimToken = String(body?.claim_token || "");
-    const error = String(body?.error || "Kaggle ComfyUI generation failed").slice(0, 500);
+    const error = String(body?.error || "ComfyUI generation failed").slice(0, 500);
     if (!/^cui_[a-f0-9]{40}$/.test(jobId) || !claimToken) return jsonError("invalid_job_claim", 400);
     const now = new Date().toISOString();
     const result = await env.DB.prepare(
