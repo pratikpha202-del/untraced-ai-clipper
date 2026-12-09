@@ -148,6 +148,34 @@ def wait_for_comfyui(process: subprocess.Popen, log_path: Path, timeout_seconds:
     raise TimeoutError("ComfyUI did not become healthy on 127.0.0.1:8188.")
 
 
+def build_character_workflow(scene_workflow: dict) -> dict:
+    """Create the character-asset graph and reject stale or incompatible node layouts."""
+    expected_nodes = {
+        "2": "CLIPTextEncode",
+        "3": "CLIPTextEncode",
+        "6": "LoadImage",
+        "7": "IPAdapterAdvanced",
+        "8": "KSampler",
+        "10": "SaveImage",
+    }
+    for node_id, class_type in expected_nodes.items():
+        if scene_workflow.get(node_id, {}).get("class_type") != class_type:
+            raise RuntimeError(
+                f"Character workflow node {node_id} must be {class_type}; rebuild the API workflow."
+            )
+    character_workflow = json.loads(json.dumps(scene_workflow))
+    character_workflow["2"]["inputs"]["text"] = "__UNTRACED_PROMPT__"
+    character_workflow["3"]["inputs"]["text"] = (
+        "low quality, blurry, bad anatomy, extra fingers, malformed hands, "
+        "duplicate face, text, watermark"
+    )
+    character_workflow["6"]["inputs"]["image"] = "untraced_character_reference.png"
+    character_workflow["7"]["inputs"]["weight"] = 0.72
+    character_workflow["8"]["inputs"]["seed"] = 424242
+    character_workflow["10"]["inputs"]["filename_prefix"] = "untraced_character_asset"
+    return character_workflow
+
+
 def main() -> None:
     if not Path("/kaggle/working").is_dir():
         raise RuntimeError("This bootstrap is for Kaggle notebooks; /kaggle/working is missing.")
@@ -235,12 +263,8 @@ def main() -> None:
             raise RuntimeError(f"Generated API workflow is missing {placeholder}")
 
     # The scene worker consumes the scene workflow; the character image forge
-    # needs a concrete IP-Adapter weight and its own reusable workflow copy.
-    character_workflow = json.loads(json.dumps(workflow))
-    character_workflow["6"]["inputs"]["image"] = "untraced_character_reference.png"
-    character_workflow["7"]["inputs"]["weight"] = 0.72
-    character_workflow["8"]["inputs"]["seed"] = 424242
-    character_workflow["10"]["inputs"]["filename_prefix"] = "untraced_character_asset"
+    # needs a validated workflow copy with a concrete IP-Adapter weight.
+    character_workflow = build_character_workflow(workflow)
     character_workflow_file = WORKFLOW_DIR / "character_asset_api.json"
     character_workflow_file.write_text(
         json.dumps(character_workflow, indent=2) + "\n", encoding="utf-8"
