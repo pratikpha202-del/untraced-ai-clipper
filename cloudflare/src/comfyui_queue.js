@@ -196,11 +196,12 @@ export async function handleComfyuiQueueRequest(request, env) {
     const jobId = String(body?.job_id || "");
     const claimToken = String(body?.claim_token || "");
     const error = String(body?.error || "Local Colab character generation failed").slice(0, 500);
+    const terminal = body?.terminal === true;
     if (!/^ccu_[a-f0-9]{40}$/.test(jobId) || !claimToken) return jsonError("invalid_character_job_claim", 400);
     const now = new Date().toISOString();
     const saved = await env.DB.prepare(
-      "UPDATE comfyui_character_jobs SET status=CASE WHEN attempts < 3 THEN 'queued' ELSE 'failed' END, error=?, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
-    ).bind(error, now, jobId, claimToken).run();
+      "UPDATE comfyui_character_jobs SET status=CASE WHEN ?=1 OR attempts >= 3 THEN 'failed' ELSE 'queued' END, error=?, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+    ).bind(terminal ? 1 : 0, error, now, jobId, claimToken).run();
     if (!saved?.meta?.changes) return jsonError("stale_or_invalid_character_claim", 409);
     return Response.json({ ok: true, status: "retry_queued_or_failed" });
   }
