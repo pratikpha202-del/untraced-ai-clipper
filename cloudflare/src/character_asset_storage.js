@@ -136,7 +136,7 @@ export async function handleCharacterAssetUpload(request, env) {
       const visualQcValid = visualQc.status === "passed"
         && Number(visualQc.confidence) >= 0.85
         && visualQc.supervisor === "independent_character_visual_qc"
-        && ["@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm"].includes(visualQc.model)
+        && ["@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm", "local_qwen2_5_vl_3b"].includes(visualQc.model)
         && requiredVisualChecks.every((check) => visualQc.checks?.[check] === "pass")
         && Array.isArray(visualQc.defects) && visualQc.defects.length === 0
         && Array.isArray(visualQc.correction_instructions) && visualQc.correction_instructions.length === 0;
