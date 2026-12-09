@@ -12,7 +12,7 @@ export const REQUIRED_CHARACTER_RIG_PARTS = [
 const noStore = { "cache-control": "no-store" };
 
 async function authorized(request, env) {
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!supplied) return false;
   const expectedRender = await deriveRenderUploadToken(env);
   const expectedComfyui = String(env.COMFYUI_WORKER_TOKEN || "");
