@@ -446,13 +446,18 @@ export async function handleCharacterAssetStageEvent(request, env) {
     };
     project.production.status = "character_references_paused_daily_neuron_limit";
   } else if (event === "failed" && generation.status === "paused_daily_neuron_limit") {
-    // The GitHub Actions cleanup step runs after the generator has already
-    // reported quota_exhausted. Preserve that paused state so the daily-reset
-    // recovery scanner can resume it instead of converting it to terminal failed.
+    // Preserve legacy quota-paused state; the local Colab GPU recovery scanner
+    // now resumes it immediately without waiting for a Neuron reset.
     generation.retryable = true;
     generation.paid_fallback = false;
     generation.cleanup_failure_at = now;
     project.production.status = "character_assets_paused_daily_neuron_limit";
+  } else if (event === "failed" && generation.status === "manual_review") {
+    // Workflow cleanup must not erase a specific failed visual-QC decision.
+    generation.retryable = false;
+    generation.paid_fallback = false;
+    generation.cleanup_failure_at = now;
+    project.production.status = "character_assets_manual_review";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
