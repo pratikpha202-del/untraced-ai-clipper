@@ -539,7 +539,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
       checks.length ? "Failed checks: " + checks.join(" | ") : "",
       "Saved Drive checkpoints and the 69 QC-approved scene images are preserved. Rendering remains blocked until QC passes.",
       "No paid fallback."
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
   })() : event === "completed" ? [
     "UNTRACED PRODUCTION",
     "🟢 Character references and 16-part rig assets passed QC",
