@@ -14,6 +14,7 @@ import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
+import { fetchIndiaTopTrends } from "./india_trends.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 const SELECTABLE_PRODUCTION_STATUSES = new Set([
@@ -387,8 +388,9 @@ async function keyboard(env, projectId) {
     { text: "Reject", callback_data: `reject:${ref}` }
   ]] };
 }
-async function generateScript(env, topic, language, minutes, durationLabel = String(minutes)) {
-  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel), { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
+async function generateScript(env, topic, language, minutes, durationLabel = String(minutes), researchContext = null) {
+  const evidence = researchContext ? "\\n\\nCURRENT INDIA TREND RESEARCH (source-linked; use as factual ground truth, do not invent additional current facts):\\n" + researchContext : "";
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel) + evidence, { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
   if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
@@ -506,7 +508,7 @@ async function getLatestProject(env, userId) {
   ).bind(ownerId).first();
   return fallback?.project_id ? String(fallback.project_id) : null;
 }
-async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null) {
+async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
   await sendText(env, chatId, `UNTRACED is writing your ${durationLabel}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
   const project = existingProject || createProjectManifest(topic);
@@ -514,7 +516,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const requestId = crypto.randomUUID();
   let generated;
   try {
-    generated = await generateScript(env, topic, language, minutes, durationLabel);
+    generated = await generateScript(env, topic, language, minutes, durationLabel, trendMetadata?.research_context || null);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
@@ -527,7 +529,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     usage: generated.usage, generation_request_id: requestId
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
-  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
+  if (trendMetadata) {\n    const { research_context, ...savedTrend } = trendMetadata;\n    project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };\n  }\n  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
