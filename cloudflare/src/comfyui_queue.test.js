@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enqueueComfyuiSceneJobs } from "./comfyui_queue.js";
+import { enqueueComfyuiSceneJobs, handleComfyuiQueueRequest } from "./comfyui_queue.js";
 
 test("enqueue persists the locked character prompt and private reference IDs", async () => {
   const statements = [];
@@ -60,4 +60,79 @@ test("enqueue rejects scenes without an approved prompt", async () => {
     enqueueComfyuiSceneJobs(env, project, [{ scene: 1, image_prompt: "" }]),
     /no approved image prompt/
   );
+});
+
+
+test("character GPU enqueue requires approved project and render-token auth", async () => {
+  const statements = [];
+  const secret = "test-google-oauth-secret";
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + secret)
+  );
+  const renderToken = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const project = {
+    project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6",
+    owner_user_id: "123456",
+    script: { status: "approved" },
+    images: { qc: { status: "passed" } },
+    production: { scenes: [{ scene: 1, drive_file_id: "drive_scene_123456", qc: { status: "passed" } }] }
+  };
+  const env = {
+    GOOGLE_OAUTH_CLIENT_SECRET: secret,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            statements.push({ sql, values });
+            return {
+              run: async () => ({ meta: { changes: 1 } }),
+              first: async () => ({ job_id: "ccu_" + "a".repeat(40), status: "queued", error: null })
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/enqueue",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + renderToken, "content-type": "application/json" },
+      body: JSON.stringify({ project_id: project.project_id, payload: { project } })
+    }
+  ), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.status, "queued");
+  assert.match(statements[0].sql, /INSERT INTO comfyui_character_jobs/);
+  assert.equal(statements[0].values[1], project.project_id);
+  assert.equal(JSON.parse(statements[0].values[3]).project.owner_user_id, "123456");
+});
+
+test("character GPU queue refuses unapproved or incomplete scene checkpoints", async () => {
+  const secret = "test-google-oauth-secret";
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + secret)
+  );
+  const renderToken = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const env = {
+    GOOGLE_OAUTH_CLIENT_SECRET: secret,
+    DB: { prepare() { throw new Error("database should not be reached"); } }
+  };
+  const project = {
+    project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6",
+    owner_user_id: "123456", script: { status: "approved" },
+    images: { qc: { status: "passed" } },
+    production: { scenes: [{ scene: 1, drive_file_id: "", qc: { status: "pending" } }] }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/enqueue",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + renderToken, "content-type": "application/json" },
+      body: JSON.stringify({ project_id: project.project_id, payload: { project } })
+    }
+  ), env);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "scene_images_not_fully_qc_approved");
 });

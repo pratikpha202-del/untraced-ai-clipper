@@ -101,6 +101,9 @@ jobs:
       - name: Apply ComfyUI scene queue schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0014_comfyui_scene_jobs.sql
+      - name: Apply ComfyUI character GPU queue schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0015_comfyui_character_jobs.sql
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc

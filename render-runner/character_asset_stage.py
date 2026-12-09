@@ -19,6 +19,7 @@ from untraced_2d_engine.character_reference_generation import generate_character
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
 from services.comfyui_character_rig_qc import ComfyUICharacterRigQC, LocalCharacterRigQCError
+from services.local_vlm_character_rig_qc import QwenCharacterRigQC
 from untraced_2d_engine.character_rig_qc import CloudflareCharacterRigQC
 
 
@@ -145,37 +146,10 @@ def _build_image_generator(*, worker_url: str, token: str, project_id: str, user
 
 
 def _build_qc_supervisor(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
-    """Use a local vision model with local image generation; never mix quota modes silently."""
+    """Use the local CUDA vision-language model in GPU mode; never fall back to Workers AI."""
     mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
     if mode in {"local_comfyui", "comfyui"}:
-        required = {
-            "UNTRACED_COMFYUI_URL": os.environ.get("UNTRACED_COMFYUI_URL", "").strip(),
-            "UNTRACED_COMFYUI_QC_WORKFLOW": os.environ.get("UNTRACED_COMFYUI_QC_WORKFLOW", "").strip(),
-            "UNTRACED_COMFYUI_QC_NODE_IDS": os.environ.get("UNTRACED_COMFYUI_QC_NODE_IDS", "").strip(),
-            "UNTRACED_COMFYUI_QC_OUTPUT_NODE": os.environ.get("UNTRACED_COMFYUI_QC_OUTPUT_NODE", "").strip(),
-            "UNTRACED_COMFYUI_INPUT_DIR": os.environ.get("UNTRACED_COMFYUI_INPUT_DIR", "").strip(),
-        }
-        missing = [key for key, value in required.items() if not value]
-        if missing:
-            raise CharacterAssetStageError(
-                "Local ComfyUI mode requires local vision QC configuration: " + ", ".join(missing)
-            )
-        try:
-            node_ids = json.loads(required["UNTRACED_COMFYUI_QC_NODE_IDS"])
-        except json.JSONDecodeError as exc:
-            raise CharacterAssetStageError("UNTRACED_COMFYUI_QC_NODE_IDS must be valid JSON.") from exc
-        if not isinstance(node_ids, dict):
-            raise CharacterAssetStageError("UNTRACED_COMFYUI_QC_NODE_IDS must be a JSON object.")
-        try:
-            return ComfyUICharacterRigQC(
-                server_url=required["UNTRACED_COMFYUI_URL"],
-                workflow_file=required["UNTRACED_COMFYUI_QC_WORKFLOW"],
-                input_dir=required["UNTRACED_COMFYUI_INPUT_DIR"],
-                node_ids={str(key): str(value) for key, value in node_ids.items()},
-                output_node_id=required["UNTRACED_COMFYUI_QC_OUTPUT_NODE"],
-            )
-        except LocalCharacterRigQCError as exc:
-            raise CharacterAssetStageError("Local ComfyUI vision QC configuration failed: " + str(exc)) from exc
+        return QwenCharacterRigQC()
     return CloudflareCharacterRigQC(
         worker_url=worker_url, token=token, project_id=project_id,
         user_id=user_id, session=session,

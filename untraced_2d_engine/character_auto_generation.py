@@ -317,7 +317,7 @@ def generate_character_asset_pack(
             checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
             valid_pass = (
                 confidence >= 0.85
-                and report.get("model") in {"@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm"}
+                and report.get("model") in {"@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm", "local_qwen2_5_vl_3b"}
                 and report.get("supervisor") == "independent_character_visual_qc"
                 and all(checks.get(name) == "pass" for name in required_visual_checks)
                 and isinstance(report.get("defects"), list) and not report["defects"]

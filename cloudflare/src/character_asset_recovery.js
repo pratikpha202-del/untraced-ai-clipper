@@ -1,8 +1,7 @@
 /**
- * Resume character rig generation once the Workers AI daily Neuron allocation
- * has reset. A single synthetic /render workflow is queued per project per UTC
- * day; the Telegram handler reuses the saved Drive checkpoints and generates
- * only missing assets.
+ * Resume legacy Neuron-paused character jobs immediately through the local Colab GPU queue.
+ * The synthetic /render workflow reuses private Drive checkpoints and generates
+ * only missing assets; the local worker never falls back to Workers AI.
  */
 export async function resumePausedCharacterAssetProjects(env, now = new Date()) {
   if (!env?.DB || !env?.TELEGRAM_WORKFLOW) return { checked: 0, queued: 0 };
@@ -11,7 +10,7 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     "SELECT p.project_id, p.user_id FROM projects p " +
     "WHERE json_extract(p.project_json, '$.production.character_asset_generation.status') = 'paused_daily_neuron_limit' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.paused_at'), '') != '' " +
-    "AND date(json_extract(p.project_json, '$.production.character_asset_generation.paused_at')) < date(?) " +
+    "AND date(json_extract(p.project_json, '$.production.character_asset_generation.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
     "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
     "AND json_extract(p.project_json, '$.images.qc.status') = 'passed' " +
@@ -42,7 +41,7 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update } });
       queued += 1;
-      console.log("Queued daily Neuron-reset character asset resume", projectId, utcDay);
+      console.log("Queued local Colab GPU recovery for legacy paused character assets", projectId, utcDay);
     } catch (error) {
       if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
         console.error("Could not queue daily character asset resume", projectId, error);
@@ -116,10 +115,9 @@ export async function resumeStaleCharacterAssetProjects(env, now = new Date()) {
 
 
 /**
- * Resume canonical Character Bible reference generation after a daily Neuron reset.
- * References are an earlier stage than scene images, so this path intentionally
- * does not require scene checkpoints. The /render handler reuses any private
- * Drive reference checkpoints and dispatches only missing references.
+ * Resume legacy Neuron-paused canonical references immediately through the local Colab GPU queue.
+ * This earlier stage intentionally does not require scene checkpoints; saved
+ * private Drive references are reused and only missing assets are generated.
  */
 export async function resumePausedCharacterReferenceProjects(env, now = new Date()) {
   if (!env?.DB || !env?.TELEGRAM_WORKFLOW) return { checked: 0, queued: 0 };
@@ -128,7 +126,7 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     "SELECT p.project_id, p.user_id FROM projects p " +
     "WHERE json_extract(p.project_json, '$.production.character_references.status') = 'paused_daily_neuron_limit' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_references.paused_at'), '') != '' " +
-    "AND date(json_extract(p.project_json, '$.production.character_references.paused_at')) < date(?) " +
+    "AND date(json_extract(p.project_json, '$.production.character_references.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
     "AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0 " +
     "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
@@ -155,7 +153,7 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update } });
       queued += 1;
-      console.log("Queued daily Neuron-reset canonical reference resume", projectId, utcDay);
+      console.log("Queued local Colab GPU recovery for legacy paused character references", projectId, utcDay);
     } catch (error) {
       if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
         console.error("Could not queue daily canonical reference resume", projectId, error);

@@ -108,6 +108,106 @@ def _normalize_scene_jpeg(image_path: str | Path) -> bytes:
         return converted.getvalue()
 
 
+def _character_worker_ready() -> tuple[bool, str]:
+    required = (
+        "UNTRACED_COMFYUI_URL", "UNTRACED_COMFYUI_WORKFLOW",
+        "UNTRACED_COMFYUI_INPUT_DIR", "UNTRACED_COMFYUI_CACHE_DIR",
+        "UNTRACED_COMFYUI_NODE_IDS", "UNTRACED_COMFYUI_OUTPUT_NODE",
+    )
+    missing = [name for name in required if not os.environ.get(name, "").strip()]
+    if missing:
+        return False, "missing local GPU image-generation settings: " + ", ".join(missing)
+    if not (os.environ.get("RENDER_RUNNER_TOKEN", "").strip()
+            or os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()):
+        return False, "missing private Drive checkpoint authentication secret"
+    return True, ""
+
+
+def _process_character_job(queue_url: str, token: str, job: dict) -> None:
+    import sys
+    import hashlib
+    from pathlib import Path
+
+    repo_root = Path(__file__).resolve().parents[1]
+    runner_dir = repo_root / "render-runner"
+    if str(runner_dir) not in sys.path:
+        sys.path.insert(0, str(runner_dir))
+    from character_asset_stage import generate_character_assets_for_project
+
+    project = (job.get("payload") or {}).get("project")
+    if not isinstance(project, dict):
+        raise ValueError("Character queue payload is missing its approved project.")
+    if str(project.get("project_id") or "") != str(job.get("project_id") or ""):
+        raise ValueError("Character queue project identity mismatch.")
+    # The authenticated ComfyUI queue token is also accepted by the private
+    # character-asset endpoints, so Colab does not need a second OAuth secret.
+    render_token = os.environ.get("RENDER_RUNNER_TOKEN", "").strip() or token
+    os.environ["RENDER_RUNNER_TOKEN"] = render_token
+    os.environ["UNTRACED_WORKER_URL"] = queue_url
+    os.environ["UNTRACED_IMAGE_FORGE_MODE"] = "local_comfyui"
+    with tempfile.TemporaryDirectory(prefix="untraced_character_gpu_") as tmp:
+        result = generate_character_assets_for_project(
+            project, Path(tmp) / "character_assets"
+        )
+    payload = json.dumps({
+        "job_id": str(job["job_id"]),
+        "claim_token": str(job["claim_token"]),
+        "result": {
+            "status": result.get("status"),
+            "character_count": len(((project.get("production") or {}).get("character_bible") or {}).get("characters") or []),
+            "storage": result.get("storage"),
+            "paid_services_allowed": False,
+            "existing_scene_images_modified": False,
+        },
+    }).encode("utf-8")
+    _request(
+        queue_url + "/internal/comfyui/character/complete", token,
+        "POST", payload, timeout=60,
+    )
+
+
+def _claim_character_job(queue_url: str, token: str, project_id: str) -> dict | None:
+    url = queue_url + "/internal/comfyui/character/claim?" + urllib.parse.urlencode(
+        {"project_id": project_id}
+    )
+    result = json.loads(_request(url, token))
+    return result.get("job")
+
+
+def _report_character_qc_failure(queue_url: str, token: str, job: dict, error: Exception) -> bool:
+    report = getattr(error, "report", None)
+    if not isinstance(report, dict):
+        return False
+    payload = json.dumps({
+        "project_id": str(job.get("project_id") or ""),
+        "user_id": str(job.get("user_id") or ""),
+        "event": "qc_failed",
+        "character_id": str(report.get("character_id") or ""),
+        "error": str(error)[:500],
+        "qc_report": report,
+    }).encode("utf-8")
+    _request(
+        queue_url + "/internal/character-asset-event", token,
+        "POST", payload, timeout=45,
+    )
+    return True
+
+
+def _fail_character_job(
+    queue_url: str, token: str, job: dict, error: Exception, *, terminal: bool = False
+) -> None:
+    payload = json.dumps({
+        "job_id": str(job.get("job_id") or ""),
+        "claim_token": str(job.get("claim_token") or ""),
+        "error": str(error)[:500],
+        "terminal": terminal,
+    }).encode("utf-8")
+    _request(
+        queue_url + "/internal/comfyui/character/fail", token,
+        "POST", payload, timeout=30,
+    )
+
+
 def run() -> None:
     queue_url = os.environ["UNTRACED_QUEUE_URL"].rstrip("/")
     token = os.environ["UNTRACED_COMFYUI_WORKER_TOKEN"].strip()
@@ -128,6 +228,43 @@ def run() -> None:
     print("UNTRACED ComfyUI queue worker started; project:", project_id, "max jobs:", max_jobs or "unlimited", "test mode:", test_mode)
     while True:
         try:
+            # Character rig jobs take priority after the scene-image checkpoint stage.
+            # They run the existing resumable stage locally; no hosted image/QC API fallback.
+            character_ready, character_reason = _character_worker_ready()
+            if character_ready:
+                character_job = _claim_character_job(queue_url, token, project_id)
+                if character_job:
+                    print("Claimed Colab GPU character asset job:", character_job.get("job_id"), flush=True)
+                    try:
+                        _process_character_job(queue_url, token, character_job)
+                        print("Character references and rig packs completed; Drive checkpoints preserved.", flush=True)
+                    except Exception as character_error:
+                        terminal_qc = False
+                        try:
+                            terminal_qc = _report_character_qc_failure(
+                                queue_url, token, character_job, character_error
+                            )
+                        except Exception as qc_callback_error:
+                            print("Could not report visual QC decision:", str(qc_callback_error)[:200])
+                        try:
+                            _fail_character_job(
+                                queue_url, token, character_job, character_error,
+                                terminal=terminal_qc,
+                            )
+                        except Exception as callback_error:
+                            print("Could not report character job failure:", str(callback_error)[:200])
+                        print(
+                            "Character GPU job requires manual QC review:" if terminal_qc else "Character GPU job failed:",
+                            str(character_error)[:400], flush=True
+                        )
+                    claimed_jobs += 1
+                    if max_jobs and claimed_jobs >= max_jobs:
+                        print("TEST LIMIT REACHED: processed one scoped queue job; worker exiting.", flush=True)
+                        return
+                    continue
+            else:
+                print("Character queue idle until local GPU QC is configured:", character_reason, flush=True)
+
             claim_url = queue_url + "/internal/comfyui/claim?" + urllib.parse.urlencode({"project_id": project_id})
             claim = json.loads(_request(claim_url, token))
             job = claim.get("job")

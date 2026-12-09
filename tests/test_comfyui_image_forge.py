@@ -11,6 +11,7 @@ from services.comfyui_image_forge import (
     LocalImageForgeError,
     _output_image,
     _set_input,
+    _bypass_reference_branch,
 )
 
 
@@ -26,6 +27,19 @@ class ComfyUIImageForgeTests(unittest.TestCase):
             _set_input({}, "4", "text", "new")
         with self.assertRaisesRegex(LocalImageForgeError, "no input"):
             _set_input({"4": {"inputs": {"clip": 1}}}, "4", "text", "new")
+
+    def test_prompt_only_reference_bypasses_ipadapter_load_image_branch(self):
+        workflow = {
+            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "anime.safetensors"}},
+            "5": {"class_type": "IPAdapterUnifiedLoader", "inputs": {"model": ["1", 0], "preset": "PLUS"}},
+            "6": {"class_type": "LoadImage", "inputs": {"image": "unused_reference.png"}},
+            "7": {"class_type": "IPAdapterAdvanced", "inputs": {
+                "model": ["5", 0], "image": ["6", 0], "weight": 0.72
+            }},
+            "8": {"class_type": "KSampler", "inputs": {"model": ["7", 0]}},
+        }
+        _bypass_reference_branch(workflow, "6")
+        self.assertEqual(workflow["8"]["inputs"]["model"], ["1", 0])
 
     def test_extracts_only_image_output(self):
         entry = {"outputs": {"9": {"images": [{

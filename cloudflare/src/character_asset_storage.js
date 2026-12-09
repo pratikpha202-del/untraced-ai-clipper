@@ -12,9 +12,14 @@ export const REQUIRED_CHARACTER_RIG_PARTS = [
 const noStore = { "cache-control": "no-store" };
 
 async function authorized(request, env) {
-  const expected = await deriveRenderUploadToken(env);
   const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  return Boolean(expected && supplied && supplied === expected);
+  if (!supplied) return false;
+  const expectedRender = await deriveRenderUploadToken(env);
+  const expectedComfyui = String(env.COMFYUI_WORKER_TOKEN || "");
+  return Boolean(
+    (expectedRender && supplied.length === expectedRender.length && supplied === expectedRender)
+    || (expectedComfyui && supplied.length === expectedComfyui.length && supplied === expectedComfyui)
+  );
 }
 
 function validIdentity(projectId, userId, characterId) {
@@ -136,7 +141,7 @@ export async function handleCharacterAssetUpload(request, env) {
       const visualQcValid = visualQc.status === "passed"
         && Number(visualQc.confidence) >= 0.85
         && visualQc.supervisor === "independent_character_visual_qc"
-        && visualQc.model === "@cf/moondream/moondream3.1-9B-A2B"
+        && ["@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm", "local_qwen2_5_vl_3b"].includes(visualQc.model)
         && requiredVisualChecks.every((check) => visualQc.checks?.[check] === "pass")
         && Array.isArray(visualQc.defects) && visualQc.defects.length === 0
         && Array.isArray(visualQc.correction_instructions) && visualQc.correction_instructions.length === 0;
@@ -441,13 +446,18 @@ export async function handleCharacterAssetStageEvent(request, env) {
     };
     project.production.status = "character_references_paused_daily_neuron_limit";
   } else if (event === "failed" && generation.status === "paused_daily_neuron_limit") {
-    // The GitHub Actions cleanup step runs after the generator has already
-    // reported quota_exhausted. Preserve that paused state so the daily-reset
-    // recovery scanner can resume it instead of converting it to terminal failed.
+    // Preserve legacy quota-paused state; the local Colab GPU recovery scanner
+    // now resumes it immediately without waiting for a Neuron reset.
     generation.retryable = true;
     generation.paid_fallback = false;
     generation.cleanup_failure_at = now;
     project.production.status = "character_assets_paused_daily_neuron_limit";
+  } else if (event === "failed" && generation.status === "manual_review") {
+    // Workflow cleanup must not erase a specific failed visual-QC decision.
+    generation.retryable = false;
+    generation.paid_fallback = false;
+    generation.cleanup_failure_at = now;
+    project.production.status = "character_assets_manual_review";
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];

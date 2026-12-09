@@ -31,6 +31,32 @@ def _set_input(workflow: dict[str, Any], node_id: str, input_name: str, value: A
     node["inputs"][input_name] = value
 
 
+def _bypass_reference_branch(workflow: dict[str, Any], reference_node_id: str) -> None:
+    """Reconnect sampler model inputs around an adapter branch when no reference exists."""
+    for adapter_id, adapter in workflow.items():
+        inputs = adapter.get("inputs") if isinstance(adapter, dict) else None
+        if not isinstance(inputs, dict) or not any(
+            isinstance(value, list) and value and str(value[0]) == str(reference_node_id)
+            for value in inputs.values()
+        ):
+            continue
+        adapter_model = inputs.get("model")
+        if not isinstance(adapter_model, list) or not adapter_model:
+            continue
+        source_model = adapter_model
+        parent = workflow.get(str(adapter_model[0]))
+        parent_inputs = parent.get("inputs") if isinstance(parent, dict) else None
+        if isinstance(parent_inputs, dict) and isinstance(parent_inputs.get("model"), list):
+            source_model = parent_inputs["model"]
+        for consumer in workflow.values():
+            consumer_inputs = consumer.get("inputs") if isinstance(consumer, dict) else None
+            if not isinstance(consumer_inputs, dict):
+                continue
+            model_link = consumer_inputs.get("model")
+            if isinstance(model_link, list) and model_link and str(model_link[0]) == str(adapter_id):
+                consumer_inputs["model"] = source_model
+
+
 def _output_image(entry: dict[str, Any], node_id: str) -> dict[str, str]:
     outputs = entry.get("outputs")
     node = outputs.get(str(node_id)) if isinstance(outputs, dict) else None
@@ -181,6 +207,9 @@ class ComfyUIImageForge:
                 raise LocalImageForgeError("reference_image was supplied but workflow has no mapped reference_image node")
             staged = self._stage_reference(reference_image, self.input_dir)
             _set_input(workflow, self.node_ids["reference_image"], self.reference_input, staged)
+        elif "reference_image" in self.node_ids:
+            # Canonical character references are prompt-only; skip IP-Adapter LoadImage.
+            _bypass_reference_branch(workflow, str(self.node_ids["reference_image"]))
         if "seed" in self.node_ids:
             _set_input(workflow, self.node_ids["seed"], self.seed_input, int(cache_key[:15], 16))
         queued = self._request("/prompt", {"prompt": workflow, "client_id": "untraced-image-forge"})
