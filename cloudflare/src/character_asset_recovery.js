@@ -10,6 +10,7 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     "SELECT p.project_id, p.user_id FROM projects p " +
     "WHERE json_extract(p.project_json, '$.production.character_asset_generation.status') = 'paused_daily_neuron_limit' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_asset_generation.paused_at'), '') != '' " +
+    "AND date(json_extract(p.project_json, '$.production.character_asset_generation.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
     "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
     "AND json_extract(p.project_json, '$.images.qc.status') = 'passed' " +
@@ -20,7 +21,7 @@ export async function resumePausedCharacterAssetProjects(env, now = new Date()) 
     "AND EXISTS (SELECT 1 FROM google_drive_tokens t WHERE t.user_id = p.user_id) " +
     "AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) " +
     "ORDER BY p.updated_at ASC LIMIT 5"
-  ).all();
+  ).bind(utcDay).all();
 
   let queued = 0;
   for (const row of result.results || []) {
@@ -125,6 +126,7 @@ export async function resumePausedCharacterReferenceProjects(env, now = new Date
     "SELECT p.project_id, p.user_id FROM projects p " +
     "WHERE json_extract(p.project_json, '$.production.character_references.status') = 'paused_daily_neuron_limit' " +
     "AND COALESCE(json_extract(p.project_json, '$.production.character_references.paused_at'), '') != '' " +
+    "AND date(json_extract(p.project_json, '$.production.character_references.paused_at')) <= date(?) " +
     "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
     "AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0 " +
     "AND EXISTS (SELECT 1 FROM user_latest_projects active WHERE active.user_id = p.user_id AND active.project_id = p.project_id) " +
