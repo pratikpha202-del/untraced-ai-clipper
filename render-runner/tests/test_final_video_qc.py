@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from final_video_qc import FinalVideoQCError, inspect_frame_bytes, validate_probe_report
+from final_video_qc import (FinalVideoQCError, compare_temporal_frames, inspect_frame_bytes, summarize_temporal_motion, validate_probe_report)
 
 
 def probe(aspect="9:16"):
@@ -82,6 +82,47 @@ class FinalVideoQCTests(unittest.TestCase):
         image.save(buffer, format="PNG")
         with self.assertRaisesRegex(FinalVideoQCError, "effectively all black"):
             inspect_frame_bytes(buffer.getvalue(), 3.0)
+
+
+    def _png(self, color):
+        image = Image.new("RGB", (640, 360), color)
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        return buffer.getvalue()
+
+    def test_temporal_comparison_detects_identical_frames(self):
+        frame = self._png((40, 60, 80))
+        result = compare_temporal_frames(frame, frame, 2.0)
+        self.assertTrue(result["near_duplicate"])
+        self.assertEqual(result["mean_pixel_delta"], 0.0)
+
+    def test_temporal_comparison_detects_visible_change(self):
+        first = self._png((20, 30, 40))
+        second = self._png((220, 210, 200))
+        result = compare_temporal_frames(first, second, 4.0)
+        self.assertFalse(result["near_duplicate"])
+        self.assertGreater(result["changed_pixel_ratio"], 0.9)
+
+    def test_temporal_summary_flags_freeze_like_timeline_for_review(self):
+        report = summarize_temporal_motion([
+            {"near_duplicate": True}, {"near_duplicate": True},
+            {"near_duplicate": True}, {"near_duplicate": True},
+        ])
+        self.assertEqual(report["status"], "possible_freeze_or_static_hold")
+        self.assertTrue(report["visual_review_required"])
+        self.assertEqual(report["motion_detected_pairs"], 0)
+
+    def test_temporal_summary_does_not_claim_semantic_visual_qc(self):
+        report = summarize_temporal_motion([
+            {"near_duplicate": True}, {"near_duplicate": False},
+            {"near_duplicate": False}, {"near_duplicate": True},
+        ])
+        self.assertEqual(report["status"], "motion_detected")
+        self.assertIn("cannot assess identity", report["note"])
+
+    def test_temporal_summary_requires_multiple_frame_pairs(self):
+        with self.assertRaisesRegex(FinalVideoQCError, "at least three"):
+            summarize_temporal_motion([{"near_duplicate": False}])
 
 
 if __name__ == "__main__":
