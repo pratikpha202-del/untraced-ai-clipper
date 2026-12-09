@@ -115,12 +115,21 @@ def run() -> None:
     comfy_token = os.environ.get("COMFYUI_API_TOKEN", "local-loopback-only")
     workflow = os.environ["COMFYUI_API_WORKFLOW"]
     poll_seconds = max(2, int(os.environ.get("UNTRACED_POLL_SECONDS", "5")))
+    project_id = os.environ.get("UNTRACED_PROJECT_ID", "").strip()
+    max_jobs = max(0, int(os.environ.get("UNTRACED_MAX_JOBS", "0")))
+    test_mode = os.environ.get("UNTRACED_TEST_MODE", "0").strip() == "1"
+    if max_jobs and not project_id:
+        raise RuntimeError("UNTRACED_PROJECT_ID is required when UNTRACED_MAX_JOBS is set.")
+    if not project_id:
+        raise RuntimeError("UNTRACED_PROJECT_ID is required; refusing to claim from the global queue.")
     provider = ComfyUISceneImageProvider(comfy_url, workflow, comfy_token, timeout_seconds=900)
 
-    print("UNTRACED ComfyUI queue worker started; ComfyUI URL:", comfy_url)
+    claimed_jobs = 0
+    print("UNTRACED ComfyUI queue worker started; project:", project_id, "max jobs:", max_jobs or "unlimited", "test mode:", test_mode)
     while True:
         try:
-            claim = json.loads(_request(queue_url + "/internal/comfyui/claim", token))
+            claim_url = queue_url + "/internal/comfyui/claim?" + urllib.parse.urlencode({"project_id": project_id})
+            claim = json.loads(_request(claim_url, token))
             job = claim.get("job")
             if not job:
                 time.sleep(poll_seconds)
@@ -165,6 +174,8 @@ def run() -> None:
                     if mime != "image/jpeg":
                         raise ValueError("Scene frame could not be normalized to JPEG")
                     fields = {"job_id": job_id, "claim_token": claim_token}
+                    if test_mode:
+                        fields["test_mode"] = "1"
                     body, boundary = _multipart(fields, image_bytes, "scene_keyframe", mime)
                     done = json.loads(_request(
                         queue_url + "/internal/comfyui/complete", token, "POST", body,
@@ -185,6 +196,10 @@ def run() -> None:
                         Path(path).unlink(missing_ok=True)
                     except OSError:
                         pass
+                claimed_jobs += 1
+                if max_jobs and claimed_jobs >= max_jobs:
+                    print("TEST LIMIT REACHED: processed one scoped scene; worker exiting without resuming the full project.")
+                    return
         except Exception as exc:
             print("Queue poll failed:", str(exc)[:300])
             time.sleep(max(poll_seconds, 10))
