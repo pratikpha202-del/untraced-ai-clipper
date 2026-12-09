@@ -196,9 +196,7 @@ def phonemes_to_rig_state_timeline(
     if selected_silence not in states:
         raise ValueError("the selected rig mouth part must provide a closed/silence state")
 
-    if phoneme_map is not None:
-        mapping = {str(key).strip().upper(): str(value).strip() for key, value in phoneme_map.items()}
-    elif set(DEFAULT_PHONEME_VISEMES.values()).issubset(states):
+    if set(DEFAULT_PHONEME_VISEMES.values()).issubset(states):
         mapping = dict(DEFAULT_PHONEME_VISEMES)
     else:
         open_state = "open" if "open" in states else ""
@@ -211,6 +209,13 @@ def phonemes_to_rig_state_timeline(
         vowels = {"AA", "AH", "AO", "AE", "EH", "EY", "IH", "IY", "OW", "OY", "UH", "UW"}
         for phoneme in DEFAULT_PHONEME_VISEMES:
             mapping[phoneme] = closed_state if phoneme in bilabials else open_state if phoneme in vowels else medium_state
+    if phoneme_map is not None:
+        if not isinstance(phoneme_map, dict):
+            raise ValueError("phoneme_map must be an object")
+        for key, value in phoneme_map.items():
+            if not str(key).strip() or not str(value).strip():
+                raise ValueError("phoneme_map keys and states must be non-empty")
+            mapping[str(key).strip().upper()] = str(value).strip()
 
     unknown = sorted({value for value in mapping.values() if value not in states})
     if unknown:
