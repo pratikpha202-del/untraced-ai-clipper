@@ -69,35 +69,39 @@ disable QC to make a job appear complete.
 
 ## Runtime selection and local visual QC
 
-To route both character reference generation and separated rig-part generation through
-the local ComfyUI host, set these render-runner environment variables:
+To route character reference generation and separated rig-part generation through the
+local ComfyUI host, set these render-runner environment variables:
 
 - `UNTRACED_IMAGE_FORGE_MODE=local_comfyui`
 - `UNTRACED_COMFYUI_URL`
 - `UNTRACED_COMFYUI_WORKFLOW`
 - `UNTRACED_COMFYUI_INPUT_DIR`
 - `UNTRACED_COMFYUI_CACHE_DIR`
-- `UNTRACED_COMFYUI_NODE_IDS` — JSON object, for example
-  `{"positive_prompt":"6","negative_prompt":"7","reference_image":"10","seed":"3"}`
+- `UNTRACED_COMFYUI_NODE_IDS` — JSON object mapping `positive_prompt`,
+  `negative_prompt`, `reference_image` and `seed`
 - `UNTRACED_COMFYUI_OUTPUT_NODE`
 
-Local mode also requires a separate ComfyUI vision workflow for rig QC:
+Local mode also selects the independent **Qwen2.5-VL 3B Instruct** visual-QC
+supervisor. It loads the model in 4-bit on CUDA using `transformers`,
+`accelerate` and `bitsandbytes`; it does not need a second ComfyUI vision
+workflow, Cloudflare Workers AI, Neurons, or a paid API. The supervisor inspects
+the canonical reference and assembled contact sheet, checks identity, face/hair,
+outfit/palette, anatomy, joint alignment and all rig parts, and requires confidence
+of at least 0.85 with no defects or corrections. Missing CUDA, model load errors,
+malformed output, uncertain checks or defects fail closed.
 
-- `UNTRACED_COMFYUI_QC_WORKFLOW`
-- `UNTRACED_COMFYUI_QC_NODE_IDS` — JSON object mapping `image_input` and `prompt`
-- `UNTRACED_COMFYUI_QC_OUTPUT_NODE`
+For Colab, keep the SDXL + IP-Adapter API workflow separate from the scene workflow.
+The prompt-only canonical-reference pass bypasses the IP-Adapter LoadImage branch;
+rig-part generation uses the canonical reference through IP-Adapter. The Colab
+worker uses its existing authenticated queue token for owner-checked private Drive
+character checkpoint reads and writes. No additional Google OAuth secret needs to
+be copied into Colab.
 
-The QC graph must load the staged contact sheet, pass the supplied inspection
-instructions to a local vision-language model, and expose its JSON answer as text
-on the configured output node. The local supervisor fails closed on missing text,
-invalid JSON, low confidence, missing checks or any defect. It can request targeted
-regeneration of exact rig parts. It is not allowed to mark uncertain assets passed.
-
-Local mode selects both local image generation and local vision QC; it does not
-silently use Cloudflare Workers AI if either local workflow is unavailable. Private
-Drive remains the durable owner-scoped asset store. The image generation and QC
-models execute on the ComfyUI host, so its GPU capacity, storage and uptime are
-production dependencies even though there is no daily provider quota.
+Private Drive remains the durable owner-scoped asset store. The image-generation
+and visual-QC models execute on the ComfyUI host's CUDA GPU, so its GPU capacity,
+storage and uptime are production dependencies even though there is no daily
+provider quota. Do not mark assets passed if the local model cannot complete its
+visual review.
 
 ## Verification boundary
 
