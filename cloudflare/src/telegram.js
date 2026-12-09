@@ -529,7 +529,10 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     usage: generated.usage, generation_request_id: requestId
   };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
-  if (trendMetadata) {\n    const { research_context, ...savedTrend } = trendMetadata;\n    project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };\n  }\n  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
+  if (trendMetadata) {
+    const { research_context, ...savedTrend } = trendMetadata;
+    project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };
+  }\n  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
@@ -3287,6 +3290,62 @@ export async function clearProductionFailure(env, update) {
     await saveProject(env, project);
   }
   return { cleared: true };
+}
+
+export async function runDailyIndiaTrendScan(env, dayKey) {
+  const ownerId = String(adminUserId(env) || "");
+  if (!ownerId) throw new Error("Admin Telegram user ID is not configured; cannot deliver the daily trend digest.");
+  const trends = await fetchIndiaTopTrends();
+  const chatId = Number(ownerId);
+  if (!trends.length) {
+    await sendText(env, chatId, "UNTRACED INDIA TREND RADAR\nNo current topics could be verified from the free Google Trends India feed. No Top 5 or scripts were fabricated.");
+    return { scanned: 0, scripts: 0 };
+  }
+  await sendText(env, chatId,
+    "UNTRACED INDIA TREND RADAR — INDIA TOP 5\n" +
+    "Scan date: " + dayKey + " (Asia/Kolkata)\n" +
+    "Source coverage: Google Trends Trending Now RSS, India (one free public source)\n" +
+    "Topics found: " + trends.length + "\n" +
+    "Preparing sourced Hindi script drafts. Each script requires your approval; nothing is auto-published."
+  );
+  let scripts = 0;
+  const failures = [];
+  for (const trend of trends) {
+    const evidence = [
+      "Trend topic: " + trend.topic,
+      "Source: " + trend.source,
+      "Canonical source URL: " + trend.source_url,
+      "Observed at: " + trend.observed_at,
+      "Source updated at: " + (trend.source_updated_at || "not supplied"),
+      "Google displayed traffic label: " + (trend.traffic_label || "not supplied"),
+      "Interpretation limit: this is a single-source Google Trends signal, not proof of national audience size or a verified news fact."
+    ];
+    for (const news of trend.news_evidence || []) {
+      evidence.push("Related coverage title: " + (news.title || "not supplied") +
+        " | publisher: " + (news.source || "not supplied") + " | URL: " + news.url);
+    }
+    try {
+      await createOrUpdateScript(
+        env,
+        chatId,
+        ownerId,
+        "/story " + trend.topic + " | Hindi | 8",
+        null,
+        null,
+        { ...trend, scan_day: dayKey, research_context: evidence.join("\n") }
+      );
+      scripts += 1;
+    } catch (error) {
+      const reason = String(error?.message || error).slice(0, 240);
+      failures.push({ topic: trend.topic, reason });
+      await sendText(env, chatId, "Trend script failed for " + trend.topic + ": " + reason);
+    }
+  }
+  await sendText(env, chatId,
+    "India trend scan finished: " + trends.length + " topics found; " + scripts +
+    " scripts ready for approval; " + failures.length + " failed. Approve only the scripts you want produced."
+  );
+  return { scanned: trends.length, scripts, failures };
 }
 
 export async function processTelegramUpdate(env, update) {
