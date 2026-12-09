@@ -153,6 +153,22 @@ export async function handleComfyuiQueueRequest(request, env) {
 
   if (!workerAuth) return jsonError("worker_token_required", 401);
 
+  if (request.method === "POST" && url.pathname === "/internal/comfyui/character/requeue") {
+    let body;
+    try { body = await request.json(); } catch { return jsonError("invalid_json", 400); }
+    const projectId = String(body?.project_id || "");
+    const jobId = String(body?.job_id || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^ccu_[a-f0-9]{40}$/.test(jobId)) {
+      return jsonError("invalid_character_job_requeue", 400);
+    }
+    const now = new Date().toISOString();
+    const saved = await env.DB.prepare(
+      "UPDATE comfyui_character_jobs SET status='queued', attempts=MAX(0, attempts-1), error='Recovered orphaned Colab claim; queued for worker retry', claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND project_id=? AND status='claimed'"
+    ).bind(now, jobId, projectId).run();
+    if (!saved?.meta?.changes) return jsonError("character_job_not_claimed", 409);
+    return Response.json({ ok: true, status: "queued", job_id: jobId });
+  }
+
   if (request.method === "GET" && url.pathname === "/internal/comfyui/character/claim") {
     const projectId = String(url.searchParams.get("project_id") || "");
     if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId)) return jsonError("invalid_project_id", 400);
