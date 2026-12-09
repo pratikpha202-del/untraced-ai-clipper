@@ -10,5 +10,5 @@ export async function isCurrentProjectForOwner(db, projectId) {
     "FROM projects p LEFT JOIN user_latest_projects active ON active.user_id = p.user_id " +
     "WHERE p.project_id = ?"
   ).bind(String(projectId)).first();
-  return Boolean(row && (!row.active_project_id || String(row.active_project_id) === String(projectId)));
+  return Boolean(row && row.active_project_id && String(row.active_project_id) === String(projectId));
 }
