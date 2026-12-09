@@ -174,3 +174,48 @@ test("worker can safely requeue an orphaned claimed character job without creati
   assert.equal(statements[0].values[1], "ccu_aba3527418003dadac38e8d7fdb0a8006e75b8d7");
   assert.equal(statements[0].values[2], "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6");
 });
+
+
+test("character status includes the persisted visual QC report without exposing claim credentials", async () => {
+  const qcReport = {
+    character_id: "lead",
+    status: "fail",
+    confidence: 0.62,
+    checks: { identity_match: "pass", joint_alignment: "fail" },
+    defects: ["left elbow does not align"],
+    correction_instructions: [{ part: "left_lower_arm", instruction: "align elbow joint to upper arm" }]
+  };
+  const project = {
+    production: {
+      character_asset_generation: { status: "manual_review", character_id: "lead", visual_qc_report: qcReport },
+      character_assets: { lead: { visual_qc_report: qcReport } }
+    }
+  };
+  const env = {
+    COMFYUI_WORKER_TOKEN: "worker-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (/FROM comfyui_character_jobs/.test(sql)) return {
+              first: async () => ({ job_id: "ccu_" + "a".repeat(40), status: "failed", error: "manual review", result_json: null, updated_at: "2026-12-09T14:34:20.831Z" })
+            };
+            if (/FROM projects/.test(sql)) return {
+              first: async () => ({ project_json: JSON.stringify(project) })
+            };
+            throw new Error("unexpected query: " + sql);
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/status?project_id=20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6",
+    { headers: { authorization: "Bearer worker-secret" } }
+  ), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(body.qc_report, qcReport);
+  assert.equal(body.character_id, "lead");
+  assert.equal("claim_token" in body, false);
+});
