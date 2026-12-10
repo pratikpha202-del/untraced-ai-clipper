@@ -243,7 +243,6 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
 
 export async function downloadPrivateDriveImage(env, userId, fileId) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(fileId || ""))) throw new Error("Private Drive scene image ID is invalid.");
-  const accessToken = await getDriveAccessToken(env, userId);
   const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media");
   if (!response.ok) throw new Error("Private Drive scene image download failed (HTTP " + response.status + ").");
   const bytes = await response.arrayBuffer();
@@ -469,10 +468,9 @@ export async function handleRenderAssetUpload(request, env) {
     const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_" + aspect.replace(":", "x") + ".mp4";
     const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
     const bytes = await file.arrayBuffer();
-    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+    const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
       method: "POST",
       headers: {
-        authorization: "Bearer " + accessToken,
         "content-type": "application/json; charset=UTF-8",
         "x-upload-content-type": "video/mp4",
         "x-upload-content-length": String(bytes.byteLength)
