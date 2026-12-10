@@ -131,8 +131,7 @@ export function isTemporaryProjectDriveAsset(file, projectId) {
 export async function deletePrivateDriveProjectTemporaryAssets(env, userId, projectId) {
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || ""))) throw new Error("Project ID is invalid for private Drive cleanup.");
   const folderId = await findOrCreatePrivateFolder(env, userId);
-  const escapeQuery = (value) => String(value).replace(/\\\\/g, "\\\\\\\\").replace(/'/g, "\\\\'");
-  const query = "'" + folderId + "' in parents and trashed = false and appProperties has { key='untraced_project_id' and value='" + escapeQuery(projectId) + "' }";
+  const query = "'" + folderId + "' in parents and trashed = false and appProperties has { key='untraced_project_id' and value='" + projectId + "' }";
   let pageToken = "";
   let deleted = 0;
   let preserved = 0;
