@@ -694,6 +694,108 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
 }
 
 
+const CHARACTER_TTS_VOICES = ["Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Kore"];
+
+export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
+  const characters = Array.isArray(project?.production?.character_bible?.characters)
+    ? project.production.character_bible.characters : [];
+  const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
+  if (!scenes.length) return [];
+  const byId = new Map(characters.map((character) => [
+    String(character.id || character.character_id || "").trim(),
+    character
+  ]));
+  const usedVoices = new Set([String(narratorVoice || "Kore")]);
+  const turns = [];
+  for (const scene of [...scenes].sort((a, b) => Number(a.scene) - Number(b.scene))) {
+    for (const [index, line] of (Array.isArray(scene.dialogues) ? scene.dialogues : []).entries()) {
+      const speakerId = String(line?.speaker_id || "").trim();
+      const character = byId.get(speakerId);
+      if (!speakerId || !character) {
+        throw new Error("Dialogue in scene " + String(scene.scene) + " references an unknown character speaker_id: " + speakerId);
+      }
+      const profile = character.voice_profile || {};
+      const requested = String(profile.gemini_voice_name || "").trim();
+      const voiceName = requested && !usedVoices.has(requested)
+        ? requested
+        : CHARACTER_TTS_VOICES.find((voice) => !usedVoices.has(voice));
+      if (!voiceName) throw new Error("No distinct prebuilt voice is available for character " + speakerId + ".");
+      usedVoices.add(voiceName);
+      const emotion = String(line.emotion || "neutral").trim();
+      const delivery = String(line.delivery || profile.speaking_style || "natural conversational delivery").trim();
+      turns.push({
+        scene: Number(scene.scene) || 0,
+        line: index + 1,
+        speaker_id: speakerId,
+        speaker_name: String(line.speaker_name || character.name || speakerId),
+        text: String(line.text || "").trim(),
+        voice_name: voiceName,
+        emotion,
+        delivery,
+        style: [profile.pitch && profile.pitch + " pitch", profile.timbre, profile.accent, emotion + " emotion", delivery].filter(Boolean).join(", ").slice(0, 500),
+        lip_sync_required: line.lip_sync_required !== false
+      });
+    }
+  }
+  return turns;
+}
+
+export async function generateCharacterDialogueAudio(env, project, onProgress = async () => {}) {
+  const turns = buildCharacterDialogueTurns(project, env.GEMINI_TTS_VOICE || "Kore");
+  if (!turns.length) return null;
+  if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured; character dialogue TTS cannot run.");
+  const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
+  const pcmParts = [];
+  const pause = new Uint8Array(24000 * 2 * 0.18);
+  for (let index = 0; index < turns.length; index += 1) {
+    const turn = turns[index];
+    await onProgress("Generating " + turn.speaker_name + " dialogue audio " + (index + 1) + "/" + turns.length + "…");
+    const requestId = crypto.randomUUID();
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: `Speak only this exact ${project.script?.language || "English"} dialogue. Keep this character's stable voice identity. Delivery direction: ${turn.style}. Do not speak the direction or add any words:\n\n${turn.text}` }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: turn.voice_name } } }
+        }
+      })
+    });
+    let body = {};
+    try { body = await response.json(); } catch {}
+    const usage = body?.usageMetadata || {};
+    await recordUsage(env, {
+      request_id: requestId, user_id: String(project.owner_user_id || "system"),
+      project_id: project.project_id || null, model: "gemini_tts:" + model,
+      usage_type: "character_dialogue_tts", status: response.ok ? "success" : "failed",
+      prompt_tokens: Number(usage.promptTokenCount || 0),
+      output_tokens: Number(usage.candidatesTokenCount || 0),
+      total_tokens: Number(usage.totalTokenCount || 0),
+      error_code: response.ok ? null : "http_" + response.status
+    });
+    if (!response.ok) throw new Error(body?.error?.message || "Character dialogue TTS failed with HTTP " + response.status);
+    const part = body?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
+    if (!part) throw new Error("Character dialogue TTS returned no audio for " + turn.speaker_name + ".");
+    const binary = atob(part.inlineData.data);
+    const bytes = new Uint8Array(binary.length);
+    for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
+    pcmParts.push(bytes);
+    if (index < turns.length - 1) pcmParts.push(pause);
+  }
+  const total = pcmParts.reduce((sum, part) => sum + part.length, 0);
+  const pcm = new Uint8Array(total);
+  let offset = 0;
+  for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
+  return {
+    audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}_character_dialogue.wav`,
+    turns: turns.map(({ text, ...turn }) => turn), bytes: total + 44,
+    duration_seconds: Number((total / (24000 * 2)).toFixed(3)),
+    track_type: "character_dialogue_preview_separate_from_narrator"
+  };
+}
+
+
 export function buildFlowManifest(project) {
   const bible = project?.production?.character_bible;
   const scenes = project?.production?.scenes;
