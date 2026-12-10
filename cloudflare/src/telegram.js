@@ -406,7 +406,7 @@ async function keyboard(env, projectId) {
   ]] };
 }
 async function generateScript(env, topic, language, minutes, durationLabel = String(minutes), researchContext = null) {
-  const evidence = researchContext ? "\\n\\nCURRENT INDIA TREND RESEARCH (source-linked; use as factual ground truth, do not invent additional current facts):\\n" + researchContext : "";
+  const evidence = researchContext ? "\n\nCURRENT INDIA TREND RESEARCH (source-linked; use as factual ground truth, do not invent additional current facts):\n" + researchContext : "";
   const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel) + evidence, { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
   if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
@@ -2293,7 +2293,7 @@ async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
       "/diagnose — combined health and error report",
       "/bothelp — this command list",
       "Diagnostics are read-only; they do not restart jobs or change saved checkpoints."
-    ].join("\\n"));
+    ].join("\n"));
     return true;
   }
 
@@ -2360,7 +2360,7 @@ async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
     }
   }
   lines.push("", "Read-only diagnostics: no project, media, approvals or checkpoints were changed.");
-  await sendText(env, chatId, lines.join("\\n").slice(0, 3900));
+  await sendText(env, chatId, lines.join("\n").slice(0, 3900));
   return true;
 }
 
@@ -2548,16 +2548,16 @@ async function handleMessage(env, update) {
     try {
       const preview = await prepareAdminCleanup(env.DB, userId, chatId);
       const warning = preview.active_publish_count
-        ? "\\n\\n⚠️ " + preview.active_publish_count + " upload(s) have an unknown/in-flight status. Cleanup will be blocked until their remote status is verified."
+        ? "\n\n⚠️ " + preview.active_publish_count + " upload(s) have an unknown/in-flight status. Cleanup will be blocked until their remote status is verified."
         : "";
       await sendText(env, chatId,
-        "🧹 UNTRACED SAFE CLEANUP PREVIEW\\n" +
-        "Projects to clear: " + preview.project_count + "\\n" +
-        "Temporary demo jobs: " + preview.demo_job_count + "\\n" +
-        "Reusable character asset sets to preserve: " + preview.protected_assets + "\\n" +
-        "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\\n" +
-        "Published upload history: PRESERVED\\n" + warning +
-        "\\nActive work is marked cancelled first; in-flight stages stop at their next checkpoint.\\n" +
+        "🧹 UNTRACED SAFE CLEANUP PREVIEW\n" +
+        "Projects to clear: " + preview.project_count + "\n" +
+        "Temporary demo jobs: " + preview.demo_job_count + "\n" +
+        "Reusable character asset sets to preserve: " + preview.protected_assets + "\n" +
+        "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\n" +
+        "Published upload history: PRESERVED\n" + warning +
+        "\nActive work is marked cancelled first; in-flight stages stop at their next checkpoint.\n" +
         "This confirmation expires in 5 minutes. Nothing has been cleared yet.",
         { inline_keyboard: [[{ text: "Confirm clean", callback_data: "clean_confirm:" + preview.token }], [{ text: "Cancel", callback_data: "clean_cancel:" + preview.token }]] }
       );
@@ -2776,7 +2776,7 @@ async function handleMessage(env, update) {
         createMetaAuthorizationUrl(env, userId)
       ]);
       await sendText(env, chatId,
-        "🔐 UNTRACED — CONNECT ALL ACCOUNTS\\nComplete each permission screen below using the same Google/Meta accounts you want UNTRACED to publish to.\\n\\n1) YouTube upload permission\\n2) Private Google Drive file permission\\n3) Facebook Page + linked Instagram Professional permissions\\n\\nTokens are encrypted before storage. Connecting does not upload or publish anything. After all three, send /connections.",
+        "🔐 UNTRACED — CONNECT ALL ACCOUNTS\nComplete each permission screen below using the same Google/Meta accounts you want UNTRACED to publish to.\n\n1) YouTube upload permission\n2) Private Google Drive file permission\n3) Facebook Page + linked Instagram Professional permissions\n\nTokens are encrypted before storage. Connecting does not upload or publish anything. After all three, send /connections.",
         { inline_keyboard: [
           [{ text: "1. Connect YouTube", url: youtubeUrl }],
           [{ text: "2. Connect Private Drive", url: driveUrl }],
@@ -2873,7 +2873,7 @@ async function handleMessage(env, update) {
       repair_previous_status: project.status
     };
     await saveProject(env, project);
-    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
     return;
   }
   if (command === "/render") {
@@ -2901,13 +2901,13 @@ async function handleMessage(env, update) {
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
     const requestedId = text.split(/\s+/)[1] || "";
     if (!requestedId) {
-      await sendText(env, chatId, "Usage: /useproject PROJECT_ID\\nSelect the original approved project using its full project ID.");
+      await sendText(env, chatId, "Usage: /useproject PROJECT_ID\nSelect the original approved project using its full project ID.");
       return;
     }
     const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(requestedId).first();
@@ -2921,7 +2921,7 @@ async function handleMessage(env, update) {
       return;
     }
     await setLatestProject(env, userId, requestedId);
-    await sendText(env, chatId, "Selected your saved approved project.\\nTopic: " + project.topic + "\\nStatus: " + project.status + "\\nProject: " + project.project_id + "\\n\\nIf script approval is already complete, automatic production will resume in the background.");
+    await sendText(env, chatId, "Selected your saved approved project.\nTopic: " + project.topic + "\nStatus: " + project.status + "\nProject: " + project.project_id + "\n\nIf script approval is already complete, automatic production will resume in the background.");
     return;
   }
   if (command === "/produce") {
@@ -3048,8 +3048,8 @@ async function handleMessage(env, update) {
       project.last_production_error = failure;
       await saveProject(env, project);
       const statusText = waitingForProvider
-        ? "🟡 WAITING FOR FREE AI PROVIDER\\nReason: " + failure.message.slice(0, 650) + "\\nSaved character bible and scene prompts are preserved. The supervisor will resume from the next missing scene when a free provider cooldown ends. Do not resend /produce."
-        : "🔴 PRODUCTION STOPPED\\nReason: " + failure.message.slice(0, 700) + "\\nSaved script and narration are preserved. Manual review is required before retry.";
+        ? "🟡 WAITING FOR FREE AI PROVIDER\nReason: " + failure.message.slice(0, 650) + "\nSaved character bible and scene prompts are preserved. The supervisor will resume from the next missing scene when a free provider cooldown ends. Do not resend /produce."
+        : "🔴 PRODUCTION STOPPED\nReason: " + failure.message.slice(0, 700) + "\nSaved script and narration are preserved. Manual review is required before retry.";
       await updateProductionProgress(env, statusUpdate, statusText, project);
     }
     return;
@@ -3083,9 +3083,9 @@ async function handleMessage(env, update) {
       await sendJsonDocument(env, chatId, manifest, filename,
         `Google Flow manifest ready: ${manifest.scenes.length} scenes and ${manifest.character_bible.characters.length} locked character references. Download this JSON and use it with the UNTRACED desktop Flow connector.`);
       await sendText(env, chatId,
-        "FLOW PACK READY\\nCharacter Bible + scene-to-character mapping exported.\\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
+        "FLOW PACK READY\nCharacter Bible + scene-to-character mapping exported.\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
     } catch (error) {
-      await sendText(env, chatId, "FLOW PACK ERROR\\n" + String(error?.message || error).slice(0, 500));
+      await sendText(env, chatId, "FLOW PACK ERROR\n" + String(error?.message || error).slice(0, 500));
     }
     return;
   }
@@ -3180,10 +3180,10 @@ async function handleCallback(env, callback) {
       }
       await answerCallback(env, callbackId, "Cleanup completed.");
       await sendText(env, chatId,
-        "✅ SAFE CLEANUP COMPLETE\\nProjects cleared: " + result.projects_cleared +
-        "\\nReusable character asset sets preserved: " + result.reusable_character_asset_sets_preserved +
-        "\\nUnknown/in-flight and published upload records: preserved\\nConnections and bot settings: untouched." +
-        "\\nAny already-running stage is stopped at its next durable checkpoint."
+        "✅ SAFE CLEANUP COMPLETE\nProjects cleared: " + result.projects_cleared +
+        "\nReusable character asset sets preserved: " + result.reusable_character_asset_sets_preserved +
+        "\nUnknown/in-flight and published upload records: preserved\nConnections and bot settings: untouched." +
+        "\nAny already-running stage is stopped at its next durable checkpoint."
       );
     } catch (error) {
       await answerCallback(env, callbackId, "Cleanup failed; inspect Admin logs.");
@@ -3299,11 +3299,11 @@ async function handleCallback(env, callback) {
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'published', remote_id = ?, remote_url = ?, error = NULL, updated_at = ? WHERE idempotency_key = ?")
           .bind(result.video_id, result.url, new Date().toISOString(), idempotencyKey).run();
         successes += 1;
-        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\\n" + result.url);
+        await sendText(env, chatId, target.platform + ": PUBLISHED (" + result.privacy_status + ")\n" + result.url);
       } catch (error) {
         await env.DB.prepare("UPDATE publishing_jobs SET status = 'failed', error = ?, updated_at = ? WHERE idempotency_key = ?")
           .bind(String(error?.message || error).slice(0, 700), new Date().toISOString(), idempotencyKey).run();
-        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\\nYou can use /publish to retry only failed destinations.");
+        await sendText(env, chatId, target.platform + ": FAILED\n" + String(error?.message || error).slice(0, 500) + "\nYou can use /publish to retry only failed destinations.");
       }
     }
     const publishedRows = await env.DB.prepare(
@@ -3311,9 +3311,9 @@ async function handleCallback(env, callback) {
     ).bind(project.project_id).all();
     const publishLines = (publishedRows.results || []).map((row) =>
       "• " + row.platform + ": " + String(row.status || "unknown").toUpperCase()
-      + (row.remote_url ? "\\n  " + row.remote_url : "")
-      + (row.updated_at ? "\\n  Updated: " + row.updated_at : "")
-      + (row.error ? "\\n  Error: " + String(row.error).slice(0, 180) : "")
+      + (row.remote_url ? "\n  " + row.remote_url : "")
+      + (row.updated_at ? "\n  Updated: " + row.updated_at : "")
+      + (row.error ? "\n  Error: " + String(row.error).slice(0, 180) : "")
     );
     const resources = await usageSummary(env, new Date(), { includeUsers: false });
     await sendText(env, chatId, [
@@ -3325,7 +3325,7 @@ async function handleCallback(env, callback) {
       ...(publishLines.length ? publishLines : ["No platform upload records found."]),
       "",
       resources
-    ].join("\\n"));
+    ].join("\n"));
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
