@@ -1,3 +1,5 @@
+import { deletePrivateDriveProjectTemporaryAssets } from "./youtube_publishing.js";
+
 const ACTIVE_PUBLISH_STATES = new Set(["uploading", "unknown"]);
 
 function changed(result) {
@@ -87,6 +89,8 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
     "SELECT project_id, topic, created_at, project_json FROM projects WHERE user_id = ?"
   ).bind(userId).all();
   let preservedAssets = 0;
+  let driveFilesDeleted = 0;
+  const driveCleanupFailures = [];
   for (const row of projects.results || []) {
     let project = {};
     try { project = JSON.parse(row.project_json || "{}"); } catch {}
@@ -95,6 +99,17 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
     await db.prepare(
       "UPDATE projects SET status = 'cleanup_cancelled', updated_at = ?, project_json = ? WHERE project_id = ? AND user_id = ?"
     ).bind(consumedAt, JSON.stringify(minimal), String(row.project_id), userId).run();
+    try {
+      const driveResult = await deletePrivateDriveProjectTemporaryAssets(
+        { DB: db }, userId, String(row.project_id)
+      );
+      driveFilesDeleted += Number(driveResult.deleted || 0);
+    } catch (error) {
+      driveCleanupFailures.push({
+        project_id: String(row.project_id),
+        error: String(error?.message || error).slice(0, 220)
+      });
+    }
   }
 
   await db.prepare("DELETE FROM callback_refs WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
@@ -108,6 +123,8 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
     confirmed: true,
     projects_cleared: (projects.results || []).length,
     reusable_character_asset_sets_preserved: preservedAssets,
+    temporary_drive_files_deleted: driveFilesDeleted,
+    drive_cleanup_failures: driveCleanupFailures,
     uncertain_or_inflight_publish_records_preserved: true
   };
 }
