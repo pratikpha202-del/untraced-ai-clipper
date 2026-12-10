@@ -231,7 +231,7 @@ export async function handleComfyuiQueueRequest(request, env) {
       await env.DB.prepare(
         "UPDATE comfyui_character_jobs SET status='failed', error=?, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
       ).bind(message, new Date().toISOString(), job.job_id, claimToken).run();
-      return jsonError(message, 409);
+      return jsonError(message, /owner_mismatch|identity_mismatch/.test(message) ? 403 : 409);
     }
 
     let queuedPayload;
