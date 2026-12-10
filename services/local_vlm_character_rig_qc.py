@@ -37,6 +37,18 @@ def _normalize_check_value(value: Any) -> str:
         return "fail"
     return "fail"
 
+def _is_clean_initial_pass(report: dict[str, Any], required_checks: tuple[str, ...]) -> bool:
+    """Accept explicit pass reports with either boolean or textual check values."""
+    raw_checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+    corrections = report.get("correction_instructions")
+    defects = report.get("defects")
+    return (
+        report.get("status") == "pass"
+        and all(_normalize_check_value(raw_checks.get(name)) == "pass" for name in required_checks)
+        and isinstance(defects, list) and not defects
+        and isinstance(corrections, list) and not corrections
+    )
+
 
 class LocalVisionQcError(CharacterRigQCError):
     """Local GPU vision QC could not produce a trustworthy report."""
@@ -174,13 +186,7 @@ class QwenCharacterRigQC:
         # Ask once more for exact, visually supported part-level corrections.
         # This does not weaken QC: unlocalizable defects remain hard failures.
         corrections_first = report.get("correction_instructions")
-        checks_first = report.get("checks") if isinstance(report.get("checks"), dict) else {}
-        first_pass = (
-            report.get("status") == "pass"
-            and all(checks_first.get(name) == "pass" for name in self.REQUIRED_CHECKS)
-            and isinstance(report.get("defects"), list) and not report["defects"]
-            and isinstance(corrections_first, list) and not corrections_first
-        )
+        first_pass = _is_clean_initial_pass(report, self.REQUIRED_CHECKS)
         correction_retry_used = False
         if not first_pass and not _has_safe_part_corrections(corrections_first):
             correction_retry_used = True
