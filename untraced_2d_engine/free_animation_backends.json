@@ -46,6 +46,27 @@
       "enabled_by_default": true
     },
     {
+      "id": "rigby2d",
+      "name": "Rigby2D",
+      "url": "https://rigby2d.com/",
+      "license": "MIT OR Apache-2.0",
+      "role": "optional_film_workspace_skeletal_rigging_lipsync_and_gpu_render",
+      "formats": [
+        "rigby",
+        "png_sequence",
+        "mp4",
+        "webm"
+      ],
+      "enabled_by_default": false,
+      "integration": "optional_cli_adapter",
+      "executable": "rigby",
+      "project_extensions": [
+        ".rigby"
+      ],
+      "output": "validated_png_sequence",
+      "note": "Requires Rigby2D 0.6+ CLI and a compatible GPU/Chromium render environment; no software is installed automatically."
+    },
+    {
       "id": "blender-grease-pencil",
       "name": "Blender Grease Pencil",
       "url": "https://www.blender.org/",
