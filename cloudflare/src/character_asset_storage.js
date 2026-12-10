@@ -370,7 +370,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
   const userId = String(body?.user_id || "");
   const event = String(body?.event || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed", "references_quota_exhausted"].includes(event)) {
+      || !["quota_exhausted", "failed", "completed", "qc_failed", "references_completed", "references_failed", "references_quota_exhausted", "qc_passed"].includes(event)) {
     return Response.json({ error: "invalid_character_asset_stage_event" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -458,6 +458,46 @@ export async function handleCharacterAssetStageEvent(request, env) {
     generation.paid_fallback = false;
     generation.cleanup_failure_at = now;
     project.production.status = "character_assets_manual_review";
+  } else if (event === "qc_passed") {
+    const characterId = String(body.character_id || body.qc_report?.character_id || "");
+    const report = body.qc_report && typeof body.qc_report === "object" ? body.qc_report : {};
+    const checks = report.checks && typeof report.checks === "object" ? report.checks : {};
+    const requiredChecks = [
+      "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+      "anatomy_and_proportions", "joint_alignment", "all_parts_present"
+    ];
+    const pack = project.production.character_assets?.[characterId];
+    const validPass = report.qc_only === true && report.status === "passed"
+      && report.structural_preflight && report.structural_preflight.status === "passed"
+      && Number(report.confidence) >= 0.85
+      && report.supervisor === "independent_character_visual_qc"
+      && requiredChecks.every((name) => checks[name] === "pass")
+      && Array.isArray(report.defects) && report.defects.length === 0
+      && Array.isArray(report.correction_instructions) && report.correction_instructions.length === 0;
+    if (!pack || !validPass || String(report.character_id || "") !== characterId) {
+      return Response.json({ error: "invalid_existing_rig_qc_pass_report" }, { status: 409, headers: noStore });
+    }
+    pack.status = "ready";
+    pack.visual_qc_report = report;
+    pack.qc_rechecked_at = now;
+    const characters = project.production.character_bible.characters || [];
+    const allReady = characters.length > 0 && characters.every((item) => {
+      const id = String(item.character_id || item.id || "");
+      return project.production.character_assets?.[id]?.status === "ready";
+    });
+    if (allReady) {
+      Object.assign(generation, {
+        status: "ready", completed_at: now, retryable: false, paid_fallback: false,
+        visual_qc_report: report, character_id: characterId
+      });
+      project.production.status = "character_assets_ready";
+    } else {
+      Object.assign(generation, {
+        status: "manual_review", retryable: false, paid_fallback: false,
+        visual_qc_report: report, character_id: characterId
+      });
+      project.production.status = "character_assets_manual_review";
+    }
   } else if (event === "qc_failed") {
     const characterId = String(body.character_id || body.qc_report?.character_id || "");
     const pack = project.production.character_assets?.[characterId];
@@ -561,7 +601,13 @@ export async function handleCharacterAssetStageEvent(request, env) {
       "All generated files remain safely checkpointed in private Google Drive; no animation will start.",
       "No paid fallback."
     ].join("\n");
-  })() : [
+  })() : event === "qc_passed" ? [
+    "UNTRACED PRODUCTION",
+    "🟢 Existing character rig passed independent visual QC",
+    "The saved private Drive reference, 16 rig parts and manifest were restored and verified.",
+    "QC-only mode: zero assets generated or uploaded; existing scene images were not modified.",
+    "Rendering may proceed only after every Character Bible rig is QC-ready. No paid fallback."
+  ].join("\\n") : [
     "UNTRACED PRODUCTION",
     "🔴 Character reference / 2D rig generation stopped safely",
     "Reason: " + generation.last_error,

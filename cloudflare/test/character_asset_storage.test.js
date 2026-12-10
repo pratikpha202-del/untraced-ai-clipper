@@ -730,3 +730,94 @@ test("workflow cleanup failure cannot overwrite an already recorded daily Neuron
   assert.equal(persisted.production.character_asset_generation.paid_fallback, false);
   assert.equal(persisted.production.status, "character_assets_paused_daily_neuron_limit");
 });
+
+
+test("QC-only pass promotes only the reviewed existing rig after strict report validation", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_asset_generation: { status: "manual_review" },
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "manual_review",
+          reference: { drive_file_id: "drive-reference" },
+          rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((id) => [id, { drive_file_id: "drive-" + id }])),
+          manifest: { drive_file_id: "drive-manifest" }
+        }
+      }
+    }
+  };
+  let persisted;
+  const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            if (sql.startsWith("SELECT")) return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) };
+            return { run: async () => { persisted = JSON.parse(values[1]); return { success: true }; } };
+          }
+        };
+      }
+    }
+  };
+  const qcReport = {
+    qc_only: true, status: "passed", character_id: CHARACTER_ID, confidence: 0.96,
+    model: "local_qwen2_5_vl_3b", supervisor: "independent_character_visual_qc",
+    structural_preflight: { status: "passed" },
+    checks: {
+      identity_match: "pass", face_hair_consistency: "pass",
+      outfit_palette_consistency: "pass", anatomy_and_proportions: "pass",
+      joint_alignment: "pass", all_parts_present: "pass"
+    },
+    defects: [], correction_instructions: []
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "qc_passed",
+      character_id: CHARACTER_ID, qc_report: qcReport
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).status, "ready");
+  assert.equal(persisted.production.character_assets[CHARACTER_ID].status, "ready");
+  assert.deepEqual(persisted.production.character_assets[CHARACTER_ID].visual_qc_report, qcReport);
+  assert.equal(persisted.production.character_asset_generation.status, "ready");
+  assert.equal(persisted.production.status, "character_assets_ready");
+});
+
+test("QC-only pass event rejects a report with a failed visual check", async () => {
+  const project = {
+    owner_user_id: USER_ID, script: { status: "approved" },
+    production: {
+      character_bible: BIBLE,
+      character_assets: { [CHARACTER_ID]: { status: "manual_review" } }
+    }
+  };
+  const eventEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET, RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare(sql) { return { bind() { return { first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }) }; } }; } }
+  };
+  const qcReport = {
+    qc_only: true, status: "passed", character_id: CHARACTER_ID, confidence: 0.96,
+    supervisor: "independent_character_visual_qc",
+    checks: { identity_match: "fail" }, defects: [], correction_instructions: []
+  };
+  const request = new Request("https://worker/internal/character-asset-event", {
+    method: "POST",
+    headers: { authorization: "Bearer " + TOKEN, "content-type": "application/json" },
+    body: JSON.stringify({
+      project_id: PROJECT_ID, user_id: USER_ID, event: "qc_passed",
+      character_id: CHARACTER_ID, qc_report: qcReport
+    })
+  });
+  const response = await handleCharacterAssetStageEvent(request, eventEnv);
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "invalid_existing_rig_qc_pass_report");
+});

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       payload:
-        description: Compact approved Character Bible and scene-QC payload (JSON)
+        description: Project payload JSON; set qc_only=true and character_id for existing-rig QC without generation
         required: true
         type: string
 

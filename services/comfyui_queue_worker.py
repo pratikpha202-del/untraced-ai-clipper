@@ -138,9 +138,12 @@ def _process_character_job(queue_url: str, token: str, job: dict) -> None:
     runner_dir = repo_root / "render-runner"
     if str(runner_dir) not in sys.path:
         sys.path.insert(0, str(runner_dir))
-    from character_asset_stage import generate_character_assets_for_project
+    from character_asset_stage import (
+        generate_character_assets_for_project, recheck_existing_character_rig_for_project,
+    )
 
-    project = (job.get("payload") or {}).get("project")
+    job_payload = job.get("payload") or {}
+    project = job_payload.get("project")
     if not isinstance(project, dict):
         raise ValueError("Character queue payload is missing its approved project.")
     if str(project.get("project_id") or "") != str(job.get("project_id") or ""):
@@ -150,11 +153,35 @@ def _process_character_job(queue_url: str, token: str, job: dict) -> None:
     render_token = os.environ.get("RENDER_RUNNER_TOKEN", "").strip() or token
     os.environ["RENDER_RUNNER_TOKEN"] = render_token
     os.environ["UNTRACED_WORKER_URL"] = queue_url
-    os.environ["UNTRACED_IMAGE_FORGE_MODE"] = "local_comfyui"
-    with tempfile.TemporaryDirectory(prefix="untraced_character_gpu_") as tmp:
-        result = generate_character_assets_for_project(
-            project, Path(tmp) / "character_assets"
+
+    if job_payload.get("qc_only") is True:
+        character_id = str(job_payload.get("character_id") or "")
+        if not character_id:
+            raise ValueError("QC-only character job requires one explicit character_id.")
+        with tempfile.TemporaryDirectory(prefix="untraced_character_qc_only_") as tmp:
+            report = recheck_existing_character_rig_for_project(
+                project, character_id, Path(tmp) / "existing_rig",
+            )
+        event = "qc_passed" if report.get("status") == "passed" else "qc_failed"
+        callback = {
+            "project_id": str(project.get("project_id") or ""),
+            "user_id": str(project.get("owner_user_id") or ""),
+            "event": event,
+            "character_id": character_id,
+            "error": "" if event == "qc_passed" else "Existing rig did not pass independent visual QC.",
+            "qc_report": report,
+        }
+        _request(
+            queue_url + "/internal/character-asset-event", token,
+            "POST", json.dumps(callback).encode("utf-8"), timeout=60,
         )
+        result = {"status": report.get("status"), "qc_only": True, "assets_generated": 0}
+    else:
+        os.environ["UNTRACED_IMAGE_FORGE_MODE"] = "local_comfyui"
+        with tempfile.TemporaryDirectory(prefix="untraced_character_gpu_") as tmp:
+            result = generate_character_assets_for_project(
+                project, Path(tmp) / "character_assets"
+            )
     payload = json.dumps({
         "job_id": str(job["job_id"]),
         "claim_token": str(job["claim_token"]),
@@ -162,6 +189,8 @@ def _process_character_job(queue_url: str, token: str, job: dict) -> None:
             "status": result.get("status"),
             "character_count": len(((project.get("production") or {}).get("character_bible") or {}).get("characters") or []),
             "storage": result.get("storage"),
+            "qc_only": bool(result.get("qc_only")),
+            "assets_generated": int(result.get("assets_generated") or 0),
             "paid_services_allowed": False,
             "existing_scene_images_modified": False,
         },

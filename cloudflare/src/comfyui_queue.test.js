@@ -174,3 +174,69 @@ test("worker can safely requeue an orphaned claimed character job without creati
   assert.equal(statements[0].values[1], "ccu_aba3527418003dadac38e8d7fdb0a8006e75b8d7");
   assert.equal(statements[0].values[2], "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6");
 });
+
+
+test("QC-only character enqueue accepts only a complete existing non-ready rig and records no generation request", async () => {
+  const statements = [];
+  const secret = "test-google-oauth-secret";
+  const digest = await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + secret)
+  );
+  const renderToken = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const parts = [
+    "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+    "right_upper_arm", "right_lower_arm", "right_hand",
+    "left_upper_leg", "left_lower_leg", "left_foot",
+    "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth"
+  ];
+  const checkpoint = (name) => ({ drive_file_id: "drive_file_" + name, sha256: "a".repeat(64) });
+  const project = {
+    project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6",
+    owner_user_id: "123456", script: { status: "approved" },
+    images: { qc: { status: "passed" } },
+    production: {
+      scenes: [{ scene: 1, drive_file_id: "drive_scene_123456", qc: { status: "passed" } }],
+      character_bible: { characters: [{ id: "CHAR_01", identity_lock: true }] },
+      character_assets: {
+        CHAR_01: {
+          status: "manual_review", reference: checkpoint("reference"),
+          manifest: checkpoint("manifest"),
+          rig_parts: Object.fromEntries(parts.map((part) => [part, checkpoint(part)]))
+        }
+      }
+    }
+  };
+  const env = {
+    GOOGLE_OAUTH_CLIENT_SECRET: secret,
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            statements.push({ sql, values });
+            return {
+              run: async () => ({ meta: { changes: 1 } }),
+              first: async () => ({ job_id: "ccu_" + "b".repeat(40), status: "queued", error: null })
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/enqueue",
+    {
+      method: "POST",
+      headers: { authorization: "Bearer " + renderToken, "content-type": "application/json" },
+      body: JSON.stringify({
+        project_id: project.project_id,
+        payload: { project, qc_only: true, character_id: "CHAR_01" }
+      })
+    }
+  ), env);
+  assert.equal(response.status, 200);
+  assert.equal(statements[0].values[6], 1);
+  assert.match(statements[0].sql, /status='completed'/);
+  const queuedPayload = JSON.parse(statements[0].values[3]);
+  assert.equal(queuedPayload.qc_only, true);
+  assert.equal(queuedPayload.character_id, "CHAR_01");
+});

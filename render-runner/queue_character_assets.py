@@ -17,6 +17,9 @@ def main() -> int:
     if not worker or not token or not project_id or not raw:
         raise SystemExit("Character GPU dispatch requires Worker URL, render token, project ID and payload.")
     payload = json.loads(raw)
+    qc_only = payload.get("qc_only") is True
+    if qc_only and not str(payload.get("character_id") or "").strip():
+        raise SystemExit("QC-only mode requires character_id and never generates replacement assets.")
     response = requests.post(
         worker + "/internal/comfyui/character/enqueue",
         headers={"Authorization": "Bearer " + token},
@@ -28,7 +31,7 @@ def main() -> int:
     job_id = str(queued.get("job_id") or "")
     if not job_id:
         raise SystemExit("Character GPU queue did not return a durable job ID.")
-    print("Character assets queued for Colab GPU:", job_id, queued.get("status"), flush=True)
+    print(("Existing rig QC-only job queued for Colab GPU:" if qc_only else "Character assets queued for Colab GPU:"), job_id, queued.get("status"), flush=True)
 
     deadline = time.monotonic() + 6 * 60 * 60
     while time.monotonic() < deadline:
@@ -43,7 +46,7 @@ def main() -> int:
         status = str(state.get("status") or "")
         print("Character GPU status:", status, "updated:", state.get("updated_at"), flush=True)
         if status == "completed":
-            print("Character references and QC-approved rig assets checkpointed to private Drive.", flush=True)
+            print("Existing rig QC-only recheck finished; no assets were generated or uploaded." if qc_only else "Character references and QC-approved rig assets checkpointed to private Drive.", flush=True)
             return 0
         if status == "failed":
             raise SystemExit("Character GPU job failed after bounded retries: " + str(state.get("error") or "unknown error"))

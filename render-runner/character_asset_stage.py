@@ -295,3 +295,103 @@ def generate_character_references_for_project(
         "rig_parts_generated": 0,
         "paid_services_allowed": False,
     }
+
+
+def recheck_existing_character_rig_for_project(
+    project: dict[str, Any],
+    character_id: str,
+    output_dir: str | Path,
+    *,
+    session: Any = requests,
+    worker_url: str | None = None,
+    token: str | None = None,
+    qc_supervisor: Any | None = None,
+) -> dict[str, Any]:
+    """Run visual QC against existing private-Drive rig checkpoints without generating or uploading assets."""
+    from untraced_2d_engine.character_asset_pipeline import (
+        REQUIRED_CHARACTER_ASSET_PARTS, validate_character_asset_pack,
+    )
+    from untraced_2d_engine.character_auto_generation import _profiles_from_saved_character_bible
+    from untraced_2d_engine.rig_assembler import build_character_rig_layout
+    from untraced_2d_engine.character_rig_preflight import run_character_rig_structural_preflight
+
+    if not isinstance(project, dict) or project.get("script", {}).get("status") != "approved":
+        raise CharacterAssetStageError("QC-only recheck requires an approved project.")
+    production = project.get("production") or {}
+    bible = production.get("character_bible") or {}
+    try:
+        profiles = _profiles_from_saved_character_bible(bible)
+    except Exception as exc:
+        raise CharacterAssetStageError("QC-only recheck cannot adapt the saved Character Bible: " + str(exc)) from exc
+    profile = next((item for item in profiles if str(item.get("character_id") or "") == character_id), None)
+    if not isinstance(profile, dict) or profile.get("identity_lock") is not True:
+        raise CharacterAssetStageError("QC-only recheck requires the saved identity-locked Character Bible profile.")
+    pack = (production.get("character_assets") or {}).get(character_id)
+    if not isinstance(pack, dict) or pack.get("status") not in {"manual_review", "in_progress"}:
+        raise CharacterAssetStageError("QC-only recheck is limited to an existing non-ready rig pack.")
+    project_id = str(project.get("project_id") or "")
+    user_id = str(project.get("owner_user_id") or "")
+    worker = (worker_url or os.environ.get("UNTRACED_WORKER_URL", "")).rstrip("/")
+    runner_token = token or os.environ.get("RENDER_RUNNER_TOKEN", "")
+    store = PrivateCharacterAssetStore(worker, runner_token, session=session)
+    root = Path(output_dir).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+
+    def restore(record: dict[str, Any], asset_type: str, asset_name: str, destination: Path) -> None:
+        if not isinstance(record, dict) or not record.get("drive_file_id"):
+            raise CharacterAssetStageError("QC-only recheck stopped: an existing Drive checkpoint is missing.")
+        expected = str(record.get("sha256") or "")
+        data = store.download(project_id, user_id, character_id, asset_type, asset_name)
+        actual = hashlib.sha256(data).hexdigest()
+        if not expected or actual != expected:
+            raise CharacterAssetStageError("QC-only recheck stopped: SHA-256 checkpoint mismatch for " + asset_name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
+
+    if not project_id or not user_id:
+        raise CharacterAssetStageError("QC-only recheck requires project and owner identity.")
+    reference_path = root / "character_reference.png"
+    restore(pack.get("reference") or {}, "reference", "character_reference", reference_path)
+    rig_records = pack.get("rig_parts") or {}
+    for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
+        restore(rig_records.get(part_id) or {}, "rig_part", part_id, root / (part_id + ".png"))
+    manifest_path = root / "manifest.json"
+    restore(pack.get("manifest") or {}, "manifest", "character_asset_manifest", manifest_path)
+
+    structural = validate_character_asset_pack(manifest_path, root)
+    if structural.get("character_id") != character_id or structural.get("assets_checked") != len(REQUIRED_CHARACTER_ASSET_PARTS):
+        raise CharacterAssetStageError("Existing rig manifest does not match the requested character.")
+    rig_layout = build_character_rig_layout(character_id, root)
+    preflight = run_character_rig_structural_preflight(character_id, reference_path, root)
+    supervisor = qc_supervisor or QwenCharacterRigQC()
+    report = supervisor(
+        profile=profile, reference_path=reference_path, asset_root=root, rig_layout=rig_layout,
+    )
+    if not isinstance(report, dict):
+        raise CharacterAssetStageError("Local visual QC returned no structured report.")
+    checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+    required = QwenCharacterRigQC.REQUIRED_CHECKS
+    # Structural preflight is an independent hard gate. A clean visual report
+    # must never override malformed, missing, or failed rig structure.
+    structural_passed = isinstance(preflight, dict) and preflight.get("status") == "passed"
+    passed = (
+        structural_passed
+        and report.get("status") == "pass"
+        and float(report.get("confidence") or 0) >= 0.85
+        and all(checks.get(name) == "pass" for name in required)
+        and isinstance(report.get("defects"), list) and not report.get("defects")
+        and isinstance(report.get("correction_instructions"), list) and not report.get("correction_instructions")
+    )
+    return {
+        **report,
+        "status": "passed" if passed else "manual_review",
+        "character_id": character_id,
+        "structural_preflight": preflight,
+        "assets_restored": len(REQUIRED_CHARACTER_ASSET_PARTS) + 2,
+        "storage": "private_google_drive",
+        "qc_only": True,
+        "assets_generated": 0,
+        "assets_uploaded": 0,
+        "existing_scene_images_modified": False,
+        "paid_services_allowed": False,
+    }
