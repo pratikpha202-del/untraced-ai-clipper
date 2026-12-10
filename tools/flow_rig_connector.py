@@ -51,7 +51,7 @@ PART_GUIDANCE = {
     "right_lower_leg": "right lower leg from knee to ankle, costume continuity and overlap padding at both joints",
     "right_foot": "right foot and shoe, anatomically plausible neutral side-facing pose",
     "eyes": "eye layer only, aligned to the approved face reference; include open and closed expression states",
-    "mouth": "mouth layer only, aligned to the approved face reference; include neutral, open and closed states",
+    "mouth": "isolated mouth sprite only, aligned to the approved face reference; include clearly separated neutral, open and closed mouth shapes; no surrounding face skin, chin, nose or other facial features",
 }
 PARTS = tuple(PART_GUIDANCE)
 
@@ -92,7 +92,9 @@ def build_part_prompt(character: dict, part_id: str) -> str:
         negatives = json.dumps(negatives, ensure_ascii=False, sort_keys=True)
     prompt = (
         "Create ONE isolated production-ready 2D anime character component on a "
-        "plain, evenly lit, near-white neutral background for safe local alpha cutout. "
+        "perfectly flat, solid, uniform RGB(245,245,245) light-neutral background (#F5F5F5) "
+        "with identical color in all four corners and across every pixel; absolutely no "
+        "gradient, vignette, texture, shadow, glow, floor, border or background variation. "
         "Use the attached approved canonical character reference as the only visual "
         f"source of truth. Character ID: {character_id}. LOCKED IDENTITY: {identity}. "
         f"Draw ONLY this component: {part_id} — {PART_GUIDANCE[part_id]}. "
