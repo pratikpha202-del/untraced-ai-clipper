@@ -63,7 +63,8 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
   };
 }
 
-export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = Date.now()) {
+export async function confirmAdminCleanup(env, adminUserId, chatId, token, now = Date.now()) {
+  const db = env?.DB;
   if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "") || !String(token || "")) {
     throw new Error("Cleanup confirmation is invalid.");
   }
@@ -101,7 +102,7 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
     ).bind(consumedAt, JSON.stringify(minimal), String(row.project_id), userId).run();
     try {
       const driveResult = await deletePrivateDriveProjectTemporaryAssets(
-        { DB: db }, userId, String(row.project_id)
+        env, userId, String(row.project_id)
       );
       driveFilesDeleted += Number(driveResult.deleted || 0);
     } catch (error) {
