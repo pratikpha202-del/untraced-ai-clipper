@@ -50,7 +50,8 @@ from services.google_drive import (
     connected as drive_connected,
     disconnect as drive_disconnect,
     upload_file as drive_upload_file,
-)
+)from services.drive_asset_library import import_pack_to_drive
+
 
 
 st.set_page_config(
@@ -1531,7 +1532,7 @@ if _app_page == "🏠 Studio":
 
 if _app_page == "⚙️ Settings":
     st.subheader("⚙️ UNTRACED Settings & Account")
-    settings_tab, permissions_tab = st.tabs(["⚙️ General", "🔐 Permissions"])
+    settings_tab, permissions_tab, asset_library_tab = st.tabs(["⚙️ General", "🔐 Permissions", "🎭 Asset Library"])
 
     with settings_tab:
         st.caption("Google Drive is the primary storage for Studio files. R2 is reserved for background jobs and the desktop Flow Connector. Secrets are never collected in this page.")
@@ -1932,3 +1933,51 @@ python tools/flow_connector.py /path/to/project.json --profile default""", langu
                 st.markdown(f"**When it is needed:** {item['when']}")
                 st.markdown(f"**If permission/access is unavailable:** {item['fallback']}")
         st.caption("No extra Google permissions are requested by master Gmail sign-in. Paid services are never enabled or purchased without your explicit approval.")
+
+    with asset_library_tab:
+        st.markdown("### 🎭 Private 2D Asset Library")
+        st.write(
+            "Import a public character/2D art pack from its source page. "
+            "Only packs with an explicit, supported commercial-use license and a public ZIP are accepted."
+        )
+        st.info(
+            "Imported files are saved to your private Google Drive under "
+            "UNTRACED_ASSET_VAULT/quarantine. License approval is not visual QC: "
+            "check that the pack is cinematic anime art (not game sprites) and that its "
+            "layers/rigs suit your story before promoting it for production."
+        )
+        if drive_connected(st.session_state):
+            st.success("Google Drive is connected in this app session.")
+        else:
+            st.warning("Connect Google Drive first in Settings → General.")
+        asset_pack_url = st.text_input(
+            "Public asset pack page URL",
+            placeholder="https://…",
+            key="private_asset_pack_url",
+        )
+        if st.button(
+            "⬇️ Import pack to private Drive",
+            key="private_asset_pack_import",
+            type="primary",
+            disabled=not drive_connected(st.session_state) or not asset_pack_url.strip(),
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("Checking license, downloading and uploading pack to your private Drive…"):
+                    result = import_pack_to_drive(asset_pack_url, st.session_state, _drive_config)
+                st.success(
+                    f"Uploaded {result['files_uploaded']} files · {result['license_id']} · "
+                    f"Pack: {result['title']}"
+                )
+                st.caption(
+                    "Saved in UNTRACED_ASSET_VAULT/quarantine. "
+                    "Visual/rig QC is still required before production reuse."
+                )
+                if result.get("attribution_required"):
+                    st.warning("Attribution required: " + result.get("attribution_text", ""))
+            except Exception as error:
+                st.error(f"Asset import stopped safely: {type(error).__name__}: {error}")
+        st.caption(
+            "No OAuth token is sent to GitHub Actions. Import runs in this signed-in app session. "
+            "No R2, paid service, or Colab dependency is used."
+        )
