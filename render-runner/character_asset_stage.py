@@ -18,6 +18,7 @@ from untraced_2d_engine.character_auto_generation import generate_character_asse
 from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
+from services.local_vlm_character_rig_qc import QwenCharacterRigQC  # legacy explicit QC-only command; not used by generation
 
 
 class CharacterAssetStageError(RuntimeError):
