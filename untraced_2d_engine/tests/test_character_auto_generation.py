@@ -287,65 +287,26 @@ Mira: Our story starts now.
             self.assertTrue(all(pack["qc"]["complete"] for pack in result["character_packs"]))
 
 
-    def test_visual_qc_targets_failed_part_and_rechecks_within_three_attempts(self):
-        qc_calls = []
-        generated_prompts = []
-
-        def generator(*, prompt, reference_image):
-            generated_prompts.append(prompt)
-            return self.png(transparent=reference_image is not None)
-
+    def test_visual_qc_is_disabled_and_structural_checks_still_complete(self):
+        supervisor_calls = []
         def supervisor(**kwargs):
-            qc_calls.append(kwargs)
-            if len(qc_calls) == 1:
-                raise CharacterRigQCError(
-                    "head needs correction",
-                    {
-                        "status": "manual_review",
-                        "confidence": 0.72,
-                        "defects": ["head proportions inconsistent"],
-                        "correction_instructions": [
-                            {"part": "head", "instruction": "Reduce head width and match canonical reference."}
-                        ],
-                    },
-                )
-            return self.qc_pass(**kwargs)
-
+            supervisor_calls.append(kwargs)
+            raise AssertionError("visual QC must not run when disabled by user")
+        def generator(*, prompt, reference_image):
+            return self.png(transparent=reference_image is not None)
         with tempfile.TemporaryDirectory() as temp:
             result = generate_character_asset_pack(
                 self.profile(), temp, image_generator=generator, qc_supervisor=supervisor
             )
-            self.assertEqual(len(qc_calls), 2)
-            self.assertEqual(result["generation_calls"], 18)
-            self.assertEqual(result["qc"]["visual_qc"]["attempts"], 2)
+            self.assertEqual(result["generation_calls"], 17)
+            self.assertEqual(supervisor_calls, [])
             self.assertTrue(result["qc"]["complete"])
-            correction_prompts = [prompt for prompt in generated_prompts if "Independent QC correction instruction" in prompt]
-            self.assertEqual(len(correction_prompts), 1)
-            self.assertIn("Reduce head width", correction_prompts[0])
-            self.assertTrue((Path(temp) / "head.png").is_file())
+            self.assertEqual(result["qc"]["visual_qc"]["status"], "skipped")
+            self.assertEqual(result["qc"]["visual_qc"]["reason"], "disabled_by_user")
+            manifest = __import__("json").loads((Path(temp) / "character_asset_manifest.json").read_text())
+            self.assertFalse(manifest["rig_layout"]["visual_qc_required"])
+            self.assertEqual(manifest["visual_qc"]["status"], "skipped")
 
-    def test_visual_qc_does_not_regenerate_unidentified_or_unsafe_parts(self):
-        def generator(*, prompt, reference_image):
-            return self.png(transparent=reference_image is not None)
-
-        def supervisor(**kwargs):
-            raise CharacterRigQCError(
-                "whole pack uncertain",
-                {
-                    "status": "manual_review",
-                    "confidence": 0.4,
-                    "defects": ["uncertain identity"],
-                    "correction_instructions": [
-                        {"part": "whole_pack", "instruction": "Review the whole character."}
-                    ],
-                },
-            )
-
-        with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(CharacterRigQCError, "did not identify an exact rig part"):
-                generate_character_asset_pack(
-                    self.profile(), temp, image_generator=generator, qc_supervisor=supervisor
-                )
 
 if __name__ == "__main__":
     unittest.main()
