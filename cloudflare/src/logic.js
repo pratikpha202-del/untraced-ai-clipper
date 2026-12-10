@@ -9,12 +9,19 @@ export function parseStoryRequest(input) {
     "हिंदी": "Hindi", "हिन्दी": "Hindi", "मराठी": "Marathi", "अंग्रेज़ी": "English"
   };
   const explicitLanguage = parts.length > 1 ? languageAliases[parts[1].toLowerCase()] : null;
-  const detectedLanguage = /मराठी|मराठीत|महाराष्ट्र|आहेस|करूया|कथा/i.test(value) ? "Marathi"
+  // Detect the requested OUTPUT language, not merely the language used to chat.
+  // Users often write Romanized Marathi/Hinglish such as "Hindi madhe banav".
+  const normalized = value.toLowerCase().replace(/[’']/g, "");
+  const detectedLanguage = /(?:मराठी(?:त|मध्ये)?|मराठीत|marathi(?:\s*(?:madhe|madhye|mein|me))?|mr\s*(?:madhe|madhye))/i.test(normalized) ? "Marathi"
+    : /(?:हिंदी|हिन्दी|हिंदी\s*में|hindi(?:\s*(?:madhe|madhye|mein|me))?|हिंदी\s*मध्ये)/i.test(normalized) ? "Hindi"
+    : /(?:english\s*(?:madhe|madhye|mein|me)|in\s+english)/i.test(normalized) ? "English"
+    : /मराठी|मराठीत|महाराष्ट्र|आहेस|करूया|कथा/i.test(value) ? "Marathi"
     : /हिंदी|हिन्दी|में बनाओ|कहानी|बनाओ|बताओ/i.test(value) ? "Hindi" : null;
   const language = explicitLanguage || detectedLanguage || (isCommand ? "English" : "Hindi");
   const durationCandidate = parts.length > 2 ? parts[2].replace(/\s/g, "") : "";
   const durationMatch = durationCandidate.match(/^(2-3|5-7|7-15|\d{1,2})$/);
-  const inlineDuration = value.match(/(?:duration|length|minutes?|मिनट)\s*[:=]?\s*(2-3|5-7|7-15|\d{1,2})/i);
+  const inlineDuration = value.match(/(?:duration|length|minutes?|mins?|min|मिनट)\s*[:=]?\s*(2-3|5-7|7-15|\d{1,2})/i)
+    || value.match(/\b(2-3|5-7|7-15|\d{1,2})\s*(?:min|mins|minutes)\b/i);
   const requested = durationMatch?.[1] || inlineDuration?.[1] || "5-7";
   const ranges = { "2-3": [2, 3], "5-7": [5, 7], "7-15": [7, 15] };
   const legacy = Number.parseInt(requested, 10);
