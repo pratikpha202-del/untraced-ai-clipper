@@ -23,8 +23,8 @@ export function parseStoryRequest(input) {
   const minutes = (durationRange[0] + durationRange[1]) / 2;
   const durationLabel = durationRange[0] === durationRange[1] ? String(durationRange[0]) : String(durationRange[0]) + "-" + String(durationRange[1]);
   const brief = parts[0] || "";
-  const topic = brief.split(/\n|[.!?。！？]/, 1)[0].trim().slice(0, 120);
-  if (!topic) throw new Error("Send a topic, story idea, or plain-language instruction. Example: /story Lost city | Hindi | 5-7");
+  const topic = brief.split(/\n|[.!?。！？]/, 1)[0].trim().slice(0, 180);
+  if (!topic) throw new Error("Topic missing. Send a topic, story idea, or plain-language instruction. Example: /story Lost city | Hindi | 5-7");
   const seriesRequested = /\b(series|serial|episodes?|parts?|multi[- ]part|saga)\b|श्रृंखला|कड़ी|भागों|किस्तों|एपिसोड/i.test(value);
   const countMatch = value.match(/(?:\b(\d{1,2})\s*[- ]?(?:parts?|episodes?)\b|\b(?:parts?|episodes?)\s*[:=]?\s*(\d{1,2})|(?:भाग|कड़ी)\s*(\d{1,2}))/i);
   const partCount = seriesRequested ? Math.min(8, Math.max(2, Number(countMatch?.[1] || countMatch?.[2] || countMatch?.[3] || 5))) : 1;
@@ -89,6 +89,6 @@ export function buildScriptPrompt(topic, language, minutes, durationLabel = Stri
     "\nWrite one coherent, continuous narration with natural transitions. NEVER speak chapter/part/section numbers or labels such as Chapter Five, Part 2, Introduction, Conclusion, or समापन. Do not print section headings; internal scene segmentation is handled separately." +
     "\nKeep the content engaging throughout with concrete details, useful context, examples, emotional pacing, and no padding or repeated points. Preserve factual accuracy and qualify uncertain claims." +
     "\nEnd with a satisfying topic-specific takeaway (or the series cliffhanger when in series mode), then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. The words UNTRACED must be present in the spoken narration exactly once." +
-    "\nIf the story contains characters, preserve clear speaker attribution and emotional intent in scene/dialogue data so character dialogue can be voiced separately downstream." +
+    "\nIf the story contains characters, do not collapse their dialogue into narrator prose. Character dialogue must remain separate speaker-assigned scene dialogue downstream; preserve clear speaker attribution and emotional intent." +
     "\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Keep it natural to speak aloud. Aim for the requested length.";
 }
