@@ -1337,7 +1337,7 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
 
 def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None, reference_profile: str | None = None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
-    if source.suffix.lower() in {".blend", ".sif", ".sifz"}:
+    if source.suffix.lower() in {".blend", ".sif", ".sifz", ".rigby"}:
         from .external_animation_adapters import render_external_animation
         settings_path = source.with_suffix(source.suffix + ".adapter.json")
         settings = {}
