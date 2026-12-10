@@ -234,9 +234,24 @@ test("QC-only character enqueue accepts only a complete existing non-ready rig a
     }
   ), env);
   assert.equal(response.status, 200);
-  assert.equal(statements[0].values[6], 1);
+  assert.equal(statements[0].values.length, 6);
   assert.match(statements[0].sql, /status='completed'/);
   const queuedPayload = JSON.parse(statements[0].values[3]);
   assert.equal(queuedPayload.qc_only, true);
   assert.equal(queuedPayload.character_id, "CHAR_01");
+});
+
+
+test("character GPU generation can resume a completed job from saved private Drive checkpoints", async () => {
+  const statements = [];
+  const secret = "test-google-oauth-secret";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:" + secret));
+  const renderToken = [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const project = { project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6", owner_user_id: "123456", script: { status: "approved" }, images: { qc: { status: "passed" } }, production: { scenes: [{ scene: 1, drive_file_id: "drive_scene_123456", qc: { status: "passed" } }], character_bible: { characters: [{ id: "CHAR_01", identity_lock: true }] }, character_assets: { CHAR_01: { status: "manual_review" } } } };
+  const env = { GOOGLE_OAUTH_CLIENT_SECRET: secret, DB: { prepare(sql) { return { bind(...values) { statements.push({ sql, values }); return { run: async () => ({ meta: { changes: 1 } }), first: async () => ({ job_id: "ccu_" + "c".repeat(40), status: "queued", error: null }) }; } }; } } };
+  const response = await handleComfyuiQueueRequest(new Request("https://worker.test/internal/comfyui/character/enqueue", { method: "POST", headers: { authorization: "Bearer " + renderToken, "content-type": "application/json" }, body: JSON.stringify({ project_id: project.project_id, payload: { project, qc_only: false } }) }), env);
+  assert.equal(response.status, 200);
+  assert.match(statements[0].sql, /status='failed' OR comfyui_character_jobs.status='completed'/);
+  assert.equal(statements[0].values.length, 6);
+  assert.equal(JSON.parse(statements[0].values[3]).qc_only, false);
 });
