@@ -52,6 +52,12 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
   if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "") || !String(token || "")) {
     throw new Error("Cleanup confirmation is invalid.");
   }
+  const inFlight = await db.prepare(
+    "SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')"
+  ).bind(String(adminUserId)).first();
+  if (Number(inFlight?.count || 0) > 0) {
+    return { confirmed: false, reason: "active_publish", active_publish_count: Number(inFlight.count) };
+  }
   const confirmation = await db.prepare(
     "SELECT token FROM cleanup_confirmations WHERE token = ? AND admin_user_id = ? AND chat_id = ? AND consumed_at IS NULL AND expires_at > ?"
   ).bind(String(token), String(adminUserId), String(chatId), new Date(now).toISOString()).first();
