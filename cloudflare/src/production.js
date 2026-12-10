@@ -646,6 +646,13 @@ export function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 
   return output;
 }
 
+export function buildNarrationTtsPrompt(language, text) {
+  return "Read this narration naturally in " + (language || "English") + " with a relaxed, clearly articulated, unhurried conversational storytelling pace. Speak noticeably slower than a typical fast TTS read (approximately 0.85x normal conversational speed). Do not rush or compress syllables; finish every word clearly. Use natural phrasing and breathing space, with gentle variation for suspense and emotion while keeping the overall pace calm and steady. Do not add or omit words:\n\n" + text;
+}
+
+export function buildCharacterDialogueTtsPrompt(language, turn) {
+  return "Speak only this exact " + (language || "English") + " dialogue. Keep the character voice identity stable. Use a relaxed, natural conversational pace, noticeably unhurried (approximately 0.85x normal speed); articulate every word clearly and do not rush or squeeze syllables together. Follow the emotion and delivery direction without becoming unnaturally slow or robotic. Delivery direction: " + turn.style + ". Do not speak the direction or add any words:\n\n" + turn.text;
+}
 export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
@@ -659,7 +666,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `Read this narration naturally in ${project.script?.language || "English"}, with clear pacing, expressive storytelling, and consistent voice. Do not add or omit words:\n\n${chunks[i]}` }] }],
+        contents: [{ parts: [{ text: buildNarrationTtsPrompt(project.script?.language, chunks[i]) }] }],
         generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore" } } } }
       })
     });
@@ -771,7 +778,7 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
       method: "POST",
       headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
       body: JSON.stringify({
-        contents: [{ parts: [{ text: `Speak only this exact ${project.script?.language || "English"} dialogue. Keep this character's stable voice identity. Delivery direction: ${turn.style}. Do not speak the direction or add any words:\n\n${turn.text}` }] }],
+        contents: [{ parts: [{ text: buildCharacterDialogueTtsPrompt(project.script?.language, turn) }] }],
         generationConfig: {
           responseModalities: ["AUDIO"],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: turn.voice_name } } }
