@@ -3688,6 +3688,144 @@ export async function runDailyIndiaTrendScan(env, dayKey) {
   return { scanned: trends.length, scripts, failures };
 }
 
+export async function advanceApprovedSeriesPart(env, update) {
+  const callback = update?.callback_query;
+  const action = String(callback?.data || "").split(":")[0];
+  if (!["video_approve", "variant_approve"].includes(action)) return { skipped: true, reason: "not a video approval action" };
+  const ref = String(callback?.data || "").split(":")[1] || "";
+  if (!ref) return { skipped: true, reason: "missing project reference" };
+  const refRow = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+  if (!refRow?.project_id) return { skipped: true, reason: "project reference not found" };
+  const approvedProject = await getProject(env, refRow.project_id);
+  if (!approvedProject || approvedProject.status !== "video_approved" || !approvedProject.series?.enabled) {
+    return { skipped: true, reason: "series part is not fully video-approved" };
+  }
+  const seriesId = String(approvedProject.series.series_id || approvedProject.series_root_project_id || approvedProject.project_id);
+  const root = await getProject(env, seriesId);
+  if (!root?.series?.enabled || !Array.isArray(root.series.parts)) {
+    return { skipped: true, reason: "series root checkpoint is missing" };
+  }
+  const partNumber = Number(approvedProject.series.current_part || 1);
+  const current = root.series.parts.find((part) => Number(part.part_number) === partNumber);
+  if (!current) throw new Error("Series part checkpoint is missing for approved part " + partNumber + ".");
+  if (current.status === "complete" && current.child_project_id) {
+    const existingChild = await getProject(env, current.child_project_id);
+    return { skipped: true, already_advanced: true, next_project_id: existingChild?.project_id || current.child_project_id };
+  }
+  const imagesPassed = approvedProject.images?.qc?.status === "passed" ||
+    (approvedProject.production?.scenes?.length > 0 &&
+      approvedProject.production.scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed"));
+  if (approvedProject.script?.status !== "approved" || approvedProject.voice?.status !== "ready" ||
+      !imagesPassed || approvedProject.render?.status !== "approved") {
+    await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
+      "Part " + partNumber + " अजून सर्व gates पूर्ण करत नाही. Script approval, audio ready, image QC pass आणि final video approval आवश्यक आहेत. पुढचा Part थांबवला आहे.");
+    return { blocked: true, reason: "part_completion_gates_not_met" };
+  }
+  current.status = "complete";
+  current.script_status = "approved";
+  current.audio_status = "ready";
+  current.video_status = "approved";
+  current.completed_at = new Date().toISOString();
+  current.completed_project_id = approvedProject.project_id;
+  root.series.current_part = partNumber;
+  const total = Number(root.series.total_parts || root.series.parts.length);
+  if (partNumber >= total) {
+    root.series.status = "completed";
+    root.series.completed_at = current.completed_at;
+    await saveProject(env, root);
+    await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
+      "🏁 Connected series complete! सर्व " + total + " Parts चे स्वतंत्र script, audio आणि approved video checkpoints पूर्ण झाले.");
+    return { completed: true, total_parts: total };
+  }
+  const nextNumber = partNumber + 1;
+  const next = root.series.parts.find((part) => Number(part.part_number) === nextNumber);
+  if (!next) throw new Error("Next series part record is missing.");
+  if (next.child_project_id) {
+    const existingChild = await getProject(env, next.child_project_id);
+    if (existingChild?.script?.status === "awaiting_approval" || existingChild?.script?.status === "approved") {
+      root.series.status = "part_" + nextNumber + "_script_ready";
+      await saveProject(env, root);
+      return { queued: true, existing: true, next_project_id: existingChild.project_id };
+    }
+  }
+  const child = createProjectManifest(root.topic + " — Part " + nextNumber);
+  next.child_project_id = child.project_id;
+  next.status = "in_progress";
+  next.script_status = "generating";
+  next.started_at = new Date().toISOString();
+  root.series.current_part = nextNumber;
+  root.series.status = "part_" + nextNumber + "_script_generating";
+  await saveProject(env, root);
+  const ownerId = String(approvedProject.owner_user_id);
+  const chatId = Number(callback?.message?.chat?.id || callback?.from?.id || 0);
+  child.owner_user_id = ownerId;
+  child.series_root_project_id = seriesId;
+  child.series = JSON.parse(JSON.stringify(root.series));
+  child.series.current_part = nextNumber;
+  child.series.parts[nextNumber - 1] = { ...child.series.parts[nextNumber - 1], status: "in_progress", script_status: "generating" };
+  const priorScript = String(approvedProject.files?.["scripts/narration.txt"] || "");
+  const continuity = [
+    "Previous approved part: " + partNumber,
+    "Previous part ending (continue from this exact narrative state): " + priorScript.slice(-3200),
+    "Established characters: " + JSON.stringify(approvedProject.production?.character_bible?.characters || []),
+    "Series topic: " + String(root.topic || approvedProject.topic)
+  ].join("\n");
+  child.voice_profile = {
+    provider: approvedProject.voice?.provider || "Gemini TTS",
+    narrator_voice: approvedProject.voice?.voice || env.GEMINI_TTS_VOICE || "Kore"
+  };
+  child.production = {};
+  for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
+    if (approvedProject.production?.[key]) child.production[key] = approvedProject.production[key];
+  }
+  child.status = "series_script_generating";
+  await saveProject(env, child);
+  const minutes = Math.max(1, Number(approvedProject.script?.target_minutes || 7));
+  const durationLabel = String(approvedProject.script?.target_duration || minutes);
+  const language = String(approvedProject.script?.language || "Hindi");
+  const requestId = crypto.randomUUID();
+  try {
+    const generated = await generateScript(env, root.topic + " — continuation of Part " + partNumber, language, minutes, durationLabel, null, {
+      brief: "Create the next continuous installment of this connected story. This is Part " + nextNumber + " of " + total + ". Continue directly from the supplied continuity; do not restart, repeat the intro, or resolve the entire series prematurely. Preserve the existing cast and voice identities.",
+      seriesPartNumber: nextNumber,
+      partCount: total,
+      seriesContinuityContext: continuity
+    });
+    await recordUsage(env, { request_id: requestId, user_id: ownerId, project_id: child.project_id, model: generated.usage.model, status: "success", ...generated.usage });
+    const script = generated.script;
+    child.script = {
+      file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
+      request_brief: "Connected series Part " + nextNumber + " of " + total,
+      word_count: script.split(/\s+/).filter(Boolean).length,
+      status: "awaiting_approval", usage: generated.usage, generation_request_id: requestId
+    };
+    child.files = { ...(child.files || {}), "scripts/narration.txt": script };
+    child.status = "script_awaiting_approval";
+    child.series.parts[nextNumber - 1] = { ...child.series.parts[nextNumber - 1], status: "in_progress", script_status: "awaiting_approval" };
+    root.series.parts[nextNumber - 1] = { ...root.series.parts[nextNumber - 1], status: "in_progress", script_status: "awaiting_approval" };
+    root.series.status = "part_" + nextNumber + "_script_ready";
+    await saveProject(env, child);
+    await saveProject(env, root);
+    await setLatestProject(env, ownerId, child.project_id);
+    await sendText(env, chatId,
+      "🎬 SERIES PART " + nextNumber + "/" + total + " SCRIPT READY\nTopic: " + root.topic +
+      "\nLanguage: " + language + "\nTarget: " + durationLabel + " minutes\nProject: " + child.project_id +
+      "\n\n" + script,
+      await keyboard(env, child.project_id)
+    );
+    return { queued: true, part_number: nextNumber, project_id: child.project_id };
+  } catch (error) {
+    next.status = "script_generation_failed";
+    next.script_status = "failed";
+    root.series.status = "part_" + nextNumber + "_script_failed";
+    child.status = "script_generation_failed";
+    child.last_production_error = { stage: "series_script_generation", message: String(error?.message || error).slice(0, 500), failed_at: new Date().toISOString() };
+    await saveProject(env, child);
+    await saveProject(env, root);
+    throw error;
+  }
+}
+
 export async function processTelegramUpdate(env, update) {
   if (update?.callback_query) await handleCallback(env, update.callback_query);
   else if (update?.message) await handleMessage(env, update);
