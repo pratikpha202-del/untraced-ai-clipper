@@ -138,13 +138,16 @@ export async function handleCharacterAssetUpload(request, env) {
         "identity_match", "face_hair_consistency", "outfit_palette_consistency",
         "anatomy_and_proportions", "joint_alignment", "all_parts_present"
       ];
-      const visualQcValid = visualQc.status === "passed"
+      const legacyVisualQcValid = visualQc.status === "passed"
         && Number(visualQc.confidence) >= 0.85
         && visualQc.supervisor === "independent_character_visual_qc"
         && ["@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm", "local_qwen2_5_vl_3b"].includes(visualQc.model)
         && requiredVisualChecks.every((check) => visualQc.checks?.[check] === "pass")
         && Array.isArray(visualQc.defects) && visualQc.defects.length === 0
         && Array.isArray(visualQc.correction_instructions) && visualQc.correction_instructions.length === 0;
+      const visualQcSkippedByUser = visualQc.status === "skipped"
+        && visualQc.reason === "disabled_by_user" && visualQc.automated === false;
+      const visualQcValid = legacyVisualQcValid || visualQcSkippedByUser;
       const chainRoots = {
         left_arm: "left_shoulder_anchor", right_arm: "right_shoulder_anchor",
         left_leg: "left_hip_anchor", right_leg: "right_hip_anchor"
@@ -169,7 +172,7 @@ export async function handleCharacterAssetUpload(request, env) {
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !ids.includes(part))
           || !rigEntriesValid || !hierarchyValid || !ikChainsValid || !visualQcValid || manifest?.rig_layout?.schema_version !== 1
           || manifest?.rig_layout?.helper_anchor_count !== 4
-          || manifest?.rig_layout?.visual_qc_required !== true
+          || manifest?.rig_layout?.visual_qc_required !== false
           || manifest?.generation_policy?.paid_services_allowed !== false
           || manifest?.generation_policy?.automatic_paid_fallback !== false) {
         return Response.json({ error: "incomplete_or_unsafe_character_asset_manifest" }, { status: 409, headers: noStore });
