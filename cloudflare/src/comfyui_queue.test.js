@@ -234,8 +234,9 @@ test("QC-only character enqueue accepts only a complete existing non-ready rig a
     }
   ), env);
   assert.equal(response.status, 200);
-  assert.equal(statements[0].values[6], 1);
-  assert.match(statements[0].sql, /status='completed'/);
+  assert.equal(statements[0].values.length, 6);
+  assert.match(statements[0].sql, /comfyui_character_jobs\.status IN/);
+  assert.match(statements[0].sql, /'failed','completed'/);
   const queuedPayload = JSON.parse(statements[0].values[3]);
   assert.equal(queuedPayload.qc_only, true);
   assert.equal(queuedPayload.character_id, "CHAR_01");

@@ -206,7 +206,13 @@ export async function handleCharacterAssetUpload(request, env) {
       : assetType === "reference_preview" ? checkpoint.reference_preview
       : assetType === "manifest" ? checkpoint.manifest
       : checkpoint.rig_parts?.[assetName];
-    if (existing?.drive_file_id) {
+    const replaceReviewedAsset = Boolean(
+      existing?.drive_file_id
+      && existing.sha256 !== actualSha
+      && ["manual_review", "in_progress"].includes(String(checkpoint.status || ""))
+      && ["rig_part", "manifest"].includes(assetType)
+    );
+    if (existing?.drive_file_id && !replaceReviewedAsset) {
       if (existing.sha256 === actualSha) {
         return Response.json({ ok: true, reused: true, character_id: characterId, asset_type: assetType, asset_name: expectedName, ...existing }, { headers: noStore });
       }
@@ -244,11 +250,15 @@ export async function handleCharacterAssetUpload(request, env) {
     };
     if (assetType === "reference") updated.reference = record;
     else if (assetType === "reference_preview") updated.reference_preview = record;
-    else if (assetType === "rig_part") updated.rig_parts[assetName] = record;
-    else updated.manifest = record;
+    else if (assetType === "rig_part") {
+      updated.rig_parts[assetName] = record;
+      if (replaceReviewedAsset) updated.manifest = null;
+    } else updated.manifest = record;
     const partsComplete = REQUIRED_CHARACTER_RIG_PARTS.every((part) => updated.rig_parts[part]?.drive_file_id);
-    updated.status = updated.reference?.drive_file_id && partsComplete && updated.manifest?.drive_file_id
-      ? "ready" : "in_progress";
+    updated.status = assetType === "rig_part" && replaceReviewedAsset
+      ? "in_progress"
+      : updated.reference?.drive_file_id && partsComplete && updated.manifest?.drive_file_id
+        ? "ready" : "in_progress";
     updated.updated_at = record.saved_at;
     project.production.character_assets[characterId] = updated;
     const allCharacters = characters.length > 0 && characters.every((item) => {

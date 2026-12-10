@@ -405,7 +405,18 @@ def generate_character_asset_pack(
     saved_manifest = checkpoint.get("manifest")
     manifest_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     if saved_manifest and saved_manifest.get("drive_file_id"):
-        if str(saved_manifest.get("sha256") or "") != manifest_sha:
+        saved_manifest_sha = str(saved_manifest.get("sha256") or "")
+        if saved_manifest_sha == manifest_sha:
+            pass
+        elif callable(on_asset):
+            # A targeted QC correction changes one or more rig-part hashes. Save
+            # the matching manifest as a new private checkpoint; the storage
+            # layer permits this only while the pack is non-ready/manual-review.
+            on_asset("manifest", "character_asset_manifest", manifest_path, {
+                "filename": manifest_path.name, "sha256": manifest_sha,
+                "width": 0, "height": 0,
+            })
+        else:
             raise CharacterAssetPipelineError("saved character asset manifest does not match the restored rig files")
     elif callable(on_asset):
         on_asset("manifest", "character_asset_manifest", manifest_path, {
