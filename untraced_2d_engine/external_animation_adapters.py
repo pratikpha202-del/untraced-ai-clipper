@@ -10,7 +10,6 @@ import subprocess
 import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Sequence
 
 
 class AnimationAdapterError(RuntimeError):
@@ -38,6 +37,7 @@ ADAPTERS = {
         "blender-grease-pencil", "blender", (".blend",), "Blender project"
     ),
     "synfig": AdapterSpec("synfig", "synfig", (".sif", ".sifz"), "Synfig project"),
+    "rigby2d": AdapterSpec("rigby2d", "rigby", (".rigby",), "Rigby2D film project"),
 }
 
 
@@ -82,6 +82,14 @@ def build_command(adapter_id: str, executable: str, project: Path, output: Path,
             "--begin-time", f"{begin_time:.6f}",
             "--end-time", f"{end_time:.6f}",
         ]
+    if adapter_id == "rigby2d":
+        # Rigby2D's documented CLI renders every authored animation to a PNG
+        # sequence. The project's own film settings remain authoritative.
+        return [
+            executable, "render", str(project), "--all",
+            "--out", str(output), "--format", "png",
+            "--engine", "chromium", "--json",
+        ]
     raise AnimationAdapterError(f"Adapter is not allow-listed: {adapter_id}")
 
 
@@ -97,7 +105,7 @@ def render_external_animation(
     which=shutil.which,
     runner=subprocess.run,
 ) -> dict:
-    """Render an existing .blend or .sif/.sifz project to validated PNG frames."""
+    """Render an existing .blend, .sif/.sifz or .rigby project to PNG frames."""
     project, output = _validate(
         project_file, output_dir, fps, start_frame, end_frame, timeout_seconds
     )
@@ -123,15 +131,16 @@ def render_external_animation(
             "adapter_unavailable", selected,
             reason=f"{spec.executable} is not installed; use the UNTRACED native engine or install the free tool.",
         ))
-    existing_frames = list(output.glob("frame_*.png"))
-    if existing_frames:
+    if list(output.glob("*.png")):
         return asdict(AdapterResult(
             "adapter_failed", selected,
-            reason="Output folder already contains frame_*.png files; use a clean output folder.",
+            reason="Output folder already contains PNG files; use a clean output folder.",
         ))
     with tempfile.TemporaryDirectory(prefix=".untraced-adapter-", dir=output) as raw_dir:
         raw_output = Path(raw_dir)
         command = build_command(selected, executable, project, raw_output, fps, start_frame, end_frame)
+        if selected == "rigby2d":
+            command = build_command(selected, executable, project, output, fps, start_frame, end_frame)
         try:
             completed = runner(
                 command, check=False, capture_output=True, text=True,
@@ -146,8 +155,9 @@ def render_external_animation(
         if completed.returncode != 0:
             detail = (completed.stderr or completed.stdout or "External renderer failed").strip()
             return asdict(AdapterResult("adapter_failed", selected, reason=detail[-2000:]))
+        frame_root = output if selected == "rigby2d" else raw_output
         raw_frames = sorted(
-            path for path in raw_output.glob("*.png")
+            path for path in frame_root.glob("*.png")
             if path.is_file() and path.stat().st_size > 0
         )
         if not raw_frames:
@@ -158,7 +168,8 @@ def render_external_animation(
         normalized = []
         for index, frame in enumerate(raw_frames):
             target = output / f"frame_{index:06d}.png"
-            shutil.copyfile(frame, target)
+            if frame.resolve() != target.resolve():
+                shutil.copyfile(frame, target)
             normalized.append(str(target))
     return asdict(AdapterResult("rendered", selected, frames=tuple(normalized)))
 
