@@ -57,12 +57,12 @@ export function splitMessage(text, maxLength = 3500) {
 export function buildScriptPrompt(topic, language, minutes, durationLabel = String(minutes)) {
   const words = Math.round(minutes * 135);
   return "Write a complete, original YouTube narration script about: " + topic +
-    "\nLanguage: " + language + ". Style: engaging documentary." +
-    "\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
-    "\nOutput ONLY the narration, with a compelling opening hook, clear story progression," +
-    "\nnatural transitions, useful factual context, and a satisfying ending with a subtle" +
-    "\nsubscribe call-to-action. Do not include camera directions, markdown tables," +
-    "\ntimestamps, unsupported statistics, invented quotations, or claims presented as" +
-    "\nfacts without qualification. Keep it natural to speak aloud. Use paragraph breaks" +
-    "\nbetween scenes. Avoid repetitive filler. Aim for the requested length.";
+    "\\nLanguage: " + language + ". Style: engaging, cinematic documentary for the UNTRACED channel." +
+    "\\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
+    "\\nStart by making the exact topic unmistakably clear in a natural audience-friendly opening, then immediately use a strong, topic-specific hook (a compelling question, surprising verified fact, vivid situation, or relatable mystery). Do not begin with generic filler." +
+    "\\nWrite one coherent, continuous narration with natural transitions. NEVER speak chapter/part/section numbers or labels such as Chapter Five, Part 2, Introduction, Conclusion, or समापन. Do not print section headings; internal scene segmentation is handled separately." +
+    "\\nKeep the content engaging throughout with concrete details, useful context, examples, emotional pacing, and no padding or repeated points. Preserve factual accuracy and qualify uncertain claims." +
+    "\\nEnd with a satisfying topic-specific conclusion and takeaway, then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. Do not rely on a visual logo alone; the words UNTRACED must be present in the spoken narration exactly once." +
+    "\\nIf the story contains characters, do not collapse their dialogue into narrator prose. Character dialogue is authored and voiced as separate speaker-assigned scene dialogue downstream; preserve clear speaker attribution and emotional intent in the scene/dialogue data." +
+    "\\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Do not invent quotations or unsupported statistics, and do not present unverified claims as facts. Keep it natural to speak aloud. Use paragraph breaks only for readability, not as chapter labels. Avoid repetitive filler. Aim for the requested length.";
 }
