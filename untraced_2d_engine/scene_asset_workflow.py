@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -39,47 +40,69 @@ def _safe_asset(bundle_root: Path, relative: str) -> Path:
     return path
 
 
-def _load_catalog(assets_root: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _load_catalog(
+    assets_root: Path, shared_assets_root: str | Path | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Load project bundles plus an optional cross-project shared vault.
+
+    Both locations use the same exact-license, safe-path and SHA-256 checks.
+    Shared assets are read-only here; imports remain explicit and happen elsewhere.
+    """
     images: list[dict[str, Any]] = []
     clips: list[dict[str, Any]] = []
-    for manifest_path in sorted(assets_root.glob("bundles/**/untraced_bundle_manifest.json")):
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        license_id = str(manifest.get("license_id", ""))
-        if manifest.get("license_status") != "approved" or license_id not in APPROVED_LICENSES:
-            continue
-        root = manifest_path.parent.resolve()
-        for entry in manifest.get("files", []):
-            relative = str(entry.get("path", ""))
-            path = _safe_asset(root, relative)
-            if _digest(path) != entry.get("sha256"):
-                raise SceneAssetWorkflowError(f"asset hash mismatch: {relative}")
-            if path.suffix.lower() not in IMAGE_SUFFIXES:
+    roots: list[tuple[Path, str]] = [(assets_root.resolve(), "project")]
+    if shared_assets_root:
+        shared = Path(shared_assets_root).expanduser().resolve()
+        if shared != roots[0][0]:
+            roots.append((shared, "shared"))
+    for library_root, scope in roots:
+        for manifest_path in sorted(library_root.glob("bundles/**/untraced_bundle_manifest.json")):
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            license_id = str(manifest.get("license_id", ""))
+            if manifest.get("license_status") != "approved" or license_id not in APPROVED_LICENSES:
                 continue
-            images.append({
-                "path": str(path), "relative_path": path.relative_to(assets_root).as_posix(),
-                "filename": path.name, "role": entry.get("role_candidate", "image_candidate"),
-                "tags": sorted(set(re.findall(r"[a-z0-9]+", relative.lower()))),
-                "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
-                "attribution_required": bool(manifest.get("attribution_required")),
-            })
-        # Clips are authored/QC metadata, never inferred from filenames or sprite-sheet geometry.
-        for clip_id, clip in (manifest.get("animation_clips") or {}).items():
-            if not isinstance(clip, dict) or clip.get("qc_status") != "approved":
-                continue
-            frames = clip.get("frames")
-            fps = clip.get("fps")
-            if not isinstance(frames, list) or not frames or not isinstance(fps, (int, float)) or fps <= 0:
-                continue
-            safe_frames = [_safe_asset(root, str(frame)) for frame in frames]
-            clips.append({
-                "clip_id": str(clip_id), "path": [str(frame) for frame in safe_frames],
-                "tags": sorted(set(re.findall(r"[a-z0-9]+", " ".join([str(clip_id), *map(str, clip.get("tags", []))]).lower()))),
-                "fps": fps, "loop": bool(clip.get("loop", False)),
-                "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
-                "attribution_required": bool(manifest.get("attribution_required")),
-            })
+            bundle_root = manifest_path.parent.resolve()
+            for entry in manifest.get("files", []):
+                relative = str(entry.get("path", ""))
+                path = _safe_asset(bundle_root, relative)
+                if _digest(path) != entry.get("sha256"):
+                    raise SceneAssetWorkflowError(f"asset hash mismatch: {relative}")
+                if path.suffix.lower() not in IMAGE_SUFFIXES:
+                    continue
+                images.append({
+                    "path": str(path),
+                    "relative_path": f"{scope}/" + path.relative_to(library_root).as_posix(),
+                    "library_scope": scope,
+                    "pack_id": str(manifest.get("pack_id", bundle_root.name)),
+                    "filename": path.name, "role": entry.get("role_candidate", "image_candidate"),
+                    "tags": sorted(set(re.findall(
+                        r"[a-z0-9]+",
+                        " ".join([relative, *map(str, manifest.get("tags", [])), *map(str, entry.get("tags", []))]).lower()
+                    ))),
+                    "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
+                    "attribution_required": bool(manifest.get("attribution_required")),
+                })
+            # Clips are authored/QC metadata, never inferred from filenames or sprite-sheet geometry.
+            for clip_id, clip in (manifest.get("animation_clips") or {}).items():
+                if not isinstance(clip, dict) or clip.get("qc_status") != "approved":
+                    continue
+                frames = clip.get("frames")
+                fps = clip.get("fps")
+                if not isinstance(frames, list) or not frames or not isinstance(fps, (int, float)) or fps <= 0:
+                    continue
+                safe_frames = [_safe_asset(bundle_root, str(frame)) for frame in frames]
+                clips.append({
+                    "clip_id": str(clip_id), "path": [str(frame) for frame in safe_frames],
+                    "library_scope": scope,
+                    "tags": sorted(set(re.findall(
+                        r"[a-z0-9]+",
+                        " ".join([str(clip_id), *map(str, clip.get("tags", [])), *map(str, manifest.get("tags", []))]).lower()
+                    ))),
+                    "fps": fps, "loop": bool(clip.get("loop", False)),
+                    "license_id": license_id, "attribution_text": manifest.get("attribution_text", ""),
+                    "attribution_required": bool(manifest.get("attribution_required")),
+                })
     return images, clips
-
 
 def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None:
     wanted = {str(tag).lower() for tag in tags}
@@ -98,7 +121,7 @@ def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None
 
 
 def plan_scene_assets(
-    script: dict[str, Any], assets_root: str | Path, *, allow_download_fallback: bool | None = None
+    script: dict[str, Any], assets_root: str | Path, *, allow_download_fallback: bool | None = None, shared_assets_root: str | Path | None = None
 ) -> dict[str, Any]:
     """Resolve local packs, try permitted remote references and opt-in downloads, then queue eligible still-image gaps.
 
@@ -109,7 +132,9 @@ def plan_scene_assets(
     if not isinstance(script, dict) or not isinstance(script.get("scenes"), list) or not script["scenes"]:
         raise SceneAssetWorkflowError("script must contain a non-empty scenes list")
     root = Path(assets_root).expanduser().resolve()
-    images, clips = _load_catalog(root)
+    shared_root_value = shared_assets_root or os.environ.get("UNTRACED_SHARED_ASSET_ROOT")
+    shared_root = Path(shared_root_value).expanduser().resolve() if shared_root_value else None
+    images, clips = _load_catalog(root, shared_root)
     downloads_enabled = bool(script.get("allow_download_fallback", False)) if allow_download_fallback is None else bool(allow_download_fallback)
     resolved_scenes = []
     flow_requests = []
@@ -183,7 +208,7 @@ def plan_scene_assets(
                     "result": fallback,
                 })
                 if fallback.get("status") == "downloaded_imported":
-                    images, clips = _load_catalog(root)
+                    images, clips = _load_catalog(root, shared_root)
                     pool = [item for item in images if item.get("role") == expected]
                     candidate = _best(pool, [str(tag) for tag in tags])
                 elif fallback.get("status") == "remote_ready":
@@ -231,14 +256,15 @@ def plan_scene_assets(
                       else ("waiting_for_flow" if any(item["source"] == "google_flow_image_queue" for item in resolved) else "waiting_for_engine")),
         })
     return {
-        "schema_version": 1, "strategy": "licensed_assets_remote_first_opt_in_download_fallback_then_free_gap_queue",
+        "schema_version": 2, "strategy": "shared_and_project_licensed_assets_remote_first_opt_in_download_fallback_then_free_gap_queue",
         "scene_count": len(resolved_scenes), "resolved_scenes": resolved_scenes,
         "flow_requests": flow_requests, "engine_motion_jobs": engine_motion_jobs,
         "asset_fallbacks": asset_fallbacks, "remote_handoffs": remote_handoffs,
         "attribution": sorted(attribution),
         "render_ready": not flow_requests and not engine_motion_jobs and not remote_handoffs,
         "notes": [
-            "Only exact-license, hash-verified assets from approved bundle manifests are reused.",
+            "Only exact-license, hash-verified assets from approved project or shared-vault bundle manifests are reused.",
+            "The optional shared_assets_root is read-only and allows backgrounds, props, character artwork and approved animation clips to be reused across projects.",
             "Animation clips must have explicit QC-approved frame lists and FPS in their bundle manifest.",
             "Google Flow is still-image-only; no video or animation generation is ever requested.",
             "Flow image requests are held until an explicitly zero-credit/free route is available; the planner never spends credits or starts paid generation.",
