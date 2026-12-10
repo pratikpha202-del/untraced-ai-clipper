@@ -322,6 +322,16 @@ class CharacterAssetStageTests(unittest.TestCase):
                     qc_supervisor=fake_qc,
                 )
         self.assertEqual(result["status"], "passed")
+        # A failed structural preflight must veto an otherwise clean visual QC.
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("untraced_2d_engine.character_rig_preflight.run_character_rig_structural_preflight", return_value={"status": "failed", "errors": ["bad joint map"]}):
+                failed_preflight = recheck_existing_character_rig_for_project(
+                    project, "mira", Path(directory), session=session,
+                    worker_url="https://worker.example", token="runner-token",
+                    qc_supervisor=fake_qc,
+                )
+        self.assertEqual(failed_preflight["status"], "manual_review")
+        self.assertTrue(failed_preflight["qc_only"])
         self.assertTrue(result["qc_only"])
         self.assertEqual(result["assets_generated"], 0)
         self.assertEqual(result["assets_uploaded"], 0)
