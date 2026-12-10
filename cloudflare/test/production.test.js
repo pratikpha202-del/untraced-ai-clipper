@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -277,4 +277,20 @@ test("builds an atomic JSON path for one scene without replacing sibling checkpo
   assert.equal(checkpoint.status, "images_generating");
   assert.equal(checkpoint.images_json, JSON.stringify(project.images));
   assert.throws(() => buildSceneCheckpointUpdate(project, { scene: 8 }), /scene_missing/);
+});
+
+test("TTS prompts require a slower, clear and natural pace for narration and character dialogue", () => {
+  const narration = buildNarrationTtsPrompt("Hindi", "धीरे बोलो।");
+  assert.match(narration, /0\.85x normal conversational speed/);
+  assert.match(narration, /Do not rush or compress syllables/);
+  assert.match(narration, /Do not add or omit words/);
+
+  const dialogue = buildCharacterDialogueTtsPrompt("Hindi", {
+    style: "afraid emotion, whispering",
+    text: "कौन है वहाँ?"
+  });
+  assert.match(dialogue, /0\.85x normal speed/);
+  assert.match(dialogue, /articulate every word clearly/);
+  assert.match(dialogue, /Keep the character voice identity stable/);
+  assert.match(dialogue, /कौन है वहाँ\?/);
 });
