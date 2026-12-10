@@ -7,7 +7,7 @@ import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectScen
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
-import { describeActiveProject, buildSeriesPartRecord } from "./project_lifecycle.js";
+import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -3783,6 +3783,9 @@ export async function advanceApprovedSeriesPart(env, update) {
   current.completed_project_id = approvedProject.project_id;
   root.series.current_part = partNumber;
   const total = Number(root.series.total_parts || root.series.parts.length);
+  if (partNumber < total && !canStartNextSeriesPart(root.series, partNumber)) {
+    throw new Error("Series sequencer refused to start the next part because the previous part is not fully complete.");
+  }
   if (partNumber >= total) {
     root.series.status = "completed";
     root.status = "completed";
