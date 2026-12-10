@@ -260,7 +260,26 @@ def generate_character_asset_pack(
         reference = None if kind == "reference" else reference_path
         data = image_generator(prompt=prompt, reference_image=reference)
         generation_calls += 1
-        info = _write_png(data, destination, require_alpha=require_alpha)
+        try:
+            info = _write_png(data, destination, require_alpha=require_alpha)
+        except CharacterAssetPipelineError as exc:
+            # Image models occasionally ignore a neutral-background instruction.
+            # Retry only this recoverable segmentation failure once with a targeted
+            # corrective prompt; never weaken the cutout checks or checkpoint a bad PNG.
+            if not require_alpha or "no clearly neutral light background" not in str(exc):
+                raise
+            retry_prompt = (
+                prompt
+                + " CRITICAL CORRECTION: the previous image had an unusable background. "
+                "Regenerate the SAME isolated component and locked character identity, "
+                "but make every empty canvas pixel exactly uniform solid RGB(245,245,245) "
+                "(#F5F5F5), including all four corners and the complete outer border. "
+                "No gradient, shadow, vignette, texture, glow, scenery, or color variation. "
+                "Do not return the previous image."
+            )
+            data = image_generator(prompt=retry_prompt, reference_image=reference)
+            generation_calls += 1
+            info = _write_png(data, destination, require_alpha=require_alpha)
         if callable(on_asset):
             on_asset(kind, name, destination, info)
         return info
@@ -282,16 +301,19 @@ def generate_character_asset_pack(
     for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
         prompt = (
             "Create ONE isolated 2D anime rig component as a clean production cutout. "
-            "Render it centered on a perfectly flat, uniform light-neutral solid background "
-            "(RGB 245,245,245 / #F5F5F5) so the local engine can remove that background and "
-            "write a true transparent RGBA PNG. Do NOT draw a checkerboard or fake transparency. "
-            "Use the attached canonical character reference as the visual source of truth. "
+            "The entire canvas background MUST be a single perfectly flat opaque solid RGB "
+            "(245,245,245), hex #F5F5F5, identical in all four corners and every border pixel. "
+            "The background must fill every pixel not occupied by the component. Do not use "
+            "transparent/checkerboard backgrounds, gradients, vignettes, lighting falloff, "
+            "texture, noise, floor, horizon, cast shadows, glow, border, frame, or scenery. "
+            "Keep the component separated from all canvas edges by a wide clean margin. "
+            "Use the attached canonical character reference as the only visual source of truth. "
             f"Character ID: {character_id}. Locked identity: {identity}. "
             f"Component: {part_id}. {_PART_GUIDANCE[part_id]}. Match face, hair, skin, "
             "costume, proportions, line art and palette exactly. Keep the entire component "
-            "inside the canvas with visible clean margins; scale small components (eyes, mouth, "
-            "hands) up so they remain clearly visible. Include joint overlap padding where needed. "
-            "No background texture, gradient, floor, cast shadow, text or watermark."
+            "inside the canvas; scale small components (eyes, mouth, hands) up so they remain "
+            "clearly visible. Include joint overlap padding where needed. "
+            "No text, labels, watermark, extra body parts, or background objects."
         )
         if negatives:
             prompt += f" Forbidden changes: {negatives}."
