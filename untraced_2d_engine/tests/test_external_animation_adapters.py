@@ -88,6 +88,50 @@ class ExternalAnimationAdapterTests(unittest.TestCase):
             )
             self.assertEqual(result["status"], "adapter_failed")
 
+    def test_rigby2d_command_uses_documented_headless_png_render(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cmd = build_command("rigby2d", "/usr/bin/rigby",
+                                root / "hero.rigby", root, 24, 1, 24)
+            self.assertEqual(cmd[:3], ["/usr/bin/rigby", "render", str(root / "hero.rigby")])
+            self.assertIn("--all", cmd)
+            self.assertIn("--format", cmd)
+            self.assertEqual(cmd[cmd.index("--format") + 1], "png")
+            self.assertEqual(cmd[cmd.index("--engine") + 1], "chromium")
+            self.assertIn("--json", cmd)
+
+    def test_rigby2d_project_dispatches_and_normalizes_png_frames(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "hero.rigby"
+            project.write_bytes(b"rigby-project")
+            output = root / "out"
+            def runner(command, **kwargs):
+                self.assertFalse(kwargs["shell"])
+                self.assertIn("--all", command)
+                out_dir = Path(command[command.index("--out") + 1])
+                (out_dir / "hero_walk_0000.png").write_bytes(b"png-a")
+                (out_dir / "hero_walk_0001.png").write_bytes(b"png-b")
+                return Mock(returncode=0, stdout='{"status":"rendered"}', stderr="")
+            result = render_external_animation(
+                project, output, which=lambda _: "/usr/bin/rigby", runner=runner
+            )
+            self.assertEqual(result["status"], "rendered")
+            self.assertEqual(result["adapter"], "rigby2d")
+            self.assertEqual(len(result["frames"]), 2)
+            self.assertTrue(Path(result["frames"][0]).name == "frame_000000.png")
+            self.assertEqual(Path(result["frames"][1]).read_bytes(), b"png-b")
+
+    def test_rigby2d_unavailable_is_reported_without_paid_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "hero.rigby"
+            project.write_bytes(b"rigby-project")
+            result = render_external_animation(
+                project, Path(tmp) / "out", which=lambda _: None
+            )
+            self.assertEqual(result["status"], "adapter_unavailable")
+            self.assertIn("rigby is not installed", result["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
