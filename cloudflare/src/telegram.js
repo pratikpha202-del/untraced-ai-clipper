@@ -531,7 +531,7 @@ async function getLatestProject(env, userId) {
   }
   // An explicit, valid project selection takes precedence. The newest owned project is only a fallback.
   const newest = await env.DB.prepare(
-    "SELECT project_id, created_at FROM projects WHERE user_id = ? ORDER BY created_at DESC, updated_at DESC LIMIT 1"
+    "SELECT project_id, created_at FROM projects WHERE user_id = ? AND status != 'cleanup_cancelled' ORDER BY created_at DESC, updated_at DESC LIMIT 1"
   ).bind(ownerId).first();
   const selected = chooseLatestProjectId(pointerProject, newest);
   if (selected && selected !== String(pointerProject?.project_id || "")) {
