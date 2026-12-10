@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildFlowManifest, normalizeSceneBatch } from "./production.js";
+import { buildCharacterDialogueTurns, buildFlowManifest, normalizeSceneBatch } from "./production.js";
 
 test("scene normalization keeps dialogue assigned to locked character IDs", () => {
   const result = normalizeSceneBatch({
@@ -77,4 +77,45 @@ test("flow manifest retains scene dialogue and unique soundscape", () => {
   assert.equal(manifest.scenes[0].narration_required, false);
   assert.equal(manifest.scenes[0].dialogues[0].speaker_id, "CHAR_01");
   assert.equal(manifest.scenes[0].soundscape.ambience, "quiet room");
+});
+
+
+test("builds stable distinct character voices and emotion-aware dialogue turns", () => {
+  const turns = buildCharacterDialogueTurns({
+    script: { language: "Hindi" },
+    production: {
+      character_bible: {
+        characters: [
+          { id: "CHAR_01", name: "Asha", voice_profile: { gemini_voice_name: "Kore", pitch: "mid", timbre: "warm", accent: "Indian Hindi", speaking_style: "gentle" } },
+          { id: "CHAR_02", name: "Ravi", voice_profile: { gemini_voice_name: "Kore", pitch: "low", timbre: "rough", accent: "Indian Hindi", speaking_style: "measured" } }
+        ]
+      },
+      scenes: [
+        { scene: 2, dialogues: [{ speaker_id: "CHAR_02", speaker_name: "Ravi", text: "कौन है वहाँ?", emotion: "afraid", delivery: "whisper urgently" }] },
+        { scene: 1, dialogues: [{ speaker_id: "CHAR_01", speaker_name: "Asha", text: "मुझे कुछ सुनाई दिया।", emotion: "nervous", delivery: "quiet and hesitant" }] }
+      ]
+    }
+  }, "Kore");
+  assert.equal(turns.length, 2);
+  assert.deepEqual(turns.map((turn) => turn.scene), [1, 2]);
+  assert.equal(turns[0].voice_name, "Puck");
+  assert.equal(turns[1].voice_name, "Charon");
+  assert.match(turns[1].style, /afraid emotion/);
+  assert.match(turns[1].style, /whisper urgently/);
+  assert.equal(turns[1].speaker_id, "CHAR_02");
+});
+
+test("rejects dialogue whose speaker is not in the locked character bible", () => {
+  assert.throws(() => buildCharacterDialogueTurns({
+    production: {
+      character_bible: { characters: [{ id: "CHAR_01", name: "Asha" }] },
+      scenes: [{ scene: 1, dialogues: [{ speaker_id: "UNKNOWN", text: "Hello" }] }]
+    }
+  }), /unknown character speaker_id/);
+});
+
+test("returns no character dialogue track when scenes contain no dialogue", () => {
+  assert.deepEqual(buildCharacterDialogueTurns({
+    production: { character_bible: { characters: [{ id: "CHAR_01", name: "Asha" }] }, scenes: [{ scene: 1, dialogues: [] }] }
+  }), []);
 });
