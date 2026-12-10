@@ -9,7 +9,7 @@ import {
 
 function fakeDb() {
   const rows = new Map();
-  const projects = new Map([["p1", { status: "production" }]]);
+  const projects = new Map([["p1", { status: "production" }], ["cancelled", { status: "cancelled" }]]);
   return {
     rows,
     projects,
@@ -123,4 +123,11 @@ test("lock retry stops after the configured bounded attempts", async () => {
   assert.equal(acquired, false);
   assert.equal(waits, 2);
   assert.equal(db.rows.get("p1").owner_id, "workflow-a");
+});
+
+test("a user-cancelled project cannot acquire or heartbeat a production lock", async () => {
+  const db = fakeDb();
+  assert.equal(await acquireProductionWorkflowLock(db, "cancelled", "workflow-a", "scene", 1000, 10000), false);
+  db.rows.set("cancelled", { owner_id: "workflow-a", active_stage: "scene", lease_expires_at: new Date(11000).toISOString(), updated_at: new Date(1000).toISOString() });
+  assert.equal(await heartbeatProductionWorkflowLock(db, "cancelled", "workflow-a", "scene", 2000, 10000), false);
 });

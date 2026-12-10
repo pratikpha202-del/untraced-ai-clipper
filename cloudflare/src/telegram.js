@@ -7,6 +7,7 @@ import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectScen
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
+import { describeActiveProject, buildSeriesPartRecord } from "./project_lifecycle.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -131,7 +132,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
   if (project?.project_id && env.DB) {
     const latestRow = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?")
       .bind(project.project_id).first();
-    if (latestRow?.status === "cleanup_cancelled") throw new Error("Admin cleanup cancelled this project; stopping at the current durable checkpoint.");
+    if (latestRow?.status === "cleanup_cancelled" || latestRow?.status === "cancelled") throw new Error("This project was cancelled; stopping at the current durable checkpoint.");
     if (latestRow?.project_json) {
       try {
         latestProject = JSON.parse(latestRow.project_json);
@@ -424,6 +425,7 @@ async function getProject(env, projectId) {
 async function saveProject(env, project) {
   const existing = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?").bind(String(project.project_id)).first();
   if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
+  if (existing?.status === "cancelled") throw new Error("This project was cancelled by the user; its workflow cannot write new checkpoints.");
   const now = new Date().toISOString();
   project.updated_at = now;
   await env.DB.prepare(`INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json)
@@ -548,6 +550,16 @@ async function getLatestProject(env, userId) {
 }
 
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
+  if (!existingProject && env.DB) {
+    const activeRow = await env.DB.prepare("SELECT project_id, topic, status, project_json FROM projects WHERE user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1")
+      .bind(String(userId)).first();
+    if (activeRow) {
+      let activeProject = { project_id: activeRow.project_id, topic: activeRow.topic, status: activeRow.status };
+      try { if (activeRow.project_json) activeProject = JSON.parse(activeRow.project_json); } catch {}
+      const block = describeActiveProject(activeProject);
+      if (block) { await sendText(env, chatId, block.message); return { blocked: true, project_id: block.project_id, status: block.status }; }
+    }
+  }
   const request = parseStoryRequest(requestText);
   const { topic, brief, language, minutes, durationLabel, seriesRequested, partCount, autoInterpreted } = request;
   const formatSummary = seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
@@ -571,7 +583,14 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
     usage: generated.usage, generation_request_id: requestId
   };
-  project.series = seriesRequested ? { enabled: true, total_parts: partCount, current_part: 1, status: "part_1_script_ready", continuity_required: true } : { enabled: false, total_parts: 1, current_part: 1 };
+  project.series = seriesRequested ? {
+    enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
+    status: "part_1_script_ready", continuity_required: true,
+    parts: Array.from({ length: partCount }, (_, index) => {
+      const part = buildSeriesPartRecord({ seriesId: project.project_id, partNumber: index + 1, totalParts: partCount, topic, language, duration: durationLabel });
+      return index === 0 ? { ...part, status: "in_progress", script_status: "awaiting_approval" } : part;
+    })
+  } : { enabled: false, total_parts: 1, current_part: 1 };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
   if (trendMetadata) {
     const { research_context, ...savedTrend } = trendMetadata;
@@ -594,7 +613,7 @@ async function approvedProjectContext(env, update) {
   const row = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
-  if (!project || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
+  if (!project || project.status === "cancelled" || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
   const rejectedImageRecovery = Boolean(update?.auto_image_resume) &&
     project.status === "video_rejected" &&
     project.render?.feedback_request?.status !== "awaiting_text";
@@ -2931,6 +2950,29 @@ async function handleMessage(env, update) {
   if (await handleMetadataEditText(env, chatId, userId, text)) return;
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
   if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
+  if (command === "/cancelproject") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || String(project.owner_user_id || "") !== String(userId)) {
+      await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
+      return;
+    }
+    if (["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
+      await sendText(env, chatId, "Ha project already complete kiwa cancelled aahe. Status: " + project.status);
+      return;
+    }
+    project.status = "cancelled";
+    project.cancelled_at = new Date().toISOString();
+    project.cancelled_by = String(userId);
+    project.cancellation_reason = "user_requested";
+    if (project.series?.enabled) project.series.status = "cancelled";
+    if (project.production) project.production.status = "cancelled";
+    await env.DB.prepare("UPDATE projects SET status = ?, project_json = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cleanup_cancelled')")
+      .bind("cancelled", JSON.stringify(project), project.cancelled_at, project.project_id, String(userId)).run();
+    await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+    await sendText(env, chatId, "🛑 Project cancel kela. Pudhil production thambel. Existing script, audio, video ani Drive checkpoints delete kele nahit. Ata navin story pathavu shakto.");
+    return;
+  }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
     await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
