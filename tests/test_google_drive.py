@@ -1,10 +1,12 @@
 import unittest
+import time
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from services.google_drive import (
     DRIVE_SCOPE,
     authorization_url,
+    _open_oauth_state,
     connected,
     disconnect,
     delete_file,
@@ -13,6 +15,11 @@ from services.google_drive import (
 
 
 class GoogleDriveOAuthTests(unittest.TestCase):
+    @staticmethod
+    def _fernet_key():
+        from cryptography.fernet import Fernet
+        return Fernet.generate_key().decode("ascii")
+
     def test_authorization_requests_only_drive_file_and_basic_identity(self):
         session = {}
         config = {
@@ -20,13 +27,29 @@ class GoogleDriveOAuthTests(unittest.TestCase):
             "client_secret": "client-secret",
             "redirect_uri": "https://example.test/",
         }
-        url = authorization_url(config, session)
-        params = parse_qs(urlparse(url).query)
-        self.assertEqual(params["scope"][0], "openid email " + DRIVE_SCOPE)
-        self.assertEqual(params["access_type"][0], "offline")
-        self.assertEqual(params["code_challenge_method"][0], "S256")
-        self.assertTrue(session["drive_oauth_state"].startswith("drive_"))
-        self.assertTrue(session["drive_pkce_verifier"])
+        with patch.dict("os.environ", {"OAUTH_TOKEN_ENCRYPTION_KEY": self._fernet_key()}):
+            url = authorization_url(config, session)
+            params = parse_qs(urlparse(url).query)
+            self.assertEqual(params["scope"][0], "openid email " + DRIVE_SCOPE)
+            self.assertEqual(params["access_type"][0], "offline")
+            self.assertEqual(params["code_challenge_method"][0], "S256")
+            state = params["state"][0]
+            self.assertTrue(state.startswith("drive_"))
+            # OAuth callback state must survive a brand-new Streamlit session.
+            self.assertNotIn("drive_oauth_state", session)
+            self.assertNotIn("drive_pkce_verifier", session)
+            self.assertTrue(_open_oauth_state(state[len("drive_"):]))
+
+    def test_oauth_state_rejects_tampering_and_expiry(self):
+        from services.google_drive import _seal_oauth_state
+        key = self._fernet_key()
+        with patch.dict("os.environ", {"OAUTH_TOKEN_ENCRYPTION_KEY": key}):
+            sealed = _seal_oauth_state("pkce-verifier")
+            self.assertEqual(_open_oauth_state(sealed), "pkce-verifier")
+            self.assertIsNone(_open_oauth_state(sealed[:-4] + "xxxx"))
+
+            with patch("services.google_drive.time.time", return_value=time.time() + 601):
+                self.assertIsNone(_open_oauth_state(sealed))
 
     def test_delete_file_only_deletes_untraced_owned_files(self):
         session, config = {}, {"client_id": "id"}
