@@ -51,6 +51,23 @@ class GoogleDriveOAuthTests(unittest.TestCase):
             with patch("services.google_drive.time.time", return_value=time.time() + 601):
                 self.assertIsNone(_open_oauth_state(sealed))
 
+    def test_callback_distinguishes_missing_code_from_invalid_state(self):
+        from services.google_drive import handle_oauth_callback
+        config = {
+            "client_id": "client-id",
+            "client_secret": "client-secret",
+            "redirect_uri": "https://example.test/",
+        }
+        self.assertIn(
+            "callback_missing_code",
+            handle_oauth_callback({}, {"state": "drive_test"}, config),
+        )
+        with patch.dict("os.environ", {"OAUTH_TOKEN_ENCRYPTION_KEY": self._fernet_key()}):
+            self.assertIn(
+                "state_invalid_or_expired",
+                handle_oauth_callback({}, {"state": "drive_not-a-valid-token", "code": "x"}, config),
+            )
+
     def test_delete_file_only_deletes_untraced_owned_files(self):
         session, config = {}, {"client_id": "id"}
         with patch("services.google_drive._request") as request:
