@@ -1,5 +1,4 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
-import { handleComfyuiQueueRequest } from "./comfyui_queue.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
@@ -368,8 +367,6 @@ export default {
     const url = new URL(request.url);
     const legalResponse = handleLegalPage(request);
     if (legalResponse) return legalResponse;
-    const comfyuiQueueResponse = await handleComfyuiQueueRequest(request, env);
-    if (comfyuiQueueResponse) return comfyuiQueueResponse;
     if (request.method === "GET" && url.pathname === "/oauth/meta/callback") { const response = await handleMetaOAuthCallback(request, env); return response || new Response("Invalid or expired Meta OAuth state", { status: 400 }); }
     if (request.method === "GET" && url.pathname === "/oauth/youtube/callback") {
       const publishingResponse = await handleYoutubePublishOAuthCallback(request, env);
