@@ -99,6 +99,23 @@ class PrivateCharacterAssetStore:
         return bytes(response.content)
 
 
+def resolve_shared_character_assets(project_id: str, user_id: str, worker_url: str, token: str, *, session: Any = requests) -> dict[str, Any]:
+    """Resolve same-owner, identity-matched private Drive character checkpoints."""
+    response = session.post(
+        worker_url.rstrip("/") + "/internal/character-library/resolve",
+        headers=private_worker_headers(token),
+        json={"project_id": project_id, "user_id": user_id},
+        timeout=(15, 60),
+    )
+    try:
+        body = response.json()
+    except Exception as exc:
+        raise CharacterAssetStageError("Character Library resolver returned a non-JSON response.") from exc
+    if not response.ok or not body.get("ok"):
+        raise CharacterAssetStageError("Private Character Library lookup failed: " + str(body.get("error") or response.status_code))
+    return body
+
+
 def _build_image_generator(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
     """Select the explicitly configured image backend; never silently fall back."""
     mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
@@ -189,6 +206,16 @@ def generate_character_assets_for_project(
         user_id=user_id, session=session,
     )
     existing = production.get("character_assets") or {}
+    already_ready = all(
+        (existing.get(str(item.get("character_id") or item.get("id") or "")) or {}).get("status") == "ready"
+        for item in bible["characters"]
+    )
+    library_result = ({"character_assets": existing, "reused_characters": 0, "reused_complete_rigs": 0}
+                      if already_ready else resolve_shared_character_assets(
+                          project_id, user_id, worker, runner_token, session=session
+                      ))
+    existing = library_result.get("character_assets") or existing
+    production["character_assets"] = existing
     root = Path(output_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
@@ -215,6 +242,8 @@ def generate_character_assets_for_project(
         "existing_scene_images_modified": False,
         "images_sent_to_telegram": False,
         "paid_services_allowed": False,
+        "character_library_reused": library_result.get("reused_characters", 0),
+        "complete_rigs_reused": library_result.get("reused_complete_rigs", 0),
     }
 
 
@@ -256,6 +285,9 @@ def generate_character_references_for_project(
         user_id=user_id, session=session,
     )
     existing = production.get("character_assets") or {}
+    library_result = resolve_shared_character_assets(project_id, user_id, worker, runner_token, session=session)
+    existing = library_result.get("character_assets") or existing
+    production["character_assets"] = existing
 
     def load_asset(character_id: str, asset_type: str, asset_name: str) -> bytes:
         return store.download(project_id, user_id, character_id, asset_type, asset_name)
@@ -277,6 +309,7 @@ def generate_character_references_for_project(
         "scene_images_required": False,
         "rig_parts_generated": 0,
         "paid_services_allowed": False,
+        "character_library_reused": library_result.get("reused_characters", 0),
     }
 
 
