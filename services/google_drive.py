@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import secrets
 import time
+
+from cryptography.fernet import Fernet, InvalidToken
 from pathlib import Path
 from urllib.parse import quote, urlencode
 
@@ -45,14 +48,51 @@ def oauth_configured(config: dict[str, str]) -> bool:
     return all(config.get(k) for k in ("client_id", "client_secret", "redirect_uri"))
 
 
+def _oauth_state_key() -> bytes:
+    """Load the server-only Fernet key used to protect redirect-surviving OAuth state."""
+    try:
+        from services.drive_token_store import _setting
+        value = _setting("OAUTH_TOKEN_ENCRYPTION_KEY")
+        if not value:
+            raise RuntimeError("OAuth state encryption is not configured.")
+        return value.encode("ascii")
+    except (UnicodeError, ValueError) as exc:
+        raise RuntimeError("OAuth state encryption key is invalid.") from exc
+
+
+def _seal_oauth_state(verifier: str) -> str:
+    payload = json.dumps({
+        "verifier": verifier,
+        "issued_at": int(time.time()),
+        "nonce": secrets.token_urlsafe(24),
+    }, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return Fernet(_oauth_state_key()).encrypt(payload).decode("ascii")
+
+
+def _open_oauth_state(state: str) -> str | None:
+    try:
+        payload = Fernet(_oauth_state_key()).decrypt(state.encode("ascii"))
+        data = json.loads(payload.decode("utf-8"))
+        issued_at = int(data.get("issued_at", 0))
+        age = time.time() - issued_at
+        verifier = data.get("verifier")
+        nonce = data.get("nonce")
+        if age < -60 or age > 600 or not isinstance(verifier, str) or not verifier or not nonce:
+            return None
+        return verifier
+    except (InvalidToken, ValueError, TypeError, KeyError, UnicodeError, RuntimeError):
+        return None
+
+
 def authorization_url(config: dict[str, str], session: dict) -> str:
     if not oauth_configured(config):
         raise RuntimeError("Google Drive OAuth client settings are not configured.")
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    state = "drive_" + secrets.token_urlsafe(32)
-    session["drive_oauth_state"] = state
-    session["drive_pkce_verifier"] = verifier
+    # Streamlit may create a fresh session after Google's external redirect.
+    # Keep the PKCE verifier inside authenticated ciphertext in OAuth state,
+    # never in a browser-readable or session-only value.
+    state = "drive_" + _seal_oauth_state(verifier)
     params = {
         "client_id": config["client_id"],
         "redirect_uri": config["redirect_uri"],
@@ -72,16 +112,19 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
     state = str(query_params.get("state") or "")
     if not state.startswith("drive_"):
         return None
-    expected = session.pop("drive_oauth_state", None)
-    verifier = session.pop("drive_pkce_verifier", None)
     error = query_params.get("error")
     code = query_params.get("code")
     if error:
         return "Google Drive access was not approved. Other Studio features remain available."
-    if not code or not expected or not secrets.compare_digest(state, str(expected)):
+    if not code:
         return "Google Drive connection could not be verified. Please connect Drive again."
-    if not oauth_configured(config) or not verifier:
+    if not oauth_configured(config):
         return "Google Drive OAuth settings are incomplete."
+    # The encrypted state is self-contained, so callback verification survives
+    # a new Streamlit session created by the Google redirect.
+    verifier = _open_oauth_state(state[len("drive_"):])
+    if not verifier:
+        return "Google Drive connection could not be verified. Please connect Drive again."
     try:
         response = _requests().post(TOKEN_URL, data={
             "code": str(code), "client_id": config["client_id"],
