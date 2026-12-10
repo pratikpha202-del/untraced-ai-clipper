@@ -197,7 +197,31 @@ def _find_file(session: dict, config: dict[str, str], object_key: str) -> str | 
     return str(files[0]["id"]) if files else None
 
 
-def upload_file(local_path: str, object_key: str, session: dict, config: dict[str, str]) -> str:
+def ensure_folder(name: str, object_key: str, session: dict, config: dict[str, str],
+                  parent_folder_id: str | None = None) -> str:
+    """Find or create an app-owned Drive folder, optionally nested under a parent."""
+    safe_key = object_key.replace("\\", "\\\\").replace("'", "\\'")
+    query = "appProperties has { key='untraced_key' and value='" + safe_key + "' } and trashed = false"
+    data = _request(session, config, "GET", API_ROOT + "/files", params={
+        "q": query, "spaces": "drive", "fields": "files(id,name,mimeType)", "pageSize": 10,
+    }).json()
+    for item in data.get("files", []):
+        if item.get("mimeType") == FOLDER_MIME:
+            return str(item["id"])
+    metadata = {
+        "name": name, "mimeType": FOLDER_MIME,
+        "appProperties": {"untraced_key": object_key},
+    }
+    metadata["parents"] = [str(parent_folder_id or _root_folder(session, config))]
+    created = _request(session, config, "POST", API_ROOT + "/files", json=metadata,
+                       params={"fields": "id,name,mimeType"}).json()
+    if not created.get("id"):
+        raise RuntimeError("Google Drive folder creation returned no file ID.")
+    return str(created["id"])
+
+
+
+def upload_file(local_path: str, object_key: str, session: dict, config: dict[str, str],\n                parent_folder_id: str | None = None) -> str:
     path = Path(local_path)
     if not path.is_file() or path.stat().st_size == 0:
         raise RuntimeError("Cannot upload a missing or empty file to Google Drive.")
@@ -207,7 +231,7 @@ def upload_file(local_path: str, object_key: str, session: dict, config: dict[st
         "appProperties": {"untraced_key": object_key},
     }
     if not existing_id:
-        metadata["parents"] = [_root_folder(session, config)]
+        metadata["parents"] = [str(parent_folder_id or _root_folder(session, config))]
     url = UPLOAD_URL + ("/" + existing_id if existing_id else "")
     headers = {
         "X-Upload-Content-Type": "application/octet-stream",
