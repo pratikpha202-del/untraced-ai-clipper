@@ -12,6 +12,8 @@ function changed(result) {
 
 export async function acquireProductionWorkflowLock(db, projectId, ownerId, activeStage = "queued", now = Date.now(), leaseMs = DEFAULT_LEASE_MS) {
   validInput(db, projectId, ownerId);
+  const project = await db.prepare("SELECT status FROM projects WHERE project_id = ?").bind(String(projectId)).first();
+  if (!project || project.status === "cleanup_cancelled") return false;
   const updatedAt = new Date(now).toISOString();
   const leaseExpiresAt = new Date(now + leaseMs).toISOString();
   const result = await db.prepare(`
@@ -46,6 +48,8 @@ export async function acquireProductionWorkflowLockWithRetry(db, projectId, owne
 
 export async function heartbeatProductionWorkflowLock(db, projectId, ownerId, activeStage = "running", now = Date.now(), leaseMs = DEFAULT_LEASE_MS) {
   validInput(db, projectId, ownerId);
+  const project = await db.prepare("SELECT status FROM projects WHERE project_id = ?").bind(String(projectId)).first();
+  if (!project || project.status === "cleanup_cancelled") return false;
   const updatedAt = new Date(now).toISOString();
   const leaseExpiresAt = new Date(now + leaseMs).toISOString();
   const result = await db.prepare(
