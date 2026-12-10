@@ -109,7 +109,7 @@ async function getDriveAccessToken(env, userId, { forceRefresh = false } = {}) {
 
 // Retry one authenticated Drive API request if a token is rejected before its
 // locally stored expiry. The request body is replayed at most once.
-async function driveApiFetch(env, userId, url, init = {}) {
+export async function driveApiFetch(env, userId, url, init = {}) {
   const send = async (accessToken) => {
     const headers = new Headers(init.headers || {});
     headers.set("authorization", "Bearer " + accessToken);
