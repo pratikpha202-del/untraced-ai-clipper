@@ -9,8 +9,10 @@ import {
 
 function fakeDb() {
   const rows = new Map();
+  const projects = new Map([["p1", { status: "production" }]]);
   return {
     rows,
+    projects,
     prepare(sql) {
       return {
         values: [],
@@ -48,6 +50,7 @@ function fakeDb() {
         },
         async first() {
           const [projectId] = this.values;
+          if (sql.includes("SELECT status FROM projects")) return projects.get(projectId) || null;
           const current = rows.get(projectId);
           return current ? { owner_id: current.owner_id } : null;
         }
