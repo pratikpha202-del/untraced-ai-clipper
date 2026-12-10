@@ -314,13 +314,13 @@ class CharacterAssetStageTests(unittest.TestCase):
                 "model": "local_qwen2_5_vl_3b",
                 "supervisor": "independent_character_visual_qc",
             }
-        with tempfile.TemporaryDirectory() as directory, \\
-             patch("untraced_2d_engine.character_rig_preflight.run_character_rig_structural_preflight", return_value={"status": "passed"}):
-            result = recheck_existing_character_rig_for_project(
-                project, "mira", Path(directory), session=session,
-                worker_url="https://worker.example", token="runner-token",
-                qc_supervisor=fake_qc,
-            )
+        with tempfile.TemporaryDirectory() as directory:
+            with patch("untraced_2d_engine.character_rig_preflight.run_character_rig_structural_preflight", return_value={"status": "passed"}):
+                result = recheck_existing_character_rig_for_project(
+                    project, "mira", Path(directory), session=session,
+                    worker_url="https://worker.example", token="runner-token",
+                    qc_supervisor=fake_qc,
+                )
         self.assertEqual(result["status"], "passed")
         self.assertTrue(result["qc_only"])
         self.assertEqual(result["assets_generated"], 0)
