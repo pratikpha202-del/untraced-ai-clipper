@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 from typing import Any
@@ -131,7 +132,8 @@ def plan_scene_assets(
     if not isinstance(script, dict) or not isinstance(script.get("scenes"), list) or not script["scenes"]:
         raise SceneAssetWorkflowError("script must contain a non-empty scenes list")
     root = Path(assets_root).expanduser().resolve()
-    shared_root = Path(shared_assets_root).expanduser().resolve() if shared_assets_root else None
+    shared_root_value = shared_assets_root or os.environ.get("UNTRACED_SHARED_ASSET_ROOT")
+    shared_root = Path(shared_root_value).expanduser().resolve() if shared_root_value else None
     images, clips = _load_catalog(root, shared_root)
     downloads_enabled = bool(script.get("allow_download_fallback", False)) if allow_download_fallback is None else bool(allow_download_fallback)
     resolved_scenes = []
