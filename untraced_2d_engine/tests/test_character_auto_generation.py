@@ -176,18 +176,35 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
                 self.assertEqual(part.getchannel("A").getbbox(), (510, 510, 516, 516))
 
-    def test_pipeline_rejects_opaque_non_neutral_background_after_one_corrective_retry(self):
+    def test_cutout_accepts_uniform_tinted_background_without_erasing_foreground(self):
+        image = Image.new("RGBA", (64, 64), (20, 40, 180, 255))
+        image.paste((220, 150, 80, 255), (12, 12, 52, 52))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "tinted_background.png"
+            _write_png(buffer.getvalue(), output, require_alpha=True)
+            with Image.open(output) as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
+                self.assertEqual(part.getchannel("A").getbbox(), (12, 12, 52, 52))
+
+    def test_pipeline_rejects_nonuniform_background_after_one_corrective_retry(self):
         calls = []
         def generator(*, prompt, reference_image):
             calls.append(prompt)
-            image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
+            image = Image.new("RGBA", (32, 32))
+            pixels = image.load()
+            for x in range(32):
+                color = (20 + x * 5, 40, 180 - x * 5)
+                for y in range(32):
+                    pixels[x, y] = (*color, 255)
             image.paste((220, 150, 80, 255), (8, 8, 24, 24))
             buffer = io.BytesIO()
             image.save(buffer, format="PNG")
             return buffer.getvalue()
 
         with tempfile.TemporaryDirectory() as temp:
-            with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background") as raised:
+            with self.assertRaisesRegex(CharacterAssetPipelineError, "no stable uniform background") as raised:
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertIn("head.png", str(raised.exception))
             self.assertEqual(len(calls), 3)  # reference generation + failed rig output + one corrective retry
