@@ -16,6 +16,19 @@ function preservedCharacterData(project) {
   };
 }
 
+export function buildCleanedProjectSnapshot(row, project, userId, cleanedAt, reason = "admin_clean") {
+  return {
+    project_id: String(row.project_id),
+    owner_user_id: String(userId),
+    topic: String(row.topic || "Cleaned project"),
+    status: "cleanup_cancelled",
+    created_at: String(row.created_at || cleanedAt),
+    updated_at: String(cleanedAt),
+    cleanup: { cancelled: true, cancelled_at: String(cleanedAt), reason },
+    production: preservedCharacterData(project) || {}
+  };
+}
+
 export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.now()) {
   if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "")) {
     throw new Error("Admin cleanup requires a database, admin account and private chat.");
@@ -77,18 +90,8 @@ export async function confirmAdminCleanup(db, adminUserId, chatId, token, now = 
   for (const row of projects.results || []) {
     let project = {};
     try { project = JSON.parse(row.project_json || "{}"); } catch {}
-    const protectedCharacters = preservedCharacterData(project);
-    preservedAssets += protectedCharacters?.character_assets ? Object.keys(protectedCharacters.character_assets).length : 0;
-    const minimal = {
-      project_id: String(row.project_id),
-      owner_user_id: userId,
-      topic: String(row.topic || "Cleaned project"),
-      status: "cleanup_cancelled",
-      created_at: String(row.created_at || consumedAt),
-      updated_at: consumedAt,
-      cleanup: { cancelled: true, cancelled_at: consumedAt, reason: "admin_clean" },
-      production: protectedCharacters || {}
-    };
+    const minimal = buildCleanedProjectSnapshot(row, project, userId, consumedAt);
+    preservedAssets += Object.keys(minimal.production?.character_assets || {}).length;
     await db.prepare(
       "UPDATE projects SET status = 'cleanup_cancelled', updated_at = ?, project_json = ? WHERE project_id = ? AND user_id = ?"
     ).bind(consumedAt, JSON.stringify(minimal), String(row.project_id), userId).run();
