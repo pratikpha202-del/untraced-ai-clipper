@@ -984,7 +984,14 @@ export async function generateApprovedVoiceStage(env, update) {
     provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore",
     character_dialogue: dialogueAudio
   };
-  project.status = "voice_ready"; await saveProject(env, project);
+  project.status = "voice_ready";
+  if (project.series?.enabled) {
+    const partIndex = Number(project.series.current_part || 1) - 1;
+    if (project.series.parts?.[partIndex]) {
+      project.series.parts[partIndex] = { ...project.series.parts[partIndex], audio_status: "ready" };
+    }
+  }
+  await saveProject(env, project);
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
@@ -3559,6 +3566,16 @@ async function handleCallback(env, callback) {
   if (action === "approve" || action === "reject") {
     const status = action === "approve" ? "approved" : "rejected";
     project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (project.series?.enabled) {
+      const partIndex = Number(project.series.current_part || 1) - 1;
+      if (project.series.parts?.[partIndex]) {
+        project.series.parts[partIndex] = {
+          ...project.series.parts[partIndex],
+          script_status: status,
+          status: status === "approved" ? "in_progress" : "script_rejected"
+        };
+      }
+    }
     if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
     await saveProject(env, project);
     const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
@@ -3705,13 +3722,10 @@ export async function advanceApprovedSeriesPart(env, update) {
   if (!root?.series?.enabled || !Array.isArray(root.series.parts)) {
     return { skipped: true, reason: "series root checkpoint is missing" };
   }
+  if (root.series.status === "completed") return { skipped: true, already_completed: true };
   const partNumber = Number(approvedProject.series.current_part || 1);
   const current = root.series.parts.find((part) => Number(part.part_number) === partNumber);
   if (!current) throw new Error("Series part checkpoint is missing for approved part " + partNumber + ".");
-  if (current.status === "complete" && current.child_project_id) {
-    const existingChild = await getProject(env, current.child_project_id);
-    return { skipped: true, already_advanced: true, next_project_id: existingChild?.project_id || current.child_project_id };
-  }
   const imagesPassed = approvedProject.images?.qc?.status === "passed" ||
     (approvedProject.production?.scenes?.length > 0 &&
       approvedProject.production.scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed"));
