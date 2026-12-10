@@ -219,7 +219,12 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 return self.png(transparent=False)
             rig_calls += 1
             if rig_calls == 1:
-                image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
+                image = Image.new("RGBA", (32, 32))
+                pixels = image.load()
+                for x in range(32):
+                    color = (20 + x * 5, 40, 180 - x * 5)
+                    for y in range(32):
+                        pixels[x, y] = (*color, 255)
                 image.paste((220, 150, 80, 255), (8, 8, 24, 24))
                 buffer = io.BytesIO()
                 image.save(buffer, format="PNG")
