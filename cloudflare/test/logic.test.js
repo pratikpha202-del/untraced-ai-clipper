@@ -78,7 +78,7 @@ test("preserves a full free-form creative brief while extracting a short working
   const brief = "Atlantis: explain the legend, archaeological evidence, scientific theories, and what remains unproven. Make it engaging, not horror.";
   const parsed = parseStoryRequest(brief);
   assert.equal(parsed.brief, brief);
-  assert.equal(parsed.topic, "Atlantis: explain the legend, archaeological evidence, and what remains unproven");
+  assert.equal(parsed.topic, "Atlantis: explain the legend, archaeological evidence, scientific theories, and what remains unproven");
   assert.equal(parsed.language, "Hindi");
   assert.equal(parsed.seriesRequested, false);
 });
