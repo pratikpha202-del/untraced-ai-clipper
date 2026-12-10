@@ -135,9 +135,9 @@ async function updateProductionProgress(env, update, text, projectContext = null
     if (latestRow?.project_json) {
       try {
         latestProject = JSON.parse(latestRow.project_json);
-        if (latestProject.cleanup?.cancelled === true) throw new Error("Admin cleanup cancelled this project; stopping at the current durable checkpoint.");
         savedStatus = latestProject.telegram_status || savedStatus;
       } catch {}
+      if (latestProject?.cleanup?.cancelled === true) throw new Error("Admin cleanup cancelled this project; stopping at the current durable checkpoint.");
     }
   }
   const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
