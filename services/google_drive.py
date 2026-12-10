@@ -221,7 +221,8 @@ def ensure_folder(name: str, object_key: str, session: dict, config: dict[str, s
 
 
 
-def upload_file(local_path: str, object_key: str, session: dict, config: dict[str, str],\n                parent_folder_id: str | None = None) -> str:
+def upload_file(local_path: str, object_key: str, session: dict, config: dict[str, str],
+                parent_folder_id: str | None = None) -> str:
     path = Path(local_path)
     if not path.is_file() or path.stat().st_size == 0:
         raise RuntimeError("Cannot upload a missing or empty file to Google Drive.")
