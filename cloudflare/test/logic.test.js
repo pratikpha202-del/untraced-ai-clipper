@@ -119,3 +119,17 @@ test("understands Hindi output language written in Roman script and duration in 
   assert.equal(parsed.language, "Hindi");
   assert.equal(parsed.durationLabel, "8");
 });
+
+test("later connected series parts continue from saved continuity without restarting", () => {
+  const prompt = buildScriptPrompt("Roanoke mystery", "Hindi", 6, "5-7", {
+    brief: "Continue the established mystery",
+    seriesPartNumber: 2,
+    partCount: 5,
+    seriesContinuityContext: "The colony disappeared; the last scene revealed a strange carved symbol."
+  });
+  assert.match(prompt, /Write ONLY Part 2/i);
+  assert.match(prompt, /Continue directly from the previous approved part/i);
+  assert.match(prompt, /strange carved symbol/i);
+  assert.match(prompt, /except when this is the final part/i);
+  assert.doesNotMatch(prompt, /Write ONLY Part 1 now/i);
+});
