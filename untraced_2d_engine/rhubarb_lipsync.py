@@ -156,6 +156,8 @@ def rhubarb_audio_to_rig_state_timeline(
         state = defaults[shape]
         if not timeline and start > 1e-6:
             timeline.append({"time": 0.0, "state": selected_silence})
+        elif timeline and start > previous_end + 1e-6 and timeline[-1]["state"] != selected_silence:
+            timeline.append({"time": previous_end, "state": selected_silence})
         if not timeline or timeline[-1]["state"] != state:
             timeline.append({"time": min(start, duration), "state": state})
         previous_end = end
