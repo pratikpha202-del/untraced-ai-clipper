@@ -192,7 +192,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertIn("head.png", str(raised.exception))
             self.assertEqual(len(calls), 3)  # reference generation + failed rig output + one corrective retry
             self.assertIn("CRITICAL CORRECTION", calls[2])
-            self.assertIn("every corner", calls[2])
+            self.assertIn("all four corners", calls[2])
 
     def test_pipeline_recovers_head_cutout_on_corrective_retry(self):
         rig_calls = 0
