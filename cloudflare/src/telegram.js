@@ -2546,6 +2546,9 @@ async function handleMessage(env, update) {
 
   if (command === "/clean" || command === "/clear") {
     if (!admin) { await sendText(env, chatId, "This command is available to the Admin only."); return; }
+    if (update.message?.chat?.type !== "private" || String(chatId) !== String(userId)) {
+      await sendText(env, chatId, "For safety, run /clean or /clear only in the Admin private chat."); return;
+    }
     try {
       const preview = await prepareAdminCleanup(env.DB, userId, chatId);
       const warning = preview.active_publish_count
@@ -3169,6 +3172,9 @@ async function handleCallback(env, callback) {
   const callbackData = String(callback?.data || "");
   if (callbackData.startsWith("clean_confirm:")) {
     if (!admin) { await answerCallback(env, callbackId, "Admin only."); return; }
+    if (callback?.message?.chat?.type !== "private" || String(chatId) !== String(userId)) {
+      await answerCallback(env, callbackId, "Use the Admin private chat."); return;
+    }
     const token = callbackData.slice("clean_confirm:".length);
     try {
       const result = await confirmAdminCleanup(env, userId, chatId, token);
@@ -3194,6 +3200,9 @@ async function handleCallback(env, callback) {
   }
   if (callbackData.startsWith("clean_cancel:")) {
     if (!admin) { await answerCallback(env, callbackId, "Admin only."); return; }
+    if (callback?.message?.chat?.type !== "private" || String(chatId) !== String(userId)) {
+      await answerCallback(env, callbackId, "Use the Admin private chat."); return;
+    }
     await env.DB.prepare("DELETE FROM cleanup_confirmations WHERE token = ? AND admin_user_id = ? AND chat_id = ? AND consumed_at IS NULL")
       .bind(callbackData.slice("clean_cancel:".length), userId, String(chatId)).run();
     await answerCallback(env, callbackId, "Cleanup cancelled. No data changed.");
