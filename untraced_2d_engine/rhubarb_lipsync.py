@@ -99,11 +99,14 @@ def rhubarb_audio_to_rig_state_timeline(
         wav = temp / "dialog.wav"
         output = temp / "mouth-cues.json"
         transcript = temp / "dialog.txt"
-        convert = subprocess.run(
-            [ffmpeg, "-v", "error", "-y", "-i", str(source), "-vn", "-ac", "1",
-             "-ar", "16000", str(wav)],
-            check=False, capture_output=True, text=True, timeout=timeout_seconds,
-        )
+        try:
+            convert = subprocess.run(
+                [ffmpeg, "-v", "error", "-y", "-i", str(source), "-vn", "-ac", "1",
+                 "-ar", "16000", str(wav)],
+                check=False, capture_output=True, text=True, timeout=timeout_seconds,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise RhubarbLipSyncError(f"FFmpeg audio conversion timed out after {timeout_seconds}s") from exc
         if convert.returncode != 0 or not wav.is_file() or wav.stat().st_size == 0:
             detail = (convert.stderr or convert.stdout or "FFmpeg audio conversion failed").strip()
             raise RhubarbLipSyncError(detail[-2000:])
