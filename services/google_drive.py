@@ -117,14 +117,15 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
     if error:
         return "Google Drive access was not approved. Other Studio features remain available."
     if not code:
-        return "Google Drive connection could not be verified. Please connect Drive again."
+        return "Google Drive callback failed: authorization code was missing (callback_missing_code)."
     if not oauth_configured(config):
-        return "Google Drive OAuth settings are incomplete."
+        return "Google Drive OAuth settings are incomplete (oauth_config_missing)."
     # The encrypted state is self-contained, so callback verification survives
     # a new Streamlit session created by the Google redirect.
     verifier = _open_oauth_state(state[len("drive_"):])
     if not verifier:
-        return "Google Drive connection could not be verified. Please connect Drive again."
+        return "Google Drive callback failed: encrypted state was invalid or expired (state_invalid_or_expired)."
+    stage = "token_exchange"
     try:
         response = _requests().post(TOKEN_URL, data={
             "code": str(code), "client_id": config["client_id"],
@@ -135,7 +136,8 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         payload = response.json()
         granted = set(str(payload.get("scope", "")).split())
         if DRIVE_SCOPE not in granted or not payload.get("access_token") or not payload.get("id_token"):
-            return "Google did not grant the required Drive file and identity permissions."
+            return "Google permission verification failed: Drive file scope or identity token is missing (permission_scope_missing)."
+        stage = "identity_verification"
         identity_response = _requests().get(
             USERINFO_URL, params={"id_token": payload["id_token"]}, timeout=20
         )
@@ -148,8 +150,18 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         except Exception:
             master_email = ""
         if str(identity.get("email_verified", "")).lower() != "true" or not master_email or drive_email != master_email:
-            return "The Google Drive account must match the Gmail account currently signed in to UNTRACED."
-        session["google_drive_token"] = {
+            return "Google account verification failed: use the same verified Gmail as your UNTRACED login (account_mismatch)."
+        # Verify that the access token can actually call Drive before saving it.
+        # drive.file permits listing app-created/opened files without broad Drive access.
+        stage = "drive_api_verification"
+        drive_check = _requests().get(
+            API_ROOT + "/files",
+            headers={"Authorization": "Bearer " + str(payload["access_token"])},
+            params={"pageSize": 1, "fields": "files(id)"},
+            timeout=20,
+        )
+        drive_check.raise_for_status()
+        stage = "token_persistence"
             "access_token": payload["access_token"],
             "refresh_token": payload.get("refresh_token"),
             "expires_at": time.time() + int(payload.get("expires_in", 3600)),
@@ -169,7 +181,9 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
             return "Google Drive connected and securely saved for future sessions."
         return "Google Drive connected for this session. Configure the optional Supabase token store to keep it connected after app restarts."
     except Exception as exc:
-        return f"Google Drive connection failed: {type(exc).__name__}. Please retry."
+        # Expose only a safe stage and exception class; never log tokens, codes,
+        # state values, email addresses, or provider response bodies.
+        return f"Google Drive verification failed at {stage} ({type(exc).__name__})."
 
 
 def restore_drive_token(session: dict, config: dict[str, str]) -> bool:
