@@ -100,6 +100,9 @@ jobs:
       - name: Apply daily India trend run ledger schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/9999_daily_india_trend_runs.sql
+      - name: Apply admin cleanup confirmation schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0016_admin_cleanup_confirmations.sql
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc
