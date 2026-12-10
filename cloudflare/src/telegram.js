@@ -129,11 +129,13 @@ async function updateProductionProgress(env, update, text, projectContext = null
   let latestProject = project;
   let savedStatus = project?.telegram_status || {};
   if (project?.project_id && env.DB) {
-    const latestRow = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?")
+    const latestRow = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?")
       .bind(project.project_id).first();
+    if (latestRow?.status === "cleanup_cancelled") throw new Error("Admin cleanup cancelled this project; stopping at the current durable checkpoint.");
     if (latestRow?.project_json) {
       try {
         latestProject = JSON.parse(latestRow.project_json);
+        if (latestProject.cleanup?.cancelled === true) throw new Error("Admin cleanup cancelled this project; stopping at the current durable checkpoint.");
         savedStatus = latestProject.telegram_status || savedStatus;
       } catch {}
     }
@@ -420,6 +422,8 @@ async function getProject(env, projectId) {
   return row?.project_json ? JSON.parse(row.project_json) : null;
 }
 async function saveProject(env, project) {
+  const existing = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?").bind(String(project.project_id)).first();
+  if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
   const now = new Date().toISOString();
   project.updated_at = now;
   await env.DB.prepare(`INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json)
