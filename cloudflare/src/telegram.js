@@ -197,6 +197,13 @@ async function updateProductionProgress(env, update, text, projectContext = null
   }
 }
 
+export function buildStatusIdentityLines(project, checkedAt = new Date().toISOString()) {
+  return [
+    "Project ID: " + String(project?.project_id || "unknown"),
+    "Status checked: " + String(checkedAt)
+  ];
+}
+
 function calculateProductionProgress(project) {
   const production = project?.production || {};
   const render = project?.render || {};
@@ -2632,6 +2639,7 @@ async function handleMessage(env, update) {
       "🎬 UNTRACED AI STUDIO",
       state,
       "Project: " + String(project.topic || project.project_id || "Production"),
+      ...buildStatusIdentityLines(project),
       "Project stage: " + String(project.status || "unknown"),
       "OVERALL PROGRESS: " + progress.percent + "%",
       ...progress.lines,

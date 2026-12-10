@@ -16,7 +16,7 @@ test("unrecognized and missing project states are never selectable", () => {
   assert.equal(canSelectProjectForProduction(null), false);
 });
 
-import { chooseLatestProjectId } from "../src/telegram.js";
+import { chooseLatestProjectId, buildStatusIdentityLines } from "../src/telegram.js";
 
 test("explicitly selected older project remains active when a newer project exists", () => {
   assert.equal(chooseLatestProjectId(
@@ -34,4 +34,21 @@ test("valid pointer remains selected when it is the newest project", () => {
 
 test("project lookup recovers when latest-project pointer is missing", () => {
   assert.equal(chooseLatestProjectId(null, { project_id: "newest" }), "newest");
+});
+
+test("status output identifies the selected project and the time the command was checked", () => {
+  assert.deepEqual(buildStatusIdentityLines(
+    { project_id: "project-current" },
+    "2026-12-10T10:00:00.000Z"
+  ), [
+    "Project ID: project-current",
+    "Status checked: 2026-12-10T10:00:00.000Z"
+  ]);
+});
+
+test("status identity output remains explicit when the project id is unavailable", () => {
+  assert.deepEqual(buildStatusIdentityLines(null, "2026-12-10T10:00:00.000Z"), [
+    "Project ID: unknown",
+    "Status checked: 2026-12-10T10:00:00.000Z"
+  ]);
 });
