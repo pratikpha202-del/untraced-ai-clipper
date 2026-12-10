@@ -69,6 +69,22 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         self.assertIn("forest-green", prompt)
         self.assertIn("hero", prompt)
 
+    def test_rig_part_prompt_requires_uniform_neutral_background(self):
+        prompts = []
+        def generator(*, prompt, reference_image):
+            prompts.append(prompt)
+            return self.png(transparent=reference_image is not None)
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(
+                self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass
+            )
+            self.assertTrue(result["qc"]["complete"])
+        rig_prompt = prompts[1]
+        self.assertIn("RGB (245,245,245)", rig_prompt)
+        self.assertIn("#F5F5F5", rig_prompt)
+        self.assertIn("every border pixel", rig_prompt)
+        self.assertIn("no gradients", rig_prompt.lower())
+
     def test_reference_prompt_stays_within_provider_limit_for_long_character_bible(self):
         profile = self.profile()
         profile["description"] = " ".join(["distinctive character description"] * 120)
@@ -160,8 +176,10 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
                 self.assertEqual(part.getchannel("A").getbbox(), (510, 510, 516, 516))
 
-    def test_pipeline_rejects_opaque_non_neutral_background(self):
+    def test_pipeline_rejects_opaque_non_neutral_background_after_one_corrective_retry(self):
+        calls = []
         def generator(*, prompt, reference_image):
+            calls.append(prompt)
             image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
             image.paste((220, 150, 80, 255), (8, 8, 24, 24))
             buffer = io.BytesIO()
@@ -172,6 +190,34 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background") as raised:
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertIn("head.png", str(raised.exception))
+            self.assertEqual(len(calls), 2)
+            self.assertIn("CRITICAL CORRECTION", calls[1])
+            self.assertIn("every corner", calls[1])
+
+    def test_pipeline_recovers_head_cutout_on_corrective_retry(self):
+        rig_calls = 0
+        def generator(*, prompt, reference_image):
+            nonlocal rig_calls
+            if reference_image is None:
+                return self.png(transparent=False)
+            rig_calls += 1
+            if rig_calls == 1:
+                image = Image.new("RGBA", (32, 32), (20, 40, 180, 255))
+                image.paste((220, 150, 80, 255), (8, 8, 24, 24))
+                buffer = io.BytesIO()
+                image.save(buffer, format="PNG")
+                return buffer.getvalue()
+            return self.png(transparent=False)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(
+                self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass
+            )
+            self.assertTrue(result["qc"]["complete"])
+            self.assertEqual(result["generation_calls"], 18)
+            self.assertEqual(rig_calls, 17)
+            with Image.open(Path(temp) / "head.png") as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
     def test_pipeline_extracts_safe_neutral_background_from_opaque_rig_parts(self):
         def generator(*, prompt, reference_image):
