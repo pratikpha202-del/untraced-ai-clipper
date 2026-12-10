@@ -293,7 +293,7 @@ test("manifest reference hash must match the canonical saved reference", async (
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
     rig: rigEntries(),
     ik_chains: ikChains(),
-    rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
+    rig_layout: { schema_version: 1, visual_qc_required: false, helper_anchor_count: 4 },
     visual_qc: visualQc(),
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
