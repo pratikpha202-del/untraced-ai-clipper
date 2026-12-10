@@ -81,13 +81,14 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
     return prompt
 
 
-def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: int = 34) -> Image.Image:
-    """Remove only a flat, light neutral background connected to the canvas edge.
+def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: int = 64) -> Image.Image:
+    """Remove an edge-connected light neutral background, allowing mild tonal variation.
 
-    Small isolated components (eyes, mouth and hands) are valid rig layers too.
-    The previous 1–2% foreground floor rejected these small but useful parts even
-    when the background was correctly identified. Keep a conservative 0.15% floor
-    and fail closed when the foreground is effectively absent.
+    Generated anime cutouts can have a subtle neutral lighting gradient even when
+    every corner is a valid light-neutral background sample. Build a conservative
+    neutral-colour candidate mask around the median corner colour, then remove only
+    candidate pixels connected to a canvas corner. Non-neutral foreground and
+    isolated light details remain untouched.
     """
     rgba = image.convert("RGBA")
     rgb = rgba.convert("RGB")
@@ -102,25 +103,44 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
             raise CharacterAssetPipelineError(
                 "opaque rig output has no clearly neutral light background; refusing unsafe cutout"
             )
-    if max(max(abs(corners[i][channel] - corners[j][channel]) for channel in range(3))
-           for i in range(4) for j in range(i + 1, 4)) > 48:
+
+    # Median corner colour tolerates mild corner-to-corner brightness shifts
+    # without treating arbitrary colourful or dark pixels as background.
+    background_color = tuple(
+        (sorted(color[channel] for color in corners)[1]
+         + sorted(color[channel] for color in corners)[2]) // 2
+        for channel in range(3)
+    )
+
+    candidate = Image.new("L", (width, height), 255)
+    candidate_pixels = candidate.load()
+    for y in range(height):
+        for x in range(width):
+            color = rgb.getpixel((x, y))
+            if (
+                min(color) >= 150
+                and max(color) - min(color) <= 42
+                and max(abs(color[channel] - background_color[channel]) for channel in range(3)) <= threshold
+            ):
+                candidate_pixels[x, y] = 0
+
+    if any(candidate.getpixel(point) != 0 for point in corner_points):
         raise CharacterAssetPipelineError(
-            "rig background is uneven or ambiguous; refusing automatic background removal"
+            "corner samples do not agree on a neutral background; refusing automatic background removal"
         )
 
-    matte_source = rgb.copy()
-    sentinel = (1, 2, 3)
+    matte_value = 128
     for point in corner_points:
-        if matte_source.getpixel(point) != sentinel:
-            ImageDraw.floodfill(matte_source, point, sentinel, thresh=threshold)
+        if candidate.getpixel(point) == 0:
+            ImageDraw.floodfill(candidate, point, matte_value, thresh=0)
 
-    matte_pixels = matte_source.load()
+    matte_pixels = candidate.load()
     alpha = Image.new("L", (width, height), 255)
     alpha_pixels = alpha.load()
     removed = 0
     for y in range(height):
         for x in range(width):
-            if matte_pixels[x, y] == sentinel:
+            if matte_pixels[x, y] == matte_value:
                 alpha_pixels[x, y] = 0
                 removed += 1
     total = width * height
