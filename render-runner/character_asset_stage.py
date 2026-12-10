@@ -352,7 +352,7 @@ def recheck_existing_character_rig_for_project(
     for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
         restore(rig_records.get(part_id) or {}, "rig_part", part_id, root / (part_id + ".png"))
     manifest_path = root / "manifest.json"
-    restore(pack.get("manifest") or {}, "manifest", "manifest", manifest_path)
+    restore(pack.get("manifest") or {}, "manifest", "character_asset_manifest", manifest_path)
 
     structural = validate_character_asset_pack(manifest_path, root)
     if structural.get("character_id") != character_id or structural.get("assets_checked") != len(REQUIRED_CHARACTER_ASSET_PARTS):
