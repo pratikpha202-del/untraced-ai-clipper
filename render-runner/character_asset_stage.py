@@ -371,8 +371,12 @@ def recheck_existing_character_rig_for_project(
         raise CharacterAssetStageError("Local visual QC returned no structured report.")
     checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
     required = QwenCharacterRigQC.REQUIRED_CHECKS
+    # Structural preflight is an independent hard gate. A clean visual report
+    # must never override malformed, missing, or failed rig structure.
+    structural_passed = isinstance(preflight, dict) and preflight.get("status") == "passed"
     passed = (
-        report.get("status") == "pass"
+        structural_passed
+        and report.get("status") == "pass"
         and float(report.get("confidence") or 0) >= 0.85
         and all(checks.get(name) == "pass" for name in required)
         and isinstance(report.get("defects"), list) and not report.get("defects")
