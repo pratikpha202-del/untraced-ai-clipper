@@ -35,7 +35,10 @@ async function fetchTelegramWithRetry(url, options, maxAttempts = 5) {
         (response.ok && body.ok === false && Number(body.error_code) >= 500);
       if (!response.ok || body.ok !== true) {
         const error = new Error(body.description || `Telegram webhook request failed (HTTP ${response.status}).`);
-        if (!retryable) throw error;
+        if (!retryable) {
+          error.retryable = false;
+          throw error;
+        }
         lastError = error;
         if (attempt === maxAttempts) break;
         const retryAfter = Number(response.headers.get("retry-after"));
@@ -51,10 +54,7 @@ async function fetchTelegramWithRetry(url, options, maxAttempts = 5) {
       lastError = error;
       if (attempt === maxAttempts) break;
       // Retry transport failures and timeouts; fail immediately for explicit Telegram 4xx responses.
-      if (error?.message?.startsWith("Telegram webhook request failed") &&
-          !/HTTP (429|5\d\d)/.test(error.message)) {
-        throw error;
-      }
+      if (error?.retryable === false) throw error;
       const delayMs = Math.min(2 ** attempt * 1000, 30_000);
       console.warn(`Telegram webhook network error (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs / 1000}s.`);
       await new Promise((resolve) => setTimeout(resolve, delayMs));
