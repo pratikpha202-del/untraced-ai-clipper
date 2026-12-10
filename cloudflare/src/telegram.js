@@ -3190,7 +3190,7 @@ async function handleMessage(env, update) {
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
   if (await handleWizardText(env, chatId, userId, text)) return;
-  await beginWizard(env, chatId, userId);
+  await createOrUpdateScript(env, chatId, userId, text);
 }
 async function handleCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
