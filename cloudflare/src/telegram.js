@@ -489,14 +489,11 @@ async function setLatestProject(env, userId, projectId) {
     .bind(String(userId), projectId, new Date().toISOString()).run();
 }
 export function chooseLatestProjectId(pointer, newest) {
-  if (!pointer?.project_id) return newest?.project_id ? String(newest.project_id) : null;
-  if (!newest?.project_id) return String(pointer.project_id);
-  const pointerCreated = Date.parse(String(pointer.created_at || ""));
-  const newestCreated = Date.parse(String(newest.created_at || ""));
-  if (Number.isFinite(newestCreated) && (!Number.isFinite(pointerCreated) || newestCreated > pointerCreated)) {
-    return String(newest.project_id);
-  }
-  return String(pointer.project_id);
+  // A valid user_latest_projects row is an explicit selection, not a cache.
+  // Newer projects must not silently override a project selected with /useproject.
+  if (pointer?.project_id) return String(pointer.project_id);
+  // Only fall back to the newest owned project when no valid selection exists.
+  return newest?.project_id ? String(newest.project_id) : null;
 }
 
 async function getLatestProject(env, userId) {
@@ -513,7 +510,7 @@ async function getLatestProject(env, userId) {
   } catch (error) {
     console.warn("Latest-project pointer lookup failed; checking owned projects", error);
   }
-  // The pointer is a cache and may lag behind a newly-created project.
+  // An explicit, valid project selection takes precedence. The newest owned project is only a fallback.
   const newest = await env.DB.prepare(
     "SELECT project_id, created_at FROM projects WHERE user_id = ? ORDER BY created_at DESC, updated_at DESC LIMIT 1"
   ).bind(ownerId).first();

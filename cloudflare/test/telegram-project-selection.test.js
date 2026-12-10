@@ -18,11 +18,11 @@ test("unrecognized and missing project states are never selectable", () => {
 
 import { chooseLatestProjectId } from "../src/telegram.js";
 
-test("newly created owned project wins over a stale latest-project pointer", () => {
+test("explicitly selected older project remains active when a newer project exists", () => {
   assert.equal(chooseLatestProjectId(
-    { project_id: "old-project", created_at: "2026-12-05T07:00:00.000Z" },
-    { project_id: "new-project", created_at: "2026-12-06T04:00:00.000Z" }
-  ), "new-project");
+    { project_id: "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6", created_at: "2026-12-06T04:31:50.000Z" },
+    { project_id: "jobe-bellingham-newer-project", created_at: "2026-12-10T01:00:00.000Z" }
+  ), "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6");
 });
 
 test("valid pointer remains selected when it is the newest project", () => {
