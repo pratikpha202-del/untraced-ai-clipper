@@ -124,13 +124,15 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
             ):
                 candidate_pixels[x, y] = 0
 
+    if any(candidate.getpixel(point) != 0 for point in corner_points):
+        raise CharacterAssetPipelineError(
+            "corner samples do not agree on a neutral background; refusing automatic background removal"
+        )
+
     matte_value = 128
     for point in corner_points:
-        if candidate.getpixel(point) != 0:
-            raise CharacterAssetPipelineError(
-                "corner samples do not agree on a neutral background; refusing automatic background removal"
-            )
-        ImageDraw.floodfill(candidate, point, matte_value, thresh=0)
+        if candidate.getpixel(point) == 0:
+            ImageDraw.floodfill(candidate, point, matte_value, thresh=0)
 
     matte_pixels = candidate.load()
     alpha = Image.new("L", (width, height), 255)
