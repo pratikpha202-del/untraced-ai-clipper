@@ -191,8 +191,8 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertIn("head.png", str(raised.exception))
             self.assertEqual(len(calls), 3)  # reference generation + failed rig output + one corrective retry
-            self.assertIn("CRITICAL CORRECTION", calls[1])
-            self.assertIn("every corner", calls[1])
+            self.assertIn("CRITICAL CORRECTION", calls[2])
+            self.assertIn("every corner", calls[2])
 
     def test_pipeline_recovers_head_cutout_on_corrective_retry(self):
         rig_calls = 0
