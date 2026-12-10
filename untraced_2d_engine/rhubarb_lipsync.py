@@ -53,6 +53,11 @@ def rhubarb_audio_to_rig_state_timeline(
     states = {str(value).strip() for value in available_states if str(value).strip()}
     if not states:
         raise RhubarbLipSyncError("the selected mouth rig part has no declared states")
+    exact_shapes = set("ABCDEFGHX").issubset(states)
+    if not exact_shapes and not ({"half", "open"} & states):
+        raise RhubarbLipSyncError(
+            "mouth rig needs A-H/X artwork or at least one 'half'/'open' state"
+        )
     selected_silence = silence_state or (
         "closed" if "closed" in states else "X" if "X" in states else ""
     )
