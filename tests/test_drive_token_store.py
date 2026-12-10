@@ -39,14 +39,17 @@ class DriveTokenStoreTests(unittest.TestCase):
     def test_encrypts_before_upsert_and_restores_only_same_account(self):
         with self.env():
             with patch.object(drive_token_store, "_account_email", return_value=self.email):
-                with patch("requests.request", return_value=FakeResponse()) as request:
+                with patch("requests.request", side_effect=[
+                    FakeResponse(),
+                    FakeResponse([{"ciphertext": drive_token_store._encrypted_record(self.token)}]),
+                ]) as request:
                     self.assertTrue(drive_token_store.save_drive_token(self.token))
-                    payload = request.call_args.kwargs["json"]
+                    payload = request.call_args_list[0].kwargs["json"]
                     self.assertNotIn("refresh-secret", str(payload))
                     self.assertNotIn("access-secret", str(payload))
-                    ciphertext = payload["ciphertext"]
+                    self.assertEqual(request.call_count, 2)
                 with patch("requests.request", return_value=FakeResponse([
-                    {"ciphertext": ciphertext}
+                    {"ciphertext": drive_token_store._encrypted_record(self.token)}
                 ])):
                     self.assertEqual(drive_token_store.load_drive_token(), self.token)
 
