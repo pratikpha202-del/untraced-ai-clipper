@@ -1,8 +1,8 @@
 """Per-user Google Drive storage using the narrow drive.file OAuth scope.
 
-Tokens are held only in the active Streamlit session. A durable encrypted token
-store is intentionally not implemented until the app has a secure per-user
-backend; reconnect may therefore be required in a fresh browser session.
+Drive refresh credentials are encrypted and persisted in the optional
+server-side Supabase store. Without that backend, the connection remains
+available for the active Streamlit session only.
 """
 from __future__ import annotations
 
@@ -115,9 +115,39 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         }
         session.pop("google_drive_folder_id", None)
         session.pop("google_drive_private_folder_id", None)
-        return "Google Drive connected for this account and active session."
+        persisted = False
+        try:
+            from services.drive_token_store import save_drive_token
+            persisted = save_drive_token(session["google_drive_token"])
+        except Exception:
+            persisted = False
+        session["google_drive_token_persistent"] = bool(persisted)
+        if persisted:
+            return "Google Drive connected and securely saved for future sessions."
+        return "Google Drive connected for this session. Configure the optional Supabase token store to keep it connected after app restarts."
     except Exception as exc:
         return f"Google Drive connection failed: {type(exc).__name__}. Please retry."
+
+
+def restore_drive_token(session: dict, config: dict[str, str]) -> bool:
+    """Restore the signed-in user's encrypted Drive token before rendering the app."""
+    if connected(session):
+        return True
+    try:
+        from services.drive_token_store import load_drive_token
+        token = load_drive_token()
+        if not token:
+            return False
+        session["google_drive_token"] = token
+        # Refresh an expired access token now, so the connection check reflects
+        # usable credentials rather than merely the presence of a saved record.
+        _access_token(session, config)
+        session["google_drive_token_persistent"] = True
+        return connected(session)
+    except Exception:
+        session.pop("google_drive_token", None)
+        session["google_drive_token_persistent"] = False
+        return False
 
 
 def connected(session: dict) -> bool:
@@ -132,6 +162,13 @@ def connected(session: dict) -> bool:
 
 
 def disconnect(session: dict) -> None:
+    try:
+        from services.drive_token_store import delete_drive_token
+        delete_drive_token()
+    except Exception:
+        # A backend outage must not prevent clearing the local session.
+        pass
+    session.pop("google_drive_token_persistent", None)
     session.pop("google_drive_token", None)
     session.pop("google_drive_folder_id", None)
     session.pop("google_drive_private_folder_id", None)
@@ -156,6 +193,12 @@ def _access_token(session: dict, config: dict[str, str]) -> str:
     token["access_token"] = updated["access_token"]
     token["expires_at"] = time.time() + int(updated.get("expires_in", 3600))
     session["google_drive_token"] = token
+    try:
+        from services.drive_token_store import save_drive_token
+        session["google_drive_token_persistent"] = bool(save_drive_token(token))
+    except Exception:
+        # Keep this session usable if the optional persistence backend is down.
+        session["google_drive_token_persistent"] = False
     return str(token["access_token"])
 
 
