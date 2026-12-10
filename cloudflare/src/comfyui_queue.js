@@ -150,7 +150,7 @@ export async function handleComfyuiQueueRequest(request, env) {
     const now = new Date().toISOString();
     await env.DB.prepare(
       "INSERT INTO comfyui_character_jobs (job_id, project_id, user_id, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload_json=excluded.payload_json, status='queued', attempts=0, claim_token=NULL, lease_expires_at=NULL, error=NULL, updated_at=excluded.updated_at WHERE comfyui_character_jobs.status='failed' OR comfyui_character_jobs.status='completed'"
-    ).bind(jobId, projectId, userId, payloadJson, now, now, qcOnly ? 1 : 0).run();
+    ).bind(jobId, projectId, userId, payloadJson, now, now).run();
     const state = await env.DB.prepare(
       "SELECT job_id, status, error, updated_at FROM comfyui_character_jobs WHERE project_id=?"
     ).bind(projectId).first();
