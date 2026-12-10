@@ -1,0 +1,131 @@
+import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { REQUIRED_CHARACTER_RIG_PARTS } from "./character_asset_storage.js";
+const noStore = { "cache-control": "no-store" };
+
+async function authorized(request, env) {
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!supplied) return false;
+  const expectedRender = await deriveRenderUploadToken(env);
+  const expectedComfyui = String(env.COMFYUI_WORKER_TOKEN || "");
+  return Boolean((expectedRender && supplied.length === expectedRender.length && supplied === expectedRender)
+    || (expectedComfyui && supplied.length === expectedComfyui.length && supplied === expectedComfyui));
+}
+function norm(value) { return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(); }
+async function fingerprint(character, bible) {
+  const fields = [
+    norm(character.face_and_hair || character.face), norm(character.body_and_posture),
+    norm(character.fixed_costume || character.outfit),
+    norm(character.distinctive_details || character.identity_anchors),
+    norm(character.palette || bible.visual_style)
+  ];
+  if (fields.slice(0, 4).some((value) => !value)) return "";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(fields)));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function validRecord(record) { return Boolean(record?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(record.sha256 || ""))); }
+function completeRig(pack) {
+  return pack?.status === "ready" && validRecord(pack.reference) && validRecord(pack.manifest)
+    && REQUIRED_CHARACTER_RIG_PARTS.every((part) => validRecord(pack.rig_parts?.[part]));
+}
+
+export async function handleCharacterLibraryResolve(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  try {
+    const body = await request.json();
+    const projectId = String(body?.project_id || ""), userId = String(body?.user_id || "");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)) {
+      return Response.json({ error: "invalid_character_library_request" }, { status: 400, headers: noStore });
+    }
+    const currentRow = await env.DB.prepare("SELECT user_id, status, updated_at, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!currentRow || String(currentRow.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+    const project = JSON.parse(currentRow.project_json || "{}");
+    if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
+      return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
+    }
+    const bible = project.production?.character_bible || {};
+    const characters = Array.isArray(bible.characters) ? bible.characters : [];
+    if (!characters.length) return Response.json({ error: "character_bible_missing" }, { status: 409, headers: noStore });
+
+    // Fetch only the small Character Bible and asset-checkpoint JSON columns, not
+    // complete historical project manifests and their scene lists.
+    const rows = await env.DB.prepare(
+      "SELECT project_id, json_extract(project_json, '$.owner_user_id') AS owner_user_id, " +
+      "json_extract(project_json, '$.production.character_bible') AS character_bible, " +
+      "json_extract(project_json, '$.production.character_assets') AS character_assets " +
+      "FROM projects WHERE user_id = ? AND project_id != ? " +
+      "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
+      "ORDER BY updated_at DESC LIMIT 100"
+    ).bind(userId, projectId).all();
+
+    const assets = { ...(project.production?.character_assets || {}) };
+    let reusedCharacters = 0, reusedCompleteRigs = 0, reusedReferences = 0;
+    for (const target of characters) {
+      const targetId = String(target.character_id || target.id || "");
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(targetId)) continue;
+      const targetKey = await fingerprint(target, bible);
+      if (!targetKey) continue;
+      const current = assets[targetId] || {};
+      if (completeRig(current)) continue;
+      let best = null, bestScore = -1;
+      for (const row of rows.results || []) {
+        if (String(row.owner_user_id || "") !== userId) continue;
+        let sourceBible, sourceAssets;
+        try {
+          sourceBible = typeof row.character_bible === "string" ? JSON.parse(row.character_bible) : row.character_bible;
+          sourceAssets = typeof row.character_assets === "string" ? JSON.parse(row.character_assets) : row.character_assets;
+        } catch { continue; }
+        if (!sourceBible || !sourceAssets) continue;
+        for (const sourceCharacter of (Array.isArray(sourceBible.characters) ? sourceBible.characters : [])) {
+          if (await fingerprint(sourceCharacter, sourceBible) !== targetKey) continue;
+          const sourceId = String(sourceCharacter.character_id || sourceCharacter.id || "");
+          const pack = sourceAssets[sourceId];
+          if (!pack || !validRecord(pack.reference)) continue;
+          const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) => validRecord(pack.rig_parts?.[part])).length;
+          const score = count + (validRecord(pack.reference_preview) ? 2 : 0)
+            + (validRecord(pack.manifest) ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
+          if (score > bestScore) { bestScore = score; best = { sourceProjectId: String(row.project_id), sourceId, pack }; }
+        }
+      }
+      if (!best) continue;
+      const sourcePack = best.pack;
+      const canSkip = completeRig(sourcePack) && best.sourceId === targetId;
+      const merged = canSkip ? { ...sourcePack } : {
+        ...sourcePack, ...current, reference: sourcePack.reference,
+        reference_preview: sourcePack.reference_preview || current.reference_preview || null,
+        rig_parts: { ...(sourcePack.rig_parts || {}), ...(current.rig_parts || {}) },
+        manifest: sourcePack.manifest || current.manifest || null
+      };
+      merged.reused_from_project_id = best.sourceProjectId;
+      merged.identity_fingerprint = targetKey;
+      merged.reused_at = new Date().toISOString();
+      merged.status = canSkip ? "ready" : "in_progress";
+      merged.reused_rig_parts = REQUIRED_CHARACTER_RIG_PARTS.filter((part) => validRecord(merged.rig_parts?.[part])).length;
+      assets[targetId] = merged;
+      reusedCharacters++; reusedReferences++;
+      if (canSkip) reusedCompleteRigs++;
+    }
+    project.production = { ...(project.production || {}), character_assets: assets };
+    project.production.character_library = {
+      status: "checked", reused_characters: reusedCharacters,
+      reused_references: reusedReferences, reused_complete_rigs: reusedCompleteRigs,
+      checked_at: new Date().toISOString(), scope: "same_owner_private_drive_only"
+    };
+    const updatedAt = new Date().toISOString();
+    const saved = await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND project_json = ?")
+      .bind(updatedAt, JSON.stringify(project), projectId, currentRow.project_json).run();
+    if (!Number(saved?.meta?.changes || 0)) {
+      return Response.json({ error: "project_changed_during_character_library_lookup" }, { status: 409, headers: noStore });
+    }
+    return Response.json({
+      ok: true, project_id: projectId, character_assets: assets,
+      reused_characters: reusedCharacters, reused_references: reusedReferences,
+      reused_complete_rigs: reusedCompleteRigs,
+      generation_policy: "generate_missing_assets_only", paid_fallback: false
+    }, { headers: noStore });
+  } catch (error) {
+    console.error("Character library resolution failed", String(error?.message || error).slice(0, 300));
+    return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 500, headers: noStore });
+  }
+}
