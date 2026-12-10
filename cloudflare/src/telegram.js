@@ -31,6 +31,14 @@ export function canSelectProjectForProduction(project) {
   return project.status === "images_ready" || project.script?.status === "approved";
 }
 
+// QC providers may return booleans or normalized strings. Treat only explicit
+// true/"pass" as passed; unknown values remain failed/uncertain.
+export function normalizeCharacterQcCheck(value) {
+  if (value === true || (typeof value === "string" && value.trim().toLowerCase() === "pass")) return "pass";
+  if (value === false || (typeof value === "string" && value.trim().toLowerCase() === "fail")) return "fail";
+  return "unknown";
+}
+
 
 // Derive the continuation ID from its parent workflow. A durable-step retry
 // must reuse the same ID (so an ambiguous create response cannot fan out jobs),
@@ -2476,8 +2484,9 @@ async function handleMessage(env, update) {
       production.character_assets?.[characterGeneration.character_id]?.visual_qc_report || null;
     if (characterGeneration.status === "manual_review" || characterQc) {
       const qcChecks = characterQc?.checks && typeof characterQc.checks === "object"
-        ? Object.entries(characterQc.checks).filter(([, value]) => value !== "pass")
-          .slice(0, 8).map(([name, value]) => name + ": " + String(value).slice(0, 100)) : [];
+        ? Object.entries(characterQc.checks)
+          .filter(([, value]) => normalizeCharacterQcCheck(value) !== "pass")
+          .slice(0, 8).map(([name, value]) => name + ": " + normalizeCharacterQcCheck(value)) : [];
       const qcDefects = Array.isArray(characterQc?.defects)
         ? characterQc.defects.slice(0, 6).map((item) => String(item).slice(0, 180)) : [];
       const qcCorrections = Array.isArray(characterQc?.correction_instructions)
