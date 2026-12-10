@@ -1,18 +1,34 @@
 export function parseStoryRequest(input) {
-  const value = String(input || "").trim().replace(/^\/(?:story|script)(?:@\w+)?\s*/i, "");
+  const raw = String(input || "").trim();
+  const isCommand = /^\/(?:story|script)(?:@\w+)?(?:\s|$)/i.test(raw);
+  const value = raw.replace(/^\/(?:story|script)(?:@\w+)?\s*/i, "").trim();
   const parts = value.split("|").map((part) => part.trim());
-  const topic = parts[0] || "";
-  if (!topic) throw new Error("Topic missing. Example: /story The haunted room | English | 5-7");
   const languages = { english: "English", hindi: "Hindi", marathi: "Marathi" };
-  const language = languages[(parts[1] || "English").toLowerCase()] || "English";
+  const languageAliases = {
+    english: "English", en: "English", hindi: "Hindi", hi: "Hindi", marathi: "Marathi", mr: "Marathi",
+    "हिंदी": "Hindi", "हिन्दी": "Hindi", "मराठी": "Marathi", "अंग्रेज़ी": "English"
+  };
+  const explicitLanguage = parts.length > 1 ? languageAliases[parts[1].toLowerCase()] : null;
+  const detectedLanguage = /मराठी|मराठीत|महाराष्ट्र|आहेस|करूया|कथा/i.test(value) ? "Marathi"
+    : /हिंदी|हिन्दी|में बनाओ|कहानी|बनाओ|बताओ/i.test(value) ? "Hindi" : null;
+  const language = explicitLanguage || detectedLanguage || (isCommand ? "English" : "Hindi");
+  const durationCandidate = parts.length > 2 ? parts[2].replace(/\s/g, "") : "";
+  const durationMatch = durationCandidate.match(/^(2-3|5-7|7-15|\d{1,2})$/);
+  const inlineDuration = value.match(/(?:duration|length|minutes?|मिनट)\s*[:=]?\s*(2-3|5-7|7-15|\d{1,2})/i);
+  const requested = durationMatch?.[1] || inlineDuration?.[1] || "5-7";
   const ranges = { "2-3": [2, 3], "5-7": [5, 7], "7-15": [7, 15] };
-  const requested = (parts[2] || "5-7").replace(/\s/g, "");
   const legacy = Number.parseInt(requested, 10);
   const fixed = Math.min(15, Math.max(2, Number.isFinite(legacy) ? legacy : 6));
   const durationRange = ranges[requested] || [fixed, fixed];
   const minutes = (durationRange[0] + durationRange[1]) / 2;
   const durationLabel = durationRange[0] === durationRange[1] ? String(durationRange[0]) : String(durationRange[0]) + "-" + String(durationRange[1]);
-  return { topic, language, minutes, durationRange, durationLabel };
+  const brief = parts[0] || "";
+  const topic = brief.split(/\n|[.!?。！？]/, 1)[0].trim().slice(0, 180);
+  if (!topic) throw new Error("Topic missing. Send a topic, story idea, or plain-language instruction. Example: /story Lost city | Hindi | 5-7");
+  const seriesRequested = /\b(series|serial|episodes?|parts?|multi[- ]part|saga)\b|श्रृंखला|कड़ी|भागों|किस्तों|एपिसोड/i.test(value);
+  const countMatch = value.match(/(?:\b(\d{1,2})\s*[- ]?(?:parts?|episodes?)\b|\b(?:parts?|episodes?)\s*[:=]?\s*(\d{1,2})|(?:भाग|कड़ी)\s*(\d{1,2}))/i);
+  const partCount = seriesRequested ? Math.min(8, Math.max(2, Number(countMatch?.[1] || countMatch?.[2] || countMatch?.[3] || 5))) : 1;
+  return { topic, brief, language, minutes, durationRange, durationLabel, seriesRequested, partCount, autoInterpreted: !isCommand || parts.length === 1 };
 }
 export function slugify(value) {
   return String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "untitled-project";
@@ -54,15 +70,25 @@ export function splitMessage(text, maxLength = 3500) {
   if (rest) chunks.push(rest);
   return chunks;
 }
-export function buildScriptPrompt(topic, language, minutes, durationLabel = String(minutes)) {
+export function buildScriptPrompt(topic, language, minutes, durationLabel = String(minutes), requestOptions = {}) {
   const words = Math.round(minutes * 135);
-  return "Write a complete, original YouTube narration script about: " + topic +
-    "\nLanguage: " + language + ". Style: engaging, cinematic documentary for the UNTRACED channel." +
+  const brief = String(requestOptions.brief || topic).trim();
+  const seriesRequested = Boolean(requestOptions.seriesRequested);
+  const partCount = Math.min(8, Math.max(2, Number(requestOptions.partCount) || 5));
+  const seriesGuidance = seriesRequested
+    ? "\nSERIES MODE: This is a connected " + partCount + "-part series. Write ONLY Part 1 now, not the whole series. Establish the central mystery/story, introduce key people and stakes, build a clear narrative arc, and end on a compelling unresolved but fair cliffhanger that naturally leads into Part 2. Do not falsely claim the whole mystery is solved. Preserve a concise internal continuity plan for later parts, but do not print headings or production notes in the narration."
+    : "\nSTANDALONE MODE: Treat this as one complete, satisfying story unless the user's brief clearly asks for a connected continuation.";
+  return "Create a complete, original YouTube narration script from the user's message below. First understand the intent, subject, requested format, genre, audience and constraints; do not treat the message as only a title if it contains instructions." +
+    "\nUSER MESSAGE / CREATIVE BRIEF:\n" + brief +
+    "\nWorking topic: " + topic +
+    "\nLanguage: " + language + ". Style: engaging, cinematic documentary/storytelling for the UNTRACED channel." +
     "\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
-    "\nStart by making the exact topic unmistakably clear in a natural audience-friendly opening, then immediately use a strong, topic-specific hook (a compelling question, surprising verified fact, vivid situation, or relatable mystery). Do not begin with generic filler." +
+    seriesGuidance +
+    "\nIf the brief is incomplete, intelligently fill gaps with a compelling, coherent structure without asking unnecessary questions. Match the genre implied by the message; do not default to horror. For historical, scientific or real-world subjects, distinguish verified facts, plausible theories and folklore; never invent evidence, quotations, dates or statistics." +
+    "\nStart by making the exact topic unmistakably clear in a natural audience-friendly opening, then immediately use a strong, topic-specific hook. Do not begin with generic filler." +
     "\nWrite one coherent, continuous narration with natural transitions. NEVER speak chapter/part/section numbers or labels such as Chapter Five, Part 2, Introduction, Conclusion, or समापन. Do not print section headings; internal scene segmentation is handled separately." +
     "\nKeep the content engaging throughout with concrete details, useful context, examples, emotional pacing, and no padding or repeated points. Preserve factual accuracy and qualify uncertain claims." +
-    "\nEnd with a satisfying topic-specific conclusion and takeaway, then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. Do not rely on a visual logo alone; the words UNTRACED must be present in the spoken narration exactly once." +
-    "\nIf the story contains characters, do not collapse their dialogue into narrator prose. Character dialogue is authored and voiced as separate speaker-assigned scene dialogue downstream; preserve clear speaker attribution and emotional intent in the scene/dialogue data." +
-    "\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Do not invent quotations or unsupported statistics, and do not present unverified claims as facts. Keep it natural to speak aloud. Use paragraph breaks only for readability, not as chapter labels. Avoid repetitive filler. Aim for the requested length.";
+    "\nEnd with a satisfying topic-specific takeaway (or the series cliffhanger when in series mode), then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. The words UNTRACED must be present in the spoken narration exactly once." +
+    "\nIf the story contains characters, do not collapse their dialogue into narrator prose. Character dialogue must remain separate speaker-assigned scene dialogue downstream; preserve clear speaker attribution and emotional intent." +
+    "\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Keep it natural to speak aloud. Aim for the requested length.";
 }

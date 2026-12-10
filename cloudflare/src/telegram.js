@@ -405,9 +405,9 @@ async function keyboard(env, projectId) {
     { text: "Reject", callback_data: `reject:${ref}` }
   ]] };
 }
-async function generateScript(env, topic, language, minutes, durationLabel = String(minutes), researchContext = null) {
+async function generateScript(env, topic, language, minutes, durationLabel = String(minutes), researchContext = null, requestOptions = {}) {
   const evidence = researchContext ? "\n\nCURRENT INDIA TREND RESEARCH (source-linked; use as factual ground truth, do not invent additional current facts):\n" + researchContext : "";
-  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel) + evidence, { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
+  const generated = await generateWithFallback(env, buildScriptPrompt(topic, language, minutes, durationLabel, requestOptions) + evidence, { minWords: Math.max(250, Math.round(minutes * 135 * 0.75)) });
   const script = generated.text;
   if (script.split(/\s+/).filter(Boolean).length < Math.max(250, Math.round(minutes * 135 * 0.75))) {
     const error = new Error(`${generated.provider} returned a short script. Please try again.`);
@@ -548,15 +548,17 @@ async function getLatestProject(env, userId) {
 }
 
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
-  const { topic, language, minutes, durationLabel } = parseStoryRequest(requestText);
-  await sendText(env, chatId, `UNTRACED is writing your ${durationLabel}-minute ${language} script about:\n${topic}\n\nThis may take a little time.`);
+  const request = parseStoryRequest(requestText);
+  const { topic, brief, language, minutes, durationLabel, seriesRequested, partCount, autoInterpreted } = request;
+  const formatSummary = seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
+  await sendText(env, chatId, `UNTRACED understood your request.\nTopic: ${topic}\nLanguage: ${language}\nFormat: ${formatSummary}\nDuration: ${durationLabel} minutes\n${autoInterpreted ? "I interpreted your message and selected the format automatically." : "Using your explicit format settings."}\n\nWriting the script now...`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
   const requestId = crypto.randomUUID();
   let generated;
   try {
     const generationEnv = trendMetadata ? { ...env, AI_PROVIDER_ORDER: "gemini,groq,cloudflare" } : env;
-    generated = await generateScript(generationEnv, topic, language, minutes, durationLabel, trendMetadata?.research_context || null);
+    generated = await generateScript(generationEnv, topic, language, minutes, durationLabel, trendMetadata?.research_context || null, request);
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
@@ -565,9 +567,11 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const script = generated.script;
   project.script = {
     file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
+    request_brief: brief, request_interpreted_automatically: autoInterpreted,
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
     usage: generated.usage, generation_request_id: requestId
   };
+  project.series = seriesRequested ? { enabled: true, total_parts: partCount, current_part: 1, status: "part_1_script_ready", continuity_required: true } : { enabled: false, total_parts: 1, current_part: 1 };
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
   if (trendMetadata) {
     const { research_context, ...savedTrend } = trendMetadata;
@@ -3186,7 +3190,7 @@ async function handleMessage(env, update) {
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
   if (await handleWizardText(env, chatId, userId, text)) return;
-  await beginWizard(env, chatId, userId);
+  await createOrUpdateScript(env, chatId, userId, text);
 }
 async function handleCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
