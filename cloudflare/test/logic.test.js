@@ -34,6 +34,28 @@ test("splits long Telegram messages without losing content", () => {
 test("builds the existing target-duration prompt", () => {
   assert.match(buildScriptPrompt("Lost city", "English", 8), /approximately 1080 spoken words/);
 });
+
+test("script prompt requires a topic-specific hook and continuous narration without spoken chapters", () => {
+  const prompt = buildScriptPrompt("Abandoned places", "Hindi", 8);
+  assert.match(prompt, /topic-specific hook/i);
+  assert.match(prompt, /continuous narration/i);
+  assert.match(prompt, /NEVER speak chapter\/part\/section numbers or labels/i);
+  assert.match(prompt, /Do not print section headings/i);
+});
+
+test("script prompt requires spoken UNTRACED branding and a natural subscribe sign-off", () => {
+  const prompt = buildScriptPrompt("Abandoned places", "Marathi", 8);
+  assert.match(prompt, /spoken UNTRACED channel sign-off/i);
+  assert.match(prompt, /channel name UNTRACED/i);
+  assert.match(prompt, /subscribe\/follow invitation/i);
+  assert.match(prompt, /exactly once/i);
+});
+
+test("script prompt keeps character dialogue separate from narrator prose", () => {
+  const prompt = buildScriptPrompt("A mystery story", "English", 8);
+  assert.match(prompt, /separate speaker-assigned scene dialogue/i);
+  assert.match(prompt, /emotional intent/i);
+});
 test("slugifies project topics", () => assert.equal(slugify("My First Video!"), "my-first-video"));
 
 test("story duration ranges and script length are parsed correctly", () => {
