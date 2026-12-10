@@ -15,6 +15,7 @@ from character_asset_stage import (
     CharacterAssetStageError,
     generate_character_assets_for_project,
     generate_character_references_for_project,
+    recheck_existing_character_rig_for_project,
 )
 from untraced_2d_engine.character_rig_qc import CharacterRigQCError
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
@@ -259,6 +260,75 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(second["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
         self.assertTrue(second["character_references"][0]["resumed"])
+
+
+    def test_qc_only_rechecks_existing_drive_assets_without_generation_or_upload(self):
+        import hashlib
+        import tempfile
+        from unittest.mock import patch
+
+        project = approved_project()
+        profile = {
+            "id": "mira", "character_id": "mira", "identity_lock": True,
+            "description": "young student", "face": "oval face", "hair": "long dark hair",
+            "outfit": "cream kurta", "palette": "cream and navy",
+        }
+        project["production"]["character_bible"]["characters"] = [profile]
+        session = FakeSession()
+        reference = session.png(transparent=False)
+        parts = {part: session.png(transparent=True) for part in REQUIRED_CHARACTER_ASSET_PARTS}
+        manifest = {
+            "schema_version": 2, "character_id": "mira", "identity_lock": True,
+            "reference_image": "character_reference.png",
+            "assets": [{"id": part, "filename": part + ".png"} for part in REQUIRED_CHARACTER_ASSET_PARTS],
+        }
+        manifest_bytes = json_module.dumps(manifest).encode("utf-8")
+        records = {}
+        def add_record(kind, name, content):
+            digest = hashlib.sha256(content).hexdigest()
+            session.uploaded[("mira", kind, name)] = content
+            records[(kind, name)] = {
+                "drive_file_id": "private-drive-" + kind + "-" + name,
+                "sha256": digest,
+            }
+        add_record("reference", "character_reference", reference)
+        for part, content in parts.items():
+            add_record("rig_part", part, content)
+        add_record("manifest", "manifest", manifest_bytes)
+        project["production"]["character_assets"] = {
+            "mira": {
+                "status": "manual_review",
+                "reference": records[("reference", "character_reference")],
+                "rig_parts": {part: records[("rig_part", part)] for part in REQUIRED_CHARACTER_ASSET_PARTS},
+                "manifest": records[("manifest", "manifest")],
+            }
+        }
+        checks = {name: "pass" for name in (
+            "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+            "anatomy_and_proportions", "joint_alignment", "all_parts_present",
+        )}
+        def fake_qc(**kwargs):
+            return {
+                "status": "pass", "confidence": 0.96, "checks": checks,
+                "defects": [], "correction_instructions": [],
+                "model": "local_qwen2_5_vl_3b",
+                "supervisor": "independent_character_visual_qc",
+            }
+        with tempfile.TemporaryDirectory() as directory, \\
+             patch("character_asset_stage.run_character_rig_structural_preflight", return_value={"status": "passed"}):
+            result = recheck_existing_character_rig_for_project(
+                project, "mira", Path(directory), session=session,
+                worker_url="https://worker.example", token="runner-token",
+                qc_supervisor=fake_qc,
+            )
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["qc_only"])
+        self.assertEqual(result["assets_generated"], 0)
+        self.assertEqual(result["assets_uploaded"], 0)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(len(session.calls), 18)
+        self.assertTrue(all(url.endswith("/render-character-asset") for url, _ in session.calls))
+        self.assertEqual(project["production"]["character_assets"]["mira"]["status"], "manual_review")
 
     def _tmp_dir(self):
         import tempfile
