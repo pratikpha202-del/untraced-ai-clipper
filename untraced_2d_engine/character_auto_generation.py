@@ -107,10 +107,8 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
     # Median corner colour tolerates mild corner-to-corner brightness shifts
     # without treating arbitrary colourful or dark pixels as background.
     background_color = tuple(
-        sorted(color[channel] for color in corners)[1:3][0] // 2
-        + sorted(color[channel] for color in corners)[1:3][1] // 2
-        + (sorted(color[channel] for color in corners)[1:3][0] % 2
-           + sorted(color[channel] for color in corners)[1:3][1] % 2) // 2
+        (sorted(color[channel] for color in corners)[1]
+         + sorted(color[channel] for color in corners)[2]) // 2
         for channel in range(3)
     )
 
