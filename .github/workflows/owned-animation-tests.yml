@@ -8,17 +8,6 @@ on:
       - "services/procedural_scene_director.py"
       - "tools/flow_connector.py"
       - "tests/test_flow_image_to_video.py"
-      - "services/comfyui_video_provider.py"
-      - "tests/test_comfyui_video_provider.py"
-      - "services/comfyui_scene_image_provider.py"
-      - "tests/test_comfyui_scene_image_provider.py"
-      - "services/comfyui_queue_worker.py"
-      - "tests/test_comfyui_queue_worker.py"
-      - "notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb"
-      - "notebooks/UNTRACED_ComfyUI_Free_GPU_Launcher.ipynb"
-      - "tests/test_free_gpu_launcher_notebook.py"
-      - "scripts/build_comfyui_scene_workflow.py"
-      - "tests/test_build_comfyui_scene_workflow.py"
       - "docs/ENGINE_SIMPLE_OPERATING_MODEL.md"
       - "docs/scene-engine/master-gap-list.md"
       - "cloudflare/src/image_quality.js"
@@ -67,30 +56,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      - name: Enforce Google Colab-only GPU runtime
+      - name: Enforce CPU-only production path
         run: |
-          if grep -RniE 'kaggle|kaggle_comfyui' . --exclude-dir=.git --exclude='test_free_gpu_launcher_notebook.py' --exclude='owned-animation-tests.yml'; then
-            echo "Unsupported GPU runtime reference found; Google Colab is the only supported runtime."
+          if grep -RniE 'torch\.cuda|CUDA_VISIBLE_DEVICES|UNTRACED_COMFYUI_URL|local_comfyui' render-runner services cloudflare/src untraced_2d_engine --exclude='*.pyc'; then
+            echo "Legacy GPU/ComfyUI production path found."
             exit 1
           fi
       - name: Install renderer dependency
         run: python -m pip install "Pillow>=10,<13" requests
-      - name: Validate optional Colab helper notebook JSON and required cells
-        run: |
-          python -m json.tool notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb > /dev/null
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          notebook = json.loads(Path("notebooks/UNTRACED_Colab_Optional_GPU_Helper.ipynb").read_text())
-          assert notebook.get("nbformat") == 4
-          source = "\\n".join("".join(cell.get("source", [])) for cell in notebook.get("cells", []))
-          for required in ("GPU_READY", "COMFYUI_API_WORKFLOW", "UNTRACED_COMFYUI_WORKER_TOKEN", "127.0.0.1", "MyDrive/UNTRACED/models"):
-              assert required in source, f"missing notebook contract: {required}"
-          PY
-      - name: Test free ComfyUI GPU launcher notebook contract
-        run: python -m unittest discover -s tests -p "test_free_gpu_launcher_notebook.py" -v
-      - name: Test live-schema ComfyUI IP-Adapter workflow builder
-        run: python -m unittest discover -s tests -p "test_build_comfyui_scene_workflow.py" -v
       - name: Test character asset brief and transparent PNG intake QC
         run: python -m unittest discover -s untraced_2d_engine/tests -p "test_character_asset_pipeline.py" -v
       - name: Test character dialogue and scene soundscape contracts
@@ -107,12 +80,6 @@ jobs:
         run: python -m unittest discover -s tests -p "test_anime_style_director.py" -v
       - name: Test Flow image-only boundary
         run: python -m unittest discover -s tests -p "test_flow_image_to_video.py" -v
-      - name: Test zero-paid ComfyUI video provider
-        run: python -m unittest discover -s tests -p "test_comfyui_video_provider.py" -v
-      - name: Test authenticated ComfyUI scene image provider
-        run: python -m unittest discover -s tests -p "test_comfyui_scene_image_provider.py" -v
-      - name: Test outbound ComfyUI queue worker
-        run: python -m unittest discover -s tests -p "test_comfyui_queue_worker.py" -v
       - name: Test fail-closed independent scene visual QC gate
         working-directory: cloudflare
         run: node --test tests/image_quality.test.js
