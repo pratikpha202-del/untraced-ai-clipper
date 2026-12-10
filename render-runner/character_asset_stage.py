@@ -18,7 +18,6 @@ from untraced_2d_engine.character_auto_generation import generate_character_asse
 from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
-from services.comfyui_character_rig_qc import ComfyUICharacterRigQC, LocalCharacterRigQCError
 
 
 class CharacterAssetStageError(RuntimeError):
@@ -140,17 +139,6 @@ def _build_image_generator(*, worker_url: str, token: str, project_id: str, user
         )
     raise CharacterAssetStageError(
         "Unsupported UNTRACED_IMAGE_FORGE_MODE. Use local_comfyui or cloudflare_workers_ai."
-    )
-
-
-def _build_qc_supervisor(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
-    """Use the local CUDA vision-language model in GPU mode; never fall back to Workers AI."""
-    mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
-    if mode in {"local_comfyui", "comfyui"}:
-        return QwenCharacterRigQC()
-    return CloudflareCharacterRigQC(
-        worker_url=worker_url, token=token, project_id=project_id,
-        user_id=user_id, session=session,
     )
 
 
