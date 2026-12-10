@@ -14,6 +14,7 @@ import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataRevi
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
+import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 const SELECTABLE_PRODUCTION_STATUSES = new Set([
@@ -2536,8 +2537,65 @@ async function handleMessage(env, update) {
   if (!text) return;
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   const admin = isAdmin(env, userId);
+  const callbackData = String(callback?.data || "");
+  if (callbackData.startsWith("clean_confirm:")) {
+    if (!admin) { await answerCallback(env, callbackId, "Admin only."); return; }
+    const token = callbackData.slice("clean_confirm:".length);
+    try {
+      const result = await confirmAdminCleanup(env.DB, userId, chatId, token);
+      if (!result.confirmed) {
+        await answerCallback(env, callbackId, result.reason === "active_publish" ? "An upload is still in-flight; verify it first." : "Confirmation expired or already used.");
+        await sendText(env, chatId, result.reason === "active_publish"
+          ? "Cleanup paused: an upload is still uploading or has unknown status. Check the remote platform first; no project data was cleared."
+          : "Cleanup confirmation expired or was already used. Run /clean to create a fresh preview.");
+        return;
+      }
+      await answerCallback(env, callbackId, "Cleanup completed.");
+      await sendText(env, chatId,
+        "✅ SAFE CLEANUP COMPLETE\\nProjects cleared: " + result.projects_cleared +
+        "\\nReusable character asset sets preserved: " + result.reusable_character_asset_sets_preserved +
+        "\\nUnknown/in-flight and published upload records: preserved\\nConnections and bot settings: untouched." +
+        "\\nAny already-running stage is stopped at its next durable checkpoint."
+      );
+    } catch (error) {
+      await answerCallback(env, callbackId, "Cleanup failed; inspect Admin logs.");
+      await sendText(env, chatId, "Cleanup failed. Do not retry repeatedly; nothing beyond completed idempotent steps is assumed. " + String(error?.message || error).slice(0, 220));
+    }
+    return;
+  }
+  if (callbackData.startsWith("clean_cancel:")) {
+    if (!admin) { await answerCallback(env, callbackId, "Admin only."); return; }
+    await env.DB.prepare("DELETE FROM cleanup_confirmations WHERE token = ? AND admin_user_id = ? AND chat_id = ? AND consumed_at IS NULL")
+      .bind(callbackData.slice("clean_cancel:".length), userId, String(chatId)).run();
+    await answerCallback(env, callbackId, "Cleanup cancelled. No data changed.");
+    return;
+  }
 
   if (admin && await handleAdminAccessCommand(env, chatId, text, command)) return;
+
+  if (command === "/clean" || command === "/clear") {
+    if (!admin) { await sendText(env, chatId, "This command is available to the Admin only."); return; }
+    try {
+      const preview = await prepareAdminCleanup(env.DB, userId, chatId);
+      const warning = preview.active_publish_count
+        ? "\\n\\n⚠️ " + preview.active_publish_count + " upload(s) have an unknown/in-flight status. Cleanup will be blocked until their remote status is verified."
+        : "";
+      await sendText(env, chatId,
+        "🧹 UNTRACED SAFE CLEANUP PREVIEW\\n" +
+        "Projects to clear: " + preview.project_count + "\\n" +
+        "Temporary demo jobs: " + preview.demo_job_count + "\\n" +
+        "Reusable character asset sets to preserve: " + preview.protected_assets + "\\n" +
+        "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\\n" +
+        "Published upload history: PRESERVED\\n" + warning +
+        "\\nActive work is marked cancelled first; in-flight stages stop at their next checkpoint.\\n" +
+        "This confirmation expires in 5 minutes. Nothing has been cleared yet.",
+        { inline_keyboard: [[{ text: "Confirm clean", callback_data: "clean_confirm:" + preview.token }], [{ text: "Cancel", callback_data: "clean_cancel:" + preview.token }]] }
+      );
+    } catch (error) {
+      await sendText(env, chatId, "Cleanup preview failed safely. Nothing was cleared. " + String(error?.message || error).slice(0, 250));
+    }
+    return;
+  }
   if (await handleVideoRevisionFeedbackText(env, chatId, userId, text)) return;
 
   // /status is a read-only diagnostic and must remain available even when social access is pending.
