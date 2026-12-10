@@ -76,19 +76,19 @@ export function buildScriptPrompt(topic, language, minutes, durationLabel = Stri
   const seriesRequested = Boolean(requestOptions.seriesRequested);
   const partCount = Math.min(8, Math.max(2, Number(requestOptions.partCount) || 5));
   const seriesGuidance = seriesRequested
-    ? "\\nSERIES MODE: This is a connected " + partCount + "-part series. Write ONLY Part 1 now, not the whole series. Establish the central mystery/story, introduce key people and stakes, build a clear narrative arc, and end on a compelling unresolved but fair cliffhanger that naturally leads into Part 2. Do not falsely claim the whole mystery is solved. Preserve a concise internal continuity plan for later parts, but do not print headings or production notes in the narration."
-    : "\\nSTANDALONE MODE: Treat this as one complete, satisfying story unless the user's brief clearly asks for a connected continuation.";
+    ? "\nSERIES MODE: This is a connected " + partCount + "-part series. Write ONLY Part 1 now, not the whole series. Establish the central mystery/story, introduce key people and stakes, build a clear narrative arc, and end on a compelling unresolved but fair cliffhanger that naturally leads into Part 2. Do not falsely claim the whole mystery is solved. Preserve a concise internal continuity plan for later parts, but do not print headings or production notes in the narration."
+    : "\nSTANDALONE MODE: Treat this as one complete, satisfying story unless the user's brief clearly asks for a connected continuation.";
   return "Create a complete, original YouTube narration script from the user's message below. First understand the intent, subject, requested format, genre, audience and constraints; do not treat the message as only a title if it contains instructions." +
-    "\\nUSER MESSAGE / CREATIVE BRIEF:\\n" + brief +
-    "\\nWorking topic: " + topic +
-    "\\nLanguage: " + language + ". Style: engaging, cinematic documentary/storytelling for the UNTRACED channel." +
-    "\\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
+    "\nUSER MESSAGE / CREATIVE BRIEF:\n" + brief +
+    "\nWorking topic: " + topic +
+    "\nLanguage: " + language + ". Style: engaging, cinematic documentary/storytelling for the UNTRACED channel." +
+    "\nTarget duration: " + durationLabel + " minutes, approximately " + words + " spoken words." +
     seriesGuidance +
-    "\\nIf the brief is incomplete, intelligently fill gaps with a compelling, coherent structure without asking unnecessary questions. Match the genre implied by the message; do not default to horror. For historical, scientific or real-world subjects, distinguish verified facts, plausible theories and folklore; never invent evidence, quotations, dates or statistics." +
-    "\\nStart by making the exact topic unmistakably clear in a natural audience-friendly opening, then immediately use a strong, topic-specific hook. Do not begin with generic filler." +
-    "\\nWrite one coherent, continuous narration with natural transitions. NEVER speak chapter/part/section numbers or labels such as Chapter Five, Part 2, Introduction, Conclusion, or समापन. Do not print section headings; internal scene segmentation is handled separately." +
-    "\\nKeep the content engaging throughout with concrete details, useful context, examples, emotional pacing, and no padding or repeated points. Preserve factual accuracy and qualify uncertain claims." +
-    "\\nEnd with a satisfying topic-specific takeaway (or the series cliffhanger when in series mode), then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. The words UNTRACED must be present in the spoken narration exactly once." +
-    "\\nIf the story contains characters, preserve clear speaker attribution and emotional intent in scene/dialogue data so character dialogue can be voiced separately downstream." +
-    "\\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Keep it natural to speak aloud. Aim for the requested length.";
+    "\nIf the brief is incomplete, intelligently fill gaps with a compelling, coherent structure without asking unnecessary questions. Match the genre implied by the message; do not default to horror. For historical, scientific or real-world subjects, distinguish verified facts, plausible theories and folklore; never invent evidence, quotations, dates or statistics." +
+    "\nStart by making the exact topic unmistakably clear in a natural audience-friendly opening, then immediately use a strong, topic-specific hook. Do not begin with generic filler." +
+    "\nWrite one coherent, continuous narration with natural transitions. NEVER speak chapter/part/section numbers or labels such as Chapter Five, Part 2, Introduction, Conclusion, or समापन. Do not print section headings; internal scene segmentation is handled separately." +
+    "\nKeep the content engaging throughout with concrete details, useful context, examples, emotional pacing, and no padding or repeated points. Preserve factual accuracy and qualify uncertain claims." +
+    "\nEnd with a satisfying topic-specific takeaway (or the series cliffhanger when in series mode), then a smooth, natural spoken UNTRACED channel sign-off that explicitly says the channel name UNTRACED and includes a concise subscribe/follow invitation appropriate to the language. The words UNTRACED must be present in the spoken narration exactly once." +
+    "\nIf the story contains characters, preserve clear speaker attribution and emotional intent in scene/dialogue data so character dialogue can be voiced separately downstream." +
+    "\nOutput ONLY speakable narration text. Do not include camera directions, markdown tables, timestamps, production notes, or spoken headings. Keep it natural to speak aloud. Aim for the requested length.";
 }
