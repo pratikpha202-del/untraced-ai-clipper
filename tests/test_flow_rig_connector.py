@@ -35,7 +35,17 @@ class FlowRigConnectorTests(unittest.TestCase):
         self.assertIn("CHAR_01", prompt)
         self.assertIn("LOCKED IDENTITY", prompt)
         self.assertIn("left upper arm", prompt)
+        self.assertIn("RGB(245,245,245)", prompt)
+        self.assertIn("identical color in all four corners", prompt)
         self.assertIn("no costume change", prompt)
+        self.assertLessEqual(len(prompt), 2048)
+
+    def test_mouth_prompt_requires_isolated_shapes_and_flat_background(self):
+        prompt = FLOW.build_part_prompt(self.character, "mouth")
+        self.assertIn("isolated mouth sprite only", prompt)
+        self.assertIn("neutral, open and closed mouth shapes", prompt)
+        self.assertIn("no surrounding face skin", prompt)
+        self.assertIn("RGB(245,245,245)", prompt)
         self.assertLessEqual(len(prompt), 2048)
 
     def test_rejects_unknown_component(self):
