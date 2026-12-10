@@ -63,5 +63,56 @@ class GoogleDriveOAuthTests(unittest.TestCase):
         self.assertNotIn("google_drive_oauth_url", session)
 
 
+    def test_ensure_folder_creates_nested_app_owned_folder(self):
+        from services.google_drive import ensure_folder
+        session, config = {}, {"client_id": "id"}
+        with patch("services.google_drive._request") as request:
+            request.return_value.json.side_effect = [
+                {"files": []},
+                {"id": "folder-123", "name": "quarantine"},
+            ]
+            folder_id = ensure_folder(
+                "quarantine", "asset-vault/quarantine", session, config, "parent-123"
+            )
+        self.assertEqual(folder_id, "folder-123")
+        self.assertEqual(request.call_count, 2)
+        metadata = request.call_args.kwargs["json"]
+        self.assertEqual(metadata["parents"], ["parent-123"])
+        self.assertEqual(metadata["appProperties"]["untraced_key"], "asset-vault/quarantine")
+
+    def test_ensure_folder_reuses_existing_owned_folder(self):
+        from services.google_drive import ensure_folder
+        with patch("services.google_drive._request") as request:
+            request.return_value.json.return_value = {
+                "files": [{"id": "existing-folder", "mimeType": "application/vnd.google-apps.folder"}]
+            }
+            result = ensure_folder("bundles", "asset-vault/bundles", {}, {"client_id": "id"})
+        self.assertEqual(result, "existing-folder")
+        self.assertEqual(request.call_count, 1)
+
+    def test_upload_file_places_new_file_in_requested_folder(self):
+        import tempfile
+        from pathlib import Path
+        from services.google_drive import upload_file
+        with tempfile.TemporaryDirectory() as directory:
+            local = Path(directory) / "sample.png"
+            local.write_bytes(b"image-bytes")
+            with patch("services.google_drive._request") as request:
+                search = type("Response", (), {"json": lambda self: {"files": []}})()
+                start = type("Response", (), {
+                    "headers": {"Location": "https://www.googleapis.com/upload/drive/v3/files/session"}
+                })()
+                complete = type("Response", (), {"json": lambda self: {"id": "uploaded-id"}})()
+                request.side_effect = [search, start, complete]
+                result = upload_file(
+                    str(local), "asset-vault/pack/sample.png", {}, {"client_id": "id"},
+                    parent_folder_id="pack-folder"
+                )
+            self.assertEqual(result, "uploaded-id")
+            self.assertEqual(request.call_count, 3)
+            metadata = request.call_args_list[1].kwargs["json"]
+            self.assertEqual(metadata["parents"], ["pack-folder"])
+
+
 if __name__ == "__main__":
     unittest.main()
