@@ -311,6 +311,7 @@ def recheck_existing_character_rig_for_project(
     from untraced_2d_engine.character_asset_pipeline import (
         REQUIRED_CHARACTER_ASSET_PARTS, validate_character_asset_pack,
     )
+    from untraced_2d_engine.character_auto_generation import _profiles_from_saved_character_bible
     from untraced_2d_engine.rig_assembler import build_character_rig_layout
     from untraced_2d_engine.character_rig_preflight import run_character_rig_structural_preflight
 
@@ -318,8 +319,11 @@ def recheck_existing_character_rig_for_project(
         raise CharacterAssetStageError("QC-only recheck requires an approved project.")
     production = project.get("production") or {}
     bible = production.get("character_bible") or {}
-    profiles = bible.get("characters") or []
-    profile = next((item for item in profiles if str(item.get("character_id") or item.get("id") or "") == character_id), None)
+    try:
+        profiles = _profiles_from_saved_character_bible(bible)
+    except Exception as exc:
+        raise CharacterAssetStageError("QC-only recheck cannot adapt the saved Character Bible: " + str(exc)) from exc
+    profile = next((item for item in profiles if str(item.get("character_id") or "") == character_id), None)
     if not isinstance(profile, dict) or profile.get("identity_lock") is not True:
         raise CharacterAssetStageError("QC-only recheck requires the saved identity-locked Character Bible profile.")
     pack = (production.get("character_assets") or {}).get(character_id)
