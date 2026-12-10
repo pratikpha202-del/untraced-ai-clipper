@@ -70,19 +70,7 @@ function rigEntries() {
 }
 
 function visualQc() {
-  return {
-    status: "passed",
-    confidence: 0.96,
-    supervisor: "independent_character_visual_qc",
-    model: "@cf/moondream/moondream3.1-9B-A2B",
-    checks: {
-      identity_match: "pass", face_hair_consistency: "pass",
-      outfit_palette_consistency: "pass", anatomy_and_proportions: "pass",
-      joint_alignment: "pass", all_parts_present: "pass"
-    },
-    defects: [],
-    correction_instructions: []
-  };
+  return { status: "skipped", reason: "disabled_by_user", automated: false };
 }
 
 function ikChains() {
@@ -293,7 +281,7 @@ test("manifest reference hash must match the canonical saved reference", async (
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: partHash })),
     rig: rigEntries(),
     ik_chains: ikChains(),
-    rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
+    rig_layout: { schema_version: 1, visual_qc_required: false, helper_anchor_count: 4 },
     visual_qc: visualQc(),
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };
@@ -314,7 +302,7 @@ test("manifest cannot be committed before all sixteen rig parts are checkpointed
     assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, filename: id + ".png", sha256: "a".repeat(64) })),
     rig: rigEntries(),
     ik_chains: ikChains(),
-    rig_layout: { schema_version: 1, visual_qc_required: true, helper_anchor_count: 4 },
+    rig_layout: { schema_version: 1, visual_qc_required: false, helper_anchor_count: 4 },
     visual_qc: visualQc(),
     generation_policy: { paid_services_allowed: false, automatic_paid_fallback: false }
   };

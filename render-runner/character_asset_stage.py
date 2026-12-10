@@ -18,9 +18,7 @@ from untraced_2d_engine.character_auto_generation import generate_character_asse
 from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
-from services.comfyui_character_rig_qc import ComfyUICharacterRigQC, LocalCharacterRigQCError
-from services.local_vlm_character_rig_qc import QwenCharacterRigQC
-from untraced_2d_engine.character_rig_qc import CloudflareCharacterRigQC
+from services.local_vlm_character_rig_qc import QwenCharacterRigQC  # legacy explicit QC-only command; not used by generation
 
 
 class CharacterAssetStageError(RuntimeError):
@@ -145,17 +143,6 @@ def _build_image_generator(*, worker_url: str, token: str, project_id: str, user
     )
 
 
-def _build_qc_supervisor(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
-    """Use the local CUDA vision-language model in GPU mode; never fall back to Workers AI."""
-    mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
-    if mode in {"local_comfyui", "comfyui"}:
-        return QwenCharacterRigQC()
-    return CloudflareCharacterRigQC(
-        worker_url=worker_url, token=token, project_id=project_id,
-        user_id=user_id, session=session,
-    )
-
-
 def generate_character_assets_for_project(
     project: dict[str, Any],
     output_dir: str | Path,
@@ -165,7 +152,7 @@ def generate_character_assets_for_project(
     token: str | None = None,
     qc_supervisor: Any | None = None,
 ) -> dict[str, Any]:
-    """Generate or resume the dynamic Character Bible rig packs for one QC-approved project."""
+    """Generate or resume dynamic Character Bible rig packs without visual-QC gating."""
     if not isinstance(project, dict) or project.get("script", {}).get("status") != "approved":
         raise CharacterAssetStageError("Only an approved script can start character asset generation.")
     production = project.get("production") or {}
@@ -202,10 +189,6 @@ def generate_character_assets_for_project(
         user_id=user_id, session=session,
     )
     existing = production.get("character_assets") or {}
-    qc_agent = qc_supervisor or _build_qc_supervisor(
-        worker_url=worker, token=runner_token, project_id=project_id,
-        user_id=user_id, session=session,
-    )
     root = Path(output_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
@@ -220,10 +203,10 @@ def generate_character_assets_for_project(
 
     result = generate_character_asset_packs_from_bible(
         bible, root, image_generator=generator, existing_assets=existing,
-        asset_loader=load_asset, on_asset=save_asset, qc_supervisor=qc_agent,
+        asset_loader=load_asset, on_asset=save_asset,
     )
     if any(not item.get("qc", {}).get("complete") for item in result["character_packs"]):
-        raise CharacterAssetStageError("At least one generated character rig pack did not pass strict asset QC.")
+        raise CharacterAssetStageError("At least one generated character rig pack failed structural validation.")
     return {
         **result,
         "project_id": project_id,

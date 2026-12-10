@@ -137,8 +137,8 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                 "assets": part_entries,
                 "rig": layout["rig"],
                 "ik_chains": layout["ik_chains"],
-                "rig_layout": {"schema_version": 1, "helper_anchor_count": 4, "visual_qc_required": True},
-                "visual_qc": {"status": "passed"},
+                "rig_layout": {"schema_version": 1, "helper_anchor_count": 4, "visual_qc_required": False},
+                "visual_qc": {"status": "skipped", "reason": "disabled_by_user", "automated": False},
             }
             manifest_data = json.dumps(manifest).encode("utf-8")
             assets[("manifest", "character_asset_manifest")] = manifest_data
