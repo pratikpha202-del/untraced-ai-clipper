@@ -32,8 +32,8 @@ export function buildCleanedProjectSnapshot(row, project, userId, cleanedAt, rea
 }
 
 export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.now()) {
-  if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "")) {
-    throw new Error("Admin cleanup requires a database, admin account and private chat.");
+  if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "") || String(adminUserId) !== String(chatId)) {
+    throw new Error("Admin cleanup requires the Admin account in its own private Telegram chat.");
   }
   const userId = String(adminUserId);
   const [projects, demos, activePublishes] = await Promise.all([
@@ -65,8 +65,8 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
 
 export async function confirmAdminCleanup(env, adminUserId, chatId, token, now = Date.now()) {
   const db = env?.DB;
-  if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "") || !String(token || "")) {
-    throw new Error("Cleanup confirmation is invalid.");
+  if (!db?.prepare || !String(adminUserId || "") || !String(chatId || "") || String(adminUserId) !== String(chatId) || !String(token || "")) {
+    throw new Error("Cleanup confirmation is valid only in the Admin private Telegram chat.");
   }
   const inFlight = await db.prepare(
     "SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')"
@@ -115,7 +115,7 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
 
   await db.prepare("DELETE FROM callback_refs WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM scene_prompt_claims WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
-  await db.prepare("DELETE FROM production_workflow_locks WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
+  // Keep existing lock rows as fencing records until their leases expire. Lock acquisition and heartbeats reject cancelled projects, so active workflows cannot revive them.
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
   await db.prepare("DELETE FROM user_latest_projects WHERE user_id = ?").bind(userId).run();
