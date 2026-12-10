@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCleanedProjectSnapshot } from "../src/cleanup.js";
+import { isTemporaryProjectDriveAsset } from "../src/youtube_publishing.js";
 
 test("cleanup snapshot removes project temporaries but preserves reusable character bible and rig asset references", () => {
   const assets = {
@@ -40,4 +41,22 @@ test("cleanup snapshot handles projects without reusable character assets", () =
     "2026-12-10T00:00:00.000Z"
   );
   assert.deepEqual(cleaned.production, {});
+});
+
+test("Drive cleanup targets only this project's temporary scene/video assets and never reusable rig assets", () => {
+  const projectId = "project_1234567890123456";
+  assert.equal(isTemporaryProjectDriveAsset({
+    appProperties: { untraced_project_id: projectId, untraced_asset_type: "scene_image" }
+  }, projectId), true);
+  assert.equal(isTemporaryProjectDriveAsset({
+    appProperties: { untraced_project_id: projectId, untraced_temporary: "true", untraced_aspect: "9:16" }
+  }, projectId), true);
+  for (const type of ["reference", "reference_preview", "rig_part", "manifest"]) {
+    assert.equal(isTemporaryProjectDriveAsset({
+      appProperties: { untraced_project_id: projectId, untraced_asset_type: type, untraced_temporary: "false" }
+    }, projectId), false);
+  }
+  assert.equal(isTemporaryProjectDriveAsset({
+    appProperties: { untraced_project_id: "another_project_123456", untraced_asset_type: "scene_image" }
+  }, projectId), false);
 });
