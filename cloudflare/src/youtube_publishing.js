@@ -76,26 +76,55 @@ export async function createGoogleDriveAuthorizationUrl(env, userId) {
   url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: config.redirect_uri, response_type: "code", scope: DRIVE_FILE_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "false", state }).toString();
   return url.toString();
 }
-async function getDriveAccessToken(env, userId) {
+async function getDriveAccessToken(env, userId, { forceRefresh = false } = {}) {
   const row = await env.DB.prepare("SELECT ciphertext FROM google_drive_tokens WHERE user_id = ?").bind(String(userId)).first();
   if (!row?.ciphertext) throw new Error("Connect private Google Drive first with /connectdrive.");
   const token = await decryptYoutubeToken(env, row.ciphertext);
-  if (token.access_token && Number(token.expires_at) > Date.now() + 60000) return token.access_token;
+  if (!forceRefresh && token.access_token && Number(token.expires_at) > Date.now() + 60000) return token.access_token;
+  if (!token.refresh_token) throw new Error("Private Google Drive authorization is incomplete. Reconnect with /connectdrive.");
   const config = oauthConfig(env);
-  const response = await fetch(GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: config.client_id, client_secret: config.client_secret, refresh_token: token.refresh_token, grant_type: "refresh_token" }) });
-  const payload = await response.json();
-  if (!response.ok || !payload.access_token) throw new Error(payload.error_description || payload.error || "Google Drive token refresh failed. Reconnect with /connectdrive.");
-  token.access_token = payload.access_token; token.expires_at = Date.now() + Number(payload.expires_in || 3600) * 1000;
+  const response = await fetch(GOOGLE_TOKEN, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: config.client_id, client_secret: config.client_secret,
+      refresh_token: token.refresh_token, grant_type: "refresh_token"
+    })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.access_token) {
+    const detail = String(payload.error_description || payload.error || "Google Drive token refresh failed.");
+    if (payload.error === "invalid_grant" || /expired or revoked|invalid_grant/i.test(detail)) {
+      throw new Error("Private Google Drive refresh authorization is expired or revoked. Reconnect with /connectdrive; automatic refresh cannot restore a revoked Google grant.");
+    }
+    throw new Error(detail + " Reconnect with /connectdrive if the problem continues.");
+  }
+  token.access_token = payload.access_token;
+  token.expires_at = Date.now() + Number(payload.expires_in || 3600) * 1000;
   const ciphertext = await encryptYoutubeToken(env, token);
-  await env.DB.prepare("UPDATE google_drive_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?").bind(ciphertext, new Date().toISOString(), String(userId)).run();
+  await env.DB.prepare("UPDATE google_drive_tokens SET ciphertext = ?, updated_at = ? WHERE user_id = ?")
+    .bind(ciphertext, new Date().toISOString(), String(userId)).run();
   return token.access_token;
+}
+
+// Retry one authenticated Drive API request if a token is rejected before its
+// locally stored expiry. The request body is replayed at most once.
+export async function driveApiFetch(env, userId, url, init = {}) {
+  const send = async (accessToken) => {
+    const headers = new Headers(init.headers || {});
+    headers.set("authorization", "Bearer " + accessToken);
+    return fetch(url, { ...init, headers });
+  };
+  const accessToken = await getDriveAccessToken(env, userId);
+  const response = await send(accessToken);
+  if (response.status !== 401) return response;
+  return send(await getDriveAccessToken(env, userId, { forceRefresh: true }));
 }
 
 export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumber, imageBytes) {
   if (!(imageBytes instanceof Uint8Array) || !imageBytes.byteLength) throw new Error("Scene image bytes are empty.");
   if (imageBytes.byteLength > 15 * 1024 * 1024) throw new Error("Scene image exceeds the 15 MB private Drive limit.");
-  const accessToken = await getDriveAccessToken(env, userId);
-  const folderId = await findOrCreatePrivateFolder(accessToken);
+  const folderId = await findOrCreatePrivateFolder(env, userId);
   const safeProject = String(projectId).replace(/[^A-Za-z0-9_-]/g, "_");
   const filename = "UNTRACED_" + safeProject + "_scene_" + String(sceneNumber).padStart(3, "0") + ".jpg";
   const digestBytes = await crypto.subtle.digest("SHA-256", imageBytes);
@@ -111,10 +140,9 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
     ...Object.entries(properties).map(([key, value]) =>
       "appProperties has { key='" + escapeQuery(key) + "' and value='" + escapeQuery(value) + "' }"
     )].join(" and ");
-  const lookup = await fetch(
+  const lookup = await driveApiFetch(env, userId,
     "https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(query) +
-    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)",
-    { headers: { authorization: "Bearer " + accessToken } }
+    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)"
   );
   const found = await lookup.json().catch(() => ({}));
   if (!lookup.ok) throw new Error("Private Drive scene checkpoint lookup failed: " + String(found.error?.message || lookup.status));
@@ -128,9 +156,9 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
     };
   }
   const metadata = { name: filename, mimeType: "image/jpeg", parents: [folderId], appProperties: properties };
-  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+  const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
     method: "POST",
-    headers: { authorization: "Bearer " + accessToken, "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "image/jpeg", "x-upload-content-length": String(imageBytes.byteLength) },
+    headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "image/jpeg", "x-upload-content-length": String(imageBytes.byteLength) },
     body: JSON.stringify(metadata)
   });
   if (!init.ok) throw new Error("Private Drive image upload initialization failed: " + (await init.text()).slice(0, 250));
@@ -147,8 +175,7 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
     throw new Error("Character asset must be a non-empty file no larger than 15 MB.");
   }
   if (!["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
-  const accessToken = await getDriveAccessToken(env, userId);
-  const folderId = await findOrCreatePrivateFolder(accessToken);
+  const folderId = await findOrCreatePrivateFolder(env, userId);
   const safe = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
   const extension = assetType === "manifest" ? ".json" : ".png";
   const filename = "UNTRACED_" + safe(projectId) + "_" + safe(characterId) + "_" +
@@ -168,10 +195,9 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
     ...Object.entries(properties).map(([key, value]) =>
       "appProperties has { key='" + escapeQuery(key) + "' and value='" + escapeQuery(value) + "' }"
     )].join(" and ");
-  const existingResponse = await fetch(
+  const existingResponse = await driveApiFetch(env, userId,
     "https://www.googleapis.com/drive/v3/files?q=" + encodeURIComponent(query) +
-    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)",
-    { headers: { authorization: "Bearer " + accessToken } }
+    "&pageSize=10&fields=files(id,name,size,mimeType,appProperties)"
   );
   const existingBody = await existingResponse.json().catch(() => ({}));
   if (!existingResponse.ok) throw new Error("Private Drive asset checkpoint lookup failed: " + String(existingBody.error?.message || existingResponse.status));
@@ -191,10 +217,9 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
   const metadata = {
     name: filename, mimeType, parents: [folderId], appProperties: properties
   };
-  const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+  const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
     method: "POST",
     headers: {
-      authorization: "Bearer " + accessToken,
       "content-type": "application/json; charset=UTF-8",
       "x-upload-content-type": mimeType,
       "x-upload-content-length": String(bytes.byteLength)
@@ -218,10 +243,7 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
 
 export async function downloadPrivateDriveImage(env, userId, fileId) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(fileId || ""))) throw new Error("Private Drive scene image ID is invalid.");
-  const accessToken = await getDriveAccessToken(env, userId);
-  const response = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media", {
-    headers: { authorization: "Bearer " + accessToken }
-  });
+  const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media");
   if (!response.ok) throw new Error("Private Drive scene image download failed (HTTP " + response.status + ").");
   const bytes = await response.arrayBuffer();
   if (!bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) throw new Error("Private Drive scene image is empty or exceeds the download limit.");
@@ -328,18 +350,18 @@ async function getAccessToken(env, userId) {
     .bind(ciphertext, new Date().toISOString(), String(userId)).run();
   return token.access_token;
 }
-async function findOrCreatePrivateFolder(accessToken) {
+async function findOrCreatePrivateFolder(env, userId) {
   const query = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
   const searchUrl = "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ q: query, spaces: "drive", fields: "files(id,name)", pageSize: "10" });
-  const search = await fetch(searchUrl, { headers: { authorization: "Bearer " + accessToken } });
-  const found = await search.json();
+  const search = await driveApiFetch(env, userId, searchUrl);
+  const found = await search.json().catch(() => ({}));
   if (!search.ok) throw new Error("Private Google Drive folder lookup failed: " + String(found.error?.message || search.status));
   if (found.files?.length) return String(found.files[0].id);
-  const create = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name", {
-    method: "POST", headers: { authorization: "Bearer " + accessToken, "content-type": "application/json" },
+  const create = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?fields=id,name", {
+    method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "UNTRACED_PRIVATE_STORAGE", mimeType: "application/vnd.google-apps.folder" })
   });
-  const folder = await create.json();
+  const folder = await create.json().catch(() => ({}));
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
@@ -384,8 +406,7 @@ export async function handleDemoAssetUpload(request, env) {
     }
     const job = await env.DB.prepare("SELECT chat_id FROM demo_jobs WHERE id = ?").bind(jobId).first();
     if (!job || String(job.chat_id) !== userId) return Response.json({ error: "Demo job owner mismatch." }, { status: 403 });
-    const accessToken = await getDriveAccessToken(env, userId);
-    const folderId = await findOrCreatePrivateFolder(accessToken);
+    const folderId = await findOrCreatePrivateFolder(env, userId);
     const filename = "UNTRACED_2D_DEMO_" + jobId + ".mp4";
     const metadata = {
       name: filename,
@@ -394,10 +415,9 @@ export async function handleDemoAssetUpload(request, env) {
       appProperties: { untraced_demo_job_id: jobId, untraced_temporary: "true" }
     };
     const bytes = await file.arrayBuffer();
-    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+    const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
       method: "POST",
       headers: {
-        authorization: "Bearer " + accessToken,
         "content-type": "application/json; charset=UTF-8",
         "x-upload-content-type": "video/mp4",
         "x-upload-content-length": String(bytes.byteLength)
@@ -444,15 +464,13 @@ export async function handleRenderAssetUpload(request, env) {
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
     const project = JSON.parse(row.project_json || "{}");
     if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
-    const accessToken = await getDriveAccessToken(env, userId);
-    const folderId = await findOrCreatePrivateFolder(accessToken);
+    const folderId = await findOrCreatePrivateFolder(env, userId);
     const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_" + aspect.replace(":", "x") + ".mp4";
     const metadata = { name: filename, mimeType: "video/mp4", parents: [folderId], appProperties: { untraced_project_id: projectId, untraced_aspect: aspect, untraced_temporary: "true" } };
     const bytes = await file.arrayBuffer();
-    const init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+    const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
       method: "POST",
       headers: {
-        authorization: "Bearer " + accessToken,
         "content-type": "application/json; charset=UTF-8",
         "x-upload-content-type": "video/mp4",
         "x-upload-content-length": String(bytes.byteLength)
@@ -477,12 +495,9 @@ export async function handleRenderAssetUpload(request, env) {
   }
 }
 export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadata) {
-  const driveAccessToken = await getDriveAccessToken(env, userId);
   const youtubeAccessToken = await getAccessToken(env, userId);
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(driveFileId || ""))) throw new Error("Private Google Drive video ID is invalid.");
-  const mediaResponse = await fetch("https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId) + "?alt=media", {
-    headers: { authorization: "Bearer " + driveAccessToken }
-  });
+  const mediaResponse = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(driveFileId) + "?alt=media");
   if (!mediaResponse.ok) throw new Error("Private Google Drive video download failed with HTTP " + mediaResponse.status + ".");
   const video = await mediaResponse.arrayBuffer();
   if (!video.byteLength || video.byteLength > 49 * 1024 * 1024) throw new Error("Private Drive video is empty or exceeds the 49 MB worker upload limit.");
