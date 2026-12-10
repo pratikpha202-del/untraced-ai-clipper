@@ -2375,6 +2375,125 @@ async function handleBotDiagnosticsCommand(env, chatId, userId, command) {
   return true;
 }
 
+
+async function queueCharacterRigQcOnly(env, chatId, userId) {
+  const projectId = await getLatestProject(env, userId);
+  const project = projectId ? await getProject(env, projectId) : null;
+  if (!project || project.status !== "images_ready" || project.script?.status !== "approved") {
+    await sendText(env, chatId, "Rig QC थांबवले: सध्याचा approved images_ready project सापडला नाही. /status तपास.");
+    return;
+  }
+  const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+  if (!scenes.length || project.images?.qc?.status !== "passed" ||
+      scenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+    await sendText(env, chatId, "Rig QC थांबवले: सर्व scene images private Drive मध्ये QC-passed नाहीत. कोणतीही scene image बदललेली नाही.");
+    return;
+  }
+  const generation = project.production?.character_asset_generation || {};
+  if (generation.status !== "manual_review") {
+    await sendText(env, chatId, "Rig QC-only सध्या लागू नाही. Character stage: " + String(generation.status || "unknown") + ". नवीन generation किंवा render आपोआप सुरू केलेला नाही.");
+    return;
+  }
+  const characterId = String(generation.character_id || "");
+  const bible = project.production?.character_bible || {};
+  const character = (bible.characters || []).find((item) => String(item.character_id || item.id || "") === characterId);
+  const pack = project.production?.character_assets?.[characterId];
+  const requiredParts = [
+    "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+    "right_upper_arm", "right_lower_arm", "right_hand", "left_upper_leg",
+    "left_lower_leg", "left_foot", "right_upper_leg", "right_lower_leg",
+    "right_foot", "eyes", "mouth"
+  ];
+  if (!character || !pack?.reference?.drive_file_id || !pack?.manifest?.drive_file_id ||
+      requiredParts.some((part) => !pack.rig_parts?.[part]?.drive_file_id)) {
+    await sendText(env, chatId, "Rig QC-only सुरू केले नाही: character reference, manifest किंवा 16 rig parts पैकी checkpoint missing आहे. Missing assets आधी generate करावे लागतील; duplicate assets तयार केलेले नाहीत.");
+    return;
+  }
+  const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(userId)).first();
+  if (!drive) {
+    await sendText(env, chatId, "Private Google Drive connection missing. Rig assets सुरक्षित ठेवण्यासाठी /connectdrive पूर्ण कर.");
+    return;
+  }
+  const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+  if (!githubToken) {
+    await sendText(env, chatId, "Rig QC queue blocked: Worker secret GITHUB_ACTIONS_TOKEN (Actions: write) missing. No paid fallback.");
+    return;
+  }
+  const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  const compactProject = {
+    project_id: project.project_id,
+    owner_user_id: project.owner_user_id,
+    script: { status: project.script.status },
+    images: { qc: { status: project.images.qc.status } },
+    production: {
+      character_bible: {
+        visual_style: bible.visual_style || "",
+        global_negative_prompt: bible.global_negative_prompt || "",
+        characters: [character]
+      },
+      character_assets: { [characterId]: pack },
+      character_asset_generation: { ...generation, character_id: characterId, character_count: 1 },
+      scenes: scenes.map((scene) => ({ scene: scene.scene, drive_file_id: scene.drive_file_id, qc: { status: scene.qc.status } }))
+    }
+  };
+  const payloadJson = JSON.stringify({ project: compactProject, qc_only: true, character_id: characterId });
+  if (payloadJson.length > 60000) {
+    await sendText(env, chatId, "Rig QC queue blocked: saved project payload exceeds safe dispatch limit.");
+    return;
+  }
+  const now = new Date().toISOString();
+  const updatedProject = {
+    ...project,
+    production: {
+      ...project.production,
+      status: "character_rig_qc_queued",
+      character_asset_generation: { ...generation, status: "qc_queued", qc_queued_at: now, qc_only: true }
+    },
+    render: {
+      ...(project.render || {}),
+      status: "blocked",
+      runner: "UNTRACED Character Asset QC-only workflow",
+      queue_reason: "Existing private Drive rig checkpoints are being independently rechecked. No image generation or video rendering is permitted.",
+      blocked_at: now
+    },
+    updated_at: now
+  };
+  const claim = await env.DB.prepare(
+    "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
+    "AND json_extract(project_json, '$.production.character_asset_generation.status') = 'manual_review' RETURNING project_id"
+  ).bind(now, JSON.stringify(updatedProject), project.project_id).first();
+  if (!claim?.project_id) {
+    await sendText(env, chatId, "Rig QC queue झाला नाही: दुसरी process project status बदलत आहे. Duplicate job पाठवलेला नाही.");
+    return;
+  }
+  try {
+    const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-assets.yml/dispatches", {
+      method: "POST",
+      headers: {
+        "accept": "application/vnd.github+json",
+        "authorization": "Bearer " + githubToken,
+        "x-github-api-version": "2022-11-28",
+        "content-type": "application/json",
+        "user-agent": "UNTRACED-Cloudflare-Worker"
+      },
+      body: JSON.stringify({ ref: "main", inputs: { project_id: project.project_id, payload: payloadJson } })
+    });
+    if (!response.ok) throw new Error("GitHub Actions dispatch failed (" + response.status + "): " + (await response.text()).slice(0, 300));
+    await sendText(env, chatId, "🧪 Existing rig QC-only job dispatch झाला. Colab GPU वर saved reference + 16 rig parts तपासले जातील. नवीन images generate/upload होणार नाहीत; 69 scene images untouched. /status मध्ये progress पाह.");
+  } catch (error) {
+    const latest = await getProject(env, project.project_id);
+    if (latest) {
+      latest.production = {
+        ...(latest.production || {}),
+        status: "character_assets_manual_review",
+        character_asset_generation: { ...(latest.production?.character_asset_generation || generation), status: "manual_review", qc_dispatch_error: String(error?.message || error).slice(0, 500) }
+      };
+      await saveProject(env, latest);
+    }
+    await sendText(env, chatId, "Rig QC dispatch failed. Saved Drive assets unchanged. " + String(error?.message || error).slice(0, 250));
+  }
+}
+
 async function handleMessage(env, update) {
   const message = update.message;
   const chat = message?.chat || {};
@@ -2429,6 +2548,7 @@ async function handleMessage(env, update) {
     }
     return;
   }
+  if (command === "/rig") { await queueCharacterRigQcOnly(env, chatId, userId); return; }
   if (command === "/status") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
