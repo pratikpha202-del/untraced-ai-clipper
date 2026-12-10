@@ -336,7 +336,7 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(result["assets_generated"], 0)
         self.assertEqual(result["assets_uploaded"], 0)
         self.assertEqual(session.generated, 0)
-        self.assertEqual(len(session.calls), 18)
+        self.assertEqual(len(session.calls), 36)  # two QC-only reads; no generation or uploads
         self.assertTrue(all(url.endswith("/render-character-asset") for url, _ in session.calls))
         self.assertEqual(project["production"]["character_assets"]["mira"]["status"], "manual_review")
 
