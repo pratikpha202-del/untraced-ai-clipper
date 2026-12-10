@@ -49,6 +49,7 @@ from services.google_drive import (
     oauth_configured as drive_oauth_configured,
     connected as drive_connected,
     disconnect as drive_disconnect,
+    restore_drive_token,
     upload_file as drive_upload_file,
 )
 from services.drive_asset_library import import_pack_to_drive
@@ -86,8 +87,9 @@ else:
         st.query_params.clear()
         st.session_state["youtube_oauth_notice"] = _youtube_callback_message
 
-# Restore encrypted social connections only after Drive OAuth callback handling,
-# because the private Drive vault is the durable token backend.
+# Restore Drive OAuth first from the independent encrypted token backend.
+# Social OAuth records may then restore from the user's private Drive vault.
+restore_drive_token(st.session_state, _drive_config)
 from services.oauth_token_store import restore_oauth_tokens
 restore_oauth_tokens(st.session_state)
 
@@ -1568,8 +1570,12 @@ if _app_page == "⚙️ Settings":
         st.markdown("### ☁️ Primary file storage — Google Drive")
         st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
         if drive_connected(st.session_state):
-            st.success("Google Drive connected for this active session.")
-            st.caption("Connected for this active session. App-created files and encrypted account records are stored in your private UNTRACED_PRIVATE_STORAGE folder (drive.file scope).")
+            if st.session_state.get("google_drive_token_persistent"):
+                st.success("Google Drive connected. Encrypted connection will restore automatically in future sessions.")
+            else:
+                st.success("Google Drive connected for this session.")
+                st.warning("Automatic reconnect is not enabled yet. Configure the optional Supabase Free token store using docs/SUPABASE_DRIVE_TOKEN_SETUP.md.")
+            st.caption("App-created files and encrypted social account records are stored in your private UNTRACED_PRIVATE_STORAGE folder (drive.file scope).")
             if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
                 drive_disconnect(st.session_state)
                 st.rerun()
@@ -1581,7 +1587,7 @@ if _app_page == "⚙️ Settings":
                 st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
             if st.session_state.get("google_drive_oauth_url"):
                 st.link_button("Continue with Google Drive permission", st.session_state["google_drive_oauth_url"], use_container_width=True)
-        st.caption("For security, reconnect Google Drive in each fresh app session; after that, encrypted YouTube/Meta connections are restored from your private UNTRACED_PRIVATE_STORAGE folder. Background worker jobs and the desktop Flow Connector still use legacy R2.")
+        st.caption("With the optional encrypted Supabase backend configured, Drive restores automatically for the same signed-in account. Without it, the connection is session-only. Background worker jobs and the desktop Flow Connector still use legacy R2.")
 
         st.markdown("### YouTube publishing connection")
         if st.session_state.get("youtube_oauth_token"):
