@@ -241,3 +241,98 @@ test("QC-only character enqueue accepts only a complete existing non-ready rig a
   assert.equal(queuedPayload.qc_only, true);
   assert.equal(queuedPayload.character_id, "CHAR_01");
 });
+
+
+test("character claim hydrates the latest D1 project so partial Drive checkpoints resume", async () => {
+  const projectId = "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6";
+  const checkpoint = { drive_file_id: "drive_saved_head_123456", sha256: "a".repeat(64) };
+  const latestProject = {
+    project_id: projectId, owner_user_id: "123456",
+    script: { status: "approved" }, images: { qc: { status: "passed" } },
+    production: {
+      scenes: [{ scene: 1, drive_file_id: "drive_scene_123456", qc: { status: "passed" } }],
+      character_bible: { characters: [{ id: "lead", identity_lock: true }] },
+      character_assets: { lead: { status: "in_progress", reference: checkpoint, rig_parts: { head: checkpoint } } }
+    }
+  };
+  const staleProject = {
+    project_id: projectId, owner_user_id: "123456",
+    script: { status: "approved" }, production: { character_assets: {} }
+  };
+  const job = {
+    job_id: "ccu_" + "a".repeat(40), project_id: projectId, user_id: "123456",
+    payload_json: JSON.stringify({ project: staleProject, qc_only: false }), attempts: 2
+  };
+  const statements = [];
+  const env = {
+    COMFYUI_WORKER_TOKEN: "worker-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            statements.push({ sql, values });
+            return {
+              run: async () => ({ meta: { changes: 1 } }),
+              first: async () => {
+                if (sql.includes("RETURNING job_id, project_id, user_id, payload_json, attempts")) return job;
+                if (sql.includes("SELECT user_id, project_json FROM projects")) {
+                  return { user_id: "123456", project_json: JSON.stringify(latestProject) };
+                }
+                return null;
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/claim?project_id=" + projectId,
+    { headers: { authorization: "Bearer worker-secret" } }
+  ), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.job.payload.project.production.character_assets.lead.reference.drive_file_id, "drive_saved_head_123456");
+  assert.equal(body.job.payload.project.production.character_assets.lead.rig_parts.head.sha256, "a".repeat(64));
+  assert.equal(body.job.payload.qc_only, false);
+  assert.ok(statements.some(({ sql }) => sql.includes("SELECT user_id, project_json FROM projects")));
+});
+
+test("character claim fails closed when the latest project owner does not match the queued job", async () => {
+  const projectId = "20261206T043150Z-ik-adhuri-kahani-horor-story-492a5ae6";
+  const statements = [];
+  const env = {
+    COMFYUI_WORKER_TOKEN: "worker-secret",
+    DB: {
+      prepare(sql) {
+        return {
+          bind(...values) {
+            statements.push({ sql, values });
+            return {
+              run: async () => ({ meta: { changes: 1 } }),
+              first: async () => {
+                if (sql.includes("RETURNING job_id, project_id, user_id, payload_json, attempts")) {
+                  return {
+                    job_id: "ccu_" + "b".repeat(40), project_id: projectId, user_id: "123456",
+                    payload_json: JSON.stringify({ project: {} }), attempts: 1
+                  };
+                }
+                if (sql.includes("SELECT user_id, project_json FROM projects")) {
+                  return { user_id: "999999", project_json: JSON.stringify({ project_id: projectId, owner_user_id: "999999" }) };
+                }
+                return null;
+              }
+            };
+          }
+        };
+      }
+    }
+  };
+  const response = await handleComfyuiQueueRequest(new Request(
+    "https://worker.test/internal/comfyui/character/claim?project_id=" + projectId,
+    { headers: { authorization: "Bearer worker-secret" } }
+  ), env);
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "character_job_project_owner_mismatch");
+  assert.ok(statements.some(({ sql }) => sql.includes("SET status='failed'")));
+});

@@ -202,9 +202,78 @@ export async function handleComfyuiQueueRequest(request, env) {
       "UPDATE comfyui_character_jobs SET status='claimed', attempts=attempts+1, claim_token=?, lease_expires_at=?, updated_at=? WHERE job_id=(SELECT job_id FROM comfyui_character_jobs WHERE project_id=? AND attempts < 3 AND (status='queued' OR (status='claimed' AND julianday(lease_expires_at) < julianday('now'))) ORDER BY created_at LIMIT 1) RETURNING job_id, project_id, user_id, payload_json, attempts"
     ).bind(claimToken, lease, now, projectId).first();
     if (!job) return Response.json({ job: null });
+
+    // The queued payload is only a request snapshot. Character parts are
+    // checkpointed independently to projects.project_json as they reach Drive,
+    // so always hydrate the project after claiming to make retries resumable.
+    const projectRow = await env.DB.prepare(
+      "SELECT user_id, project_json FROM projects WHERE project_id=?"
+    ).bind(projectId).first();
+    let latestProject;
+    try {
+      if (!projectRow || String(projectRow.user_id) !== String(job.user_id)) {
+        throw new Error("character_job_project_owner_mismatch");
+      }
+      latestProject = JSON.parse(projectRow.project_json || "{}");
+      if (String(latestProject.project_id || "") !== projectId
+          || String(latestProject.owner_user_id || "") !== String(job.user_id)) {
+        throw new Error("character_job_project_identity_mismatch");
+      }
+      if (latestProject.script?.status !== "approved"
+          || latestProject.images?.qc?.status !== "passed"
+          || !Array.isArray(latestProject.production?.scenes)
+          || !latestProject.production.scenes.length
+          || latestProject.production.scenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+        throw new Error("character_job_project_is_no_longer_production_ready");
+      }
+    } catch (error) {
+      const message = String(error?.message || "character_job_project_refresh_failed").slice(0, 400);
+      await env.DB.prepare(
+        "UPDATE comfyui_character_jobs SET status='failed', error=?, claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+      ).bind(message, new Date().toISOString(), job.job_id, claimToken).run();
+      return jsonError(message, /owner_mismatch|identity_mismatch/.test(message) ? 403 : 409);
+    }
+
+    let queuedPayload;
+    try {
+      queuedPayload = JSON.parse(job.payload_json || "{}");
+      if (!queuedPayload || typeof queuedPayload !== "object" || Array.isArray(queuedPayload)) {
+        throw new Error("invalid_character_job_payload");
+      }
+    } catch {
+      await env.DB.prepare(
+        "UPDATE comfyui_character_jobs SET status='failed', error='invalid_character_job_payload', claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+      ).bind(new Date().toISOString(), job.job_id, claimToken).run();
+      return jsonError("invalid_character_job_payload", 409);
+    }
+
+    // Revalidate QC-only requests against the fresh checkpoint manifest too.
+    if (queuedPayload.qc_only === true) {
+      const characterId = String(queuedPayload.character_id || "");
+      const pack = latestProject.production?.character_assets?.[characterId];
+      const requiredParts = [
+        "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+        "right_upper_arm", "right_lower_arm", "right_hand",
+        "left_upper_leg", "left_lower_leg", "left_foot",
+        "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth"
+      ];
+      const validCheckpoint = (record) => Boolean(
+        record?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(record?.sha256 || ""))
+      );
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(characterId)
+          || !pack || !["manual_review", "in_progress"].includes(String(pack.status || ""))
+          || !validCheckpoint(pack.reference) || !validCheckpoint(pack.manifest)
+          || requiredParts.some((part) => !validCheckpoint(pack.rig_parts?.[part]))) {
+        await env.DB.prepare(
+          "UPDATE comfyui_character_jobs SET status='failed', error='qc_only_requires_complete_existing_non_ready_rig_checkpoints', claim_token=NULL, lease_expires_at=NULL, updated_at=? WHERE job_id=? AND status='claimed' AND claim_token=?"
+        ).bind(new Date().toISOString(), job.job_id, claimToken).run();
+        return jsonError("qc_only_requires_complete_existing_non_ready_rig_checkpoints", 409);
+      }
+    }
+
     return Response.json({ job: {
       job_id: job.job_id, project_id: job.project_id, user_id: job.user_id,
-      payload: JSON.parse(job.payload_json), attempts: Number(job.attempts),
+      payload: { ...queuedPayload, project: latestProject }, attempts: Number(job.attempts),
       claim_token: claimToken, lease_expires_at: lease
     } });
   }
