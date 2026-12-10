@@ -237,7 +237,7 @@ def build_character_rig_layout(character_id: str, asset_root: str | Path) -> dic
             "source": "16 individually generated transparent PNG layers",
             "torso_bbox": [torso["width"], torso["height"]],
             "head_scale": head_scale,
-            "visual_qc_required": True,
+            "visual_qc_required": False,
             "anatomy_qc_guaranteed": False,
         },
     }
