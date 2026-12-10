@@ -959,9 +959,12 @@ export async function generateApprovedVoiceStage(env, update) {
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
-  const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
+  const voiceEnv = project.voice_profile?.narrator_voice
+    ? { ...env, GEMINI_TTS_VOICE: project.voice_profile.narrator_voice }
+    : env;
+  const result = await generateNarrationAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
   const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
-  const dialogueResult = await generateCharacterDialogueAudio(env, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
+  const dialogueResult = await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
   let dialogueAudio = null;
   if (dialogueResult) {
     const sentDialogue = await sendAudioFile(env, chatId, dialogueResult.audio, dialogueResult.filename, "UNTRACED character dialogue preview | " + project.topic);
@@ -3759,11 +3762,15 @@ export async function advanceApprovedSeriesPart(env, update) {
     if (existingChild?.script?.status === "awaiting_approval" || existingChild?.script?.status === "approved") {
       root.series.status = "part_" + nextNumber + "_script_ready";
       await saveProject(env, root);
+      await setLatestProject(env, String(approvedProject.owner_user_id), existingChild.project_id);
       return { queued: true, existing: true, next_project_id: existingChild.project_id };
     }
   }
-  const child = createProjectManifest(root.topic + " — Part " + nextNumber);
-  next.child_project_id = child.project_id;
+  let child = next.child_project_id ? await getProject(env, next.child_project_id) : null;
+  if (!child) {
+    child = createProjectManifest(root.topic + " — Part " + nextNumber);
+    next.child_project_id = child.project_id;
+  }
   next.status = "in_progress";
   next.script_status = "generating";
   next.started_at = new Date().toISOString();
