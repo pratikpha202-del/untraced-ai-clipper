@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline, phonemes_to_rig_state_timeline
+from .rhubarb_lipsync import rhubarb_audio_to_rig_state_timeline, RhubarbLipSyncError
 from .procedural_audio import generate_procedural_bgm
 from .performance import PerformanceError, sample_performance_pose
 from .rig_ik import RigIKError, solve_rig_ik_chain, validate_ik_chains
@@ -1426,17 +1427,45 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             if not audio_lipsync.get("asset"):
                 raise EngineError("audio_lipsync requires asset or timed phoneme_events")
             audio_path = _inside(root, str(audio_lipsync["asset"]), "lip-sync audio")
-            mouth_timeline = audio_file_to_mouth_timeline(
-                audio_path,
-                fps=rate,
-                threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
-                medium_state=audio_lipsync.get("medium_state", "half"),
-                open_threshold=_num(
-                    audio_lipsync.get("open_threshold", 0.08),
-                    "lip-sync open threshold",
-                    0.000001,
-                ),
-            )
+            recognizer = str(audio_lipsync.get("recognizer", "amplitude")).strip().lower()
+            if recognizer == "rhubarb":
+                if target_character_id is None:
+                    raise EngineError("Rhubarb lip-sync requires an explicit character_id so dialogue is not applied to every character")
+                rig_parts = (characters[target_character_id].get("rig") or [])
+                mouth_part_id = str(audio_lipsync["part_id"])
+                mouth_part = next(
+                    (part for part in rig_parts if isinstance(part, dict) and str(part.get("id")) == mouth_part_id),
+                    None,
+                )
+                mouth_states = mouth_part.get("states") if isinstance(mouth_part, dict) else None
+                if not isinstance(mouth_states, dict) or not mouth_states:
+                    raise EngineError(f"Rhubarb lip-sync rig part {mouth_part_id} has no declared mouth states")
+                try:
+                    mouth_timeline = rhubarb_audio_to_rig_state_timeline(
+                        audio_path,
+                        available_states=list(mouth_states),
+                        recognizer=str(audio_lipsync.get("rhubarb_recognizer", "phonetic")),
+                        dialog_text=audio_lipsync.get("dialog_text"),
+                        shape_map=audio_lipsync.get("rhubarb_map"),
+                        silence_state=audio_lipsync.get("silence_state"),
+                        timeout_seconds=int(audio_lipsync.get("timeout_seconds", 180)),
+                    )
+                except (RhubarbLipSyncError, OSError, ValueError) as exc:
+                    raise EngineError(f"Rhubarb lip-sync failed: {exc}") from exc
+            elif recognizer == "amplitude":
+                mouth_timeline = audio_file_to_mouth_timeline(
+                    audio_path,
+                    fps=rate,
+                    threshold=_num(audio_lipsync.get("threshold", 0.018), "lip-sync threshold", 0.000001),
+                    medium_state=audio_lipsync.get("medium_state", "half"),
+                    open_threshold=_num(
+                        audio_lipsync.get("open_threshold", 0.08),
+                        "lip-sync open threshold",
+                        0.000001,
+                    ),
+                )
+            else:
+                raise EngineError("audio_lipsync.recognizer must be 'amplitude' or 'rhubarb'")
     scenes = project.get("scenes")
     if not isinstance(scenes, list) or not scenes: raise EngineError("project must contain at least one scene")
     transition = project.get("transition") or {}
