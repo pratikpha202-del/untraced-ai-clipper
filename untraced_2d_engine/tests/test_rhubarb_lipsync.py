@@ -88,6 +88,33 @@ class RhubarbLipSyncTests(unittest.TestCase):
                         audio, available_states=["closed", "half", "open"], executable=None
                     )
 
+    def test_silence_is_inserted_for_a_gap_between_cues(self):
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw)
+            audio = self._audio(root)
+
+            def runner(command, **kwargs):
+                if command[0] == "ffmpeg":
+                    Path(command[-1]).write_bytes(b"wav")
+                else:
+                    Path(command[command.index("--output") + 1]).write_text(
+                        json.dumps({"metadata": {"duration": 1.0}, "mouthCues": [
+                            {"start": 0.0, "end": 0.2, "value": "B"},
+                            {"start": 0.5, "end": 1.0, "value": "D"},
+                        ]}), encoding="utf-8")
+                return type("Result", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+            with patch("untraced_2d_engine.rhubarb_lipsync.subprocess.run", side_effect=runner):
+                timeline = rhubarb_audio_to_rig_state_timeline(
+                    audio, available_states=["closed", "half", "open"], executable="rhubarb"
+                )
+            self.assertEqual(timeline, [
+                {"time": 0.0, "state": "half"},
+                {"time": 0.2, "state": "closed"},
+                {"time": 0.5, "state": "open"},
+                {"time": 1.0, "state": "closed"},
+            ])
+
     def test_invalid_overlapping_cues_are_rejected(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)
