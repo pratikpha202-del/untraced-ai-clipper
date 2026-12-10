@@ -315,7 +315,7 @@ class CharacterAssetStageTests(unittest.TestCase):
                 "supervisor": "independent_character_visual_qc",
             }
         with tempfile.TemporaryDirectory() as directory, \\
-             patch("character_asset_stage.run_character_rig_structural_preflight", return_value={"status": "passed"}):
+             patch("untraced_2d_engine.character_rig_preflight.run_character_rig_structural_preflight", return_value={"status": "passed"}):
             result = recheck_existing_character_rig_for_project(
                 project, "mira", Path(directory), session=session,
                 worker_url="https://worker.example", token="runner-token",
