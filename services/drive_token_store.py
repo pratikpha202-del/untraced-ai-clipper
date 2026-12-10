@@ -170,7 +170,14 @@ def save_drive_token(token: dict, *, email: str | None = None) -> bool:
         params={"on_conflict": "user_hash,provider"},
         payload=payload,
     )
-    return True
+    # Do not report persistence success until the encrypted row can be read
+    # back, decrypted with the active key, and matched to this account.
+    verified = load_drive_token(email=address)
+    return bool(
+        verified
+        and str(verified.get("account_email") or "").strip().lower() == address
+        and verified.get("refresh_token") == merged.get("refresh_token")
+    )
 
 
 def delete_drive_token(*, email: str | None = None) -> bool:
