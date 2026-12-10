@@ -65,3 +65,37 @@ test("story duration ranges and script length are parsed correctly", () => {
   assert.equal(parseStoryRequest("/story Haunted room | English | 8").minutes, 8);
   assert.match(buildScriptPrompt("Haunted room","Marathi",6,"5-7"),/Target duration: 5-7 minutes/);
 });
+
+test("interprets a plain-language Hindi request as a multi-part series", () => {
+  const parsed = parseStoryRequest("Make an interesting historical mystery series about the lost Roanoke colony in Hindi, 5 parts, with a strong opening hook.");
+  assert.equal(parsed.topic, "Make an interesting historical mystery series about the lost Roanoke colony in Hindi, 5 parts, with a strong opening hook");
+  assert.equal(parsed.language, "Hindi");
+  assert.equal(parsed.seriesRequested, true);
+  assert.equal(parsed.partCount, 5);
+  assert.equal(parsed.autoInterpreted, true);
+});
+test("preserves a full free-form creative brief while extracting a short working topic", () => {
+  const brief = "Atlantis: explain the legend, archaeological evidence, scientific theories, and what remains unproven. Make it engaging, not horror.";
+  const parsed = parseStoryRequest(brief);
+  assert.equal(parsed.brief, brief);
+  assert.equal(parsed.topic, "Atlantis: explain the legend, archaeological evidence, and what remains unproven");
+  assert.equal(parsed.language, "Hindi");
+  assert.equal(parsed.seriesRequested, false);
+});
+test("keeps explicit legacy command language and duration parsing", () => {
+  const parsed = parseStoryRequest("/story Lost city | Marathi | 7-15");
+  assert.equal(parsed.language, "Marathi");
+  assert.equal(parsed.durationLabel, "7-15");
+  assert.equal(parsed.autoInterpreted, false);
+});
+test("script prompt uses the full brief and creates only the first connected series part", () => {
+  const prompt = buildScriptPrompt("Roanoke mystery", "Hindi", 6, "5-7", {
+    brief: "A historically grounded 5-part mystery series about Roanoke",
+    seriesRequested: true,
+    partCount: 5
+  });
+  assert.match(prompt, /full brief/i);
+  assert.match(prompt, /connected 5-part series/i);
+  assert.match(prompt, /Write ONLY Part 1 now/i);
+  assert.match(prompt, /cliffhanger/i);
+});
