@@ -37,7 +37,7 @@ function makeEnv(current, source, owner = USER_ID) {
               character_assets: JSON.stringify(source.production.character_assets)
             }] })
           };
-          if (sql.startsWith("UPDATE projects")) return { run: async () => { saved = args[1]; } };
+          if (sql.startsWith("UPDATE projects")) return { run: async () => { saved = args[1]; return { meta: { changes: 1 } }; } };
           throw new Error("Unexpected SQL: " + sql);
         } };
       },
