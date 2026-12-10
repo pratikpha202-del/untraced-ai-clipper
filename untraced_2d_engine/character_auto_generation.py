@@ -82,13 +82,13 @@ def build_reference_sheet_prompt(profile: dict[str, Any]) -> str:
 
 
 def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: int = 64) -> Image.Image:
-    """Remove an edge-connected light neutral background, allowing mild tonal variation.
+    """Remove only a stable, edge-connected flat background from an opaque rig PNG.
 
-    Generated anime cutouts can have a subtle neutral lighting gradient even when
-    every corner is a valid light-neutral background sample. Build a conservative
-    neutral-colour candidate mask around the median corner colour, then remove only
-    candidate pixels connected to a canvas corner. Non-neutral foreground and
-    isolated light details remain untouched.
+    Image generators sometimes ignore the requested light-neutral canvas and return
+    a uniformly tinted (or dark) background. Hue/brightness alone cannot distinguish
+    that background from foreground, so use strict corner agreement, a clean outer
+    border, and edge-connected colour matching. This never removes isolated interior
+    pixels that merely resemble the background. Ambiguous/gradient borders fail closed.
     """
     rgba = image.convert("RGBA")
     rgb = rgba.convert("RGB")
@@ -98,41 +98,43 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
 
     corner_points = ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1))
     corners = [rgb.getpixel(point) for point in corner_points]
-    for color in corners:
-        if min(color) < 150 or max(color) - min(color) > 42:
-            raise CharacterAssetPipelineError(
-                "opaque rig output has no clearly neutral light background; refusing unsafe cutout"
-            )
-
-    # Median corner colour tolerates mild corner-to-corner brightness shifts
-    # without treating arbitrary colourful or dark pixels as background.
     background_color = tuple(
         (sorted(color[channel] for color in corners)[1]
          + sorted(color[channel] for color in corners)[2]) // 2
         for channel in range(3)
     )
 
+    def matches_background(color: tuple[int, int, int]) -> bool:
+        return max(abs(color[channel] - background_color[channel]) for channel in range(3)) <= threshold
+
+    if any(not matches_background(color) for color in corners):
+        raise CharacterAssetPipelineError(
+            "opaque rig output has no stable uniform background; refusing unsafe cutout"
+        )
+
+    # The requested wide margin means the full outer border should be background.
+    # This guard prevents a foreground shape touching an edge from being erased.
+    border = (
+        [rgb.getpixel((x, 0)) for x in range(width)]
+        + [rgb.getpixel((x, height - 1)) for x in range(width)]
+        + [rgb.getpixel((0, y)) for y in range(1, height - 1)]
+        + [rgb.getpixel((width - 1, y)) for y in range(1, height - 1)]
+    )
+    if any(not matches_background(color) for color in border):
+        raise CharacterAssetPipelineError(
+            "opaque rig output outer border is not consistently background; refusing unsafe cutout"
+        )
+
     candidate = Image.new("L", (width, height), 255)
     candidate_pixels = candidate.load()
     for y in range(height):
         for x in range(width):
-            color = rgb.getpixel((x, y))
-            if (
-                min(color) >= 150
-                and max(color) - min(color) <= 42
-                and max(abs(color[channel] - background_color[channel]) for channel in range(3)) <= threshold
-            ):
+            if matches_background(rgb.getpixel((x, y))):
                 candidate_pixels[x, y] = 0
-
-    if any(candidate.getpixel(point) != 0 for point in corner_points):
-        raise CharacterAssetPipelineError(
-            "corner samples do not agree on a neutral background; refusing automatic background removal"
-        )
 
     matte_value = 128
     for point in corner_points:
-        if candidate.getpixel(point) == 0:
-            ImageDraw.floodfill(candidate, point, matte_value, thresh=0)
+        ImageDraw.floodfill(candidate, point, matte_value, thresh=0)
 
     matte_pixels = candidate.load()
     alpha = Image.new("L", (width, height), 255)
@@ -146,18 +148,13 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
     total = width * height
     foreground = total - removed
 
-    # Rig prompts intentionally request isolated details (eyes, mouth, fingers,
-    # buttons and accessories). At production resolutions these can occupy far
-    # below 0.15% of the canvas. A percentage-only foreground floor rejected valid
-    # tiny components even when almost the entire neutral background was removed.
-    # Keep a small absolute floor to reject empty masks, while scaling gently for
-    # very large images. The background-removal floor remains separate so a nearly
-    # untouched canvas still fails closed.
+    # Tiny isolated details (eyes, mouth, fingers) can occupy far below 0.15%
+    # of the canvas; retain a small absolute floor while rejecting empty masks.
     minimum_foreground = max(8, int(total * 0.00002))
     minimum_removed = max(16, int(total * 0.001))
     if removed < minimum_removed or foreground < minimum_foreground:
         raise CharacterAssetPipelineError(
-            "neutral-background separation produced an implausible foreground mask "
+            "background separation produced an implausible foreground mask "
             f"(foreground={foreground}/{total}, minimum={minimum_foreground}, "
             f"removed={removed}/{total}, minimum_removed={minimum_removed})"
         )
@@ -266,7 +263,7 @@ def generate_character_asset_pack(
             # Image models occasionally ignore a neutral-background instruction.
             # Retry only this recoverable segmentation failure once with a targeted
             # corrective prompt; never weaken the cutout checks or checkpoint a bad PNG.
-            if not require_alpha or "no clearly neutral light background" not in str(exc):
+            if not require_alpha or "background" not in str(exc).lower():
                 raise
             retry_prompt = (
                 prompt
