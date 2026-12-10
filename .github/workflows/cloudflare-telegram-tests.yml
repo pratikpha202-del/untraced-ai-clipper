@@ -41,7 +41,6 @@ jobs:
           node --check cloudflare/src/meta_oauth.js
           node --check cloudflare/src/telegram_wizard.js
           node --check cloudflare/src/index.js
-          node --check cloudflare/src/comfyui_queue.js
           node --check cloudflare/src/workflow.js
           node --check cloudflare/scripts/prepare-config.mjs
           node --check cloudflare/scripts/register-webhook.mjs
