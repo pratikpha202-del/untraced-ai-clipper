@@ -468,6 +468,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
     ];
     const pack = project.production.character_assets?.[characterId];
     const validPass = report.qc_only === true && report.status === "passed"
+      && report.structural_preflight && report.structural_preflight.status === "passed"
       && Number(report.confidence) >= 0.85
       && report.supervisor === "independent_character_visual_qc"
       && requiredChecks.every((name) => checks[name] === "pass")
