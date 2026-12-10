@@ -150,27 +150,15 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertFalse(result["images_sent_to_telegram"])
         self.assertFalse(result["paid_services_allowed"])
 
-    def test_visual_qc_failure_preserves_parts_and_does_not_commit_manifest(self):
-        session = FakeSession(qc_answer={
-            "status": "manual_review",
-            "confidence": 0.54,
-            "checks": {
-                "identity_match": "pass", "face_hair_consistency": "pass",
-                "outfit_palette_consistency": "pass", "anatomy_and_proportions": "pass",
-                "joint_alignment": "fail", "all_parts_present": "pass"
-            },
-            "defects": ["left hand is detached from the wrist"],
-            "correction_instructions": ["Regenerate left_hand with a visible wrist overlap."]
-        })
-        with self.assertRaises(CharacterRigQCError) as context:
-            generate_character_assets_for_project(
-                approved_project(), Path(self._tmp_dir()),
-                session=session, worker_url="https://worker.example", token="runner-token"
-            )
-        self.assertEqual(context.exception.report["character_id"], "mira")
-        self.assertEqual(context.exception.report["status"], "manual_review")
-        self.assertEqual(len(session.uploaded), 17)
-        self.assertFalse(any(kind == "manifest" for _, kind, _ in session.uploaded))
+    def test_visual_qc_is_skipped_and_manifest_is_checkpointed(self):
+        session = FakeSession(qc_answer={"status": "manual_review", "defects": ["ignored because visual QC is disabled"]})
+        result = generate_character_assets_for_project(
+            approved_project(), Path(self._tmp_dir()),
+            session=session, worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
+        self.assertTrue(any(kind == "manifest" for _, kind, _ in session.uploaded))
+        self.assertFalse(any(url.endswith("/internal/inspect-character-rig") for url, _ in session.calls))
 
     def test_stage_resumes_checkpointed_assets_without_regeneration(self):
         session = FakeSession()
