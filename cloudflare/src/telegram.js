@@ -3171,7 +3171,7 @@ async function handleCallback(env, callback) {
     if (!admin) { await answerCallback(env, callbackId, "Admin only."); return; }
     const token = callbackData.slice("clean_confirm:".length);
     try {
-      const result = await confirmAdminCleanup(env.DB, userId, chatId, token);
+      const result = await confirmAdminCleanup(env, userId, chatId, token);
       if (!result.confirmed) {
         await answerCallback(env, callbackId, result.reason === "active_publish" ? "An upload is still in-flight; verify it first." : "Confirmation expired or already used.");
         await sendText(env, chatId, result.reason === "active_publish"
