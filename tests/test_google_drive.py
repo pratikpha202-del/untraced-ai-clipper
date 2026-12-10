@@ -27,17 +27,17 @@ class GoogleDriveOAuthTests(unittest.TestCase):
             "client_secret": "client-secret",
             "redirect_uri": "https://example.test/",
         }
-        url = authorization_url(config, session)
-        params = parse_qs(urlparse(url).query)
-        self.assertEqual(params["scope"][0], "openid email " + DRIVE_SCOPE)
-        self.assertEqual(params["access_type"][0], "offline")
-        self.assertEqual(params["code_challenge_method"][0], "S256")
-        state = params["state"][0]
-        self.assertTrue(state.startswith("drive_"))
-        # OAuth callback state must survive a brand-new Streamlit session.
-        self.assertNotIn("drive_oauth_state", session)
-        self.assertNotIn("drive_pkce_verifier", session)
         with patch.dict("os.environ", {"OAUTH_TOKEN_ENCRYPTION_KEY": self._fernet_key()}):
+            url = authorization_url(config, session)
+            params = parse_qs(urlparse(url).query)
+            self.assertEqual(params["scope"][0], "openid email " + DRIVE_SCOPE)
+            self.assertEqual(params["access_type"][0], "offline")
+            self.assertEqual(params["code_challenge_method"][0], "S256")
+            state = params["state"][0]
+            self.assertTrue(state.startswith("drive_"))
+            # OAuth callback state must survive a brand-new Streamlit session.
+            self.assertNotIn("drive_oauth_state", session)
+            self.assertNotIn("drive_pkce_verifier", session)
             self.assertTrue(_open_oauth_state(state[len("drive_"):]))
 
     def test_oauth_state_rejects_tampering_and_expiry(self):
