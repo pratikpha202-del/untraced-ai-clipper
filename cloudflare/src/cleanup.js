@@ -115,6 +115,9 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
 
   await db.prepare("DELETE FROM callback_refs WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM scene_prompt_claims WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
+  await db.prepare("DELETE FROM comfyui_scene_jobs WHERE user_id = ?").bind(userId).run();
+  await db.prepare("DELETE FROM comfyui_character_jobs WHERE user_id = ?").bind(userId).run();
+  await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(userId).run();
   // Keep existing lock rows as fencing records until their leases expire. Lock acquisition and heartbeats reject cancelled projects, so active workflows cannot revive them.
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
