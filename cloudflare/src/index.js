@@ -12,6 +12,7 @@ import { handleCharacterAssetGenerationRequest } from "./character_asset_generat
 import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, resumePausedCharacterReferenceProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
+import { handleCharacterLibraryResolve } from "./character_library.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -379,6 +380,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/internal/generate-character-asset") return handleCharacterAssetGenerationRequest(request, env);
     if (request.method === "POST" && url.pathname === "/internal/inspect-character-rig") return handleCharacterRigVisualQcRequest(request, env);
+    if (url.pathname === "/internal/character-library/resolve") return handleCharacterLibraryResolve(request, env);
     if (url.pathname === "/internal/character-asset") return handleCharacterAssetUpload(request, env);
     if (url.pathname === "/render-character-asset") return handleCharacterAssetDownload(request, env);
     if (url.pathname === "/render-scene-image") return handleSceneImageDownload(request, env);

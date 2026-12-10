@@ -55,6 +55,8 @@ class FakeSession:
 
     def post(self, url, *, headers=None, json=None, data=None, files=None, timeout=None):
         self.calls.append((url, data))
+        if url.endswith("/internal/character-library/resolve"):
+            return FakeResponse(body={"ok": True, "character_assets": {}, "reused_characters": 0, "reused_complete_rigs": 0})
         if url.endswith("/internal/generate-character-asset"):
             self.generated += 1
             reference_mode = "reference_image_base64" in json
