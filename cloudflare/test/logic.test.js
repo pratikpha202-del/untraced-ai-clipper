@@ -99,3 +99,23 @@ test("script prompt uses the full brief and creates only the first connected ser
   assert.match(prompt, /Write ONLY Part 1 now/i);
   assert.match(prompt, /cliffhanger/i);
 });
+
+test("understands mixed Romanized Marathi/Hinglish instructions and explicit output language", () => {
+  const parsed = parseStoryRequest("Ek mystery story banav, Hindi madhe, 5 parts pahijet, 7 min duration, opening hook strong thev.");
+  assert.equal(parsed.language, "Hindi");
+  assert.equal(parsed.seriesRequested, true);
+  assert.equal(parsed.partCount, 5);
+  assert.equal(parsed.durationLabel, "7");
+  assert.match(parsed.brief, /opening hook strong thev/i);
+});
+test("understands explicit Marathi output language written in Roman script", () => {
+  const parsed = parseStoryRequest("Make a mystery story, Marathi madhe banav, 5 parts.");
+  assert.equal(parsed.language, "Marathi");
+  assert.equal(parsed.seriesRequested, true);
+  assert.equal(parsed.partCount, 5);
+});
+test("understands Hindi output language written in Roman script and duration in minutes", () => {
+  const parsed = parseStoryRequest("Lost city mystery Hindi mein banao, 8 min.");
+  assert.equal(parsed.language, "Hindi");
+  assert.equal(parsed.durationLabel, "8");
+});
