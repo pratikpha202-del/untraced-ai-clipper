@@ -162,6 +162,7 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         )
         drive_check.raise_for_status()
         stage = "token_persistence"
+        session["google_drive_token"] = {
             "access_token": payload["access_token"],
             "refresh_token": payload.get("refresh_token"),
             "expires_at": time.time() + int(payload.get("expires_in", 3600)),
