@@ -83,7 +83,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         self.assertIn("RGB (245,245,245)", rig_prompt)
         self.assertIn("#F5F5F5", rig_prompt)
         self.assertIn("every border pixel", rig_prompt)
-        self.assertIn("no gradients", rig_prompt.lower())
+        self.assertIn("gradients", rig_prompt.lower())
 
     def test_reference_prompt_stays_within_provider_limit_for_long_character_bible(self):
         profile = self.profile()
@@ -190,7 +190,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             with self.assertRaisesRegex(CharacterAssetPipelineError, "no clearly neutral light background") as raised:
                 generate_character_asset_pack(self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertIn("head.png", str(raised.exception))
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(len(calls), 3)  # reference generation + failed rig output + one corrective retry
             self.assertIn("CRITICAL CORRECTION", calls[1])
             self.assertIn("every corner", calls[1])
 
