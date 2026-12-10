@@ -124,13 +124,33 @@ export async function handleComfyuiQueueRequest(request, env) {
         || scenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
       return jsonError("scene_images_not_fully_qc_approved", 409);
     }
+    const qcOnly = payload?.qc_only === true;
+    if (qcOnly) {
+      const characterId = String(payload?.character_id || "");
+      const pack = project.production?.character_assets?.[characterId];
+      const requiredParts = [
+        "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+        "right_upper_arm", "right_lower_arm", "right_hand",
+        "left_upper_leg", "left_lower_leg", "left_foot",
+        "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth"
+      ];
+      const validCheckpoint = (record) => Boolean(
+        record?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(record?.sha256 || ""))
+      );
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(characterId)
+          || !pack || !["manual_review", "in_progress"].includes(String(pack.status || ""))
+          || !validCheckpoint(pack.reference) || !validCheckpoint(pack.manifest)
+          || requiredParts.some((part) => !validCheckpoint(pack.rig_parts?.[part]))) {
+        return jsonError("qc_only_requires_complete_existing_non_ready_rig_checkpoints", 409);
+      }
+    }
     const payloadJson = JSON.stringify(payload);
     if (payloadJson.length > 1_500_000) return jsonError("character_payload_too_large", 413);
     const jobId = "ccu_" + (await sha256(new TextEncoder().encode(projectId))).slice(0, 40);
     const now = new Date().toISOString();
     await env.DB.prepare(
-      "INSERT INTO comfyui_character_jobs (job_id, project_id, user_id, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload_json=excluded.payload_json, status='queued', attempts=0, claim_token=NULL, lease_expires_at=NULL, error=NULL, updated_at=excluded.updated_at WHERE comfyui_character_jobs.status='failed'"
-    ).bind(jobId, projectId, userId, payloadJson, now, now).run();
+      "INSERT INTO comfyui_character_jobs (job_id, project_id, user_id, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT(project_id) DO UPDATE SET payload_json=excluded.payload_json, status='queued', attempts=0, claim_token=NULL, lease_expires_at=NULL, error=NULL, updated_at=excluded.updated_at WHERE comfyui_character_jobs.status='failed' OR (?=1 AND comfyui_character_jobs.status='completed')"
+    ).bind(jobId, projectId, userId, payloadJson, now, now, qcOnly ? 1 : 0).run();
     const state = await env.DB.prepare(
       "SELECT job_id, status, error, updated_at FROM comfyui_character_jobs WHERE project_id=?"
     ).bind(projectId).first();
