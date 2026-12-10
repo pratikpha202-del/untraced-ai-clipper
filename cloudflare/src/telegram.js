@@ -429,7 +429,8 @@ async function saveProject(env, project) {
   await env.DB.prepare(`INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id) DO UPDATE SET user_id=excluded.user_id, topic=excluded.topic,
-      status=excluded.status, updated_at=excluded.updated_at, project_json=excluded.project_json`)
+      status=excluded.status, updated_at=excluded.updated_at, project_json=excluded.project_json
+    WHERE projects.status != 'cleanup_cancelled'`)
     .bind(project.project_id, String(project.owner_user_id), project.topic, project.status,
       project.created_at || now, now, JSON.stringify(project)).run();
 }
