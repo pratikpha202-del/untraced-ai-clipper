@@ -4,7 +4,7 @@ import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
@@ -937,11 +937,35 @@ export async function generateApprovedVoiceStage(env, update) {
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
-  const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narration | " + project.topic);
-  project.voice = { status: "ready", filename: result.filename, file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null, file_unique_id: sentAudio?.audio?.file_unique_id || null, bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds, provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore" };
+  const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
+  const dialogueResult = await generateCharacterDialogueAudio(env, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
+  let dialogueAudio = null;
+  if (dialogueResult) {
+    const sentDialogue = await sendAudioFile(env, chatId, dialogueResult.audio, dialogueResult.filename, "UNTRACED character dialogue preview | " + project.topic);
+    dialogueAudio = {
+      status: "preview_ready",
+      filename: dialogueResult.filename,
+      file_id: sentDialogue?.audio?.file_id || sentDialogue?.document?.file_id || null,
+      file_unique_id: sentDialogue?.audio?.file_unique_id || null,
+      bytes: dialogueResult.bytes,
+      duration_seconds: dialogueResult.duration_seconds,
+      track_type: dialogueResult.track_type,
+      turns: dialogueResult.turns
+    };
+  }
+  project.voice = {
+    status: "ready", filename: result.filename,
+    file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
+    file_unique_id: sentAudio?.audio?.file_unique_id || null,
+    bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,
+    provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore",
+    character_dialogue: dialogueAudio
+  };
   project.status = "voice_ready"; await saveProject(env, project);
-  await updateProductionProgress(env, update, "✅ Narration audio ready.\n🧩 Preparing scene timing and Google Flow handoff…");
-  return { status: project.status, voice: project.voice.status };
+  await updateProductionProgress(env, update, dialogueAudio
+    ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
+    : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
+  return { status: project.status, voice: project.voice.status, character_dialogue: dialogueAudio?.status || "not_required" };
 }
 
 export async function deliverApprovedFlowManifest(env, update) {
