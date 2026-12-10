@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCharacterDialogueTurns, buildFlowManifest, normalizeSceneBatch } from "./production.js";
+import { buildCharacterDialogueTurns, buildFlowManifest, getDialoguePauseSeconds, normalizeSceneBatch } from "./production.js";
 
 test("scene normalization keeps dialogue assigned to locked character IDs", () => {
   const result = normalizeSceneBatch({
@@ -118,4 +118,12 @@ test("returns no character dialogue track when scenes contain no dialogue", () =
   assert.deepEqual(buildCharacterDialogueTurns({
     production: { character_bible: { characters: [{ id: "CHAR_01", name: "Asha" }] }, scenes: [{ scene: 1, dialogues: [] }] }
   }), []);
+});
+
+test("dialogue pauses default to half a second and grow for scene/emotional beats", () => {
+  assert.equal(getDialoguePauseSeconds({ scene: 1, text: "Hello.", emotion: "neutral" }, { scene: 1 }), 0.5);
+  assert.equal(getDialoguePauseSeconds({ scene: 1, text: "Are you sure?", emotion: "neutral" }, { scene: 1 }), 0.7);
+  assert.equal(getDialoguePauseSeconds({ scene: 1, text: "I heard something…", emotion: "afraid" }, { scene: 1 }), 0.9);
+  assert.equal(getDialoguePauseSeconds({ scene: 1, text: "Wait.", emotion: "neutral" }, { scene: 2 }), 0.75);
+  assert.equal(getDialoguePauseSeconds({ scene: 1, text: "No!", emotion: "shocked" }, { scene: 2 }), 0.85);
 });
