@@ -3189,6 +3189,8 @@ async function handleCallback(env, callback) {
       await sendText(env, chatId,
         "✅ SAFE CLEANUP COMPLETE\nProjects cleared: " + result.projects_cleared +
         "\nReusable character asset sets preserved: " + result.reusable_character_asset_sets_preserved +
+        "\nTemporary private Drive media deleted: " + result.temporary_drive_files_deleted +
+        (result.drive_cleanup_failures?.length ? "\nDrive cleanup needs attention for " + result.drive_cleanup_failures.length + " project(s); no rig assets were targeted." : "") +
         "\nUnknown/in-flight and published upload records: preserved\nConnections and bot settings: untouched." +
         "\nAny already-running stage is stopped at its next durable checkpoint."
       );
