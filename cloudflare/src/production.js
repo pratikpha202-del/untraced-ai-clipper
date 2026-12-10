@@ -740,13 +740,29 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   return turns;
 }
 
+export function getDialoguePauseSeconds(previousTurn, nextTurn) {
+  if (!previousTurn || !nextTurn) return 0;
+  const previousText = String(previousTurn.text || "").trim();
+  const emotion = String(previousTurn.emotion || "").toLocaleLowerCase();
+  const delivery = String(previousTurn.delivery || "").toLocaleLowerCase();
+  let pause = 0.5;
+  if (Number(previousTurn.scene) !== Number(nextTurn.scene)) pause = 0.75;
+  if (/[?？]$/.test(previousText)) pause = Math.max(pause, 0.7);
+  if (/[!！]$/.test(previousText)) pause = Math.max(pause, 0.65);
+  if (/(…|\.\.\.)$/.test(previousText)) pause = Math.max(pause, 0.9);
+  if (/(sad|fear|afraid|angry|shocked|serious|suspense|grief|emotional)/.test(emotion + " " + delivery)) {
+    pause = Math.max(pause, 0.85);
+  }
+  if (/(hesitant|pause|thoughtful|whisper)/.test(delivery)) pause = Math.max(pause, 0.7);
+  return Math.min(1.2, pause);
+}
+
 export async function generateCharacterDialogueAudio(env, project, onProgress = async () => {}) {
   const turns = buildCharacterDialogueTurns(project, env.GEMINI_TTS_VOICE || "Kore");
   if (!turns.length) return null;
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured; character dialogue TTS cannot run.");
   const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
   const pcmParts = [];
-  const pause = new Uint8Array(24000 * 2 * 0.18);
   for (let index = 0; index < turns.length; index += 1) {
     const turn = turns[index];
     await onProgress("Generating " + turn.speaker_name + " dialogue audio " + (index + 1) + "/" + turns.length + "…");
@@ -781,7 +797,10 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
     const bytes = new Uint8Array(binary.length);
     for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
     pcmParts.push(bytes);
-    if (index < turns.length - 1) pcmParts.push(pause);
+    if (index < turns.length - 1) {
+      const pauseSeconds = getDialoguePauseSeconds(turn, turns[index + 1]);
+      if (pauseSeconds > 0) pcmParts.push(new Uint8Array(Math.round(24000 * 2 * pauseSeconds)));
+    }
   }
   const total = pcmParts.reduce((sum, part) => sum + part.length, 0);
   const pcm = new Uint8Array(total);
