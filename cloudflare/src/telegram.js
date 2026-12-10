@@ -3189,7 +3189,9 @@ async function handleMessage(env, update) {
   }
   if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
-  if (await handleWizardText(env, chatId, userId, text)) return;
+  // Every ordinary message is a natural-language creative brief, even when a
+  // guided /start wizard is open. Do not trap free-form chat in button-only steps.
+  // The wizard remains explicitly available through /start.
   await createOrUpdateScript(env, chatId, userId, text);
 }
 async function handleCallback(env, callback) {
