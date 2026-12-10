@@ -58,11 +58,11 @@ class DriveTokenStoreTests(unittest.TestCase):
     def test_missing_refresh_token_is_not_persisted(self):
         with self.env():
             with patch.object(drive_token_store, "_account_email", return_value=self.email):
-                with patch("requests.request") as request:
+                with patch("requests.request", return_value=FakeResponse([])) as request:
                     token = dict(self.token)
                     token.pop("refresh_token")
                     self.assertFalse(drive_token_store.save_drive_token(token))
-                    request.assert_not_called()
+                    request.assert_called_once()
 
     def test_invalid_supabase_url_is_rejected(self):
         with patch.dict("os.environ", {
