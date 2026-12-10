@@ -582,7 +582,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const currentSeriesPart = Number(request.seriesPartNumber || 1);
   const formatSummary = existingProject?.series?.enabled
     ? "Connected series Part " + currentSeriesPart + " of " + Number(existingProject.series.total_parts || partCount)
-    : seriesRequested ? \`Connected \${partCount}-part series (creating Part 1 first)\` : "Complete standalone story";
+    : seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
   await sendText(env, chatId, `UNTRACED understood your request.\nTopic: ${topic}\nLanguage: ${language}\nFormat: ${formatSummary}\nDuration: ${durationLabel} minutes\n${autoInterpreted ? "I interpreted your message and selected the format automatically." : "Using your explicit format settings."}\n\nWriting the script now...`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
