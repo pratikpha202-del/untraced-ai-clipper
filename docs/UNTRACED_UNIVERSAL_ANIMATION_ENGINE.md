@@ -310,8 +310,8 @@ Important boundary: this is a timed phoneme-to-viseme compiler and renderer inte
 ## Zero-paid image-to-video architecture
 
 - Google Flow is image-generation only. The Flow connector has no video command or video-credit option.
-- For motion generation, an optional ComfyUI adapter supports a user-operated ComfyUI instance with an already-installed open-source image-to-video workflow/model. It uses the ComfyUI API workflow JSON and the placeholders `__UNTRACED_IMAGE__`, `__UNTRACED_PROMPT__`, and `__UNTRACED_OUTPUT_PREFIX__`.
-- This adapter is self-hosted, not a free hosted inference service. It requires compatible GPU hardware, ComfyUI, model weights and a configured API workflow. No automatic download, billing, credits, hosted paid API or paid fallback is permitted.
+- Production motion is rendered by the owned CPU-based 2D rig engine and FFmpeg. No GPU, CUDA, Colab, ComfyUI or local desktop runtime is part of the supported production path.
+- Hosted image generation and visual review are separate upstream stages with free-tier quotas; when unavailable, the workflow must pause and preserve checkpoints rather than switching to a GPU worker or paid provider.
 - The adapter is infrastructure only: a real representative clip still needs to be generated and reviewed for natural body movement, facial acting, identity consistency, temporal stability and camera direction. Do not claim cinematic quality until that QC passes.
 - The existing rig-based local renderer remains the preferred deterministic path when transparent character parts and a complete animation manifest are available.
 

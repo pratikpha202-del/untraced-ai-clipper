@@ -6,19 +6,21 @@ saved files and generates only missing assets.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 from typing import Any
 
 import requests
+from PIL import Image
 
 from untraced_2d_engine.character_auto_generation import generate_character_asset_packs_from_bible
 from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
 from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
-from services.comfyui_image_forge import ComfyUIImageForge, LocalImageForgeError
-from services.local_vlm_character_rig_qc import QwenCharacterRigQC  # legacy explicit QC-only command; not used by generation
+from untraced_2d_engine.rig_assembler import build_character_rig_qc_contact_sheet
 
 
 class CharacterAssetStageError(RuntimeError):
@@ -117,47 +119,116 @@ def resolve_shared_character_assets(project_id: str, user_id: str, worker_url: s
 
 
 def _build_image_generator(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
-    """Select the explicitly configured image backend; never silently fall back."""
+    """Use the configured hosted free-tier image worker; local GPU/ComfyUI is not supported."""
     mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
-    if mode in {"local_comfyui", "comfyui"}:
-        required = {
-            "UNTRACED_COMFYUI_URL": os.environ.get("UNTRACED_COMFYUI_URL", "").strip(),
-            "UNTRACED_COMFYUI_WORKFLOW": os.environ.get("UNTRACED_COMFYUI_WORKFLOW", "").strip(),
-            "UNTRACED_COMFYUI_INPUT_DIR": os.environ.get("UNTRACED_COMFYUI_INPUT_DIR", "").strip(),
-            "UNTRACED_COMFYUI_CACHE_DIR": os.environ.get("UNTRACED_COMFYUI_CACHE_DIR", "").strip(),
-            "UNTRACED_COMFYUI_NODE_IDS": os.environ.get("UNTRACED_COMFYUI_NODE_IDS", "").strip(),
-            "UNTRACED_COMFYUI_OUTPUT_NODE": os.environ.get("UNTRACED_COMFYUI_OUTPUT_NODE", "").strip(),
-        }
-        missing = [key for key, value in required.items() if not value]
-        if missing:
-            raise CharacterAssetStageError(
-                "Local ComfyUI image forge is selected but configuration is incomplete: " + ", ".join(missing)
-            )
-        try:
-            node_ids = json.loads(required["UNTRACED_COMFYUI_NODE_IDS"])
-        except json.JSONDecodeError as exc:
-            raise CharacterAssetStageError("UNTRACED_COMFYUI_NODE_IDS must be valid JSON.") from exc
-        if not isinstance(node_ids, dict):
-            raise CharacterAssetStageError("UNTRACED_COMFYUI_NODE_IDS must be a JSON object.")
-        try:
-            return ComfyUIImageForge(
-                server_url=required["UNTRACED_COMFYUI_URL"],
-                workflow_file=required["UNTRACED_COMFYUI_WORKFLOW"],
-                input_dir=required["UNTRACED_COMFYUI_INPUT_DIR"],
-                cache_dir=required["UNTRACED_COMFYUI_CACHE_DIR"],
-                node_ids={str(key): str(value) for key, value in node_ids.items()},
-                output_node_id=required["UNTRACED_COMFYUI_OUTPUT_NODE"],
-            )
-        except LocalImageForgeError as exc:
-            raise CharacterAssetStageError("Local ComfyUI image forge configuration failed: " + str(exc)) from exc
-    if mode in {"cloudflare_workers_ai", "workers_ai"}:
-        return CloudflareWorkersAIImageGenerator(
-            worker_url=worker_url, token=token, project_id=project_id,
-            user_id=user_id, session=session,
+    if mode not in {"cloudflare_workers_ai", "workers_ai"}:
+        raise CharacterAssetStageError(
+            "Unsupported image backend. Production is CPU-rendered and does not accept local GPU, "
+            "CUDA, Colab or ComfyUI backends."
         )
-    raise CharacterAssetStageError(
-        "Unsupported UNTRACED_IMAGE_FORGE_MODE. Use local_comfyui or cloudflare_workers_ai."
+    return CloudflareWorkersAIImageGenerator(
+        worker_url=worker_url, token=token, project_id=project_id,
+        user_id=user_id, session=session,
     )
+
+
+
+REQUIRED_CHARACTER_VISUAL_CHECKS = (
+    "identity_match", "face_hair_consistency", "outfit_palette_consistency",
+    "anatomy_and_proportions", "joint_alignment", "all_parts_present",
+)
+
+
+class CloudflareCharacterRigQC:
+    """Run independent visual QC through the authenticated Cloudflare Image Worker."""
+
+    def __init__(self, *, worker_url: str, token: str, project_id: str, user_id: str, session: Any = requests) -> None:
+        self.worker_url = worker_url.rstrip("/")
+        self.token = token
+        self.project_id = project_id
+        self.user_id = user_id
+        self.session = session
+        if not all((self.worker_url, self.token, self.project_id, self.user_id)):
+            raise CharacterAssetStageError("Authenticated Cloudflare visual QC configuration is incomplete.")
+
+    def __call__(self, *, profile: dict[str, Any], reference_path: str | Path,
+                 asset_root: str | Path, rig_layout: dict[str, Any]) -> dict[str, Any]:
+        character_id = str(profile.get("character_id") or profile.get("id") or "")
+        sheet_path = build_character_rig_qc_contact_sheet(
+            character_id, reference_path, asset_root, rig_layout,
+            Path(asset_root) / "character_rig_qc_contact_sheet.png",
+        )
+        with Image.open(sheet_path) as source:
+            buffer = io.BytesIO()
+            source.convert("RGB").save(buffer, format="JPEG", quality=88, optimize=True)
+        identity_fields = (
+            "description", "face", "hair", "skin_description", "outfit",
+            "palette", "identity_anchors", "negative_constraints",
+        )
+        identity_summary = "\\n".join(
+            f"{key}: {json.dumps(profile[key], ensure_ascii=False)}"
+            for key in identity_fields if profile.get(key) is not None
+        )[:1500]
+        response = self.session.post(
+            self.worker_url + "/internal/inspect-character-rig",
+            headers={**private_worker_headers(self.token), "Content-Type": "application/json"},
+            json={
+                "project_id": self.project_id,
+                "user_id": self.user_id,
+                "character_id": character_id,
+                "character_name": str(profile.get("display_name") or profile.get("name") or character_id),
+                "identity_summary": identity_summary or "Use only the supplied reference and rig contact sheet.",
+                "contact_sheet_base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+                "mime_type": "image/jpeg",
+            },
+            timeout=(30, 180),
+        )
+        try:
+            body = response.json()
+        except Exception as exc:
+            raise CharacterAssetStageError("Cloudflare visual QC returned a non-JSON response.") from exc
+        if not response.ok or not isinstance(body, dict) or not isinstance(body.get("answer"), str):
+            raise CharacterAssetStageError(
+                "Cloudflare visual QC unavailable or rejected the request: " +
+                str(body.get("error") if isinstance(body, dict) else response.status_code)
+            )
+        answer = body["answer"].replace("```json", "").replace("```", "").strip()
+        first, last = answer.find("{"), answer.rfind("}")
+        if first < 0 or last <= first:
+            raise CharacterAssetStageError("Cloudflare visual QC returned no structured JSON report.")
+        try:
+            report = json.loads(answer[first:last + 1])
+        except json.JSONDecodeError as exc:
+            raise CharacterAssetStageError("Cloudflare visual QC returned malformed JSON.") from exc
+        if not isinstance(report, dict):
+            raise CharacterAssetStageError("Cloudflare visual QC report must be an object.")
+        checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
+        normalized = {
+            name: "pass" if checks.get(name) is True or str(checks.get(name, "")).strip().lower() == "pass" else "fail"
+            for name in REQUIRED_CHARACTER_VISUAL_CHECKS
+        }
+        try:
+            confidence = float(report.get("confidence") or 0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        defects = report.get("defects")
+        corrections = report.get("correction_instructions")
+        passed = (
+            report.get("status") == "pass" and confidence >= 0.85
+            and all(value == "pass" for value in normalized.values())
+            and isinstance(defects, list) and not defects
+            and isinstance(corrections, list) and not corrections
+        )
+        return {
+            **report,
+            "status": "pass" if passed else "fail",
+            "confidence": confidence,
+            "checks": normalized,
+            "defects": defects if isinstance(defects, list) else ["invalid_defects_list"],
+            "correction_instructions": corrections if isinstance(corrections, list) else [],
+            "model": body.get("model", "Cloudflare Workers AI Moondream 3.1"),
+            "supervisor": "independent_character_visual_qc",
+        }
 
 
 def generate_character_assets_for_project(
@@ -379,14 +450,14 @@ def recheck_existing_character_rig_for_project(
         raise CharacterAssetStageError("Existing rig manifest does not match the requested character.")
     rig_layout = build_character_rig_layout(character_id, root)
     preflight = run_character_rig_structural_preflight(character_id, reference_path, root)
-    supervisor = qc_supervisor or QwenCharacterRigQC()
+    supervisor = qc_supervisor or CloudflareCharacterRigQC(worker_url=worker, token=runner_token, project_id=project_id, user_id=user_id, session=session)
     report = supervisor(
         profile=profile, reference_path=reference_path, asset_root=root, rig_layout=rig_layout,
     )
     if not isinstance(report, dict):
         raise CharacterAssetStageError("Local visual QC returned no structured report.")
     checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
-    required = QwenCharacterRigQC.REQUIRED_CHECKS
+    required = REQUIRED_CHARACTER_VISUAL_CHECKS
     # Structural preflight is an independent hard gate. A clean visual report
     # must never override malformed, missing, or failed rig structure.
     structural_passed = isinstance(preflight, dict) and preflight.get("status") == "passed"

@@ -1,7 +1,8 @@
-"""End-to-end script parser and local 60 fps video pipeline for UNTRACED.
+"""Script-agnostic scene planning and authored-clip assembly for UNTRACED.
 
-This module reuses the owned Pratu/Rutuja scene builder and renderer. It does
-not call hosted image, video, speech or subtitle-generation APIs.
+This module does not depend on demo characters, a fixed scene count, a GPU,
+or hosted image/video generation APIs. Scene clips must be authored and QC
+approved before assembly; missing clips are never fabricated.
 """
 from __future__ import annotations
 
@@ -12,28 +13,17 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from untraced_2d_engine.engine import encode_video, render_project
 from untraced_2d_engine.story_character_bible import derive_story_character_bible
-from untraced_2d_engine.examples.build_pratu_rutuja_college_scene import (
-    DURATIONS,
-    FPS,
-    build_project,
-)
+
+FPS = 60
 
 WIDTH, HEIGHT = 1080, 1920
 STYLE_SUFFIX = (
     "original 2D anime cinematic artwork, vertical 9:16 composition, "
-    "consistent Pratu and Rutuja identity, layered campus environment, "
-    "expressive acting, natural body mechanics, soft cinematic lighting"
+    "script-locked character identity, layered environment, expressive acting, "
+    "natural body mechanics, soft cinematic lighting"
 )
-SCENE_HINTS = {
-    1: "morning motorcycle ride toward college, roadside trees and golden sunlight",
-    2: "college entrance, motorcycle slows and parks safely near the gate",
-    3: "both characters dismount and smile, then begin walking side by side",
-    4: "college corridor and campus walkway leading toward the cafeteria",
-    5: "warm cafeteria, ordering coffee and sitting together at a table",
-    6: "coffee cups by the window, warm sunlight and a gentle camera pullback",
-}
+SCENE_HINTS: dict[int, str] = {}
 HEADING = re.compile(
     r"^Scene\s+(\d+)(?:\s*[–:-]\s*([^(]+?))?"
     r"(?:\s*(?:\(\s*|/\s*)(\d+(?:\.\d+)?)\s*(?:–|-|to)\s*"
@@ -523,144 +513,3 @@ def build_clip_pipeline(
     }
 
 
-def build_pipeline(
-    raw_script: str,
-    output_dir: str | Path,
-    *,
-    audio_dir: str | Path | None = None,
-    subtitle_font: str | Path | None = None,
-    background_music: str | Path | None = None,
-    ambience: str | Path | None = None,
-    fps: int = FPS,
-) -> dict[str, Any]:
-    """Parse a script, reuse the authored six-beat scene builder, render and mux MP4."""
-    if fps != FPS:
-        raise ScriptPipelineError("Pratu/Rutuja production pipeline is locked to native 60 FPS")
-    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
-        raise ScriptPipelineError("FFmpeg and ffprobe are required for final MP4 assembly")
-    scenes = parse_script(raw_script)
-    clip_root = Path(output_dir).resolve() / "clips"
-    if clip_root.is_dir():
-        return build_clip_pipeline(
-            raw_script, output_dir, clips_dir=clip_root,
-            audio_dir=audio_dir, fps=fps,
-        )
-    if len(scenes) != 6:
-        raise ScriptPipelineError("the Pratu/Rutuja scene template requires exactly six scenes")
-    if [scene["scene_number"] for scene in scenes] != [1, 2, 3, 4, 5, 6]:
-        raise ScriptPipelineError("scene numbers must be 1 through 6 in chronological order")
-    out = Path(output_dir).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    font_path, font_name = _subtitle_font(raw_script, subtitle_font)
-
-    durations: list[float] = []
-    audio_root = Path(audio_dir).resolve() if audio_dir else out / "audio"
-    for scene in scenes:
-        duration = scene["duration_sec"]
-        audio_path = audio_root / f"scene_{scene['scene_number']}.wav"
-        if audio_path.is_file():
-            duration = max(duration, probe_duration(audio_path))
-        durations.append(duration)
-
-    project_path = build_project(out)
-    project = json.loads(project_path.read_text(encoding="utf-8"))
-    for index, (scene, parsed, new_duration, old_duration) in enumerate(
-        zip(project["scenes"], scenes, durations, DURATIONS)
-    ):
-        factor = new_duration / old_duration
-        _scale_keyframe_times(scene, factor)
-        scene["duration"] = round(new_duration, 6)
-        scene["subtitle"] = False
-        scene["dialogue"] = ""
-        scene["script_scene"] = {
-            "scene_number": parsed["scene_number"],
-            "title": parsed["title"],
-            "visual": parsed["visual"],
-            "visual_prompt": parsed["visual_prompt"],
-            "dialogues": parsed["dialogues"],
-            "audio": f"audio/scene_{parsed['scene_number']}.wav",
-            "audio_duration_seconds": new_duration,
-        }
-    project["fps"] = FPS
-    project["subtitle_metadata"] = {
-        "format": "SRT sidecar plus FFmpeg burn-in",
-        "font_family": font_name,
-        "marathi_font_required": bool(re.search(r"[\u0900-\u097f]", raw_script)),
-    }
-    project_path.write_text(json.dumps(project, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-    plan = {
-        "title": project["title"],
-        "resolution": f"{WIDTH}x{HEIGHT}",
-        "fps": FPS,
-        "duration_seconds": round(sum(durations), 3),
-        "ending": scenes[-1]["ending"],
-        "scenes": scenes,
-    }
-    plan_path = out / "scenes_plan.json"
-    plan_path.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    srt_path = out / "subtitles.srt"
-    _write_srt(scenes, durations, srt_path)
-
-    frames_dir = out / "frames"
-    render_info = render_project(project_path, frames_dir, aspect="9:16", fps=FPS)
-    expected_frames = round(sum(durations) * FPS)
-    if render_info["frames"] != expected_frames:
-        raise ScriptPipelineError(
-            f"frame count mismatch: expected {expected_frames}, got {render_info['frames']}"
-        )
-
-    narration = _build_narration_mix(
-        scenes, durations, audio_root, out / "dialogue_mix.wav"
-    )
-    silent_video = out / "video_without_subtitles.mp4"
-    encode_video(
-        frames_dir,
-        silent_video,
-        fps=FPS,
-        narration=narration,
-        background_music=background_music,
-        ambience=ambience,
-    )
-    final_video = out / "final_pratu_rutuja.mp4"
-    if srt_path.stat().st_size:
-        force_style = (
-            f"FontName={font_name},FontSize=22,Outline=2,Shadow=1,"
-            "Alignment=2,MarginV=90,PrimaryColour=&H00FFFFFF,"
-            "OutlineColour=&H00101010"
-        )
-        _run([
-            "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video),
-            "-vf", (f"subtitles=filename='{srt_path.name}':fontsdir='{font_path.parent.as_posix()}':force_style='{force_style}'" if font_path else f"subtitles=filename='{srt_path.name}':force_style='{force_style}'"),
-            "-c:v", "libx264", "-preset", "medium", "-crf", "18",
-            "-c:a", "copy", "-movflags", "+faststart", str(final_video),
-        ], cwd=out)
-    else:
-        shutil.copyfile(silent_video, final_video)
-
-    probe = _run([
-        "ffprobe", "-v", "error", "-select_streams", "v:0",
-        "-show_entries", "stream=width,height,r_frame_rate,nb_frames",
-        "-show_entries", "format=duration", "-of", "json", str(final_video),
-    ])
-    details = json.loads(probe.stdout)
-    stream = details["streams"][0]
-    result = {
-        "project": str(project_path),
-        "scene_plan": str(plan_path),
-        "subtitles": str(srt_path),
-        "video": str(final_video),
-        "duration_seconds": float(details["format"]["duration"]),
-        "width": int(stream["width"]),
-        "height": int(stream["height"]),
-        "fps": stream["r_frame_rate"],
-        "frames": int(stream["nb_frames"]) if stream.get("nb_frames", "").isdigit() else expected_frames,
-        "audio_included": any((narration, background_music, ambience)),
-        "subtitle_burned_in": srt_path.stat().st_size > 0,
-        "render": render_info,
-    }
-    if (result["width"], result["height"], result["fps"]) != (1080, 1920, "60/1"):
-        raise ScriptPipelineError(f"final video failed format validation: {result}")
-    if not final_video.is_file() or final_video.stat().st_size == 0:
-        raise ScriptPipelineError("final MP4 is missing or empty")
-    return result
