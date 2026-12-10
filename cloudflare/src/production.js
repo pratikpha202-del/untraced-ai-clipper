@@ -660,7 +660,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
       headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
       body: JSON.stringify({
         contents: [{ parts: [{ text: `Read this narration naturally in ${project.script?.language || "English"}, with clear pacing, expressive storytelling, and consistent voice. Do not add or omit words:\n\n${chunks[i]}` }] }],
-        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: env.GEMINI_TTS_VOICE || "Kore" } } } }
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore" } } } }
       })
     });
     let body = {};
@@ -758,7 +758,7 @@ export function getDialoguePauseSeconds(previousTurn, nextTurn) {
 }
 
 export async function generateCharacterDialogueAudio(env, project, onProgress = async () => {}) {
-  const turns = buildCharacterDialogueTurns(project, env.GEMINI_TTS_VOICE || "Kore");
+  const turns = buildCharacterDialogueTurns(project, project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore");
   if (!turns.length) return null;
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured; character dialogue TTS cannot run.");
   const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
