@@ -3,7 +3,7 @@ import { isCurrentProjectForOwner } from "./project_activity.js";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
-import { processTelegramUpdate, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent, createImageResumeWorkflowId } from "./telegram.js";
+import { processTelegramUpdate, advanceApprovedSeriesPart, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent, createImageResumeWorkflowId } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -14,7 +14,8 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
     let currentStage = "Telegram update";
     let productionLock = null;
     const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
-    const requiresProductionLock = approvalAction || update.auto_pack_resume || update.auto_image_resume ||
+    const callbackAction = String(update.callback_query?.data || "").split(":")[0];
+    const requiresProductionLock = approvalAction || ["video_approve", "variant_approve"].includes(callbackAction) || update.auto_pack_resume || update.auto_image_resume ||
       update.auto_scene_resume || update.auto_supervisor_resume || update.auto_video_revision;
     try {
       if (requiresProductionLock && this.env.DB) {
@@ -47,6 +48,13 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         if (!update.auto_approved_project) await processTelegramUpdate(this.env, update);
         return { processed: true, update_id: update.update_id };
       });
+      if (["video_approve", "variant_approve"].includes(callbackAction)) {
+        currentStage = "Series sequencing after approved part video";
+        await step.do("advance-approved-series-part", {
+          retries: { limit: 2, delay: "10 seconds", backoff: "exponential" },
+          timeout: "15 minutes"
+        }, async () => advanceApprovedSeriesPart(this.env, update));
+      }
       if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }

@@ -82,9 +82,13 @@ export function buildScriptPrompt(topic, language, minutes, durationLabel = Stri
   const brief = String(requestOptions.brief || topic).trim();
   const seriesRequested = Boolean(requestOptions.seriesRequested);
   const partCount = Math.min(8, Math.max(2, Number(requestOptions.partCount) || 5));
+  const seriesPartNumber = Math.max(1, Math.floor(Number(requestOptions.seriesPartNumber) || 1));
+  const continuity = String(requestOptions.seriesContinuityContext || "").trim();
   const seriesGuidance = seriesRequested
     ? "\nSERIES MODE: This is a connected " + partCount + "-part series. Write ONLY Part 1 now, not the whole series. Establish the central mystery/story, introduce key people and stakes, build a clear narrative arc, and end on a compelling unresolved but fair cliffhanger that naturally leads into Part 2. Do not falsely claim the whole mystery is solved. Preserve a concise internal continuity plan for later parts, but do not print headings or production notes in the narration."
-    : "\nSTANDALONE MODE: Treat this as one complete, satisfying story unless the user's brief clearly asks for a connected continuation.";
+    : seriesPartNumber > 1
+      ? "\nCONNECTED SERIES CONTINUATION: Write ONLY Part " + seriesPartNumber + " of an existing connected " + partCount + "-part series. Continue directly from the previous approved part without recapping the whole story or restarting the premise. Resolve the previous cliffhanger naturally, preserve established character identities, relationships, locations, chronology, facts and tone, and advance the overall narrative with new meaningful developments. End with a fair cliffhanger that leads into the next part, except when this is the final part, which must deliver a satisfying complete resolution. Never speak or print the part number or a chapter heading.\nPREVIOUS PART CONTINUITY (authoritative):\n" + continuity
+      : "\nSTANDALONE MODE: Treat this as one complete, satisfying story unless the user's brief clearly asks for a connected continuation.";
   return "Create a complete, original YouTube narration script from the user's message below. First understand the intent, subject, requested format, genre, audience and constraints; do not treat the message as only a title if it contains instructions." +
     "\nUSER MESSAGE / CREATIVE BRIEF:\n" + brief +
     "\nWorking topic: " + topic +

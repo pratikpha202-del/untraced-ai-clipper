@@ -561,8 +561,28 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     }
   }
   const request = parseStoryRequest(requestText);
+  if (existingProject?.series?.enabled) {
+    const currentPart = Number(existingProject.series.current_part || 1);
+    request.seriesRequested = currentPart === 1;
+    request.seriesPartNumber = currentPart;
+    request.partCount = Number(existingProject.series.total_parts || 2);
+    const rootId = String(existingProject.series.series_id || existingProject.series_root_project_id || existingProject.project_id);
+    const rootProject = await getProject(env, rootId);
+    const previousPart = rootProject?.series?.parts?.find((part) => Number(part.part_number) === currentPart - 1);
+    const previousProject = previousPart?.completed_project_id ? await getProject(env, previousPart.completed_project_id) : null;
+    const previousScript = String(previousProject?.files?.["scripts/narration.txt"] || "");
+    request.seriesContinuityContext = [
+      "Continue connected series Part " + currentPart + " of " + request.partCount + ".",
+      "Previous approved part ending: " + previousScript.slice(-3200),
+      "Established characters: " + JSON.stringify(previousProject?.production?.character_bible?.characters || [])
+    ].join("\n");
+    request.brief = String(request.brief || request.topic) + " Regenerate only the current connected series installment, preserving continuity.";
+  }
   const { topic, brief, language, minutes, durationLabel, seriesRequested, partCount, autoInterpreted } = request;
-  const formatSummary = seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
+  const currentSeriesPart = Number(request.seriesPartNumber || 1);
+  const formatSummary = existingProject?.series?.enabled
+    ? "Connected series Part " + currentSeriesPart + " of " + Number(existingProject.series.total_parts || partCount)
+    : seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
   await sendText(env, chatId, `UNTRACED understood your request.\nTopic: ${topic}\nLanguage: ${language}\nFormat: ${formatSummary}\nDuration: ${durationLabel} minutes\n${autoInterpreted ? "I interpreted your message and selected the format automatically." : "Using your explicit format settings."}\n\nWriting the script now...`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
@@ -583,14 +603,31 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
     usage: generated.usage, generation_request_id: requestId
   };
-  project.series = seriesRequested ? {
-    enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
-    status: "part_1_script_ready", continuity_required: true,
-    parts: Array.from({ length: partCount }, (_, index) => {
-      const part = buildSeriesPartRecord({ seriesId: project.project_id, partNumber: index + 1, totalParts: partCount, topic, language, duration: durationLabel });
-      return index === 0 ? { ...part, status: "in_progress", script_status: "awaiting_approval" } : part;
-    })
-  } : { enabled: false, total_parts: 1, current_part: 1 };
+  if (existingProject?.series?.enabled) {
+    project.series = JSON.parse(JSON.stringify(existingProject.series));
+    const partIndex = currentSeriesPart - 1;
+    if (project.series.parts?.[partIndex]) {
+      project.series.parts[partIndex] = { ...project.series.parts[partIndex], status: "in_progress", script_status: "awaiting_approval" };
+    }
+    const retainedProduction = {};
+    for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
+      if (existingProject.production?.[key]) retainedProduction[key] = existingProject.production[key];
+    }
+    project.production = retainedProduction;
+    project.voice = null;
+    project.flow = null;
+    project.images = null;
+    project.render = null;
+  } else {
+    project.series = seriesRequested ? {
+      enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
+      status: "part_1_script_ready", continuity_required: true,
+      parts: Array.from({ length: partCount }, (_, index) => {
+        const part = buildSeriesPartRecord({ seriesId: project.project_id, partNumber: index + 1, totalParts: partCount, topic, language, duration: durationLabel });
+        return index === 0 ? { ...part, status: "in_progress", script_status: "awaiting_approval" } : part;
+      })
+    } : { enabled: false, total_parts: 1, current_part: 1 };
+  }
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
   if (trendMetadata) {
     const { research_context, ...savedTrend } = trendMetadata;
@@ -959,9 +996,12 @@ export async function generateApprovedVoiceStage(env, update) {
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
-  const result = await generateNarrationAudio(env, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
+  const voiceEnv = project.voice_profile?.narrator_voice
+    ? { ...env, GEMINI_TTS_VOICE: project.voice_profile.narrator_voice }
+    : env;
+  const result = await generateNarrationAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
   const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
-  const dialogueResult = await generateCharacterDialogueAudio(env, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
+  const dialogueResult = await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
   let dialogueAudio = null;
   if (dialogueResult) {
     const sentDialogue = await sendAudioFile(env, chatId, dialogueResult.audio, dialogueResult.filename, "UNTRACED character dialogue preview | " + project.topic);
@@ -984,7 +1024,14 @@ export async function generateApprovedVoiceStage(env, update) {
     provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore",
     character_dialogue: dialogueAudio
   };
-  project.status = "voice_ready"; await saveProject(env, project);
+  project.status = "voice_ready";
+  if (project.series?.enabled) {
+    const partIndex = Number(project.series.current_part || 1) - 1;
+    if (project.series.parts?.[partIndex]) {
+      project.series.parts[partIndex] = { ...project.series.parts[partIndex], audio_status: "ready" };
+    }
+  }
+  await saveProject(env, project);
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
@@ -3559,6 +3606,16 @@ async function handleCallback(env, callback) {
   if (action === "approve" || action === "reject") {
     const status = action === "approve" ? "approved" : "rejected";
     project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (project.series?.enabled) {
+      const partIndex = Number(project.series.current_part || 1) - 1;
+      if (project.series.parts?.[partIndex]) {
+        project.series.parts[partIndex] = {
+          ...project.series.parts[partIndex],
+          script_status: status,
+          status: status === "approved" ? "in_progress" : "script_rejected"
+        };
+      }
+    }
     if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
     await saveProject(env, project);
     const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
@@ -3686,6 +3743,145 @@ export async function runDailyIndiaTrendScan(env, dayKey) {
     " scripts ready for approval; " + failures.length + " failed. Approve only the scripts you want produced."
   );
   return { scanned: trends.length, scripts, failures };
+}
+
+export async function advanceApprovedSeriesPart(env, update) {
+  const callback = update?.callback_query;
+  const action = String(callback?.data || "").split(":")[0];
+  if (!["video_approve", "variant_approve"].includes(action)) return { skipped: true, reason: "not a video approval action" };
+  const ref = String(callback?.data || "").split(":")[1] || "";
+  if (!ref) return { skipped: true, reason: "missing project reference" };
+  const refRow = await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first();
+  if (!refRow?.project_id) return { skipped: true, reason: "project reference not found" };
+  const approvedProject = await getProject(env, refRow.project_id);
+  if (!approvedProject || approvedProject.status !== "video_approved" || !approvedProject.series?.enabled) {
+    return { skipped: true, reason: "series part is not fully video-approved" };
+  }
+  const seriesId = String(approvedProject.series.series_id || approvedProject.series_root_project_id || approvedProject.project_id);
+  const root = await getProject(env, seriesId);
+  if (!root?.series?.enabled || !Array.isArray(root.series.parts)) {
+    return { skipped: true, reason: "series root checkpoint is missing" };
+  }
+  if (root.series.status === "completed") return { skipped: true, already_completed: true };
+  const partNumber = Number(approvedProject.series.current_part || 1);
+  const current = root.series.parts.find((part) => Number(part.part_number) === partNumber);
+  if (!current) throw new Error("Series part checkpoint is missing for approved part " + partNumber + ".");
+  const imagesPassed = approvedProject.images?.qc?.status === "passed" ||
+    (approvedProject.production?.scenes?.length > 0 &&
+      approvedProject.production.scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed"));
+  if (approvedProject.script?.status !== "approved" || approvedProject.voice?.status !== "ready" ||
+      !imagesPassed || approvedProject.render?.status !== "approved") {
+    await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
+      "Part " + partNumber + " अजून सर्व gates पूर्ण करत नाही. Script approval, audio ready, image QC pass आणि final video approval आवश्यक आहेत. पुढचा Part थांबवला आहे.");
+    return { blocked: true, reason: "part_completion_gates_not_met" };
+  }
+  current.status = "complete";
+  current.script_status = "approved";
+  current.audio_status = "ready";
+  current.video_status = "approved";
+  current.completed_at = new Date().toISOString();
+  current.completed_project_id = approvedProject.project_id;
+  root.series.current_part = partNumber;
+  const total = Number(root.series.total_parts || root.series.parts.length);
+  if (partNumber >= total) {
+    root.series.status = "completed";
+    root.series.completed_at = current.completed_at;
+    await saveProject(env, root);
+    await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
+      "🏁 Connected series complete! सर्व " + total + " Parts चे स्वतंत्र script, audio आणि approved video checkpoints पूर्ण झाले.");
+    return { completed: true, total_parts: total };
+  }
+  const nextNumber = partNumber + 1;
+  const next = root.series.parts.find((part) => Number(part.part_number) === nextNumber);
+  if (!next) throw new Error("Next series part record is missing.");
+  if (next.child_project_id) {
+    const existingChild = await getProject(env, next.child_project_id);
+    if (existingChild?.script?.status === "awaiting_approval" || existingChild?.script?.status === "approved") {
+      root.series.status = "part_" + nextNumber + "_script_ready";
+      await saveProject(env, root);
+      await setLatestProject(env, String(approvedProject.owner_user_id), existingChild.project_id);
+      return { queued: true, existing: true, next_project_id: existingChild.project_id };
+    }
+  }
+  let child = next.child_project_id ? await getProject(env, next.child_project_id) : null;
+  if (!child) {
+    child = createProjectManifest(root.topic + " — Part " + nextNumber);
+    next.child_project_id = child.project_id;
+  }
+  next.status = "in_progress";
+  next.script_status = "generating";
+  next.started_at = new Date().toISOString();
+  root.series.current_part = nextNumber;
+  root.series.status = "part_" + nextNumber + "_script_generating";
+  await saveProject(env, root);
+  const ownerId = String(approvedProject.owner_user_id);
+  const chatId = Number(callback?.message?.chat?.id || callback?.from?.id || 0);
+  child.owner_user_id = ownerId;
+  child.series_root_project_id = seriesId;
+  child.series = JSON.parse(JSON.stringify(root.series));
+  child.series.current_part = nextNumber;
+  child.series.parts[nextNumber - 1] = { ...child.series.parts[nextNumber - 1], status: "in_progress", script_status: "generating" };
+  const priorScript = String(approvedProject.files?.["scripts/narration.txt"] || "");
+  const continuity = [
+    "Previous approved part: " + partNumber,
+    "Previous part ending (continue from this exact narrative state): " + priorScript.slice(-3200),
+    "Established characters: " + JSON.stringify(approvedProject.production?.character_bible?.characters || []),
+    "Series topic: " + String(root.topic || approvedProject.topic)
+  ].join("\n");
+  child.voice_profile = {
+    provider: approvedProject.voice?.provider || "Gemini TTS",
+    narrator_voice: approvedProject.voice?.voice || env.GEMINI_TTS_VOICE || "Kore"
+  };
+  child.production = {};
+  for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
+    if (approvedProject.production?.[key]) child.production[key] = approvedProject.production[key];
+  }
+  child.status = "series_script_generating";
+  await saveProject(env, child);
+  const minutes = Math.max(1, Number(approvedProject.script?.target_minutes || 7));
+  const durationLabel = String(approvedProject.script?.target_duration || minutes);
+  const language = String(approvedProject.script?.language || "Hindi");
+  const requestId = crypto.randomUUID();
+  try {
+    const generated = await generateScript(env, root.topic + " — continuation of Part " + partNumber, language, minutes, durationLabel, null, {
+      brief: "Create the next continuous installment of this connected story. This is Part " + nextNumber + " of " + total + ". Continue directly from the supplied continuity; do not restart, repeat the intro, or resolve the entire series prematurely. Preserve the existing cast and voice identities.",
+      seriesPartNumber: nextNumber,
+      partCount: total,
+      seriesContinuityContext: continuity
+    });
+    await recordUsage(env, { request_id: requestId, user_id: ownerId, project_id: child.project_id, model: generated.usage.model, status: "success", ...generated.usage });
+    const script = generated.script;
+    child.script = {
+      file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
+      request_brief: "Connected series Part " + nextNumber + " of " + total,
+      word_count: script.split(/\s+/).filter(Boolean).length,
+      status: "awaiting_approval", usage: generated.usage, generation_request_id: requestId
+    };
+    child.files = { ...(child.files || {}), "scripts/narration.txt": script };
+    child.status = "script_awaiting_approval";
+    child.series.parts[nextNumber - 1] = { ...child.series.parts[nextNumber - 1], status: "in_progress", script_status: "awaiting_approval" };
+    root.series.parts[nextNumber - 1] = { ...root.series.parts[nextNumber - 1], status: "in_progress", script_status: "awaiting_approval" };
+    root.series.status = "part_" + nextNumber + "_script_ready";
+    await saveProject(env, child);
+    await saveProject(env, root);
+    await setLatestProject(env, ownerId, child.project_id);
+    await sendText(env, chatId,
+      "🎬 SERIES PART " + nextNumber + "/" + total + " SCRIPT READY\nTopic: " + root.topic +
+      "\nLanguage: " + language + "\nTarget: " + durationLabel + " minutes\nProject: " + child.project_id +
+      "\n\n" + script,
+      await keyboard(env, child.project_id)
+    );
+    return { queued: true, part_number: nextNumber, project_id: child.project_id };
+  } catch (error) {
+    next.status = "script_generation_failed";
+    next.script_status = "failed";
+    root.series.status = "part_" + nextNumber + "_script_failed";
+    child.status = "script_generation_failed";
+    child.last_production_error = { stage: "series_script_generation", message: String(error?.message || error).slice(0, 500), failed_at: new Date().toISOString() };
+    await saveProject(env, child);
+    await saveProject(env, root);
+    throw error;
+  }
 }
 
 export async function processTelegramUpdate(env, update) {
