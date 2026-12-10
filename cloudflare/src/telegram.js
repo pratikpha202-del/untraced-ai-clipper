@@ -563,7 +563,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const request = parseStoryRequest(requestText);
   if (existingProject?.series?.enabled) {
     const currentPart = Number(existingProject.series.current_part || 1);
-    request.seriesRequested = false;
+    request.seriesRequested = currentPart === 1;
     request.seriesPartNumber = currentPart;
     request.partCount = Number(existingProject.series.total_parts || 2);
     const rootId = String(existingProject.series.series_id || existingProject.series_root_project_id || existingProject.project_id);
