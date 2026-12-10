@@ -15,7 +15,6 @@ from typing import Any, Callable
 from PIL import Image, ImageDraw
 
 from .rig_assembler import build_character_rig_layout, validate_assembled_character_rig, RigAssemblyError
-from .character_rig_qc import CharacterRigQCError
 from .character_rig_preflight import run_character_rig_structural_preflight
 from .character_asset_pipeline import (
     REQUIRED_CHARACTER_ASSET_PARTS,
@@ -281,99 +280,17 @@ def generate_character_asset_pack(
         info = restore_or_generate("rig_part", part_id, destination, prompt, require_alpha=True)
         assets_by_id[part_id] = {"id": part_id, **info, "required": True}
 
-    required_visual_checks = (
-        "identity_match", "face_hair_consistency", "outfit_palette_consistency",
-        "anatomy_and_proportions", "joint_alignment", "all_parts_present",
+    # Visual QC was explicitly disabled as a production gate by the user.
+    # Keep deterministic file/alpha/rig-structure checks; do not call a vision model.
+    rig_layout = build_character_rig_layout(character_id, root)
+    structural_preflight = run_character_rig_structural_preflight(
+        character_id, reference_path, root
     )
-    visual_qc = None
-    structural_preflight = None
-    qc_attempts = 0
-    for attempt in range(1, 4):
-        qc_attempts = attempt
-        try:
-            rig_layout = build_character_rig_layout(character_id, root)
-        except RigAssemblyError as exc:
-            raise CharacterAssetPipelineError(
-                f"generated 16-part pack could not be assembled into a renderer rig: {exc}"
-            ) from exc
-        structural_preflight = run_character_rig_structural_preflight(
-            character_id, reference_path, root
-        )
-        try:
-            candidate = qc_supervisor(
-                profile=profile,
-                reference_path=reference_path,
-                asset_root=root,
-                rig_layout=rig_layout,
-            )
-            report = candidate if isinstance(candidate, dict) else {}
-        except CharacterRigQCError as exc:
-            report = {**(exc.report or {}), "character_id": character_id}
-        if report.get("status") == "pass":
-            try:
-                confidence = float(report.get("confidence", 0))
-            except (TypeError, ValueError):
-                confidence = 0.0
-            checks = report.get("checks") if isinstance(report.get("checks"), dict) else {}
-            valid_pass = (
-                confidence >= 0.85
-                and report.get("model") in {"@cf/moondream/moondream3.1-9B-A2B", "local_comfyui_vlm", "local_qwen2_5_vl_3b"}
-                and report.get("supervisor") == "independent_character_visual_qc"
-                and all(checks.get(name) == "pass" for name in required_visual_checks)
-                and isinstance(report.get("defects"), list) and not report["defects"]
-                and isinstance(report.get("correction_instructions"), list) and not report["correction_instructions"]
-            )
-            if valid_pass:
-                visual_qc = {**report, "status": "passed", "confidence": confidence, "attempts": qc_attempts}
-                break
-
-        if attempt >= 3:
-            raise CharacterRigQCError(
-                "Independent character visual QC did not pass within three attempts; animation remains blocked.",
-                {**report, "status": "manual_review", "character_id": character_id, "attempts": qc_attempts},
-            )
-
-        instructions = report.get("correction_instructions")
-        if not isinstance(instructions, list) or not instructions:
-            raise CharacterRigQCError(
-                "Visual QC did not provide safe part-specific correction instructions; manual review is required.",
-                {**report, "status": "manual_review", "character_id": character_id, "attempts": qc_attempts},
-            )
-        targeted = {}
-        for item in instructions:
-            if not isinstance(item, dict):
-                continue
-            part_id = str(item.get("part") or "").strip()
-            instruction = str(item.get("instruction") or "").strip()
-            if part_id in REQUIRED_CHARACTER_ASSET_PARTS and instruction:
-                targeted[part_id] = instruction[:700]
-        if not targeted:
-            raise CharacterRigQCError(
-                "Visual QC corrections did not identify an exact rig part; manual review is required.",
-                {**report, "status": "manual_review", "character_id": character_id, "attempts": qc_attempts},
-            )
-
-        for part_id, instruction in targeted.items():
-            correction_prompt = (
-                part_prompts[part_id]
-                + " Correct only the observed defect while preserving the locked identity and all unaffected design details. "
-                + "Independent QC correction instruction: " + instruction
-                + " Return one isolated component on a perfectly flat #F5F5F5 light-neutral background; "
-                "the local engine will create the transparent alpha channel."
-            )
-            destination = root / f"{part_id}.png"
-            corrected_bytes = image_generator(prompt=correction_prompt, reference_image=reference_path)
-            generation_calls += 1
-            info = _write_png(corrected_bytes, destination, require_alpha=True)
-            assets_by_id[part_id] = {"id": part_id, **info, "required": True}
-            if callable(on_asset):
-                on_asset("rig_part", part_id, destination, info)
-
-    if visual_qc is None:
-        raise CharacterRigQCError(
-            "Independent character visual QC did not approve the assembled rig.",
-            {"status": "manual_review", "character_id": character_id, "attempts": qc_attempts},
-        )
+    visual_qc = {
+        "status": "skipped",
+        "reason": "disabled_by_user",
+        "automated": False,
+    }
     assets = [assets_by_id[part_id] for part_id in REQUIRED_CHARACTER_ASSET_PARTS]
     manifest = {
         "schema_version": 2,
