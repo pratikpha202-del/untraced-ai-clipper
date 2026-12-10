@@ -294,13 +294,13 @@ class CharacterAssetStageTests(unittest.TestCase):
         add_record("reference", "character_reference", reference)
         for part, content in parts.items():
             add_record("rig_part", part, content)
-        add_record("manifest", "manifest", manifest_bytes)
+        add_record("manifest", "character_asset_manifest", manifest_bytes)
         project["production"]["character_assets"] = {
             "mira": {
                 "status": "manual_review",
                 "reference": records[("reference", "character_reference")],
                 "rig_parts": {part: records[("rig_part", part)] for part in REQUIRED_CHARACTER_ASSET_PARTS},
-                "manifest": records[("manifest", "manifest")],
+                "manifest": records[("manifest", "character_asset_manifest")],
             }
         }
         checks = {name: "pass" for name in (
