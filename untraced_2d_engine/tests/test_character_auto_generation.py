@@ -127,6 +127,25 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(part.mode, "RGBA")
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
+    def test_cutout_accepts_mild_neutral_background_gradient(self):
+        # Image models may introduce a subtle neutral brightness gradient even
+        # when the canvas corners are all valid light-neutral background samples.
+        image = Image.new("RGBA", (256, 256))
+        pixels = image.load()
+        for x in range(256):
+            shade = 205 + round(50 * x / 255)
+            for y in range(256):
+                pixels[x, y] = (shade, shade, shade, 255)
+        image.paste((30, 40, 60, 255), (116, 116, 140, 140))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "gradient_background.png"
+            _write_png(buffer.getvalue(), output, require_alpha=True)
+            with Image.open(output) as part:
+                self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
+                self.assertEqual(part.getchannel("A").getbbox(), (116, 116, 140, 140))
+
     def test_cutout_accepts_tiny_isolated_details_at_production_resolution(self):
         # Small eyes/mouth/accessories can occupy much less than 0.15% of a
         # full-resolution generated canvas and must not be mistaken for an empty mask.
