@@ -35,8 +35,9 @@ async function fetchTelegramWithRetry(url, options, maxAttempts = 5) {
         (response.ok && body.ok === false && Number(body.error_code) >= 500);
       if (!response.ok || body.ok !== true) {
         const error = new Error(body.description || `Telegram webhook request failed (HTTP ${response.status}).`);
-        if (!retryable || attempt === maxAttempts) throw error;
+        if (!retryable) throw error;
         lastError = error;
+        if (attempt === maxAttempts) break;
         const retryAfter = Number(response.headers.get("retry-after"));
         const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
           ? Math.min(retryAfter * 1000, 30_000)
