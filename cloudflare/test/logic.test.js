@@ -94,7 +94,7 @@ test("script prompt uses the full brief and creates only the first connected ser
     seriesRequested: true,
     partCount: 5
   });
-  assert.match(prompt, /full brief/i);
+  assert.match(prompt, /USER MESSAGE \/ CREATIVE BRIEF/i);
   assert.match(prompt, /connected 5-part series/i);
   assert.match(prompt, /Write ONLY Part 1 now/i);
   assert.match(prompt, /cliffhanger/i);
