@@ -16,7 +16,7 @@ existing Python bot.
 - Gemini Developer API and Groq API generate narration; configure either key or both.
 - Telegram receives the script and Approve / Regenerate / Reject controls.
 
-After script approval, the Telegram worker creates a locked character bible, visual style guide, scene prompts and narration audio. The currently wired Image Worker still uses Cloudflare Workers AI FLUX models; its daily free-generation cap and provider quota can pause work, and there is no paid fallback. **Important QC status:** the independent Image Quality Worker is wired into the Telegram image-review path and is designed to fail closed when its reviewer or validated response is unavailable. Structural checks alone do not prove character identity, anatomy, anime style or scene accuracy; a live generated frame passing visual review is not yet proven.. The legacy ComfyUI/GPU queue has been removed from the production request path; production image generation uses the configured Workers AI image worker, while video rendering remains on the owned CPU/FFmpeg runner. Generated image assets are never sent to Telegram; approved private Drive checkpoints are used by the renderer. FLUX storyboard outputs are source keyframes, not final video frames.
+After script approval, the Telegram worker creates a locked character bible, visual style guide, scene prompts and narration audio. The currently wired Image Worker still uses Cloudflare Workers AI FLUX models; its daily free-generation cap and provider quota can pause work, and there is no paid fallback. **Important QC status:** the independent Image Quality Worker is wired into the Telegram image-review path and is designed to fail closed when its reviewer or validated response is unavailable. Structural checks alone do not prove character identity, anatomy, anime style or scene accuracy; a live generated frame passing visual review is not yet proven. The legacy GPU queue has been removed from the production request path; production image generation uses the configured Workers AI image worker, while video rendering remains on the owned CPU/FFmpeg runner. Generated image assets are never sent to Telegram; approved private Drive checkpoints are used by the renderer. FLUX storyboard outputs are source keyframes, not final video frames.
 
 ## Required GitHub repository secrets
 
@@ -57,7 +57,7 @@ Do not place any secret in source code or commit it.
 - Inline Approve / Regenerate / Reject
 - Script approval generates the character bible, script-based scene prompts and narration audio. Image generation remains provider-limited; scene visual QC is fail-closed until an independent reviewer is configured.
 
-Scene generation is not yet a completed visual-QC stage, and local ComfyUI is not yet wired into the Telegram production path. Owned 2D animation, universal scene-to-animation handoff, independent temporal MP4 QC, final-video approval and end-to-end publishing must all be verified separately; never treat a scene keyframe as a completed video.
+Scene generation and final video still require live end-to-end acceptance; the supported production path is CPU rendering with hosted image generation and visual review. Owned 2D animation, universal scene-to-animation handoff, independent temporal MP4 QC, final-video approval and end-to-end publishing must all be verified separately; never treat a scene keyframe as a completed video.
 
 ## Local checks
 
