@@ -523,7 +523,7 @@ async function getLatestProject(env, userId) {
       .bind(ownerId).first();
     if (pointer?.project_id) {
       pointerProject = await env.DB.prepare(
-        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ?"
+        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ? AND status != 'cleanup_cancelled'"
       ).bind(String(pointer.project_id), ownerId).first();
     }
   } catch (error) {
