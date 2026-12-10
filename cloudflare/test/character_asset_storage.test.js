@@ -767,6 +767,7 @@ test("QC-only pass promotes only the reviewed existing rig after strict report v
   const qcReport = {
     qc_only: true, status: "passed", character_id: CHARACTER_ID, confidence: 0.96,
     model: "local_qwen2_5_vl_3b", supervisor: "independent_character_visual_qc",
+    structural_preflight: { status: "passed" },
     checks: {
       identity_match: "pass", face_hair_consistency: "pass",
       outfit_palette_consistency: "pass", anatomy_and_proportions: "pass",
