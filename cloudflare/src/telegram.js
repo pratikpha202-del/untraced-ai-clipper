@@ -561,8 +561,28 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     }
   }
   const request = parseStoryRequest(requestText);
+  if (existingProject?.series?.enabled) {
+    const currentPart = Number(existingProject.series.current_part || 1);
+    request.seriesRequested = false;
+    request.seriesPartNumber = currentPart;
+    request.partCount = Number(existingProject.series.total_parts || 2);
+    const rootId = String(existingProject.series.series_id || existingProject.series_root_project_id || existingProject.project_id);
+    const rootProject = await getProject(env, rootId);
+    const previousPart = rootProject?.series?.parts?.find((part) => Number(part.part_number) === currentPart - 1);
+    const previousProject = previousPart?.completed_project_id ? await getProject(env, previousPart.completed_project_id) : null;
+    const previousScript = String(previousProject?.files?.["scripts/narration.txt"] || "");
+    request.seriesContinuityContext = [
+      "Continue connected series Part " + currentPart + " of " + request.partCount + ".",
+      "Previous approved part ending: " + previousScript.slice(-3200),
+      "Established characters: " + JSON.stringify(previousProject?.production?.character_bible?.characters || [])
+    ].join("\n");
+    request.brief = String(request.brief || request.topic) + " Regenerate only the current connected series installment, preserving continuity.";
+  }
   const { topic, brief, language, minutes, durationLabel, seriesRequested, partCount, autoInterpreted } = request;
-  const formatSummary = seriesRequested ? `Connected ${partCount}-part series (creating Part 1 first)` : "Complete standalone story";
+  const currentSeriesPart = Number(request.seriesPartNumber || 1);
+  const formatSummary = existingProject?.series?.enabled
+    ? "Connected series Part " + currentSeriesPart + " of " + Number(existingProject.series.total_parts || partCount)
+    : seriesRequested ? \`Connected \${partCount}-part series (creating Part 1 first)\` : "Complete standalone story";
   await sendText(env, chatId, `UNTRACED understood your request.\nTopic: ${topic}\nLanguage: ${language}\nFormat: ${formatSummary}\nDuration: ${durationLabel} minutes\n${autoInterpreted ? "I interpreted your message and selected the format automatically." : "Using your explicit format settings."}\n\nWriting the script now...`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
@@ -583,14 +603,31 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
     usage: generated.usage, generation_request_id: requestId
   };
-  project.series = seriesRequested ? {
-    enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
-    status: "part_1_script_ready", continuity_required: true,
-    parts: Array.from({ length: partCount }, (_, index) => {
-      const part = buildSeriesPartRecord({ seriesId: project.project_id, partNumber: index + 1, totalParts: partCount, topic, language, duration: durationLabel });
-      return index === 0 ? { ...part, status: "in_progress", script_status: "awaiting_approval" } : part;
-    })
-  } : { enabled: false, total_parts: 1, current_part: 1 };
+  if (existingProject?.series?.enabled) {
+    project.series = JSON.parse(JSON.stringify(existingProject.series));
+    const partIndex = currentSeriesPart - 1;
+    if (project.series.parts?.[partIndex]) {
+      project.series.parts[partIndex] = { ...project.series.parts[partIndex], status: "in_progress", script_status: "awaiting_approval" };
+    }
+    const retainedProduction = {};
+    for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
+      if (existingProject.production?.[key]) retainedProduction[key] = existingProject.production[key];
+    }
+    project.production = retainedProduction;
+    project.voice = null;
+    project.flow = null;
+    project.images = null;
+    project.render = null;
+  } else {
+    project.series = seriesRequested ? {
+      enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
+      status: "part_1_script_ready", continuity_required: true,
+      parts: Array.from({ length: partCount }, (_, index) => {
+        const part = buildSeriesPartRecord({ seriesId: project.project_id, partNumber: index + 1, totalParts: partCount, topic, language, duration: durationLabel });
+        return index === 0 ? { ...part, status: "in_progress", script_status: "awaiting_approval" } : part;
+      })
+    } : { enabled: false, total_parts: 1, current_part: 1 };
+  }
   project.files = { ...(project.files || {}), "scripts/narration.txt": script };
   if (trendMetadata) {
     const { research_context, ...savedTrend } = trendMetadata;
