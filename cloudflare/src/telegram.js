@@ -7,7 +7,7 @@ import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectScen
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
-import { describeActiveProject, buildSeriesPartRecord } from "./project_lifecycle.js";
+import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
@@ -1021,7 +1021,7 @@ export async function generateApprovedVoiceStage(env, update) {
     file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
     file_unique_id: sentAudio?.audio?.file_unique_id || null,
     bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,
-    provider: "Gemini TTS", voice: env.GEMINI_TTS_VOICE || "Kore",
+    provider: "Gemini TTS", voice: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore",
     character_dialogue: dialogueAudio
   };
   project.status = "voice_ready";
@@ -3783,8 +3783,12 @@ export async function advanceApprovedSeriesPart(env, update) {
   current.completed_project_id = approvedProject.project_id;
   root.series.current_part = partNumber;
   const total = Number(root.series.total_parts || root.series.parts.length);
+  if (partNumber < total && !canStartNextSeriesPart(root.series, partNumber)) {
+    throw new Error("Series sequencer refused to start the next part because the previous part is not fully complete.");
+  }
   if (partNumber >= total) {
     root.series.status = "completed";
+    root.status = "completed";
     root.series.completed_at = current.completed_at;
     await saveProject(env, root);
     await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
@@ -3796,8 +3800,10 @@ export async function advanceApprovedSeriesPart(env, update) {
   if (!next) throw new Error("Next series part record is missing.");
   if (next.child_project_id) {
     const existingChild = await getProject(env, next.child_project_id);
-    if (existingChild?.script?.status === "awaiting_approval" || existingChild?.script?.status === "approved") {
-      root.series.status = "part_" + nextNumber + "_script_ready";
+    if (existingChild) {
+      root.series.status = existingChild.script?.status === "awaiting_approval" || existingChild.script?.status === "approved"
+        ? "part_" + nextNumber + "_script_ready" : "part_" + nextNumber + "_script_in_progress";
+      root.status = "series_part_transition";
       await saveProject(env, root);
       await setLatestProject(env, String(approvedProject.owner_user_id), existingChild.project_id);
       return { queued: true, existing: true, next_project_id: existingChild.project_id };
@@ -3813,6 +3819,7 @@ export async function advanceApprovedSeriesPart(env, update) {
   next.started_at = new Date().toISOString();
   root.series.current_part = nextNumber;
   root.series.status = "part_" + nextNumber + "_script_generating";
+  root.status = "series_part_transition";
   await saveProject(env, root);
   const ownerId = String(approvedProject.owner_user_id);
   const chatId = Number(callback?.message?.chat?.id || callback?.from?.id || 0);
