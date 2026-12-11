@@ -25,7 +25,7 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 - Gemini and Groq remain the primary text providers.
 - OpenRouter is accepted only for `openrouter/free` or model IDs explicitly ending in `:free`.
 - SambaNova remains opt-in; verify its current free-tier eligibility before enabling it.
-- Cloudflare text inference is deliberately last in the default order so image generation and rig visual QC retain priority.
+- Cloudflare Workers AI is excluded from the default text-provider order. This prevents deprecated or quota-limited Workers AI text models from blocking Scene Agent retries and preserves Neurons for the existing image-generation and rig-QC paths. It remains available only when explicitly added to `AI_PROVIDER_ORDER`.
 - Google Flow is a separate image-only desktop connector. It is not currently invoked automatically by Telegram production. Do not report Telegram-generated images as Flow-generated.
 - Scene-image visual AI QC is not currently available in the Telegram scene pipeline. Structural checks validate only file format/size/dimensions and must never be labelled visual QC or marked as a visual pass. The current review gate fails closed and preserves generated sources as unapproved until an independent reviewer is configured.
 - Character rig QC is separate and does use Moondream. A rig pack is not ready until its independent visual checks pass.
@@ -40,9 +40,9 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 
 ## Default text provider order
 
-`gemini,groq,openrouter,cloudflare`
+`gemini,groq,openrouter`
 
-The order may be overridden through `AI_PROVIDER_ORDER`, but keep Cloudflare last unless there is a specific reason to spend Neurons on text inference.
+The order may be overridden through `AI_PROVIDER_ORDER`. Do not add Cloudflare to the text order by default; the deprecated Llama 3.1 8B model is not a valid fallback. Configure a currently supported text model explicitly only after verifying its availability.
 
 ## Parallel work and duplicate prevention
 

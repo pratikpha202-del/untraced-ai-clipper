@@ -8,7 +8,7 @@ const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova", "cloud
 export function providerOrder(env = {}) {
   // Preserve the daily Workers AI Neuron budget for image generation and visual QC.
   // Cloudflare text inference remains available, but only as the last default fallback.
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter,cloudflare")
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter")
     .split(",").map((v) => v.trim().toLowerCase())
     .filter((v) => SUPPORTED_PROVIDERS.includes(v));
   return [...new Set(configured)];
