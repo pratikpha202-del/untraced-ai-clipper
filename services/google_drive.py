@@ -311,6 +311,36 @@ def get_file_metadata(file_id: str, session: dict, config: dict[str, str]) -> di
     ).json()
 
 
+
+def list_folder_files(folder_id: str, session: dict, config: dict[str, str],
+                      *, page_token: str | None = None, page_size: int = 100) -> dict:
+    """List non-trashed files in a folder explicitly selected through Google Picker.
+
+    Returns one bounded page so large asset libraries do not overload Streamlit.
+    """
+    safe_id = str(folder_id or "").strip()
+    if not safe_id or "/" in safe_id:
+        raise ValueError("Select a valid Google Drive folder first.")
+    size = max(1, min(int(page_size), 1000))
+    params = {
+        "q": "'" + safe_id.replace("\\", "\\\\").replace("'", "\\'") + "' in parents and trashed = false",
+        "spaces": "drive",
+        "pageSize": size,
+        "orderBy": "folder,name",
+        "fields": "nextPageToken,files(id,name,mimeType,size,modifiedTime,thumbnailLink,webViewLink,parents)",
+        "includeItemsFromAllDrives": "true",
+        "supportsAllDrives": "true",
+    }
+    if page_token:
+        params["pageToken"] = str(page_token)
+    data = _request(session, config, "GET", API_ROOT + "/files", params=params).json()
+    return {
+        "files": [item for item in data.get("files", []) if item.get("id") and not item.get("trashed")],
+        "next_page_token": data.get("nextPageToken"),
+    }
+
+
+
 def verify_connection(session: dict, config: dict[str, str]) -> dict:
     """Make a live authenticated Drive API call and return the verified account."""
     data = _request(
