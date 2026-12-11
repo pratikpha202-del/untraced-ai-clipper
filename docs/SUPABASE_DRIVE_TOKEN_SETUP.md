@@ -2,7 +2,9 @@
 
 This optional backend prevents Google Drive OAuth from being lost when the
 Streamlit app starts a fresh session. It does not replace Google OAuth and it
-does not grant Drive access without the user's consent.
+does not grant Drive access without the user's consent. Google Drive can still
+connect for the active session without Supabase; OAuth state uses the existing
+private `auth.cookie_secret` as its encryption-key fallback.
 
 ## One-time setup
 
@@ -46,4 +48,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 - Supabase Free quotas and pause/backup policies can change. If the database is
   paused or unreachable, Drive remains available for the current session only;
   no paid fallback is activated.
+- `OAUTH_TOKEN_ENCRYPTION_KEY` is required for persistent token storage. If it
+  is absent, session-only OAuth state is encrypted using the existing
+  `auth.cookie_secret`; this does not make the Drive connection persistent.
 - Never paste credentials into ChatGPT or commit them to GitHub.
