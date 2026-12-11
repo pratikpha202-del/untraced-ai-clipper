@@ -47,16 +47,24 @@ export function listProductionAgents() {
  * Build a script-independent plan. The project content is always runtime input;
  * no story, character, scene count or asset path is hard-coded here.
  */
-export function buildProductionAgentPlan(mode = "full") {
-  const selected = MODES[mode];
-  if (!selected) throw new Error("Unknown production plan mode: " + mode);
+export function buildProductionAgentPlan(mode = "full", options = {}) {
+  const selectedMode = MODES[mode];
+  if (!selectedMode) throw new Error("Unknown production plan mode: " + mode);
+  // Preview-first production intentionally skips visual QC until the first
+  // complete episode has been rendered and reviewed. Image generation remains
+  // a hard prerequisite; only the visual-QC gate is bypassed.
+  const deferVisualQc = options.deferVisualQc === true;
+  const selected = selectedMode.filter((taskId) => !(deferVisualQc && taskId === "image_qc"));
   const included = new Set(selected);
   return selected.map((taskId) => {
     const task = TASKS[taskId];
+    const dependencies = taskId === "render" && deferVisualQc
+      ? ["images"]
+      : task.dependsOn;
     return {
       task_id: taskId,
       agent: { ...AGENT_CATALOG[task.agent] },
-      depends_on: task.dependsOn.filter((dependency) => included.has(dependency)),
+      depends_on: dependencies.filter((dependency) => included.has(dependency)),
       timeout: task.timeout,
       retries: { ...task.retries },
       handler_owns_steps: Boolean(task.handlerOwnsSteps)
