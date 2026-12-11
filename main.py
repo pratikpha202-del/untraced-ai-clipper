@@ -1554,7 +1554,8 @@ if _app_page == "⚙️ Settings":
         st.markdown("**YouTube OAuth redirect URI**")
         st.code(youtube_redirect_uri, language="text")
         st.markdown("**Google Drive OAuth redirect URI**")
-        st.code(youtube_redirect_uri, language="text")
+        st.code(_drive_config.get("redirect_uri") or youtube_redirect_uri, language="text")
+        st.caption("The Drive flow reuses the redirect URI from your existing [auth] Web OAuth client unless a separate [google_drive_oauth] redirect_uri is configured. Register the exact URI shown above in that OAuth client.")
         st.markdown("**Authorized JavaScript origin**")
         st.code(app_url, language="text")
         st.markdown(
