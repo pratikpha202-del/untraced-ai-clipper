@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cooldownFor, groqModelFor, isProviderConfigured, parseRetryDelay, providerErrorMessage, providerOrder, retryHintFromMessage } from "../src/ai.js";
+import { cooldownFor, groqModelFor, isProviderConfigured, parseRetryDelay, providerErrorMessage, providerOrder, requestTimeoutMs, retryHintFromMessage } from "../src/ai.js";
 
 test("includes Groq failed_generation details in actionable provider errors", () => {
   assert.equal(providerErrorMessage({ error: { message: "Failed to generate JSON.", failed_generation: "missing required field" } }, "fallback"), "Failed to generate JSON. | failed_generation: missing required field");
@@ -195,4 +195,20 @@ test("Cloudflare Workers AI adapter is used when its binding is configured", asy
   assert.equal(result.text, "hello from Workers AI");
   assert.equal(result.usage.total_tokens, 5);
   assert.equal(modelSeen, "@cf/meta/llama-3.1-8b-instruct");
+});
+
+
+test("AI provider request timeout defaults to 60 seconds and is safely bounded", () => {
+  assert.equal(requestTimeoutMs({}), 60000);
+  assert.equal(requestTimeoutMs({ AI_REQUEST_TIMEOUT_MS: "45000" }), 45000);
+  assert.equal(requestTimeoutMs({ AI_REQUEST_TIMEOUT_MS: "5" }), 1000);
+  assert.equal(requestTimeoutMs({ AI_REQUEST_TIMEOUT_MS: "999999" }), 120000);
+  assert.equal(requestTimeoutMs({ AI_REQUEST_TIMEOUT_MS: "invalid" }), 60000);
+});
+
+test("Groq TPM retry hint from the production alert is parsed precisely", () => {
+  const hint = retryHintFromMessage("Please try again in 4.05s.");
+  assert.equal(hint, "4.05s");
+  const now = Date.parse("2026-12-11T00:00:00.000Z");
+  assert.equal(cooldownFor(429, hint, now), "2026-12-11T00:00:04.050Z");
 });
