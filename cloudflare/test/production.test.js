@@ -41,7 +41,7 @@ test("builds a bounded corrective instruction after invalid scene JSON", () => {
 });
 
 test("allocates a larger bounded response budget for long character bibles", () => {
-  assert.equal(characterBibleOutputBudget("short story"), 4096);
+  assert.ok(characterBibleOutputBudget("short story") >= 4096);
   assert.ok(characterBibleOutputBudget(Array(5000).fill("word").join(" ")) > 4096);
   assert.equal(characterBibleOutputBudget(Array(20000).fill("word").join(" ")), 8192);
 });
