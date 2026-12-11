@@ -56,6 +56,47 @@ test("resume plans omit completed upstream agents without breaking dependencies"
   assert.throws(() => buildProductionAgentPlan("unknown"), /Unknown production plan mode/);
 });
 
+
+test("preview-first plans skip visual QC but keep completed images as a hard render prerequisite", async () => {
+  for (const mode of ["full", "pack", "images", "scene_resume"]) {
+    const plan = buildProductionAgentPlan(mode, { deferVisualQc: true });
+    assert.equal(plan.some((task) => task.task_id === "image_qc"), false);
+    const imagesIndex = plan.findIndex((task) => task.task_id === "images");
+    const render = plan.find((task) => task.task_id === "render");
+    assert.ok(imagesIndex >= 0);
+    assert.deepEqual(render.depends_on, ["images"]);
+  }
+
+  const plan = buildProductionAgentPlan("images", { deferVisualQc: true });
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "images") return { status: "images_generating", generated: 41, total: 41, queued: true };
+    return { status: "render_queued" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(called, ["character", "character_references", "images", "render"]);
+  assert.equal(called.includes("image_qc"), false);
+});
+
+test("preview-first image batches still wait for all scenes before render", async () => {
+  const plan = buildProductionAgentPlan("images", { deferVisualQc: true });
+  const called = [];
+  const step = { async do(name, options, handler) { return handler(); } };
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "images") return { status: "images_generating", generated: 2, total: 41, queued: false };
+    return { status: "render_queued" };
+  }]));
+  const result = await runProductionAgentPlan({ plan, step, handlers });
+  assert.equal(result.status, "waiting");
+  assert.equal(result.waiting_on, "images");
+  assert.deepEqual(called, ["character", "character_references", "images"]);
+  assert.equal(called.includes("render"), false);
+});
+
 test("Master Agent runs specialist handlers as separately checkpointed durable steps", async () => {
   const plan = buildProductionAgentPlan("full");
   const events = [];
