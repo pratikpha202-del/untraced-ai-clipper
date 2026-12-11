@@ -204,6 +204,31 @@ test("transparent rig parts remain blocked until scene image QC is complete", as
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
 
+test("deferred visual QC permits structurally valid rig checkpoints for preview production", async () => {
+  const bytes = png(6);
+  const digest = await sha(bytes);
+  const part = REQUIRED_CHARACTER_RIG_PARTS[0];
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "deferred", deferred_reason: "preview_first_production" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "deferred" } }],
+      character_assets: { [CHARACTER_ID]: {
+        reference: { drive_file_id: "drive-reference-id" },
+        rig_parts: { [part]: { drive_file_id: "drive-" + part, sha256: digest, asset_name: part } }
+      } }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: part, bytes }),
+    env(project)
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).reused, true);
+});
+
 test("rig parts require a PNG with an alpha channel", async () => {
   const response = await handleCharacterAssetUpload(
     await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], bytes: png(2) }),
