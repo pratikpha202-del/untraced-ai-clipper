@@ -12,7 +12,7 @@ import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, 
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
-import { createOrInspectWorkflow } from "./workflow_recovery.js";
+import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -174,7 +174,7 @@ export default {
       }
     }
     const result = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of result.results || []) {
       const userId = String(row.user_id);
@@ -227,6 +227,16 @@ export default {
     ).all();
     for (const row of stalledImages.results || []) {
       if (!row.ref) continue;
+      const lockState = await inspectAndReleaseTerminalWorkflowLock(env.DB, env.TELEGRAM_WORKFLOW, row.project_id);
+      if (!lockState.recover) {
+        console.warn("Stalled image recovery deferred because the project lock owner is still active or cannot be inspected",
+          row.project_id, lockState.reason, lockState.status || "", lockState.error || "");
+        continue;
+      }
+      if (lockState.reason === "terminal_owner_lock_released") {
+        console.warn("Released orphaned image-generation lock after confirming its Workflow owner is terminal",
+          row.project_id, lockState.owner_id, lockState.status);
+      }
       const userId = String(row.user_id);
       const update = {
         auto_approved_project: true,
