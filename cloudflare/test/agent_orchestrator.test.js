@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
+import { classifyProductionProgressState } from "../src/telegram.js";
 import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
@@ -222,4 +223,22 @@ test("agent plan rejects missing handlers and invalid dependency order", async (
     }),
     /unmet or out-of-order dependency/
   );
+});
+
+
+test("Telegram status keeps waiting checkpoint states out of COMPLETED", () => {
+  assert.equal(
+    classifyProductionProgressState("Image Agent saved its current checkpoint and is waiting for the next durable checkpoint. Downstream agents are held until this stage is ready."),
+    "🟡 WAITING"
+  );
+  assert.equal(classifyProductionProgressState("All scene images are ready and saved."), "🟢 COMPLETED");
+  assert.equal(classifyProductionProgressState("Production stopped after an error."), "🔴 NEEDS ATTENTION");
+});
+
+test("image continuation IDs require and include the parent workflow identity", () => {
+  assert.equal(
+    createImageResumeWorkflowId("project-123", 3, "workflow-parent-abc"),
+    "image-resume-project-123-3-workflow-parent-abc"
+  );
+  assert.throws(() => createImageResumeWorkflowId("project-123", 3), /valid project ID, scene number, and parent workflow ID/);
 });

@@ -97,7 +97,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           },
           images: async () => {
             currentStage = "AI scene image generation (Image Agent)";
-            const result = await generateApprovedImagesStage(this.env, update);
+            const result = await generateApprovedImagesStage(this.env, update, event.instanceId || event.id || update.production_lock_owner || update.update_id);
             // Retry a transient queue failure inside this durable workflow. Do not
             // defer the next image to the scheduled recovery scan.
             if (result?.next_scene && result.queued === false) {
