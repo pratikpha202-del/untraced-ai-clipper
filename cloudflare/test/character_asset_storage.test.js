@@ -662,7 +662,7 @@ test("private asset download never serves a file absent from the project checkpo
   assert.equal((await response.json()).error, "character_asset_not_checkpointed");
 });
 
-test("renderer cannot download a character asset until the complete pack is checkpointed ready", async () => {
+test("renderer cannot download a character asset until the complete pack is structurally checkpointed", async () => {
   const project = {
     owner_user_id: USER_ID,
     script: { status: "approved" },
@@ -686,7 +686,7 @@ test("renderer cannot download a character asset until the complete pack is chec
   );
   const response = await handleCharacterAssetDownload(request, env(project));
   assert.equal(response.status, 409);
-  assert.equal((await response.json()).error, "character_asset_pack_not_qc_approved_for_render");
+  assert.equal((await response.json()).error, "character_asset_pack_not_structurally_ready_for_render");
 });
 
 
