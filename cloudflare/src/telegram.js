@@ -116,6 +116,16 @@ async function sendText(env, chatId, text, replyMarkup) {
     await telegram(env, "sendMessage", payload);
   }
 }
+export function classifyProductionProgressState(detail) {
+  const value = String(detail || "");
+  if (/failed|stopped|error/i.test(value)) return "🔴 NEEDS ATTENTION";
+  // Waiting/paused language must take precedence over incidental words such as
+  // "ready" in phrases like "waiting until this stage is ready".
+  if (/pending|waiting|paused|checkpoint/i.test(value)) return "🟡 WAITING";
+  if (/complete|ready|approved|delivered/i.test(value)) return "🟢 COMPLETED";
+  return "🔵 WORKING";
+}
+
 async function updateProductionProgress(env, update, text, projectContext = null) {
   const callback = update?.callback_query;
   const msg = callback?.message;
@@ -158,10 +168,7 @@ async function updateProductionProgress(env, update, text, projectContext = null
     }
   }
   const messageId = Number(savedStatus.message_id || msg?.message_id || 0);
-  const state = /failed|stopped|error/i.test(detail) ? "🔴 NEEDS ATTENTION"
-    : /complete|ready|approved/i.test(detail) ? "🟢 COMPLETED"
-    : /pending|waiting|paused/i.test(detail) ? "🟡 WAITING"
-    : "🔵 WORKING";
+  const state = classifyProductionProgressState(detail);
   // Keep the active task visible while also showing the latest durable pipeline progress.
   const progress = calculateProductionProgress(latestProject || project || {});
   const eta = buildProjectEta(latestProject || project || {});
@@ -1157,7 +1164,7 @@ async function deferImageQcProviderFailure(env, update, project, scene, error, g
   return deferred;
 }
 
-export async function generateApprovedImagesStage(env, update) {
+export async function generateApprovedImagesStage(env, update, parentWorkflowId = null) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
@@ -1725,7 +1732,7 @@ export async function generateApprovedImagesStage(env, update) {
     let queued = false;
     try {
       await env.TELEGRAM_WORKFLOW.create({
-        id: createImageResumeWorkflowId(project.project_id, nextScene),
+        id: createImageResumeWorkflowId(project.project_id, nextScene, parentWorkflowId || update?.production_lock_owner || update?.update_id),
         params: { update: continuation }
       });
       queued = true;
