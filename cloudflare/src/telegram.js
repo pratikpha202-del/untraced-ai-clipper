@@ -1523,7 +1523,7 @@ export async function generateApprovedImagesStage(env, update) {
         project.images.total = scenes.length;
         project.status = "images_generating";
         await sceneCheckpoint(scene);
-        await reportImageProgress( `⏸️ Free daily image limit reached: ${generated}/${scenes.length} QC-approved images ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
+        await reportImageProgress( `⏸️ Free daily image limit reached: ${generated}/${scenes.length} structurally saved image checkpoints ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
         const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true };
         noteBatchPause(deferred);
         return deferred;
@@ -1561,7 +1561,7 @@ export async function generateApprovedImagesStage(env, update) {
           project.status = "images_generating";
           await sceneCheckpoint(scene);
           await reportImageProgress(
-            "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + scenes.length + " QC-approved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
+            "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + scenes.length + " structurally saved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
           const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit" };
           noteBatchPause(deferred);
           return deferred;
@@ -1840,7 +1840,7 @@ export async function dispatchApprovedRender(env, update) {
   const unapprovedImages = (project.production?.scenes || []).filter((scene) => !imageCheckpointReady(scene));
   if (unapprovedImages.length) {
     const resumed = await generateApprovedImagesStage(env, update);
-    return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
+    return { status: "images_generating", image_checkpoint_pending: true, remaining: unapprovedImages.length, resumed };
   }
   const animationProject = project.production?.animation_project;
   const animationAssets = project.production?.animation_assets;
