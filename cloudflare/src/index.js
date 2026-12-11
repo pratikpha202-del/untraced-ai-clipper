@@ -575,9 +575,9 @@ export default {
       try {
         const session = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
         const target = await env.BROWSER.devtools.newTarget(session.sessionId, "https://labs.google/fx/tools/flow");
-        const liveView = await env.BROWSER.getLiveView(session.sessionId, { targetId: target.id, mode: "tab", liveViewUrlExpiresInMs: 60 * 60 * 1000 });
+        const liveView = await env.BROWSER.getLiveView(session.sessionId, { targetId: target.id, mode: "tab", expiresInMs: 60 * 60 * 1000 });
         const link = liveView?.devtoolsFrontendUrl;
-        if (!link || !/^https:\\/\\/live\\.browser\\.run\\//.test(link)) {
+        if (!link || !link.startsWith("https://live.browser.run/")) {
           await env.BROWSER.closeSession(session.sessionId);
           throw new Error("Cloudflare did not return a valid Live View URL.");
         }
