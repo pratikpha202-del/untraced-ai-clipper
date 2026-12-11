@@ -51,7 +51,10 @@ class MetaInstagramOAuthTests(unittest.TestCase):
         pages_response = Mock()
         pages_response.ok = True
         pages_response.json.return_value = {"data": []}
-        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response]):
+        instagram_response = Mock()
+        instagram_response.ok = True
+        instagram_response.json.return_value = {"data": []}
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, instagram_response]):
             message = handle_callback({}, {"code": "meta-code", "state": state}, self.config)
         self.assertIn("no Facebook Pages", message)
 
