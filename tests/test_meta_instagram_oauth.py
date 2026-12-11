@@ -1,4 +1,5 @@
 import unittest
+from cryptography.fernet import Fernet
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -9,6 +10,10 @@ from services.meta_instagram_oauth import (
 
 class MetaInstagramOAuthTests(unittest.TestCase):
     def setUp(self):
+        state_cipher = Fernet(Fernet.generate_key())
+        self.state_patch = patch("services.oauth_state._fernet", return_value=state_cipher)
+        self.state_patch.start()
+        self.addCleanup(self.state_patch.stop)
         self.config = {
             "app_id": "app-123",
             "app_secret": "private",
