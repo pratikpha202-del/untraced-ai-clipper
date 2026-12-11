@@ -418,7 +418,10 @@ export async function handleCharacterAssetStageEvent(request, env) {
     const packs = project.production.character_assets || {};
     const allReady = characters.every((item) => packs[String(item.character_id || item.id || "")]?.status === "ready");
     if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
-    Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
+    Object.assign(generation, {
+      status: "ready", completed_at: now, retryable: false, paid_fallback: false,
+      visual_qc_status: "deferred", visual_qc_deferred_reason: "preview_first_production"
+    });
     project.production.status = "character_assets_ready";
   } else if (event === "references_completed") {
     const characters = project.production.character_bible.characters;
@@ -493,6 +496,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
       return Response.json({ error: "invalid_existing_rig_qc_pass_report" }, { status: 409, headers: noStore });
     }
     pack.status = "ready";
+    pack.visual_qc_status = "passed";
     pack.visual_qc_report = report;
     pack.qc_rechecked_at = now;
     const characters = project.production.character_bible.characters || [];
@@ -518,6 +522,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
     const pack = project.production.character_assets?.[characterId];
     if (pack && /^[A-Za-z0-9_-]{1,64}$/.test(characterId)) {
       pack.status = "manual_review";
+      pack.visual_qc_status = "failed";
       pack.retryable = false;
       pack.visual_qc_report = body.qc_report || null;
     }
