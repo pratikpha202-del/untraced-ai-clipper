@@ -125,7 +125,7 @@ class MetaInstagramOAuthTests(unittest.TestCase):
     def test_callback_rejects_invalid_state_without_network_call(self):
         session = {"meta_instagram_oauth_state": "expected"}
         with patch("services.meta_instagram_oauth.requests.get") as get:
-            message = handle_callback(session, {"code": "meta-code", "state": "wrong"}, self.config)
+            message = handle_callback(session, {"code": "meta-code", "state": "meta_invalid"}, self.config)
         self.assertIn("could not be verified", message)
         get.assert_not_called()
 
