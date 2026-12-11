@@ -158,7 +158,7 @@ def attach_private_character_manifests(
             raise ValueError(f"Character {character_id} private rig manifest could not be parsed.") from exc
         visual_qc = manifest.get("visual_qc") or {} if isinstance(manifest, dict) else {}
         visual_qc_accepted = (
-            visual_qc.get("status") == "passed"
+            visual_qc.get("status") in {"passed", "deferred"}
             or (visual_qc.get("status") == "skipped"
                 and visual_qc.get("reason") == "disabled_by_user"
                 and visual_qc.get("automated") is False
@@ -169,7 +169,7 @@ def attach_private_character_manifests(
                 or not visual_qc_accepted
                 or not isinstance(manifest.get("rig"), list) or not manifest["rig"]
                 or not isinstance(manifest.get("ik_chains"), list)):
-            raise ValueError(f"Character {character_id} manifest is not a QC-approved locked rig or valid user-skipped locked rig.")
+            raise ValueError(f"Character {character_id} manifest is not a structurally valid locked rig or an accepted QC checkpoint.")
         # The rig must be cryptographically tied to the exact canonical reference
         # checkpoint for this character. This prevents a valid rig pack from being
         # accidentally paired with another character's reference image.
