@@ -8,14 +8,21 @@ from unittest.mock import patch
 from services.drive_asset_import import import_selected_assets
 
 
-# A tiny valid 1x1 PNG.
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jXioAAAAASUVORK5CYII="
-)
+from io import BytesIO
+from PIL import Image
+
+
+def make_png() -> bytes:
+    buffer = BytesIO()
+    Image.new("RGBA", (1, 1), (255, 0, 0, 255)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
 
 
 class DriveAssetImportTests(unittest.TestCase):
     def setUp(self):
+        global PNG
+        PNG = make_png()
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name) / "project-1"
