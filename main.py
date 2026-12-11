@@ -59,6 +59,7 @@ from services.google_drive import (
 from services.google_drive_picker import drive_picker_config, build_drive_folder_picker
 from services.drive_asset_library import import_pack_to_drive
 from services.drive_asset_import import import_selected_assets as import_drive_assets_to_project
+from services.scene_asset_planning import build_project_scene_asset_plan
 from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
 
@@ -940,6 +941,51 @@ if _app_page == "🏠 Studio":
                         st.rerun()
                     except Exception as error:
                         st.error(f"Scene prompt generation failed: {error}")
+                with st.expander("🗂️ Plan scene backgrounds from the imported asset library", expanded=False):
+                    st.caption(
+                        "Matches script-derived scene keywords against approved asset packs and, only with your confirmation, "
+                        "images imported from your Google Drive. Missing still images stay in the free image queue; "
+                        "this does not create animation clips."
+                    )
+                    _include_drive_scene_assets = st.checkbox(
+                        "Include images imported from my Google Drive",
+                        key="studio_include_drive_scene_assets",
+                    )
+                    _confirm_drive_scene_rights = False
+                    if _include_drive_scene_assets:
+                        _confirm_drive_scene_rights = st.checkbox(
+                            "I own these images or have permission for the intended commercial use",
+                            key="studio_confirm_drive_scene_asset_rights",
+                        )
+                    if st.button("🔎 Build scene asset plan", key="studio_build_scene_asset_plan"):
+                        if _include_drive_scene_assets and not _confirm_drive_scene_rights:
+                            st.warning("Confirm usage rights before including private Drive images.")
+                        else:
+                            try:
+                                with st.spinner("Matching scene backgrounds against the project asset library..."):
+                                    _asset_plan = build_project_scene_asset_plan(
+                                        project_folder,
+                                        include_user_drive_assets=_include_drive_scene_assets,
+                                        user_confirms_drive_asset_rights=_confirm_drive_scene_rights,
+                                    )
+                                _summary = {
+                                    "Drive image matches": sum(
+                                        1 for _scene in _asset_plan["resolved_scenes"]
+                                        for _asset in _scene["assets"]
+                                        if _asset.get("source") == "user_drive_library"
+                                    ),
+                                    "Approved library matches": sum(
+                                        1 for _scene in _asset_plan["resolved_scenes"]
+                                        for _asset in _scene["assets"]
+                                        if _asset.get("source") == "licensed_bundle"
+                                    ),
+                                    "Free still-image requests": len(_asset_plan["flow_requests"]),
+                                    "Owned-engine motion jobs": len(_asset_plan["engine_motion_jobs"]),
+                                }
+                                st.success("Scene asset plan saved to this project.")
+                                st.json(_summary)
+                            except Exception as _asset_plan_error:
+                                st.error(f"Scene asset planning failed: {_asset_plan_error}")
                 if st.button("📣 Generate titles, description & thumbnail prompt", key="studio_generate_metadata"):
                     try:
                         with st.spinner("Preparing YouTube and Instagram publishing pack..."):
