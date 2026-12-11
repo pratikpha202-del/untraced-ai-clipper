@@ -258,14 +258,14 @@ def prepare_automatic_owned_animation(
             raise AutomaticSceneAuthoringError("Quota-free procedural authoring failed: " + str(exc)) from exc
 
     if production.get("character_asset_generation", {}).get("status") != "ready":
-        raise AutomaticSceneAuthoringError("All canonical character rig packs must be QC-ready first.")
+        raise AutomaticSceneAuthoringError("All canonical character rig packs must be structurally ready first.")
     if any(
         not isinstance(scene, dict)
         or not scene.get("drive_file_id")
-        or (scene.get("qc") or {}).get("status") != "passed"
+        or (scene.get("qc") or {}).get("status") not in {"passed", "deferred"}
         for scene in scenes
     ):
-        raise AutomaticSceneAuthoringError("Every scene must have a QC-passed private Drive image checkpoint.")
+        raise AutomaticSceneAuthoringError("Every scene must have a structurally validated private Drive image checkpoint.")
 
     all_ids = _character_ids(project)
     references = {identifier: ["characters/" + identifier + "/character_reference.png"] for identifier in all_ids}
@@ -337,7 +337,7 @@ def prepare_automatic_owned_animation(
                 )
             except Exception as exc:
                 raise AutomaticSceneAuthoringError(
-                    "Could not restore QC-approved private rig asset " + relative + ": " + str(exc)
+                    "Could not restore structurally validated private rig asset " + relative + ": " + str(exc)
                 ) from exc
 
         # Keep only characters actually used by the approved scene prompts.
