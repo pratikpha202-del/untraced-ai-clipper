@@ -294,6 +294,22 @@ def _access_token(session: dict, config: dict[str, str]) -> str:
     return str(token["access_token"])
 
 
+def get_access_token(session: dict, config: dict[str, str]) -> str:
+    """Return a current short-lived access token for the signed-in user's Drive session."""
+    return _access_token(session, config)
+
+
+def get_file_metadata(file_id: str, session: dict, config: dict[str, str]) -> dict:
+    """Read metadata for a file/folder explicitly opened through Google Picker."""
+    safe_id = str(file_id or "").strip()
+    if not safe_id or "/" in safe_id:
+        raise ValueError("A valid Google Drive file ID is required.")
+    return _request(
+        session, config, "GET", API_ROOT + "/files/" + quote(safe_id, safe=""),
+        params={"fields": "id,name,mimeType,webViewLink,parents,trashed"},
+    ).json()
+
+
 def _request(session: dict, config: dict[str, str], method: str, url: str, **kwargs):
     headers = dict(kwargs.pop("headers", {}) or {})
     headers["Authorization"] = "Bearer " + _access_token(session, config)
