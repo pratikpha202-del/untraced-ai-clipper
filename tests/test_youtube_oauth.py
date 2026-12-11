@@ -1,4 +1,5 @@
 import unittest
+from cryptography.fernet import Fernet
 import sys
 import tempfile
 from pathlib import Path
@@ -18,6 +19,10 @@ from services.youtube_oauth import (
 
 class YouTubeOAuthTests(unittest.TestCase):
     def setUp(self):
+        state_cipher = Fernet(Fernet.generate_key())
+        self.state_patch = patch("services.oauth_state._fernet", return_value=state_cipher)
+        self.state_patch.start()
+        self.addCleanup(self.state_patch.stop)
         self.config = {
             "client_id": "client-id",
             "client_secret": "client-secret",
