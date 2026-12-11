@@ -85,7 +85,7 @@ def download_private_drive_character_asset(
 
 
 def build_private_character_asset_map(character_assets: dict, *, character_ids: set[str] | None = None) -> dict[str, dict[str, str]]:
-    """Build renderer descriptors only from complete, privately checkpointed rig packs."""
+    """Build renderer descriptors only from complete, privately checkpointed rig packs, including preview-only packs with deferred visual QC."""
     from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
 
     if not isinstance(character_assets, dict):
@@ -137,7 +137,7 @@ def attach_private_character_manifests(
     private_drive_assets: dict[str, dict[str, str]],
     asset_root: Path,
 ) -> dict:
-    """Attach verified QC-passed private rig manifests to the owned renderer project."""
+    """Attach structurally verified private rig manifests to the owned preview renderer."""
     import copy
     import json
 
