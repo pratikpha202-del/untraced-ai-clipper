@@ -12,7 +12,7 @@ import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, 
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
-import { createOrInspectWorkflow } from "./workflow_recovery.js";
+import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -223,10 +223,20 @@ export default {
     // Recover interrupted image generation quickly when the immediate checkpoint continuation could not be queued.
     // The one-minute stale threshold is safe because the per-project production lease blocks overlap with healthy workflows.
     const stalledImages = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-1 minute')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-1 minute')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of stalledImages.results || []) {
       if (!row.ref) continue;
+      const lockState = await inspectAndReleaseTerminalWorkflowLock(env.DB, env.TELEGRAM_WORKFLOW, row.project_id);
+      if (!lockState.recover) {
+        console.warn("Stalled image recovery deferred because the project lock owner is still active or cannot be inspected",
+          row.project_id, lockState.reason, lockState.status || "", lockState.error || "");
+        continue;
+      }
+      if (lockState.reason === "terminal_owner_lock_released") {
+        console.warn("Released orphaned image-generation lock after confirming its Workflow owner is terminal",
+          row.project_id, lockState.owner_id, lockState.status);
+      }
       const userId = String(row.user_id);
       const update = {
         auto_approved_project: true,
