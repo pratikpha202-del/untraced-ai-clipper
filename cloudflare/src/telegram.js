@@ -18,6 +18,12 @@ import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
+// Deferred visual QC is a production checkpoint, not an approval.
+const imageCheckpointReady = (scene) => Boolean(
+  scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
+);
+
+
 const SELECTABLE_PRODUCTION_STATUSES = new Set([
   "script_approved", "production_pack_generating", "production_pack_ready",
   "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending",
@@ -213,10 +219,10 @@ function calculateProductionProgress(project) {
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
   const target = Math.max(0, Number(production.target_scene_count || 0));
   const promptCount = scenes.filter((scene) => scene?.image_prompt).length;
-  const imageCount = scenes.filter((scene) => scene?.drive_file_id && scene?.qc?.status === "passed").length;
+  const imageCount = scenes.filter((scene) => imageCheckpointReady(scene)).length;
   const driveImageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id).length;
   const telegramImageCount = scenes.filter((scene) => scene?.image_file_id).length;
-  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(scene?.drive_file_id && scene?.qc?.status === "passed")).length;
+  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(imageCheckpointReady(scene))).length;
   const scriptDone = project?.script?.status === "approved";
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
@@ -1132,7 +1138,7 @@ export async function generateApprovedImagesStage(env, update) {
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  if (scenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed")) {
+  if (scenes.every((scene) => imageCheckpointReady(scene))) {
     project.status = "images_ready";
     project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
     await saveProject(env, project);
@@ -1158,7 +1164,7 @@ export async function generateApprovedImagesStage(env, update) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
-  let generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
+  let generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
 
   // Scenes in the same bounded batch often share canonical character references.
   // Reuse the in-flight download only within this invocation/project; never share
@@ -1582,11 +1588,15 @@ export async function generateApprovedImagesStage(env, update) {
     scene.drive_file_name = stored.drive_file_name;
     scene.image_status = "generated";
     scene.qc = {
-      status: "passed", attempts: attemptsUsed, issues: [], confidence: acceptedReview.confidence,
+      status: acceptedReview.review_mode === "structural_only" ? "deferred" : "passed",
+      attempts: attemptsUsed, issues: [], confidence: acceptedReview.confidence,
       review_mode: acceptedReview.review_mode || "vision_ai",
       visual_review_skipped: acceptedReview.review_mode === "structural_only",
+      deferred_reason: acceptedReview.review_mode === "structural_only" ? "preview_first_production" : null,
       checked_at: new Date().toISOString(),
-      reviewer: "UNTRACED structural file validation (visual AI review disabled)"
+      reviewer: acceptedReview.review_mode === "structural_only"
+        ? "UNTRACED structural file validation; visual QC deferred"
+        : "UNTRACED independent visual QC"
     };
     generated += 1;
     project.images.generated = generated;
@@ -1599,7 +1609,7 @@ export async function generateApprovedImagesStage(env, update) {
     await sceneCheckpoint(scene);
     await reportImageProgress(
       "🟢 Scene " + scene.scene + "/" + scenes.length
-      + " passed basic image-file validation and was saved privately to Google Drive. Visual AI QC is disabled."
+      + " passed structural file validation and was saved privately to Google Drive. Visual QC is deferred for preview production."
       + " Timing: AI " + (imageGenerationMs / 1000).toFixed(1) + "s, QC "
       + (imageQcMs / 1000).toFixed(1) + "s, Drive " + (driveUploadMs / 1000).toFixed(1) + "s, total "
       + ((Date.now() - sceneStartedAt) / 1000).toFixed(1) + "s.");
@@ -1609,7 +1619,7 @@ export async function generateApprovedImagesStage(env, update) {
     await progressQueue;
     project = await getProject(env, project.project_id) || project;
     scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
-    generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
+    generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
     project.images.generated = generated;
     project.images.total = scenes.length;
     project.images.batch_concurrency = imageConcurrency;
@@ -1640,7 +1650,7 @@ export async function generateApprovedImagesStage(env, update) {
     || batchResults.find((result) => result?.status?.startsWith("pending_") || result?.paused);
   project = await getProject(env, project.project_id) || project;
   scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
-  generated = scenes.filter((scene) => scene.drive_file_id && scene.qc?.status === "passed").length;
+  generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
   project.images.generated = generated;
   project.images.total = scenes.length;
   project.images.batch_concurrency = imageConcurrency;
@@ -1698,8 +1708,10 @@ export async function generateApprovedImagesStage(env, update) {
   project.images.completed_at = new Date().toISOString();
   const structuralOnlyCount = scenes.filter((item) => item.qc?.review_mode === "structural_only").length;
   project.images.qc = {
-    status: "passed", approved: scenes.length, total: scenes.length,
-    review_mode: structuralOnlyCount ? "mixed_or_structural_only" : "vision_ai",
+    status: structuralOnlyCount ? "deferred" : "passed",
+    ...(structuralOnlyCount ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
+    total: scenes.length,
+    review_mode: structuralOnlyCount ? "visual_qc_deferred" : "vision_ai",
     structural_only_count: structuralOnlyCount,
     completed_at: new Date().toISOString()
   };
@@ -1759,15 +1771,21 @@ export async function validateApprovedImagesQualityStage(env, update) {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
   const scenes = context.project.production?.scenes || [];
-  const pending = scenes.filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  const pending = scenes.filter((scene) => !imageCheckpointReady(scene));
   if (pending.length) {
     await updateProductionProgress(env, update,
       "🟠 Image QC is still running: " + (scenes.length - pending.length) + "/" + scenes.length + " images passed. The render stage will remain blocked until every image passes.");
     return { status: "pending", approved: scenes.length - pending.length, total: scenes.length };
   }
-  context.project.images = { ...(context.project.images || {}), status: "ready", qc: { status: "passed", approved: scenes.length, total: scenes.length, completed_at: new Date().toISOString() } };
+  const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
+  context.project.images = {
+    ...(context.project.images || {}), status: "ready",
+    qc: { status: visualQcPending ? "deferred" : "passed",
+      ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
+      total: scenes.length, completed_at: new Date().toISOString() }
+  };
   await saveProject(env, context.project);
-  return { status: "passed", approved: scenes.length, total: scenes.length };
+  return { status: visualQcPending ? "deferred" : "passed", approved: visualQcPending ? 0 : scenes.length, completed: scenes.length, total: scenes.length };
 }
 
 export async function dispatchApprovedRender(env, update) {
@@ -1783,7 +1801,7 @@ export async function dispatchApprovedRender(env, update) {
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
   }
-  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !scene.drive_file_id || scene.qc?.status !== "passed");
+  const unapprovedImages = (project.production?.scenes || []).filter((scene) => !imageCheckpointReady(scene));
   if (unapprovedImages.length) {
     const resumed = await generateApprovedImagesStage(env, update);
     return { status: "images_generating", image_qc_pending: true, remaining: unapprovedImages.length, resumed };
@@ -1999,11 +2017,11 @@ export async function dispatchApprovedRender(env, update) {
     const claimed = await env.DB.prepare(
       "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
       "AND json_extract(project_json, '$.script.status') = 'approved' " +
-      "AND json_extract(project_json, '$.images.qc.status') = 'passed' " +
+      "AND json_extract(project_json, '$.images.qc.status') IN ('passed', 'deferred') " +
       "AND COALESCE(json_extract(project_json, '$.production.character_asset_generation.status'), '') NOT IN ('queued', 'generating', 'in_progress', 'ready') " +
       "AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(project_json, '$.production.scenes')) AS scene_item " +
       "WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = '' " +
-      "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed') " +
+      "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') NOT IN ('passed', 'deferred')) " +
       "RETURNING project_id"
     ).bind(queuedAt, JSON.stringify(project), project.project_id).first();
     if (!claimed?.project_id) {
@@ -2469,7 +2487,7 @@ async function queueCharacterRigGeneration(env, chatId, userId) {
   }
   const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
   if (!scenes.length || project.images?.qc?.status !== "passed" ||
-      scenes.some((scene) => !scene.drive_file_id || scene.qc?.status !== "passed")) {
+      scenes.some((scene) => !imageCheckpointReady(scene))) {
     await sendText(env, chatId, "Rig generation थांबवले: सर्व scene images private Drive मध्ये QC-passed नाहीत. Scene images बदललेल्या नाहीत.");
     return;
   }
@@ -2582,11 +2600,11 @@ async function queueCharacterRigGeneration(env, chatId, userId) {
   const claim = await env.DB.prepare(
     "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
     "AND json_extract(project_json, '$.script.status') = 'approved' " +
-    "AND json_extract(project_json, '$.images.qc.status') = 'passed' " +
+    "AND json_extract(project_json, '$.images.qc.status') IN ('passed', 'deferred') " +
     "AND json_extract(project_json, '$.production.character_asset_generation.status') IN ('manual_review', 'failed') " +
     "AND NOT EXISTS (SELECT 1 FROM json_each(json_extract(project_json, '$.production.scenes')) AS scene_item " +
     "WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = '' " +
-    "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed') " +
+    "OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') NOT IN ('passed', 'deferred')) " +
     "RETURNING project_id"
   ).bind(now, JSON.stringify(updatedProject), project.project_id).first();
   if (!claim?.project_id) {
@@ -3768,7 +3786,7 @@ export async function advanceApprovedSeriesPart(env, update) {
   if (!current) throw new Error("Series part checkpoint is missing for approved part " + partNumber + ".");
   const imagesPassed = approvedProject.images?.qc?.status === "passed" ||
     (approvedProject.production?.scenes?.length > 0 &&
-      approvedProject.production.scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed"));
+      approvedProject.production.scenes.every((scene) => imageCheckpointReady(scene)));
   if (approvedProject.script?.status !== "approved" || approvedProject.voice?.status !== "ready" ||
       !imagesPassed || approvedProject.render?.status !== "approved") {
     await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
