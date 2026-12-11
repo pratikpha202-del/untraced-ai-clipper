@@ -68,7 +68,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
       }
       const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
       if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || approvalAction) {
-        const plan = buildProductionAgentPlan(planMode);
+        // Default to preview-first: skip visual QC while retaining the
+        // images -> render dependency. Set PREVIEW_FIRST_QC_DEFERRED="false"
+        // only after the first complete episode has been reviewed.
+        const plan = buildProductionAgentPlan(planMode, {
+          deferVisualQc: String(this.env.PREVIEW_FIRST_QC_DEFERRED || "true").toLowerCase() !== "false"
+        });
         const handlers = {
           voice: async () => {
             currentStage = "Narration audio generation (Voice Agent)";
