@@ -222,7 +222,9 @@ function calculateProductionProgress(project) {
   const imageCount = scenes.filter((scene) => imageCheckpointReady(scene)).length;
   const driveImageCount = scenes.filter((scene) => scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id).length;
   const telegramImageCount = scenes.filter((scene) => scene?.image_file_id).length;
-  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !(imageCheckpointReady(scene))).length;
+  const qcPendingCount = scenes.filter((scene) => (scene?.drive_file_id || scene?.source_image_checkpoint?.drive_file_id || scene?.image_file_id) && !imageCheckpointReady(scene)).length;
+  const qcDeferredCount = scenes.filter((scene) => scene?.qc?.status === "deferred").length;
+  const qcPassedCount = scenes.filter((scene) => scene?.qc?.status === "passed").length;
   const scriptDone = project?.script?.status === "approved";
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
@@ -258,8 +260,9 @@ function calculateProductionProgress(project) {
     mark(characterRefsDone) + " Character references",
     mark(narrationDone) + " Narration",
     (promptsRatio >= 1 ? "✅" : promptsRatio > 0 ? "🔄" : "⏳") + " Scene prompts — " + promptCount + (target ? "/" + target : ""),
-    (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images QC-passed — " + imageCount + (target ? "/" + target : ""),
-    "Image checkpoints — Drive: " + driveImageCount + ", Telegram: " + telegramImageCount + ", QC pending: " + qcPendingCount,
+    (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images structurally saved — " + imageCount + (target ? "/" + target : ""),
+    "Visual QC — passed: " + qcPassedCount + ", deferred: " + qcDeferredCount + ", pending: " + qcPendingCount
+      + " | Private Drive: " + driveImageCount + ", Telegram: " + telegramImageCount,
     mark(renderStarted) + " Video rendering",
     mark(delivered) + " Final MP4 delivery"
   ];
@@ -2509,9 +2512,9 @@ async function queueCharacterRigGeneration(env, chatId, userId) {
     return;
   }
   const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
-  if (!scenes.length || project.images?.qc?.status !== "passed" ||
+  if (!scenes.length || !["passed", "deferred"].includes(project.images?.qc?.status) ||
       scenes.some((scene) => !imageCheckpointReady(scene))) {
-    await sendText(env, chatId, "Rig generation थांबवले: सर्व scene images private Drive मध्ये QC-passed नाहीत. Scene images बदललेल्या नाहीत.");
+    await sendText(env, chatId, "Rig generation थांबवले: सर्व scene images चे structural checkpoints private Drive मध्ये पूर्ण नाहीत. Scene images बदललेल्या नाहीत.");
     return;
   }
   const generation = project.production?.character_asset_generation || {};
