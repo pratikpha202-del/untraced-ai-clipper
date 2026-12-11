@@ -3047,6 +3047,12 @@ async function handleMessage(env, update) {
     }
     return;
   }
+  if (command === "/connectflow") {
+    await sendText(env, chatId,
+      "🌐 GOOGLE FLOW\nOpen Google Flow in your browser and sign in with your Google account.\n\nImportant: this opens Flow on your phone; signing in here does not transfer the browser session to UNTRACED's cloud worker. Automatic Flow image generation will remain inactive until a supported persistent browser connection is configured.",
+      { inline_keyboard: [[{ text: "Open Google Flow", url: "https://labs.google/fx/tools/flow" }]] });
+    return;
+  }
   if (command === "/connectdrive") {
     try {
       const authorizationUrl = await createGoogleDriveAuthorizationUrl(env, userId);
@@ -3066,7 +3072,9 @@ async function handleMessage(env, update) {
       "\nPrivate Google Drive: " + (drive ? "Connected" : "Not connected — /connectdrive") +
       "\nFacebook Page: " + (meta ? (meta.page_name || "Connected") : "Not connected — /connectall") +
       "\nInstagram: " + (meta ? ("@" + (meta.instagram_username || "Professional account")) : "Not connected — /connectall") +
-      (allConnected ? "\n\nAll three connections are ready. Credentials are encrypted. Nothing has been published." : ""));
+      "\nGoogle Flow: Browser shortcut available — /connectflow (login in your phone browser does not yet connect the cloud worker)." +
+      (allConnected ? "\n\nYouTube, Drive and Meta connections are ready. Credentials are encrypted. Nothing has been published." : ""),
+      { inline_keyboard: [[{ text: "Open Google Flow", url: "https://labs.google/fx/tools/flow" }]] });
     return;
   }
   if (command === "/publish") {
