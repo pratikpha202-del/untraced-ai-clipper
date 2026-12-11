@@ -231,6 +231,22 @@ test("multi-character scene generation sends each canonical PNG to FLUX.2 Klein"
   assert.deepEqual(await response.json(), { image: "scene-frame" });
 });
 
+test("master asset background reference combines with locked character references", async () => {
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-references", { prompt: "Use final input only as environment reference", reference_images: [{ image_base64: REFERENCE_PNG, mime_type: "image/png" }], background_reference: { image_base64: REFERENCE_PNG, mime_type: "image/png" } }), { AI: { run: async (...args) => { [model, options] = args; return { image: "scene-with-library-background" }; } } });
+  assert.equal(response.status, 200); assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
+  const form = await new Response(options.multipart.body, { headers: { "content-type": options.multipart.contentType } }).formData();
+  assert.equal(form.get("input_image_0").type, "image/png"); assert.equal(form.get("input_image_1").type, "image/png");
+  assert.deepEqual(await response.json(), { image: "scene-with-library-background" });
+});
+test("master asset background reference works alone and rejects malformed files", async () => {
+  let called = false;
+  const accepted = await handleImageWorkerRequest(jsonRequest("/generate-references", { prompt: "Create scene", background_reference: { image_base64: REFERENCE_PNG, mime_type: "image/png" } }), { AI: { run: async () => { called = true; return { image: "background-guided" }; } } });
+  assert.equal(accepted.status, 200); assert.equal(called, true); called = false;
+  const rejected = await handleImageWorkerRequest(jsonRequest("/generate-references", { prompt: "Create scene", background_reference: { image_base64: "not-image", mime_type: "image/png" } }), { AI: { run: async () => { called = true; return { image: "x" }; } } });
+  assert.equal(rejected.status, 400); assert.equal(called, false);
+});
+
 test("multi-character generation rejects missing, excessive or invalid reference sets before provider use", async () => {
   let called = false;
   const bodies = [
