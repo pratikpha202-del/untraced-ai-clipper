@@ -58,6 +58,7 @@ from services.google_drive import (
 )
 from services.google_drive_picker import drive_picker_config, build_drive_folder_picker
 from services.drive_asset_library import import_pack_to_drive
+from services.drive_asset_import import import_selected_assets as import_drive_assets_to_project
 from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
 
@@ -1704,6 +1705,62 @@ if _app_page == "⚙️ Settings":
                         for label in _selected_asset_labels
                     ]
                     st.success(f"{len(_selected_asset_labels)} asset(s) selected for this Studio session.")
+
+                _selected_drive_assets = st.session_state.get("google_drive_selected_assets", [])
+                _active_asset_project = st.session_state.get("studio_project_folder")
+                _import_disabled = (
+                    not drive_connected(st.session_state)
+                    or not _selected_drive_assets
+                    or not _active_asset_project
+                    or not os.path.isfile(os.path.join(str(_active_asset_project), "project.json"))
+                )
+                if st.button(
+                    "⬇️ Download selected images into active project",
+                    key="google_drive_import_assets_to_project",
+                    type="primary",
+                    disabled=_import_disabled,
+                    help="Imports up to 30 selected PNG/JPG/WebP/GIF images (25 MB each, 100 MB per batch).",
+                ):
+                    try:
+                        with st.spinner("Downloading, validating and staging selected Drive images in this project…"):
+                            _import_result = import_drive_assets_to_project(
+                                _selected_drive_assets, str(_active_asset_project),
+                                st.session_state, _drive_config,
+                            )
+                        st.session_state["google_drive_project_imported_assets"] = _import_result["imported"]
+                        st.success(
+                            f"Imported {len(_import_result['imported'])} image(s) into "
+                            f"{Path(_active_asset_project).name}/assets/drive_library. "
+                            f"Project library total: {_import_result['total_assets']}."
+                        )
+                        if _import_result["skipped"]:
+                            st.warning(
+                                f"Skipped {len(_import_result['skipped'])} item(s): "
+                                + ", ".join(
+                                    f"{item['name']} ({item['reason']})"
+                                    for item in _import_result["skipped"][:8]
+                                )
+                            )
+                    except Exception as _drive_import_error:
+                        st.error(
+                            "Drive asset import failed safely: "
+                            + type(_drive_import_error).__name__ + ": " + str(_drive_import_error)
+                        )
+                if not _active_asset_project:
+                    st.caption("Create or open a Studio project first to download these assets into it.")
+                _project_imported = st.session_state.get("google_drive_project_imported_assets", [])
+                if _project_imported and _active_asset_project:
+                    st.markdown("##### Imported asset previews")
+                    _preview_columns = st.columns(min(3, len(_project_imported)))
+                    for _preview_index, _preview_asset in enumerate(_project_imported[:9]):
+                        _preview_path = Path(_active_asset_project) / _preview_asset["local_path"]
+                        if _preview_path.is_file():
+                            with _preview_columns[_preview_index % len(_preview_columns)]:
+                                st.image(str(_preview_path), caption=_preview_asset["name"], use_container_width=True)
+                                st.caption(
+                                    f"{_preview_asset['role']} · "
+                                    f"{_preview_asset['width']}×{_preview_asset['height']}"
+                                )
                 _selected_assets_count = len(st.session_state.get("google_drive_selected_assets", []))
                 if _selected_assets_count:
                     st.caption(f"{_selected_assets_count} asset(s) currently selected for Studio.")
