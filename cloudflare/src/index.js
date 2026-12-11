@@ -12,6 +12,7 @@ import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, 
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
+import { createOrInspectWorkflow } from "./workflow_recovery.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -236,13 +237,20 @@ export default {
           data: "approve:" + row.ref
         }
       };
+      // Use a one-minute recovery identity. If a previous instance with the
+      // same ID is terminal (failed/cancelled/complete) while D1 still says
+      // images_generating, the next cron tick must be able to create a fresh
+      // recovery instance instead of treating the stale duplicate as success.
+      const bucket = Math.floor(Date.now() / 60000);
+      const workflowId = "resume-images-" + row.project_id + "-" + bucket;
       try {
-        const bucket = Math.floor(Date.now() / 600000);
-        await env.TELEGRAM_WORKFLOW.create({ id: "resume-images-" + row.project_id + "-" + bucket, params: { update } });
-      } catch (error) {
-        if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
-          console.error("Could not resume stalled image generation", row.project_id, error);
+        const queued = await createOrInspectWorkflow(env.TELEGRAM_WORKFLOW, workflowId, update);
+        if (!queued.queued) {
+          console.error("Stalled image recovery found a terminal workflow; a fresh ID will be tried on the next cron tick",
+            row.project_id, workflowId, queued.status, queued.error || "");
         }
+      } catch (error) {
+        console.error("Could not resume stalled image generation", row.project_id, workflowId, error);
       }
     }
     // Resume character rig generation once the free Workers AI Neuron day has reset.
