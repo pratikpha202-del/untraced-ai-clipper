@@ -40,6 +40,13 @@ class GoogleDriveOAuthTests(unittest.TestCase):
             self.assertNotIn("drive_pkce_verifier", session)
             self.assertTrue(_open_oauth_state(state[len("drive_"):]))
 
+    def test_session_only_oauth_uses_existing_master_cookie_secret(self):
+        from services.google_drive import _seal_oauth_state
+        with patch("services.google_drive._setting", return_value=""), \
+             patch("services.google_drive._streamlit_cookie_secret", return_value="stable-master-secret"):
+            sealed = _seal_oauth_state("session-only-verifier")
+            self.assertEqual(_open_oauth_state(sealed), "session-only-verifier")
+
     def test_oauth_state_rejects_tampering_and_expiry(self):
         from services.google_drive import _seal_oauth_state
         key = self._fernet_key()
