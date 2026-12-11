@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createOrInspectWorkflow } from "../src/workflow_recovery.js";
+import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "../src/workflow_recovery.js";
 
 test("workflow recovery reports a newly created instance as queued", async () => {
   let created;
@@ -54,4 +54,62 @@ test("workflow recovery reports status lookup failures instead of claiming succe
   const result = await createOrInspectWorkflow(binding, "resume-1", {});
   assert.equal(result.queued, false);
   assert.equal(result.status, "status_unavailable");
+});
+
+
+function lockDb(lock, deleteChanges = 1) {
+  let deleted = false;
+  return {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            first: async () => {
+              if (sql.includes("SELECT owner_id, lease_expires_at")) {
+                return deleted ? null : lock;
+              }
+              return null;
+            },
+            run: async () => {
+              deleted = true;
+              return { meta: { changes: deleteChanges } };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+test("image recovery keeps a lock owned by an active workflow", async () => {
+  const db = lockDb({ owner_id: "wf-active", lease_expires_at: new Date(Date.now() + 60000).toISOString() });
+  const binding = { get: async () => ({ status: async () => ({ status: "running" }) }) };
+  const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+  assert.equal(result.recover, false);
+  assert.equal(result.reason, "owner_active");
+});
+
+test("image recovery releases a live lease only after its workflow is terminal", async () => {
+  const db = lockDb({ owner_id: "wf-done", lease_expires_at: new Date(Date.now() + 60000).toISOString() });
+  const binding = { get: async () => ({ status: async () => ({ status: "errored" }) }) };
+  const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+  assert.equal(result.recover, true);
+  assert.equal(result.reason, "terminal_owner_lock_released");
+  assert.equal(result.status, "errored");
+});
+
+test("image recovery does not clear a lock when owner status cannot be inspected", async () => {
+  const db = lockDb({ owner_id: "wf-unknown", lease_expires_at: new Date(Date.now() + 60000).toISOString() });
+  const binding = { get: async () => { throw new Error("instance lookup unavailable"); } };
+  const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+  assert.equal(result.recover, false);
+  assert.equal(result.reason, "owner_status_unavailable");
+});
+
+test("image recovery allows retry after an expired lock lease", async () => {
+  const db = lockDb({ owner_id: "wf-old", lease_expires_at: new Date(Date.now() - 1000).toISOString() });
+  const binding = { get: async () => { throw new Error("must not inspect expired lock"); } };
+  const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+  assert.equal(result.recover, true);
+  assert.equal(result.reason, "expired_lock");
 });
