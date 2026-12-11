@@ -1,0 +1,39 @@
+name: Openverse Asset Library Tests
+
+on:
+  pull_request:
+    paths:
+      - "services/openverse_asset_library.py"
+      - "tests/test_openverse_asset_library.py"
+      - "main.py"
+      - "untraced_2d_engine/asset_sources.json"
+      - ".github/workflows/openverse-asset-tests.yml"
+  push:
+    branches:
+      - "feat/openverse-private-asset-library"
+    paths:
+      - "services/openverse_asset_library.py"
+      - "tests/test_openverse_asset_library.py"
+      - "main.py"
+      - "untraced_2d_engine/asset_sources.json"
+      - ".github/workflows/openverse-asset-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  openverse-asset-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install isolated test dependencies
+        run: python -m pip install --disable-pip-version-check pillow requests cryptography
+      - name: Compile new importer and UI
+        run: python -m py_compile services/openverse_asset_library.py main.py
+      - name: Run Openverse Drive importer tests
+        run: python -m unittest tests.test_openverse_asset_library -v
+      - name: Validate asset source catalogue JSON
+        run: python -c "import json; json.load(open('untraced_2d_engine/asset_sources.json', encoding='utf-8'))"
