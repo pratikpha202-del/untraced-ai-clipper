@@ -7,6 +7,8 @@ from urllib.parse import urlencode
 
 import requests
 
+from services.oauth_state import create_state, read_state
+
 DEFAULT_REDIRECT_URI = "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
 DEFAULT_GRAPH_VERSION = "v27.0"
 
@@ -33,7 +35,8 @@ def configured(config: dict[str, str]) -> bool:
 def authorization_url(config: dict[str, str], session: dict) -> str:
     if not configured(config):
         raise RuntimeError("Meta Login for Business settings are incomplete.")
-    state = secrets.token_urlsafe(32)
+    state = create_state("meta")
+    # Kept for UI compatibility only; callback validation is self-contained.
     session["meta_instagram_oauth_state"] = state
     params = {
         "client_id": config["app_id"], "redirect_uri": config["redirect_uri"],
@@ -55,14 +58,13 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
     error, code, returned_state = query_params.get("error"), query_params.get("code"), query_params.get("state")
     if not error and not code and not returned_state:
         return None
-    expected_state = session.pop("meta_instagram_oauth_state", None)
-    if not expected_state:
-        return None
+    state_payload = read_state("meta", str(returned_state or ""))
+    session.pop("meta_instagram_oauth_state", None)
     if error:
         detail = str(query_params.get("error_description") or query_params.get("error_reason") or error)
         return f"Meta login was not completed: {detail[:240]}. No post was published."
-    if not code or not secrets.compare_digest(str(returned_state or ""), str(expected_state)):
-        return "Meta connection could not be verified. Start Connect Meta again."
+    if not code or state_payload is None:
+        return "Meta connection could not be verified. Start Connect Meta again; the secure state may have expired."
     if not configured(config):
         return "Meta settings are incomplete. Add the app settings in Streamlit Secrets."
     version = config.get("graph_version") or DEFAULT_GRAPH_VERSION
