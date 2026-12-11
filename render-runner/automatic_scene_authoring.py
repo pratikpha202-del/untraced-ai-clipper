@@ -1,6 +1,6 @@
 """Automatic, free-only Telegram story-to-owned-2D render preparation.
 
-The compiler reuses approved Character Bible entries, QC-approved private Drive
+The compiler reuses approved Character Bible entries, structurally validated private Drive
 rig packs and saved scene prompts. It authors independent procedural background
 plates locally, derives face-state drawings from the already-approved eye/mouth
 layers, and compiles real rig motion. It never uses flattened scene images as
