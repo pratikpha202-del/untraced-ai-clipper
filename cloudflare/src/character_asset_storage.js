@@ -318,7 +318,12 @@ export async function handleCharacterAssetDownload(request, env) {
     return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
   }
   const checkpoint = assetCheckpoint(project, characterId);
-  if (url.searchParams.get("purpose") === "render" && checkpoint.status !== "ready") {
+  const structurallyReadyForRender = Boolean(
+    checkpoint.reference?.drive_file_id
+    && checkpoint.manifest?.drive_file_id
+    && REQUIRED_CHARACTER_RIG_PARTS.every((part) => checkpoint.rig_parts?.[part]?.drive_file_id)
+  );
+  if (url.searchParams.get("purpose") === "render" && !structurallyReadyForRender) {
     return Response.json({ error: "character_asset_pack_not_structurally_ready_for_render" }, { status: 409, headers: noStore });
   }
   const record = assetType === "reference" ? checkpoint.reference
