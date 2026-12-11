@@ -30,6 +30,7 @@ test("full production plan is generic and preserves specialist dependency order"
   assert.equal(plan[3].handler_owns_steps, true);
   assert.deepEqual(plan[4].depends_on, ["scene"]);
   assert.deepEqual(plan[5].depends_on, ["flow"]);
+  assert.equal(plan[5].handler_owns_steps, true);
   assert.deepEqual(plan[6].depends_on, ["images"]);
   assert.equal(plan[6].agent.id, "image_qc");
   assert.deepEqual(plan[7].depends_on, ["image_qc"]);
