@@ -174,7 +174,7 @@ export default {
       }
     }
     const result = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, c.ref FROM projects p JOIN callback_refs c ON c.project_id = p.project_id WHERE p.status = 'script_approved' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of result.results || []) {
       const userId = String(row.user_id);
@@ -223,7 +223,7 @@ export default {
     // Recover interrupted image generation quickly when the immediate checkpoint continuation could not be queued.
     // The one-minute stale threshold is safe because the per-project production lease blocks overlap with healthy workflows.
     const stalledImages = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-1 minute')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-1 minute')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of stalledImages.results || []) {
       if (!row.ref) continue;
