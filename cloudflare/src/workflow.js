@@ -3,6 +3,7 @@ import { isCurrentProjectForOwner } from "./project_activity.js";
 import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
+import { createOrInspectWorkflow } from "./workflow_recovery.js";
 import { processTelegramUpdate, advanceApprovedSeriesPart, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent, createImageResumeWorkflowId } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
