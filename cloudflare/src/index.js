@@ -568,12 +568,18 @@ export default {
         await sendTelegramText(env, update.message.chat.id, "⛔ This command is not available for this account.");
         return new Response("ok", { status: 200 });
       }
+      if (update.message.chat?.type !== "private" || String(update.message.chat.id) !== senderId) {
+        await sendTelegramText(env, update.message.chat.id, "For security, /connectflow works only in your private chat with this bot.");
+        return new Response("ok", { status: 200 });
+      }
       if (!env.BROWSER) {
         await sendTelegramText(env, update.message.chat.id, "Browser Run binding is not active on this Worker yet. No login session was created.");
         return new Response("ok", { status: 200 });
       }
+      let sessionId;
       try {
         const session = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
+        sessionId = session.sessionId;
         const target = await env.BROWSER.devtools.newTarget(session.sessionId, "https://labs.google/fx/tools/flow");
         const liveView = await env.BROWSER.getLiveView(session.sessionId, { targetId: target.id, mode: "tab", expiresInMs: 60 * 60 * 1000 });
         const link = liveView?.devtoolsFrontendUrl;
@@ -590,6 +596,11 @@ export default {
         const sent = await response.json();
         if (!response.ok || !sent.ok) throw new Error(sent.description || "Telegram could not deliver the private session link.");
       } catch (error) {
+        if (sessionId) {
+          try { await env.BROWSER.closeSession(sessionId); } catch (closeError) {
+            console.error("Google Flow Browser Run cleanup failed", String(closeError?.message || closeError).slice(0, 180));
+          }
+        }
         console.error("Google Flow Browser Run smoke test could not start", String(error?.message || error).slice(0, 250));
         await sendTelegramText(env, update.message.chat.id, "🟠 Google Flow remote session could not start: " + String(error?.message || error).slice(0, 220));
       }
