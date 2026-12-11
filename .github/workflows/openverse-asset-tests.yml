@@ -34,6 +34,6 @@ jobs:
       - name: Compile new importer and UI
         run: python -m py_compile services/openverse_asset_library.py main.py
       - name: Run Openverse Drive importer tests
-        run: python -m unittest tests.test_openverse_asset_library -v
+        run: python -m unittest discover -s tests -p 'test_openverse_asset_library.py' -v
       - name: Validate asset source catalogue JSON
         run: python -c "import json; json.load(open('untraced_2d_engine/asset_sources.json', encoding='utf-8'))"
