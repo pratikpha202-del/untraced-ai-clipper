@@ -38,10 +38,11 @@ def drive_oauth_config(secrets_obj) -> dict[str, str]:
         return {
             "client_id": str(block.get("client_id") or auth.get("client_id") or "").strip(),
             "client_secret": str(block.get("client_secret") or auth.get("client_secret") or "").strip(),
-            # Reuse the redirect URI already registered for the master Web OAuth client
-            # unless a dedicated Drive client explicitly overrides it.
+            # Drive OAuth is handled by this app's root-page callback. Do not
+            # inherit Streamlit's master OIDC callback (/oauth2callback), which
+            # would intercept the Drive authorization code before this handler.
             "redirect_uri": str(
-                block.get("redirect_uri") or auth.get("redirect_uri")
+                block.get("redirect_uri")
                 or "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
             ).strip(),
         }
@@ -308,6 +309,24 @@ def get_file_metadata(file_id: str, session: dict, config: dict[str, str]) -> di
         session, config, "GET", API_ROOT + "/files/" + quote(safe_id, safe=""),
         params={"fields": "id,name,mimeType,webViewLink,parents,trashed"},
     ).json()
+
+
+def verify_connection(session: dict, config: dict[str, str]) -> dict:
+    """Make a live authenticated Drive API call and return the verified account."""
+    data = _request(
+        session, config, "GET", API_ROOT + "/about",
+        params={"fields": "user(displayName,emailAddress),storageQuota"},
+    ).json()
+    user = data.get("user") or {}
+    email = str(user.get("emailAddress") or "").strip().lower()
+    token_email = str((session.get("google_drive_token") or {}).get("account_email") or "").strip().lower()
+    if not email or (token_email and email != token_email):
+        raise RuntimeError("Google Drive account identity did not match the authorized account.")
+    return {
+        "email": email,
+        "display_name": str(user.get("displayName") or ""),
+        "storage_quota": data.get("storageQuota") or {},
+    }
 
 
 def _request(session: dict, config: dict[str, str], method: str, url: str, **kwargs):
