@@ -16,6 +16,6 @@ No slideshow fallback or paid provider is enabled by this mode. Structural check
 
 ## Re-enable visual QC
 
-The Cloudflare Telegram Worker defaults to preview-first mode. Set Worker variable `PREVIEW_FIRST_QC_DEFERRED=false` to restore the independent scene-image visual-QC call. Character-rig visual QC can be run later through the existing QC-only recheck workflow. Do not change deferred records to passed manually; only verified QC reports may do that.
+The Cloudflare Telegram Worker defaults to preview-first mode. Set Worker variable `PREVIEW_FIRST_QC_DEFERRED=false` to restore independent scene-image visual QC for subsequent image-generation runs. Already-deferred scene images will need a dedicated QC-only recheck before publishing. Character-rig visual QC can be run later through the existing QC-only recheck workflow. Do not change deferred records to passed manually; only verified QC reports may do that.
 
 This is a temporary production bridge, not a permanent removal of the QC system.
