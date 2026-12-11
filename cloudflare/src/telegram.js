@@ -22,6 +22,16 @@ const TELEGRAM_API = "https://api.telegram.org";
 const imageCheckpointReady = (scene) => Boolean(
   scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
 );
+function hasStructurallyReadyCharacterPacks(project) {
+  const characters = project.production?.character_bible?.characters || [];
+  const packs = project.production?.character_assets || {};
+  return characters.length > 0 && characters.every((character) => {
+    const id = String(character.character_id || character.id || "");
+    const pack = packs[id];
+    const parts = Object.values(pack?.rig_parts || {}).filter((item) => item?.drive_file_id);
+    return Boolean(pack?.reference?.drive_file_id && pack?.manifest?.drive_file_id && parts.length === 16);
+  });
+}
 
 
 const SELECTABLE_PRODUCTION_STATUSES = new Set([
@@ -1853,6 +1863,23 @@ export async function dispatchApprovedRender(env, update) {
         "🔴 2D animation is blocked: the approved Character Bible is missing. No slideshow fallback and no character images will be invented.");
       return { status: project.status, blocked: true, reason: "character_bible_missing" };
     }
+    if (["manual_review", "awaiting_visual_qc"].includes(characterStatus)
+        && hasStructurallyReadyCharacterPacks(project)) {
+      // Preview-first exception: all private files and the manifest are complete,
+      // so defer the visual-only decision without claiming a pass.
+      project.production.character_asset_generation = {
+        ...(project.production.character_asset_generation || {}),
+        status: "ready",
+        visual_qc_status: "deferred",
+        visual_qc_deferred_reason: "preview_first_production",
+        preview_first_override_at: new Date().toISOString()
+      };
+      project.production.status = "character_assets_ready_preview";
+      characterStatus = "ready";
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟡 Rig files structurally complete आहेत. Visual QC सध्या deferred ठेवून preview animation सुरू करतोय; QC pass असा दावा नाही.");
+    }
     if (characterStatus === "manual_review") {
       project.production.status = "character_assets_manual_review";
       project.render = {
@@ -1898,12 +1925,12 @@ export async function dispatchApprovedRender(env, update) {
         ...(project.render || {}),
         status: "queued",
         runner: "UNTRACED automatic Telegram scene authoring + owned 2D renderer",
-        queue_reason: "QC-approved private character rigs are ready; the free render runner will compile scene timing, character motion and separate procedural backgrounds locally.",
+        queue_reason: "Structurally complete private character rigs are ready for preview; visual QC remains deferred. The free render runner will compile scene timing, character motion and separate procedural backgrounds locally.",
         queued_at: authoringQueuedAt
       };
       await saveProject(env, project);
       await updateProductionProgress(env, update,
-        "🧩 Character rigs QC-passed. आता आपला owned engine प्रत्येक approved scene साठी character placement, body motion, camera आणि स्वतंत्र local background तयार करून render करणार आहे. Flow किंवा paid fallback नाही.");
+        "🧩 Character rigs structurally ready आहेत; visual QC deferred. आता owned engine प्रत्येक scene साठी character placement, body motion, camera आणि स्वतंत्र local background तयार करून render करेल. Flow किंवा paid fallback नाही.");
     }
     if (characterStatus === "queued" || characterStatus === "generating" || characterStatus === "in_progress") {
       const generationRecord = project.production?.character_asset_generation || {};
