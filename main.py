@@ -48,6 +48,7 @@ from services.google_drive import (
     handle_oauth_callback as handle_drive_oauth_callback,
     oauth_configured as drive_oauth_configured,
     connected as drive_connected,
+    verify_connection as drive_verify_connection,
     disconnect as drive_disconnect,
     restore_drive_token,
     upload_file as drive_upload_file,
