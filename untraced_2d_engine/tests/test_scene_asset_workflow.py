@@ -121,6 +121,83 @@ class SceneAssetWorkflowTests(unittest.TestCase):
             with self.assertRaisesRegex(SceneAssetWorkflowError, "assets_needed"):
                 plan_scene_assets({"scenes": [{"description": "Someone walks"}]}, Path(tmp))
 
+
+    def _drive_project(self, root):
+        project = root / "studio-project"
+        asset_dir = project / "assets" / "drive_library"
+        asset_dir.mkdir(parents=True)
+        image_path = asset_dir / "haunted_forest_background.png"
+        Image.new("RGBA", (8, 8), (20, 30, 40, 255)).save(image_path)
+        manifest = {
+            "schema_version": 1,
+            "source": "google_drive",
+            "project_id": project.name,
+            "assets": [{
+                "drive_file_id": "drive-file-001",
+                "name": "haunted_forest_background.png",
+                "mime_type": "image/png",
+                "role": "background_reference",
+                "local_path": "assets/drive_library/haunted_forest_background.png",
+                "source_folder_id": "folder-001",
+            }],
+        }
+        (asset_dir / "drive_assets_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return project
+
+    def test_drive_background_is_used_only_after_explicit_rights_confirmation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            project = self._drive_project(Path(tmp))
+            script = {"scenes": [{
+                "description": "A figure enters a haunted forest",
+                "assets_needed": [{"role": "background", "tags": ["haunted", "forest"]}],
+            }]}
+            with self.assertRaisesRegex(SceneAssetWorkflowError, "user_confirms_drive_asset_rights"):
+                plan_scene_assets(script, root, drive_assets_root=project, include_user_drive_assets=True)
+            result = plan_scene_assets(
+                script, root, drive_assets_root=project,
+                include_user_drive_assets=True, user_confirms_drive_asset_rights=True,
+            )
+            asset = result["resolved_scenes"][0]["assets"][0]
+            self.assertEqual(asset["source"], "user_drive_library")
+            self.assertEqual(asset["asset"]["license_id"], "USER_SUPPLIED_UNVERIFIED")
+            self.assertEqual(asset["asset"]["drive_file_id"], "drive-file-001")
+            self.assertTrue(Path(asset["asset"]["path"]).is_file())
+            self.assertEqual(result["flow_requests"], [])
+
+    def test_drive_still_image_never_satisfies_animation_requirement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            project = self._drive_project(Path(tmp))
+            result = plan_scene_assets(
+                {"scenes": [{
+                    "description": "A figure walks",
+                    "assets_needed": [{"role": "animation", "tags": ["walk", "character"]}],
+                }]},
+                root, drive_assets_root=project, include_user_drive_assets=True,
+                user_confirms_drive_asset_rights=True,
+            )
+            self.assertEqual(result["resolved_scenes"][0]["assets"][0]["source"], "engine_motion_queue")
+            self.assertEqual(len(result["engine_motion_jobs"]), 1)
+
+    def test_drive_manifest_path_traversal_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "assets"
+            project = self._drive_project(Path(tmp))
+            manifest_path = project / "assets" / "drive_library" / "drive_assets_manifest.json"
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest["assets"][0]["local_path"] = "../../outside.png"
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(SceneAssetWorkflowError, "unsafe Drive asset path"):
+                plan_scene_assets(
+                    {"scenes": [{
+                        "description": "Forest",
+                        "assets_needed": [{"role": "background", "tags": ["haunted", "forest"]}],
+                    }]},
+                    root, drive_assets_root=project, include_user_drive_assets=True,
+                    user_confirms_drive_asset_rights=True,
+                )
+
     def test_hash_mismatch_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "assets"
