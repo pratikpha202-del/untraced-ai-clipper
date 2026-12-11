@@ -58,13 +58,17 @@ def handle_callback(session: dict, query_params, config: dict[str, str]) -> str 
     error, code, returned_state = query_params.get("error"), query_params.get("code"), query_params.get("state")
     if not error and not code and not returned_state:
         return None
+    if not str(returned_state or "").startswith("meta_"):
+        return None
     state_payload = read_state("meta", str(returned_state or ""))
     session.pop("meta_instagram_oauth_state", None)
+    if state_payload is None:
+        return "Meta connection could not be verified. Start Connect Meta again; the secure state may have expired."
     if error:
         detail = str(query_params.get("error_description") or query_params.get("error_reason") or error)
         return f"Meta login was not completed: {detail[:240]}. No post was published."
-    if not code or state_payload is None:
-        return "Meta connection could not be verified. Start Connect Meta again; the secure state may have expired."
+    if not code:
+        return "Meta connection callback did not include an authorization code. Start Connect Meta again."
     if not configured(config):
         return "Meta settings are incomplete. Add the app settings in Streamlit Secrets."
     version = config.get("graph_version") or DEFAULT_GRAPH_VERSION
