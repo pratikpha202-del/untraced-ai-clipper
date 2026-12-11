@@ -3347,7 +3347,7 @@ async function handleMessage(env, update) {
   if (command === "/flowpack") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || !["production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (!project || !["production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) {
       await sendText(env, chatId, "Complete /produce first. Current project status: " + (project?.status || "no project"));
       return;
     }
@@ -3357,7 +3357,7 @@ async function handleMessage(env, update) {
       await sendJsonDocument(env, chatId, manifest, filename,
         `Google Flow manifest ready: ${manifest.scenes.length} scenes and ${manifest.character_bible.characters.length} locked character references. Download this JSON and use it with the UNTRACED desktop Flow connector.`);
       await sendText(env, chatId,
-        "FLOW PACK READY\nCharacter Bible + scene-to-character mapping exported.\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
+        "FLOW PACK READY\nCharacter Bible + numbered scene prompts exported. Use Google Flow to generate each scene image. On iPhone, download each Flow image, then send it to this Telegram bot as a photo/document with caption 'Scene 3' (replace 3 with its exact scene number). After every missing scene image is received, UNTRACED will save it to your private Google Drive and continue rendering. Existing Drive scene checkpoints are protected; this project is set to Flow-only with no FLUX/Cloudflare image fallback.");
     } catch (error) {
       await sendText(env, chatId, "FLOW PACK ERROR\n" + String(error?.message || error).slice(0, 500));
     }
