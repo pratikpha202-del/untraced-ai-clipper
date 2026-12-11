@@ -72,7 +72,7 @@ test("preview-first plans skip visual QC but keep completed images as a hard ren
   const step = { async do(name, options, handler) { return handler(); } };
   const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
     called.push(task.task_id);
-    if (task.task_id === "images") return { status: "images_generating", generated: 41, total: 41, queued: true };
+    if (task.task_id === "images") return { status: "ready", generated: 41, total: 41 };
     return { status: "render_queued" };
   }]));
   const result = await runProductionAgentPlan({ plan, step, handlers });
@@ -81,13 +81,13 @@ test("preview-first plans skip visual QC but keep completed images as a hard ren
   assert.equal(called.includes("image_qc"), false);
 });
 
-test("preview-first image batches still wait for all scenes before render", async () => {
+test("preview-first image batches wait for all scenes even when continuation is queued", async () => {
   const plan = buildProductionAgentPlan("images", { deferVisualQc: true });
   const called = [];
   const step = { async do(name, options, handler) { return handler(); } };
   const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
     called.push(task.task_id);
-    if (task.task_id === "images") return { status: "images_generating", generated: 2, total: 41, queued: false };
+    if (task.task_id === "images") return { status: "images_generating", generated: 2, total: 41, queued: true, next_scene: 3 };
     return { status: "render_queued" };
   }]));
   const result = await runProductionAgentPlan({ plan, step, handlers });
@@ -158,7 +158,7 @@ test("image continuation IDs are stable per parent workflow and distinct across 
   assert.throws(() => createImageResumeWorkflowId("project-123", 51, ""), /parent workflow ID/);
 });
 
-test("queued image continuation completes the handoff instead of waiting on images_generating", async () => {
+test("queued image continuation keeps the workflow waiting on images before QC or render", async () => {
   const plan = buildProductionAgentPlan("images");
   const called = [];
   const step = { async do(name, options, handler) { return handler(); } };
@@ -170,8 +170,9 @@ test("queued image continuation completes the handoff instead of waiting on imag
   }]));
   const result = await runProductionAgentPlan({ plan, step, handlers });
   assert.equal(result.status, "waiting");
-  assert.equal(result.waiting_on, "image_qc");
-  assert.deepEqual(called, ["character", "character_references", "images", "image_qc"]);
+  assert.equal(result.waiting_on, "images");
+  assert.deepEqual(called, ["character", "character_references", "images"]);
+  assert.equal(called.includes("image_qc"), false);
   assert.equal(called.includes("render"), false);
 });
 
