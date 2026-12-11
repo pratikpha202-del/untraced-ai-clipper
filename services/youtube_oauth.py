@@ -47,14 +47,16 @@ def oauth_configured(config: dict[str, str]) -> bool:
 
 
 def ensure_oauth_state(session: dict) -> str:
-    """Create one CSRF state and PKCE verifier per pending connect attempt."""
-    if not session.get("youtube_oauth_state") or not session.get("youtube_pkce_verifier"):
-        verifier = secrets.token_urlsafe(64)
-        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-        session["youtube_oauth_state"] = secrets.token_urlsafe(32)
-        session["youtube_pkce_verifier"] = verifier
-        session["youtube_pkce_challenge"] = challenge
-    return str(session["youtube_oauth_state"])
+    """Create an encrypted, self-contained state carrying the PKCE verifier."""
+    from services.oauth_state import create_state
+    verifier = secrets.token_urlsafe(64)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    state = create_state("youtube", {"verifier": verifier})
+    # Retain compatibility for UI/debug state cleanup; callback does not rely on it.
+    session["youtube_oauth_state"] = state
+    session["youtube_pkce_verifier"] = verifier
+    session["youtube_pkce_challenge"] = challenge
+    return state
 
 
 def authorization_url(config: dict[str, str], session: dict) -> str:
@@ -77,24 +79,25 @@ def authorization_url(config: dict[str, str], session: dict) -> str:
 
 
 def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -> str | None:
-    """Validate state and exchange a callback code; return a user-safe message."""
+    """Validate encrypted state and exchange callback code, even after a fresh session."""
     error = query_params.get("error")
     code = query_params.get("code")
-    returned_state = query_params.get("state")
+    returned_state = str(query_params.get("state") or "")
     if not error and not code and not returned_state:
         return None
 
-    expected_state = session.get("youtube_oauth_state")
-    verifier = session.get("youtube_pkce_verifier")
+    from services.oauth_state import read_state
+    state_payload = read_state("youtube", returned_state)
     session.pop("youtube_oauth_state", None)
     session.pop("youtube_pkce_verifier", None)
     session.pop("youtube_pkce_challenge", None)
 
     if error:
         return "YouTube connection was not approved. Other Studio features remain available."
-    if not code or not expected_state or not secrets.compare_digest(str(returned_state or ""), str(expected_state)):
-        return "YouTube connection could not be verified. Please start Connect YouTube again."
-    if not oauth_configured(config) or not verifier:
+    verifier = (state_payload or {}).get("verifier")
+    if not code or not verifier:
+        return "YouTube connection could not be verified. Start Connect YouTube again; the secure state may have expired."
+    if not oauth_configured(config):
         return "YouTube OAuth settings are incomplete. Publishing remains disabled."
 
     try:
@@ -133,7 +136,7 @@ def handle_oauth_callback(session: dict, query_params, config: dict[str, str]) -
         session["youtube_oauth_token"] = saved_token
         if persisted:
             return "YouTube connected. Encrypted account connection saved for future sessions."
-        return "YouTube connected for this session. Add private R2 storage and OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session."
+        return "YouTube connected for this session. Connect Google Drive and configure OAUTH_TOKEN_ENCRYPTION_KEY to keep it connected after a new session."
     except requests.RequestException:
         return "YouTube connection failed while contacting Google. Please retry; no publishing occurred."
     except (ValueError, TypeError):
