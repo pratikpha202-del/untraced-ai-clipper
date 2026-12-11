@@ -442,7 +442,22 @@ async function saveProject(env, project) {
     .bind(project.project_id, String(project.owner_user_id), project.topic, project.status,
       project.created_at || now, now, JSON.stringify(project)).run();
 }
+function projectVisualQcPassed(project) {
+  const scenes = project.production?.scenes || [];
+  const characters = project.production?.character_bible?.characters || [];
+  const packs = project.production?.character_assets || {};
+  return project.images?.qc?.status === "passed"
+    && scenes.length > 0 && scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed")
+    && characters.every((character) => {
+      const id = String(character.character_id || character.id || "");
+      return packs[id]?.manifest?.visual_qc?.status === "passed";
+    });
+}
 async function startPublishingMetadataReview(env, chatId, project) {
+  if (!projectVisualQcPassed(project)) {
+    await sendText(env, chatId, "Publishing is still locked: the preview was rendered with visual QC deferred. Complete image and character-rig visual QC first; no upload has been started.");
+    return { blocked: true, reason: "visual_qc_deferred" };
+  }
   if (project.metadata?.status === "awaiting_approval" || project.metadata?.status === "approved") {
     return { skipped: true, status: project.metadata.status };
   }
@@ -3401,6 +3416,11 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "publish_youtube") {
+    if (!projectVisualQcPassed(project)) {
+      await answerCallback(env, callbackId, "Publishing remains locked until visual QC passes.");
+      await sendText(env, chatId, "This preview has deferred visual QC. Finish image + rig visual QC first; no upload was started.");
+      return;
+    }
     if (project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
       await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
       return;
@@ -3784,9 +3804,9 @@ export async function advanceApprovedSeriesPart(env, update) {
   const partNumber = Number(approvedProject.series.current_part || 1);
   const current = root.series.parts.find((part) => Number(part.part_number) === partNumber);
   if (!current) throw new Error("Series part checkpoint is missing for approved part " + partNumber + ".");
-  const imagesPassed = approvedProject.images?.qc?.status === "passed" ||
-    (approvedProject.production?.scenes?.length > 0 &&
-      approvedProject.production.scenes.every((scene) => imageCheckpointReady(scene)));
+  const imagesPassed = approvedProject.images?.qc?.status === "passed" &&
+    (approvedProject.production?.scenes || []).length > 0 &&
+    approvedProject.production.scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed");
   if (approvedProject.script?.status !== "approved" || approvedProject.voice?.status !== "ready" ||
       !imagesPassed || approvedProject.render?.status !== "approved") {
     await sendText(env, Number(callback?.message?.chat?.id || callback?.from?.id || 0),
