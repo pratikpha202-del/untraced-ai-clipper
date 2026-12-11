@@ -94,6 +94,34 @@ class GoogleDriveOAuthTests(unittest.TestCase):
                 handle_oauth_callback({}, {"state": "drive_not-a-valid-token", "code": "x"}, config),
             )
 
+
+    def test_list_folder_files_returns_page_and_next_token(self):
+        from services.google_drive import list_folder_files
+        response = type("Response", (), {"json": lambda self: {
+            "files": [
+                {"id": "image-1", "name": "background.png", "mimeType": "image/png"},
+                {"id": "folder-1", "name": "nested", "mimeType": "application/vnd.google-apps.folder"},
+            ],
+            "nextPageToken": "next-token",
+        }})()
+        with patch("services.google_drive._request", return_value=response) as request:
+            result = list_folder_files("selected-folder", {}, {"client_id": "id"}, page_size=100)
+        self.assertEqual([x["id"] for x in result["files"]], ["image-1", "folder-1"])
+        self.assertEqual(result["next_page_token"], "next-token")
+        params = request.call_args.kwargs["params"]
+        self.assertIn("'selected-folder' in parents", params["q"])
+        self.assertEqual(params["pageSize"], 100)
+        self.assertIn("thumbnailLink", params["fields"])
+
+    def test_list_folder_files_uses_page_token_and_rejects_invalid_folder(self):
+        from services.google_drive import list_folder_files
+        response = type("Response", (), {"json": lambda self: {"files": []}})()
+        with patch("services.google_drive._request", return_value=response) as request:
+            list_folder_files("folder-1", {}, {"client_id": "id"}, page_token="page-2")
+        self.assertEqual(request.call_args.kwargs["params"]["pageToken"], "page-2")
+        with self.assertRaisesRegex(ValueError, "valid Google Drive folder"):
+            list_folder_files("../bad", {}, {"client_id": "id"})
+
     def test_verify_connection_makes_live_about_request_and_checks_account(self):
         from services.google_drive import verify_connection
         session = {"google_drive_token": {"account_email": "patya@example.com"}}
