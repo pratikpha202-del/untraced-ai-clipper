@@ -126,7 +126,10 @@ restore_oauth_tokens(st.session_state)
 
 _drive_notice = st.session_state.pop("google_drive_notice", None)
 if _drive_notice:
-    st.success(_drive_notice)
+    if _drive_notice.startswith("Google Drive connected"):
+        st.success(_drive_notice)
+    else:
+        st.error(_drive_notice)
 _meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
 if _meta_instagram_notice:
     if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Facebook Page connected:")):
@@ -1607,7 +1610,19 @@ if _app_page == "⚙️ Settings":
             else:
                 st.success("Google Drive connected for this session.")
                 st.warning("Automatic reconnect is not enabled yet. Configure the optional Supabase Free token store using docs/SUPABASE_DRIVE_TOKEN_SETUP.md.")
-            st.caption("App-created files and encrypted social account records are stored in your private UNTRACED_PRIVATE_STORAGE folder (drive.file scope).")
+            st.caption("App-created files and explicitly selected folders are accessible through the narrow drive.file permission.")
+            if st.button("🧪 Verify live Google Drive access", key="google_drive_live_verify", type="primary"):
+                try:
+                    with st.spinner("Checking the Google Drive API using your current authorization…"):
+                        _drive_live_result = drive_verify_connection(st.session_state, _drive_config)
+                    st.session_state["google_drive_live_verified"] = _drive_live_result
+                    st.success("Google Drive API verified for " + _drive_live_result["email"])
+                except Exception as _drive_verify_error:
+                    st.session_state.pop("google_drive_live_verified", None)
+                    st.error("Google Drive live verification failed: " + type(_drive_verify_error).__name__ + ": " + str(_drive_verify_error))
+            _drive_live_verified = st.session_state.get("google_drive_live_verified")
+            if _drive_live_verified:
+                st.caption("Verified account: " + _drive_live_verified.get("email", "") + " · live Drive API check passed.")
             st.markdown("#### Select your existing asset-library folder")
             _picker_config = drive_picker_config(st.secrets)
             if _picker_config.get("api_key") and _picker_config.get("project_number"):
@@ -1642,7 +1657,10 @@ if _app_page == "⚙️ Settings":
         else:
             st.caption("Connect the Gmail account you want UNTRACED to use for file storage.")
             if not drive_oauth_configured(_drive_config):
-                st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
+                st.warning("Drive OAuth client is not configured. Add client_id and client_secret in [auth] or [google_drive_oauth] Streamlit Secrets.")
+            else:
+                st.caption("Drive consent uses the app root URL as its callback. Confirm this exact URI is listed under Authorized redirect URIs in your Google Web OAuth client:")
+                st.code(_drive_config["redirect_uri"], language="text")
             if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
                 st.session_state["google_drive_oauth_url"] = drive_authorization_url(_drive_config, st.session_state)
             if st.session_state.get("google_drive_oauth_url"):
