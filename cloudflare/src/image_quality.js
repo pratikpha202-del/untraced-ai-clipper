@@ -115,9 +115,10 @@ function isQuotaExhaustion(error) {
 }
 
 export async function reviewGeneratedImage(env, imageBytes, scene, characterDescriptions = []) {
-  // Structural checks reject corrupt files first; Moondream then performs the
-  // independent visual gate for identity, anatomy, scene accuracy and 2D anime style.
-  buildStructuralImageReview(imageBytes);
+  // Preview-first mode keeps structural image validation but defers visual QC.
+  // Set PREVIEW_FIRST_QC_DEFERRED=false to restore the independent visual gate.
+  const structural = buildStructuralImageReview(imageBytes);
+  if (env?.PREVIEW_FIRST_QC_DEFERRED !== "false") return structural;
   if (!env?.IMAGE_WORKER?.fetch) {
     const error = new Error("Independent scene visual QC is unavailable: IMAGE_WORKER binding is missing.");
     error.code = "SCENE_VISUAL_QC_UNAVAILABLE";
