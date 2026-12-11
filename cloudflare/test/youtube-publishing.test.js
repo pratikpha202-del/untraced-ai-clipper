@@ -44,6 +44,8 @@ test("master asset library excludes unreviewed, restricted and oversized images"
   assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC-BY-NC" } }), false);
   assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "7000000", appProperties: { license_review: "APPROVED", license_id: "CC0" } }), false);
   assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC0" } }), true);
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC-BY license text" } }), true);
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC-BY-ND" } }), false);
 });
 test("master asset scene matcher selects a relevant approved asset once", () => {
   const assets = [
