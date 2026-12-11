@@ -294,6 +294,16 @@ def _access_token(session: dict, config: dict[str, str]) -> str:
     return str(token["access_token"])
 
 
+def verify_connection(session: dict, config: dict[str, str]) -> dict:
+    """Perform a live Drive API request; do not infer connectivity from a cached token."""
+    response = _request(
+        session, config, "GET", API_ROOT + "/files",
+        params={"pageSize": 1, "fields": "files(id,name,mimeType)"},
+    )
+    payload = response.json()
+    return {"ok": True, "visible_file_count": len(payload.get("files", []))}
+
+
 def get_access_token(session: dict, config: dict[str, str]) -> str:
     """Return a current short-lived access token for the signed-in user's Drive session."""
     return _access_token(session, config)
