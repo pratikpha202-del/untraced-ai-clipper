@@ -98,8 +98,8 @@ def build_private_character_asset_map(character_assets: dict, *, character_ids: 
         if not isinstance(character_id, str) or not character_id or len(character_id) > 64:
             raise ValueError("Scene character IDs must be non-empty safe identifiers.")
         pack = character_assets.get(character_id)
-        if not isinstance(pack, dict) or pack.get("status") != "ready":
-            raise ValueError(f"Character rig {character_id} is not fully checkpointed and QC-ready.")
+        if not isinstance(pack, dict) or pack.get("status") not in {"ready", "manual_review"}:
+            raise ValueError(f"Character rig {character_id} is not fully checkpointed for preview rendering.")
         reference = pack.get("reference") or {}
         manifest = pack.get("manifest") or {}
         parts = pack.get("rig_parts") or {}
