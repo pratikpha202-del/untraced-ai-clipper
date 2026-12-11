@@ -1165,7 +1165,7 @@ async function deferImageQcProviderFailure(env, update, project, scene, error, g
   return deferred;
 }
 
-export async function generateApprovedImagesStage(env, update, parentWorkflowId = null) {
+export async function generateApprovedImagesStage(env, update, parentWorkflowId = null, options = {}) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   let project = context.project;
@@ -1774,6 +1774,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     project.images.total = scenes.length;
     await saveProject(env, project);
     const nextScene = Number(nextBatch[0].scene);
+    if (options.continueInline === true) {
+      return {
+        status: "image_batch_checkpointed", project_id: project.project_id,
+        generated, total: scenes.length, continue_inline: true, next_scene: nextScene
+      };
+    }
     const continuation = {
       ...update,
       auto_approved_project: true,
