@@ -40,6 +40,25 @@ class GoogleDriveOAuthTests(unittest.TestCase):
             self.assertNotIn("drive_pkce_verifier", session)
             self.assertTrue(_open_oauth_state(state[len("drive_"):]))
 
+    def test_drive_oauth_defaults_to_root_callback_not_master_oidc_callback(self):
+        from services.google_drive import drive_oauth_config
+        config = drive_oauth_config({
+            "auth": {
+                "client_id": "master-client",
+                "client_secret": "master-secret",
+                "redirect_uri": "https://example.test/oauth2callback",
+            }
+        })
+        self.assertEqual(config["redirect_uri"], "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/")
+
+    def test_drive_oauth_allows_explicit_drive_callback_override(self):
+        from services.google_drive import drive_oauth_config
+        config = drive_oauth_config({
+            "auth": {"client_id": "master-client", "client_secret": "master-secret"},
+            "google_drive_oauth": {"redirect_uri": "https://example.test/drive-callback"},
+        })
+        self.assertEqual(config["redirect_uri"], "https://example.test/drive-callback")
+
     def test_session_only_oauth_uses_existing_master_cookie_secret(self):
         from services.google_drive import _seal_oauth_state
         with patch("services.drive_token_store._setting", return_value=""), \
@@ -74,6 +93,30 @@ class GoogleDriveOAuthTests(unittest.TestCase):
                 "state_invalid_or_expired",
                 handle_oauth_callback({}, {"state": "drive_not-a-valid-token", "code": "x"}, config),
             )
+
+    def test_verify_connection_makes_live_about_request_and_checks_account(self):
+        from services.google_drive import verify_connection
+        session = {"google_drive_token": {"account_email": "patya@example.com"}}
+        response = type("Response", (), {"json": lambda self: {
+            "user": {"emailAddress": "patya@example.com", "displayName": "Patya"},
+            "storageQuota": {"usage": "123"},
+        }})()
+        with patch("services.google_drive._request", return_value=response) as request:
+            result = verify_connection(session, {"client_id": "id"})
+        self.assertEqual(result["email"], "patya@example.com")
+        self.assertEqual(result["display_name"], "Patya")
+        self.assertEqual(request.call_args.args[2], "GET")
+        self.assertTrue(request.call_args.args[3].endswith("/about"))
+
+    def test_verify_connection_rejects_account_mismatch(self):
+        from services.google_drive import verify_connection
+        session = {"google_drive_token": {"account_email": "one@example.com"}}
+        response = type("Response", (), {"json": lambda self: {
+            "user": {"emailAddress": "other@example.com"}
+        }})()
+        with patch("services.google_drive._request", return_value=response):
+            with self.assertRaisesRegex(RuntimeError, "did not match"):
+                verify_connection(session, {"client_id": "id"})
 
     def test_delete_file_only_deletes_untraced_owned_files(self):
         session, config = {}, {"client_id": "id"}
