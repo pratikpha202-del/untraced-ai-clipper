@@ -190,10 +190,9 @@ export async function handleCharacterAssetUpload(request, env) {
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
       return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
     }
-    // Canonical references are a prerequisite for scene-image generation, so they
-    // must be checkpointable immediately after script approval and Character Bible
-    // validation. Transparent rig parts and manifests remain gated on completed
-    // scene-image QC to preserve the downstream animation contract.
+    // Canonical references are a prerequisite for scene-image generation. Rig parts
+    // and manifests may be checkpointed after scene files are structurally saved;
+    // visual QC remains deferred until the first full preview has been reviewed.
     const approvedScenes = project.production?.scenes || [];
     const sceneImagesApproved = approvedScenes.length > 0
       && ["passed", "deferred"].includes(project.images?.qc?.status)
