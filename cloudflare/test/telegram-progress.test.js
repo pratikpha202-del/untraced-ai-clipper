@@ -94,7 +94,7 @@ test("Telegram production status shows only current work and replaces it at the 
 });
 
 
-test("Telegram status distinguishes stored scene image checkpoints from QC-passed images", async () => {
+test("Telegram status distinguishes structurally saved scene images from visual QC status", async () => {
   const mock = mockEnv();
   mock.project.production = {
     target_scene_count: 3,
@@ -113,8 +113,8 @@ test("Telegram status distinguishes stored scene image checkpoints from QC-passe
   try {
     await updateTelegramProductionProgress(mock.env, update, "Image checkpoint audit");
     const statusText = mock.edits[0].text;
-    assert.ok(statusText.includes("Scene images QC-passed — 1/3"));
-    assert.ok(statusText.includes("Image checkpoints — Drive: 2, Telegram: 1, QC pending: 2"));
+    assert.ok(statusText.includes("Scene images structurally saved — 1/3"));
+    assert.ok(statusText.includes("Visual QC — passed: 1, deferred: 0, pending: 2 | Private Drive: 2, Telegram: 1"));
   } finally {
     mock.restore();
   }
