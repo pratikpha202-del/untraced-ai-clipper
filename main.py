@@ -1654,88 +1654,89 @@ if _app_page == "⚙️ Settings":
                     "GOOGLE_CLOUD_PROJECT_NUMBER to Streamlit Secrets after enabling Google Picker API."
                 )
 
-                    st.markdown("#### Browse assets in your selected Drive folder")
-                    if st.button("📂 Load assets from selected folder", key="google_drive_load_assets", disabled=not bool(_selected_folder_id)):
-                        try:
-                            with st.spinner("Reading asset names and file details from Google Drive…"):
-                                _drive_page = drive_list_folder_files(
-                                    str(_selected_folder_id), st.session_state, _drive_config,
-                                    page_size=100,
-                                )
-                            st.session_state["google_drive_asset_browser_files"] = _drive_page["files"]
-                            st.session_state["google_drive_asset_browser_next"] = _drive_page.get("next_page_token")
-                            st.session_state["google_drive_asset_browser_folder"] = str(_selected_folder_id)
-                            st.session_state["google_drive_asset_browser_error"] = None
-                        except Exception as _asset_list_error:
-                            st.session_state["google_drive_asset_browser_error"] = (
-                                type(_asset_list_error).__name__ + ": " + str(_asset_list_error)
-                            )
-                    _asset_browser_error = st.session_state.get("google_drive_asset_browser_error")
-                    if _asset_browser_error:
-                        st.error("Could not read this folder: " + _asset_browser_error)
-                    _browser_files = st.session_state.get("google_drive_asset_browser_files", [])
-                    if st.session_state.get("google_drive_asset_browser_folder") == str(_selected_folder_id or "") and _browser_files:
-                        st.caption(f"Showing {len(_browser_files)} files from this folder. Large folders load in pages.")
-                        _asset_choices = {
-                            f"{item.get('name', 'Untitled')} · {str(item.get('id', ''))[-7:]}": item
-                            for item in _browser_files
+            _selected_folder_id = st.session_state.get("google_drive_selected_library_folder_id")
+            st.markdown("#### Browse assets in your selected Drive folder")
+            if st.button("📂 Load assets from selected folder", key="google_drive_load_assets", disabled=not bool(_selected_folder_id)):
+                try:
+                    with st.spinner("Reading asset names and file details from Google Drive…"):
+                        _drive_page = drive_list_folder_files(
+                            str(_selected_folder_id), st.session_state, _drive_config,
+                            page_size=100,
+                        )
+                    st.session_state["google_drive_asset_browser_files"] = _drive_page["files"]
+                    st.session_state["google_drive_asset_browser_next"] = _drive_page.get("next_page_token")
+                    st.session_state["google_drive_asset_browser_folder"] = str(_selected_folder_id)
+                    st.session_state["google_drive_asset_browser_error"] = None
+                except Exception as _asset_list_error:
+                    st.session_state["google_drive_asset_browser_error"] = (
+                        type(_asset_list_error).__name__ + ": " + str(_asset_list_error)
+                    )
+            _asset_browser_error = st.session_state.get("google_drive_asset_browser_error")
+            if _asset_browser_error:
+                st.error("Could not read this folder: " + _asset_browser_error)
+            _browser_files = st.session_state.get("google_drive_asset_browser_files", [])
+            if st.session_state.get("google_drive_asset_browser_folder") == str(_selected_folder_id or "") and _browser_files:
+                st.caption(f"Showing {len(_browser_files)} files from this folder. Large folders load in pages.")
+                _asset_choices = {
+                    f"{item.get('name', 'Untitled')} · {str(item.get('id', ''))[-7:]}": item
+                    for item in _browser_files
+                }
+                _selected_asset_labels = st.multiselect(
+                    "Choose assets to make available to the Studio session",
+                    options=list(_asset_choices.keys()),
+                    default=[
+                        label for label, item in _asset_choices.items()
+                        if item.get("id") in {
+                            x.get("id") for x in st.session_state.get("google_drive_selected_assets", [])
                         }
-                        _selected_asset_labels = st.multiselect(
-                            "Choose assets to make available to the Studio session",
-                            options=list(_asset_choices.keys()),
-                            default=[
-                                label for label, item in _asset_choices.items()
-                                if item.get("id") in {
-                                    x.get("id") for x in st.session_state.get("google_drive_selected_assets", [])
-                                }
-                            ],
-                            key="google_drive_asset_multiselect",
-                        )
-                        if st.button("Use selected assets in Studio", key="google_drive_use_selected_assets"):
-                            st.session_state["google_drive_selected_assets"] = [
-                                {
-                                    "id": _asset_choices[label]["id"],
-                                    "name": _asset_choices[label].get("name", ""),
-                                    "mimeType": _asset_choices[label].get("mimeType", ""),
-                                    "webViewLink": _asset_choices[label].get("webViewLink", ""),
-                                    "size": _asset_choices[label].get("size", ""),
-                                }
-                                for label in _selected_asset_labels
-                            ]
-                            st.success(f"{len(_selected_asset_labels)} asset(s) selected for this Studio session.")
-                        _selected_assets_count = len(st.session_state.get("google_drive_selected_assets", []))
-                        if _selected_assets_count:
-                            st.caption(f"{_selected_assets_count} asset(s) currently selected for Studio.")
-                        st.dataframe(
-                            [
-                                {
-                                    "Asset": item.get("name", ""),
-                                    "Type": item.get("mimeType", "").replace("application/", ""),
-                                    "Size (bytes)": item.get("size", ""),
-                                    "Modified": item.get("modifiedTime", ""),
-                                }
-                                for item in _browser_files
-                            ],
-                            use_container_width=True,
-                            hide_index=True,
-                        )
-                        if st.session_state.get("google_drive_asset_browser_next"):
-                            if st.button("Load next 100 files", key="google_drive_asset_next_page"):
-                                try:
-                                    _next_page = drive_list_folder_files(
-                                        str(_selected_folder_id), st.session_state, _drive_config,
-                                        page_token=st.session_state["google_drive_asset_browser_next"],
-                                        page_size=100,
-                                    )
-                                    st.session_state["google_drive_asset_browser_files"] = (
-                                        _browser_files + _next_page["files"]
-                                    )
-                                    st.session_state["google_drive_asset_browser_next"] = _next_page.get("next_page_token")
-                                    st.rerun()
-                                except Exception as _next_page_error:
-                                    st.error("Could not load the next page: " + type(_next_page_error).__name__)
-                    elif st.session_state.get("google_drive_asset_browser_folder") == str(_selected_folder_id or ""):
-                        st.info("No files found in this folder, or the folder is empty.")
+                    ],
+                    key="google_drive_asset_multiselect",
+                )
+                if st.button("Use selected assets in Studio", key="google_drive_use_selected_assets"):
+                    st.session_state["google_drive_selected_assets"] = [
+                        {
+                            "id": _asset_choices[label]["id"],
+                            "name": _asset_choices[label].get("name", ""),
+                            "mimeType": _asset_choices[label].get("mimeType", ""),
+                            "webViewLink": _asset_choices[label].get("webViewLink", ""),
+                            "size": _asset_choices[label].get("size", ""),
+                        }
+                        for label in _selected_asset_labels
+                    ]
+                    st.success(f"{len(_selected_asset_labels)} asset(s) selected for this Studio session.")
+                _selected_assets_count = len(st.session_state.get("google_drive_selected_assets", []))
+                if _selected_assets_count:
+                    st.caption(f"{_selected_assets_count} asset(s) currently selected for Studio.")
+                st.dataframe(
+                    [
+                        {
+                            "Asset": item.get("name", ""),
+                            "Type": item.get("mimeType", "").replace("application/", ""),
+                            "Size (bytes)": item.get("size", ""),
+                            "Modified": item.get("modifiedTime", ""),
+                        }
+                        for item in _browser_files
+                    ],
+                    use_container_width=True,
+                    hide_index=True,
+                )
+                if st.session_state.get("google_drive_asset_browser_next"):
+                    if st.button("Load next 100 files", key="google_drive_asset_next_page"):
+                        try:
+                            _next_page = drive_list_folder_files(
+                                str(_selected_folder_id), st.session_state, _drive_config,
+                                page_token=st.session_state["google_drive_asset_browser_next"],
+                                page_size=100,
+                            )
+                            st.session_state["google_drive_asset_browser_files"] = (
+                                _browser_files + _next_page["files"]
+                            )
+                            st.session_state["google_drive_asset_browser_next"] = _next_page.get("next_page_token")
+                            st.rerun()
+                        except Exception as _next_page_error:
+                            st.error("Could not load the next page: " + type(_next_page_error).__name__)
+            elif st.session_state.get("google_drive_asset_browser_folder") == str(_selected_folder_id or ""):
+                st.info("No files found in this folder, or the folder is empty.")
 
             if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
                 drive_disconnect(st.session_state)
