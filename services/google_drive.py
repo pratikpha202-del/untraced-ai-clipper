@@ -354,13 +354,6 @@ def verify_connection(session: dict, config: dict[str, str]) -> dict:
     token_email = str((session.get("google_drive_token") or {}).get("account_email") or "").strip().lower()
     if not email or not token_email or email != token_email:
         raise RuntimeError("Google Drive account identity did not match the authorized account.")
-    try:
-        import streamlit as st
-        master_email = str(getattr(st.user, "email", "") or "").strip().lower()
-    except Exception:
-        master_email = ""
-    if not master_email or email != master_email:
-        raise RuntimeError("Google Drive account does not match the signed-in UNTRACED account.")
     return {
         "email": email,
         "display_name": str(user.get("displayName") or ""),
