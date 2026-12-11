@@ -138,12 +138,12 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                 "rig": layout["rig"],
                 "ik_chains": layout["ik_chains"],
                 "rig_layout": {"schema_version": 1, "helper_anchor_count": 4, "visual_qc_required": False},
-                "visual_qc": {"status": "skipped", "reason": "disabled_by_user", "automated": False},
+                "visual_qc": {"status": "deferred", "reason": "preview_first_production", "automated": False},
             }
             manifest_data = json.dumps(manifest).encode("utf-8")
             assets[("manifest", "character_asset_manifest")] = manifest_data
             pack = {
-                "status": "ready",
+                "status": "manual_review",
                 "reference": {"drive_file_id": "reference-id", "sha256": sha(reference)},
                 "rig_parts": {
                     part_id: {"drive_file_id": "part-" + part_id, "sha256": sha(assets[("rig_part", part_id)])}
@@ -171,7 +171,7 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                     "scenes": [{
                         "scene": 1,
                         "drive_file_id": "scene-image-drive-id",
-                        "qc": {"status": "passed"},
+                        "qc": {"status": "deferred"},
                         "visual_description": "Mira walks along a deserted railway platform at night in heavy rain and fog",
                         "narration_beat": "Mira hears footsteps behind her.",
                         "action": "Mira walks slowly and turns toward the sound",

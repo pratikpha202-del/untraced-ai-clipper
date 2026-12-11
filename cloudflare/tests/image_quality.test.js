@@ -23,16 +23,18 @@ test("basic image validation checks supported formats, size and dimensions", () 
   assert.throws(() => detectImageMimeType(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12])), /supports PNG, JPEG and WEBP/);
 });
 
-test("scene image review fails closed instead of treating structural validation as visual QC", async () => {
-  await assert.rejects(
-    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
-    (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
-  );
+test("preview-first image review performs structural validation and defers visual QC", async () => {
+  const review = await reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []);
+  assert.equal(review.pass, true);
+  assert.equal(review.review_mode, "structural_only");
+  assert.equal(review.visual_review_skipped, true);
 });
+
 
 test("scene image review sends image and locked scene brief to the independent Moondream worker", async () => {
   let requestUrl, request;
   const env = {
+    PREVIEW_FIRST_QC_DEFERRED: "false",
     IMAGE_WORKER: {
       fetch: async (url, init) => {
         requestUrl = url;
@@ -61,6 +63,7 @@ test("scene image review sends image and locked scene brief to the independent M
 
 test("scene image review fails closed when independent visual QC rejects the image", async () => {
   const env = {
+    PREVIEW_FIRST_QC_DEFERRED: "false",
     IMAGE_WORKER: {
       fetch: async () => Response.json({
         answer: JSON.stringify({
@@ -79,7 +82,7 @@ test("scene image review fails closed when independent visual QC rejects the ima
 
 test("scene image review reports missing vision binding as a hard blocker", async () => {
   await assert.rejects(
-    () => reviewGeneratedImage({}, makePngFixture(), { scene: 1 }, []),
+    () => reviewGeneratedImage({ PREVIEW_FIRST_QC_DEFERRED: "false" }, makePngFixture(), { scene: 1 }, []),
     (error) => error.code === "SCENE_VISUAL_QC_UNAVAILABLE" && error.status === 503
   );
 });

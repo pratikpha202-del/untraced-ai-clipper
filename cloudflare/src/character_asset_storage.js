@@ -147,7 +147,9 @@ export async function handleCharacterAssetUpload(request, env) {
         && Array.isArray(visualQc.correction_instructions) && visualQc.correction_instructions.length === 0;
       const visualQcSkippedByUser = visualQc.status === "skipped"
         && visualQc.reason === "disabled_by_user" && visualQc.automated === false;
-      const visualQcValid = legacyVisualQcValid || visualQcSkippedByUser;
+      const visualQcDeferred = visualQc.status === "deferred"
+        && visualQc.reason === "preview_first_production" && visualQc.automated === false;
+      const visualQcValid = legacyVisualQcValid || visualQcSkippedByUser || visualQcDeferred;
       const chainRoots = {
         left_arm: "left_shoulder_anchor", right_arm: "right_shoulder_anchor",
         left_leg: "left_hip_anchor", right_leg: "right_hip_anchor"
@@ -188,14 +190,13 @@ export async function handleCharacterAssetUpload(request, env) {
     if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
       return Response.json({ error: "project_not_owned_or_script_not_approved" }, { status: 403, headers: noStore });
     }
-    // Canonical references are a prerequisite for scene-image generation, so they
-    // must be checkpointable immediately after script approval and Character Bible
-    // validation. Transparent rig parts and manifests remain gated on completed
-    // scene-image QC to preserve the downstream animation contract.
+    // Canonical references are a prerequisite for scene-image generation. Rig parts
+    // and manifests may be checkpointed after scene files are structurally saved;
+    // visual QC remains deferred until the first full preview has been reviewed.
     const approvedScenes = project.production?.scenes || [];
     const sceneImagesApproved = approvedScenes.length > 0
-      && project.images?.qc?.status === "passed"
-      && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
+      && ["passed", "deferred"].includes(project.images?.qc?.status)
+      && approvedScenes.every((scene) => scene.drive_file_id && ["passed", "deferred"].includes(scene.qc?.status));
     if (assetType !== "reference" && assetType !== "reference_preview" && !sceneImagesApproved) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
@@ -316,8 +317,13 @@ export async function handleCharacterAssetDownload(request, env) {
     return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
   }
   const checkpoint = assetCheckpoint(project, characterId);
-  if (url.searchParams.get("purpose") === "render" && checkpoint.status !== "ready") {
-    return Response.json({ error: "character_asset_pack_not_qc_approved_for_render" }, { status: 409, headers: noStore });
+  const structurallyReadyForRender = Boolean(
+    checkpoint.reference?.drive_file_id
+    && checkpoint.manifest?.drive_file_id
+    && REQUIRED_CHARACTER_RIG_PARTS.every((part) => checkpoint.rig_parts?.[part]?.drive_file_id)
+  );
+  if (url.searchParams.get("purpose") === "render" && !structurallyReadyForRender) {
+    return Response.json({ error: "character_asset_pack_not_structurally_ready_for_render" }, { status: 409, headers: noStore });
   }
   const record = assetType === "reference" ? checkpoint.reference
     : assetType === "reference_preview" ? checkpoint.reference_preview
@@ -353,12 +359,12 @@ export async function handleSceneImageDownload(request, env) {
   try { project = JSON.parse(row.project_json || "{}"); }
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
   if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved"
-      || project.images?.qc?.status !== "passed") {
+      || !["passed", "deferred"].includes(project.images?.qc?.status)) {
     return Response.json({ error: "project_not_approved_for_scene_asset_download" }, { status: 409, headers: noStore });
   }
   const scenes = project.production?.scenes || [];
   const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
-  if (!scene || scene.qc?.status !== "passed" || !scene.drive_file_id) {
+  if (!scene || !["passed", "deferred"].includes(scene.qc?.status) || !scene.drive_file_id) {
     return Response.json({ error: "scene_image_not_qc_approved_in_private_drive" }, { status: 404, headers: noStore });
   }
   try {
@@ -416,7 +422,10 @@ export async function handleCharacterAssetStageEvent(request, env) {
     const packs = project.production.character_assets || {};
     const allReady = characters.every((item) => packs[String(item.character_id || item.id || "")]?.status === "ready");
     if (!allReady) return Response.json({ error: "character_asset_packs_not_all_ready" }, { status: 409, headers: noStore });
-    Object.assign(generation, { status: "ready", completed_at: now, retryable: false, paid_fallback: false });
+    Object.assign(generation, {
+      status: "ready", completed_at: now, retryable: false, paid_fallback: false,
+      visual_qc_status: "deferred", visual_qc_deferred_reason: "preview_first_production"
+    });
     project.production.status = "character_assets_ready";
   } else if (event === "references_completed") {
     const characters = project.production.character_bible.characters;
@@ -491,6 +500,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
       return Response.json({ error: "invalid_existing_rig_qc_pass_report" }, { status: 409, headers: noStore });
     }
     pack.status = "ready";
+    pack.visual_qc_status = "passed";
     pack.visual_qc_report = report;
     pack.qc_rechecked_at = now;
     const characters = project.production.character_bible.characters || [];
@@ -516,6 +526,7 @@ export async function handleCharacterAssetStageEvent(request, env) {
     const pack = project.production.character_assets?.[characterId];
     if (pack && /^[A-Za-z0-9_-]{1,64}$/.test(characterId)) {
       pack.status = "manual_review";
+      pack.visual_qc_status = "failed";
       pack.retryable = false;
       pack.visual_qc_report = body.qc_report || null;
     }
