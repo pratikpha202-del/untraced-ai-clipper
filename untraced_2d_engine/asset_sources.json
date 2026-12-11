@@ -273,6 +273,44 @@
       ],
       "license_policy": "GPL software; user-created exported content is distinct from software license",
       "import_mode": "optional_external_tool_not_asset_pack"
+    },
+    {
+      "id": "openverse-cc0",
+      "name": "Openverse CC0 image search",
+      "url": "https://openverse.org/",
+      "api_url": "https://api.openverse.org/v1/images/",
+      "asset_types": [
+        "backgrounds",
+        "props",
+        "environment_photography",
+        "textures"
+      ],
+      "license_policy": "Importer queries license=cc0 and license_type=commercial only; verify the exact original source page because Openverse states its license metadata may be inaccurate.",
+      "import_mode": "automatic_to_private_drive_quarantine_only"
+    },
+    {
+      "id": "polyhaven-cc0",
+      "name": "Poly Haven",
+      "url": "https://polyhaven.com/",
+      "asset_types": [
+        "hdri",
+        "pbr_textures",
+        "environment_models"
+      ],
+      "license_policy": "CC0 per official license page; use for environment lighting/textures and composite into 2D backgrounds; not directly supported by the current raster image-pack importer.",
+      "import_mode": "manual_download_and_conversion_review"
+    },
+    {
+      "id": "ambientcg-cc0",
+      "name": "ambientCG",
+      "url": "https://ambientcg.com/",
+      "asset_types": [
+        "pbr_textures",
+        "hdri",
+        "environment_materials"
+      ],
+      "license_policy": "CC0 per official license page; verify current item page and keep source record.",
+      "import_mode": "manual_download_and_conversion_review"
     }
   ]
 }

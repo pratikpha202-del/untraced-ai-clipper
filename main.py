@@ -53,6 +53,7 @@ from services.google_drive import (
     upload_file as drive_upload_file,
 )
 from services.drive_asset_library import import_pack_to_drive
+from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
 
 
@@ -1988,3 +1989,67 @@ python tools/flow_connector.py /path/to/project.json --profile default""", langu
             "No OAuth token is sent to GitHub Actions. Import runs in this signed-in app session. "
             "No R2, paid service, or Colab dependency is used."
         )
+
+        st.divider()
+        st.markdown("#### 🌐 Openverse CC0 Image Collector")
+        st.write(
+            "Search openly licensed images and save a small, source-tracked set to your private Drive. "
+            "Only CC0 results are imported; every result stays in quarantine until its original source "
+            "and visual suitability are checked."
+        )
+        openverse_query = st.text_input(
+            "Search reusable backgrounds / props",
+            placeholder="e.g. ancient Indian temple, forest path, classroom interior",
+            key="openverse_asset_query",
+        )
+        if st.button(
+            "🔎 Search and save up to 5 CC0 images to Drive",
+            key="openverse_asset_import",
+            type="primary",
+            disabled=not drive_connected(st.session_state) or not openverse_query.strip(),
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("Searching Openverse, validating image files and saving to private Drive quarantine…"):
+                    result = import_openverse_to_drive(
+                        openverse_query, st.session_state, _drive_config, max_items=5
+                    )
+                if result["uploaded"]:
+                    st.success(
+                        f"Saved {result['uploaded']} CC0 image(s) to private Drive quarantine. "
+                        f"Skipped/failed: {result['failed']}."
+                    )
+                    st.caption("Drive folder ID: " + result["drive_folder_id"])
+                else:
+                    st.warning("No images passed the CC0, file-format and safety checks.")
+                if result.get("failures"):
+                    with st.expander("Import review details"):
+                        st.json(result["failures"])
+            except Exception as error:
+                st.error(f"Openverse import stopped safely: {type(error).__name__}: {error}")
+        st.caption(
+            "Openverse is a discovery index, not a legal guarantee. Verify each original source page. "
+            "Only manually approved assets may be promoted from quarantine into the production library."
+        )
+
+        if st.button(
+            "🧰 Build starter library (5 themes · up to 15 images)",
+            key="openverse_asset_seed",
+            disabled=not drive_connected(st.session_state),
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("Collecting CC0 candidates for temples, libraries, forests, villages and classrooms…"):
+                    seeded = seed_openverse_starter_library(st.session_state, _drive_config)
+                st.success(
+                    f"Starter collection finished: {seeded['uploaded']} images saved to private Drive quarantine "
+                    f"({seeded['failed']} skipped/failed)."
+                )
+                with st.expander("Starter collection details"):
+                    for collection in seeded["collections"]:
+                        st.write(
+                            f"{collection['query']}: {collection['uploaded']} saved, "
+                            f"{collection['failed']} skipped/failed"
+                        )
+            except Exception as error:
+                st.error(f"Starter collection stopped safely: {type(error).__name__}: {error}")
