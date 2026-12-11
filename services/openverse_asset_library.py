@@ -20,6 +20,13 @@ from services.google_drive import ensure_folder, upload_file
 
 API_URL = "https://api.openverse.org/v1/images/"
 MAX_RESULTS = 5
+STARTER_QUERIES = [
+    "Indian temple architecture",
+    "ancient library interior",
+    "forest path landscape",
+    "Indian village street",
+    "school classroom interior",
+]
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MIME_EXTENSIONS = {
     "image/jpeg": ".jpg",
@@ -198,4 +205,19 @@ def import_openverse_to_drive(query: str, session: dict,
         "drive_folder_id": query_folder_id,
         "assets": records,
         "failures": failures,
+    }
+
+def seed_openverse_starter_library(session: dict, drive_config: dict[str, str]) -> dict:
+    """Build a modest five-theme starter set; every result remains quarantined."""
+    collections = []
+    for query in STARTER_QUERIES:
+        collections.append(import_openverse_to_drive(
+            query, session, drive_config, max_items=3
+        ))
+    return {
+        "status": "completed" if any(item["uploaded"] for item in collections) else "no_assets_imported",
+        "queries": len(collections),
+        "uploaded": sum(item["uploaded"] for item in collections),
+        "failed": sum(item["failed"] for item in collections),
+        "collections": collections,
     }
