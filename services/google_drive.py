@@ -244,7 +244,9 @@ def restore_drive_token(session: dict, config: dict[str, str]) -> bool:
 
 
 def connected(session: dict) -> bool:
-    token = session.get("google_drive_token", {})
+    token = session.get("google_drive_token") or {}
+    if not isinstance(token, dict):
+        return False
     try:
         import streamlit as st
         master_email = str(getattr(st.user, "email", "") or "").strip().lower()
@@ -350,7 +352,7 @@ def verify_connection(session: dict, config: dict[str, str]) -> dict:
     user = data.get("user") or {}
     email = str(user.get("emailAddress") or "").strip().lower()
     token_email = str((session.get("google_drive_token") or {}).get("account_email") or "").strip().lower()
-    if not email or (token_email and email != token_email):
+    if not email or not token_email or email != token_email:
         raise RuntimeError("Google Drive account identity did not match the authorized account.")
     return {
         "email": email,

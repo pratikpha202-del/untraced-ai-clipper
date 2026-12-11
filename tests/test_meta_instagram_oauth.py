@@ -1,4 +1,5 @@
 import unittest
+from cryptography.fernet import Fernet
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlparse
 
@@ -9,6 +10,10 @@ from services.meta_instagram_oauth import (
 
 class MetaInstagramOAuthTests(unittest.TestCase):
     def setUp(self):
+        state_cipher = Fernet(Fernet.generate_key())
+        self.state_patch = patch("services.oauth_state._fernet", return_value=state_cipher)
+        self.state_patch.start()
+        self.addCleanup(self.state_patch.stop)
         self.config = {
             "app_id": "app-123",
             "app_secret": "private",
@@ -31,10 +36,27 @@ class MetaInstagramOAuthTests(unittest.TestCase):
         self.assertEqual(query["config_id"], ["config-456"])
         self.assertEqual(query["redirect_uri"], [self.config["redirect_uri"]])
         self.assertEqual(query["response_type"], ["code"])
+        self.assertTrue(query["state"][0].startswith("meta_"))
         self.assertEqual(query["state"], [session["meta_instagram_oauth_state"]])
 
     def test_meta_handler_ignores_unrelated_oauth_callback(self):
         self.assertIsNone(handle_callback({}, {"code": "google-code", "state": "google-state"}, self.config))
+
+    def test_callback_state_survives_a_fresh_streamlit_session(self):
+        from services.oauth_state import create_state
+        state = create_state("meta")
+        token_response = Mock()
+        token_response.ok = True
+        token_response.json.return_value = {"access_token": "user-token"}
+        pages_response = Mock()
+        pages_response.ok = True
+        pages_response.json.return_value = {"data": []}
+        instagram_response = Mock()
+        instagram_response.ok = True
+        instagram_response.json.return_value = {"data": []}
+        with patch("services.meta_instagram_oauth.requests.get", side_effect=[token_response, pages_response, instagram_response]):
+            message = handle_callback({}, {"code": "meta-code", "state": state}, self.config)
+        self.assertIn("no Facebook Pages", message)
 
     def test_callback_validates_state_then_resolves_assigned_instagram(self):
         session = {}
@@ -103,7 +125,7 @@ class MetaInstagramOAuthTests(unittest.TestCase):
     def test_callback_rejects_invalid_state_without_network_call(self):
         session = {"meta_instagram_oauth_state": "expected"}
         with patch("services.meta_instagram_oauth.requests.get") as get:
-            message = handle_callback(session, {"code": "meta-code", "state": "wrong"}, self.config)
+            message = handle_callback(session, {"code": "meta-code", "state": "meta_invalid"}, self.config)
         self.assertIn("could not be verified", message)
         get.assert_not_called()
 
