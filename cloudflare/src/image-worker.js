@@ -210,18 +210,16 @@ export async function handleImageWorkerRequest(request, env) {
     }
     let result;
     if (url.pathname === "/generate-references") {
-      const supplied = body.reference_images;
-      if (!Array.isArray(supplied) || supplied.length < 1 || supplied.length > 4) {
-        return Response.json({ error: "one_to_four_character_references_required" }, { status: 400 });
-      }
+      const supplied = body.reference_images == null ? [] : body.reference_images;
+      if (!Array.isArray(supplied) || supplied.length > 4 || (!supplied.length && !body.background_reference)) return Response.json({ error: "one_to_four_character_references_or_background_reference_required" }, { status: 400 });
       const referenceImages = [];
       try {
-        for (const item of supplied) {
-          referenceImages.push(decodeReferenceImage(item?.image_base64, String(item?.mime_type || "")));
-        }
+        for (const item of supplied) referenceImages.push(decodeReferenceImage(item?.image_base64, String(item?.mime_type || "")));
+        if (body.background_reference) referenceImages.push(decodeSceneReferenceImage(body.background_reference.image_base64, String(body.background_reference.mime_type || "")));
       } catch (error) {
-        return Response.json({ error: String(error?.message || "invalid_character_reference") }, { status: 400 });
+        return Response.json({ error: String(error?.message || "invalid_character_or_background_reference") }, { status: 400 });
       }
+      if (referenceImages.length > 5) return Response.json({ error: "too_many_reference_images" }, { status: 400 });
       result = await generateWithFluxKlein(prompt, referenceImages, env);
     } else if (url.pathname === "/generate-reference" || url.pathname === "/stylize-scene") {
       let referenceImage;
