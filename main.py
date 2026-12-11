@@ -53,7 +53,7 @@ from services.google_drive import (
     upload_file as drive_upload_file,
 )
 from services.drive_asset_library import import_pack_to_drive
-from services.openverse_asset_library import import_openverse_to_drive
+from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
 
 
@@ -2031,3 +2031,25 @@ python tools/flow_connector.py /path/to/project.json --profile default""", langu
             "Openverse is a discovery index, not a legal guarantee. Verify each original source page. "
             "Only manually approved assets may be promoted from quarantine into the production library."
         )
+
+        if st.button(
+            "🧰 Build starter library (5 themes · up to 15 images)",
+            key="openverse_asset_seed",
+            disabled=not drive_connected(st.session_state),
+            use_container_width=True,
+        ):
+            try:
+                with st.spinner("Collecting CC0 candidates for temples, libraries, forests, villages and classrooms…"):
+                    seeded = seed_openverse_starter_library(st.session_state, _drive_config)
+                st.success(
+                    f"Starter collection finished: {seeded['uploaded']} images saved to private Drive quarantine "
+                    f"({seeded['failed']} skipped/failed)."
+                )
+                with st.expander("Starter collection details"):
+                    for collection in seeded["collections"]:
+                        st.write(
+                            f"{collection['query']}: {collection['uploaded']} saved, "
+                            f"{collection['failed']} skipped/failed"
+                        )
+            except Exception as error:
+                st.error(f"Starter collection stopped safely: {type(error).__name__}: {error}")
