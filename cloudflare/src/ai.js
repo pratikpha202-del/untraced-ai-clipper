@@ -14,6 +14,11 @@ export function providerOrder(env = {}) {
   return [...new Set(configured)];
 }
 
+export function requestTimeoutMs(env = {}) {
+  const configured = Number(env.AI_REQUEST_TIMEOUT_MS || 60000);
+  return Number.isFinite(configured) ? Math.min(120000, Math.max(1000, configured)) : 60000;
+}
+
 export function isProviderConfigured(env = {}, provider) {
   if (provider === "gemini") return Boolean(env.GOOGLE_API_KEY);
   if (provider === "groq") return Boolean(env.GROQ_API_KEY);
@@ -64,7 +69,7 @@ async function callGemini(env, prompt, maxOutputTokens = 4600, jsonMode = false)
   const model = env.GEMINI_TEXT_MODEL || "gemini-3.8-flash";
   const url = new URL(`${GEMINI_API}/${encodeURIComponent(model)}:generateContent`);
   url.searchParams.set("key", env.GOOGLE_API_KEY);
-  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens, ...(jsonMode ? { responseMimeType: "application/json" } : {}) } } ) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(requestTimeoutMs(env)), method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.35, maxOutputTokens, ...(jsonMode ? { responseMimeType: "application/json" } : {}) } } ) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGemini(body, model);
   if (!response.ok) {
@@ -88,13 +93,13 @@ export function groqModelFor(env = {}, jsonMode = false) {
 async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false, strictJsonMode = jsonMode) {
   if (!env.GROQ_API_KEY) throw Object.assign(new Error("Groq key not configured"), { provider: "groq", httpStatus: 401 });
   const model = groqModelFor(env, jsonMode);
-  const response = await fetch(GROQ_API, { method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(strictJsonMode ? { response_format: { type: "json_object" } } : {}) }) });
+  const response = await fetch(GROQ_API, { signal: AbortSignal.timeout(requestTimeoutMs(env)), method: "POST", headers: { authorization: `Bearer ${env.GROQ_API_KEY}`, "content-type": "application/json" }, body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.35, max_tokens: maxOutputTokens, ...(strictJsonMode ? { response_format: { type: "json_object" } } : {}) }) });
   let body = {}; try { body = await response.json(); } catch {}
   const usage = metricsFromGroq(body, model);
   if (!response.ok) {
     const error = new Error(providerErrorMessage(body, `Groq HTTP ${response.status}`));
     error.provider = "groq"; error.httpStatus = response.status; error.usage = usage;
-    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-requests") || retryHintFromMessage(error.message);
+    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-tokens") || response.headers.get("x-ratelimit-reset-requests") || retryHintFromMessage(error.message);
     throw error;
   }
   const text = String(body?.choices?.[0]?.message?.content || "").trim();
@@ -104,6 +109,7 @@ async function callGroq(env, prompt, maxOutputTokens = 4600, jsonMode = false, s
 async function callOpenAICompatible(env, provider, endpoint, apiKey, model, prompt, maxOutputTokens, jsonMode, extraHeaders = {}) {
   if (!apiKey) throw Object.assign(new Error(provider + " key not configured"), { provider, httpStatus: 401 });
   const response = await fetch(endpoint, {
+    signal: AbortSignal.timeout(requestTimeoutMs(env)),
     method: "POST",
     headers: { authorization: "Bearer " + apiKey, "content-type": "application/json", ...extraHeaders },
     body: JSON.stringify({
@@ -119,7 +125,7 @@ async function callOpenAICompatible(env, provider, endpoint, apiKey, model, prom
   if (!response.ok) {
     const error = new Error(providerErrorMessage(body, provider + " HTTP " + response.status));
     error.provider = provider; error.httpStatus = response.status; error.usage = usage;
-    error.retryAfter = response.headers.get("retry-after") || retryHintFromMessage(error.message);
+    error.retryAfter = response.headers.get("retry-after") || response.headers.get("x-ratelimit-reset-tokens") || retryHintFromMessage(error.message);
     throw error;
   }
   const text = String(body?.choices?.[0]?.message?.content || "").trim();
@@ -247,6 +253,11 @@ export async function generateWithFallback(env, prompt, {
         await recordProviderAttempt(env, provider, result, "success");
         return result;
       } catch (error) {
+        if (error?.name === "TimeoutError" || error?.name === "AbortError") {
+          error.httpStatus = 504;
+          error.retryAfter = error.retryAfter || "2s";
+          error.message = `${provider} request timed out after ${requestTimeoutMs(env)}ms`;
+        }
         const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
         await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
         await recordProviderAttempt(env, provider, error, "failed");
@@ -267,7 +278,7 @@ export async function generateWithFallback(env, prompt, {
     if (!refreshedCooling.length || round === maxRetryRounds - 1) break;
 
     const earliest = Math.min(...refreshedCooling.map((item) => Date.parse(item.cooldown)));
-    const waitMs = Math.max(0, earliest - Date.now() + 250);
+    const waitMs = Math.max(0, earliest - Date.now() + 1000 + Math.floor(Math.random() * 500));
     if (waitMs <= 0) continue;
     if (totalWaitMs + waitMs > maxAutoWaitMs) break;
 
