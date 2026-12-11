@@ -38,7 +38,12 @@ def drive_oauth_config(secrets_obj) -> dict[str, str]:
         return {
             "client_id": str(block.get("client_id") or auth.get("client_id") or "").strip(),
             "client_secret": str(block.get("client_secret") or auth.get("client_secret") or "").strip(),
-            "redirect_uri": str(block.get("redirect_uri") or "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/").strip(),
+            # Reuse the redirect URI already registered for the master Web OAuth client
+            # unless a dedicated Drive client explicitly overrides it.
+            "redirect_uri": str(
+                block.get("redirect_uri") or auth.get("redirect_uri")
+                or "https://untraced-ai-clipper-ceyr6wzur8vijldxauysqe.streamlit.app/"
+            ).strip(),
         }
     except Exception:
         return {"client_id": "", "client_secret": "", "redirect_uri": ""}
@@ -48,16 +53,45 @@ def oauth_configured(config: dict[str, str]) -> bool:
     return all(config.get(k) for k in ("client_id", "client_secret", "redirect_uri"))
 
 
+def _streamlit_cookie_secret() -> str:
+    """Read the existing private master-login cookie secret from Streamlit Secrets."""
+    try:
+        import streamlit as st
+        auth = st.secrets.get("auth", {})
+        return str(auth.get("cookie_secret") or "").strip()
+    except Exception:
+        return ""
+
+
 def _oauth_state_key() -> bytes:
-    """Load the server-only Fernet key used to protect redirect-surviving OAuth state."""
+    """Return a stable server-side key without requiring the optional token store.
+
+    The dedicated OAUTH_TOKEN_ENCRYPTION_KEY remains preferred. For session-only
+    Drive use, derive a domain-separated Fernet key from Streamlit's existing
+    private auth.cookie_secret. The secret itself is never returned to the client.
+    """
     try:
         from services.drive_token_store import _setting
         value = _setting("OAUTH_TOKEN_ENCRYPTION_KEY")
-        if not value:
-            raise RuntimeError("OAuth state encryption is not configured.")
-        return value.encode("ascii")
-    except (UnicodeError, ValueError) as exc:
-        raise RuntimeError("OAuth state encryption key is invalid.") from exc
+    except Exception:
+        value = ""
+    if value:
+        try:
+            # Validate the configured key before using it.
+            Fernet(value.encode("ascii"))
+            return value.encode("ascii")
+        except (UnicodeError, ValueError) as exc:
+            raise RuntimeError("OAuth token encryption key is invalid.") from exc
+
+    cookie_secret = _streamlit_cookie_secret()
+    if not cookie_secret:
+        raise RuntimeError(
+            "Drive OAuth state needs OAUTH_TOKEN_ENCRYPTION_KEY or the existing auth.cookie_secret."
+        )
+    derived = hashlib.sha256(
+        b"UNTRACED:google-drive-oauth-state:v1:" + cookie_secret.encode("utf-8")
+    ).digest()
+    return base64.urlsafe_b64encode(derived)
 
 
 def _seal_oauth_state(verifier: str) -> str:
