@@ -101,42 +101,19 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             // Retry a transient queue failure inside this durable workflow. Do not
             // defer the next image to the scheduled recovery scan.
             if (result?.next_scene && result.queued === false) {
-              await step.do(
+              const retryHandoff = await step.do(
                 "retry-image-continuation-" + Number(result.next_scene),
                 { retries: { limit: 5, delay: "1 second", backoff: "exponential" }, timeout: "30 seconds" },
                 async () => {
-                  try {
-                    const workflowId = createImageResumeWorkflowId(
-                      result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
-                    );
-                    await this.env.TELEGRAM_WORKFLOW.create({
-                      id: workflowId,
-                      params: { update: { ...update, auto_approved_project: true, auto_image_resume: true } }
-                    });
-                    return { queued: true, workflow_id: workflowId };
-                  } catch (error) {
-                    const message = String(error?.message || error);
-                    if (!message.includes("(instance.already_exists)")) throw error;
-                    const workflowId = createImageResumeWorkflowId(
-                      result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
-                    );
-                    const existing = await this.env.TELEGRAM_WORKFLOW.get(workflowId);
-                    const status = await existing.status();
-                    if (["queued", "running", "waiting", "waitingForPause"].includes(status.status)) {
-                      return { queued: true, existing: true, workflow_id: workflowId };
-                    }
-                    if (status.status === "complete") {
-                      return { queued: true, already_completed: true, workflow_id: workflowId };
-                    }
-                    throw new Error(
-                      "Image continuation workflow " + workflowId + " already exists but is " +
-                      String(status.status || "unknown") + (status.error?.message ? ": " + status.error.message : "") +
-                      ". Refusing to report a false queued success."
-                    );
-                  }
+                  const workflowId = createImageResumeWorkflowId(
+                    result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
+                  );
+                  return createOrInspectWorkflow(this.env.TELEGRAM_WORKFLOW, workflowId, {
+                    ...update, auto_approved_project: true, auto_image_resume: true
+                  });
                 }
               );
-              return { ...result, queued: true };
+              return { ...result, queued: Boolean(retryHandoff?.queued) };
             }
             return result;
           },
