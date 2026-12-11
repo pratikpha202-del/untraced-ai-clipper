@@ -504,21 +504,21 @@ export async function generateProductionPack(env, project, onProgress = async ()
     for (let attempt = 1; attempt <= maxBibleAttempts; attempt += 1) {
       await onProgress(attempt === 1
         ? "Preparing character bible and visual style…"
-        : \`Repairing character bible JSON (attempt \${attempt}/\${maxBibleAttempts})…\`);
-      const retryInstruction = attempt === 1 ? "" : \`
-PREVIOUS RESPONSE FAILED VALIDATION: \${String(bibleError?.message || "invalid JSON").slice(0, 300)}.
-Repair the specific problem and return a complete, compact Character Bible. Preserve all story characters. Output one JSON object only; no markdown fences, comments, trailing commas, or surrounding prose.\`;
+        : `Repairing character bible JSON (attempt ${attempt}/${maxBibleAttempts})…`);
+      const retryInstruction = attempt === 1 ? "" : `
+PREVIOUS RESPONSE FAILED VALIDATION: ${String(bibleError?.message || "invalid JSON").slice(0, 300)}.
+Repair the specific problem and return a complete, compact Character Bible. Preserve all story characters. Output one JSON object only; no markdown fences, comments, trailing commas, or surrounding prose.`;
       try {
         const bibleResult = await generateWithFallback(env,
-          \`You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
-TOPIC: \${topic}
+          `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
+TOPIC: ${topic}
 APPROVED SCRIPT:
-\${script}
+${script}
 
 Return exactly one valid JSON object matching this schema:
 {"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string","voice_profile":{"voice_id":"VOICE_CHAR_01","perceived_gender":"masculine|feminine|androgynous","age_quality":"...","pitch":"low|mid|high","timbre":"...","accent":"...","speaking_style":"...","emotion_range":["..."],"gemini_voice_name":"Kore"}}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
 Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. For every character, create a distinct, consistent voice_profile grounded in the approved story/canon. Narrator voice remains separate. Lock face, eyes, hair, skin tone, body proportions, costume colors, fabric details, accessories and silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, cel shading, painted gradients, detailed environments and cinematic color grading. Avoid flat vector art, cutout puppets, clip-art, chibi, plastic 3D, photorealism, inconsistent designs and text.
-Output rules: JSON only; double quotes for keys and strings; no markdown, comments, trailing commas, NaN or undefined.\${retryInstruction}\`,
+Output rules: JSON only; double quotes for keys and strings; no markdown, comments, trailing commas, NaN or undefined.${retryInstruction}`,
           { maxOutputTokens: outputBudget, jsonMode: true }
         );
         characterBible = validateCharacterBible(parseJson(bibleResult.text, "character bible"));
@@ -529,7 +529,7 @@ Output rules: JSON only; double quotes for keys and strings; no markdown, commen
       }
     }
     if (!characterBible) {
-      throw new Error(`Character bible generation failed after 3 JSON-mode attempts: ${bibleError?.message || "unknown validation error"}. Approved script and narration are preserved; retry /produce to continue.`);
+      throw new Error(`Character bible generation failed after 4 JSON-mode attempts: ${bibleError?.message || "unknown validation error"}. Approved script and narration are preserved; retry /produce to continue.`);
     }
     await persistProgress();
   }
