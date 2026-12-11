@@ -1168,7 +1168,6 @@ async function deferImageQcProviderFailure(env, update, project, scene, error, g
 export async function generateApprovedImagesStage(env, update, parentWorkflowId = null) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   let project = context.project;
   const { chatId } = context;
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
@@ -1176,6 +1175,20 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
+  const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
+  if (flowImportOnly) {
+    const missingFlowSources = scenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
+    if (missingFlowSources.length) {
+      project.status = "images_generating";
+      project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: scenes.length };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟡 Google Flow import only: " + (scenes.length - missingFlowSources.length) + "/" + scenes.length + " scene sources received. Waiting for Flow images for scenes " + missingFlowSources.slice(0, 12).map((scene) => scene.scene).join(", ") + ". No FLUX/Cloudflare image generation was called.");
+      return { status: "awaiting_flow_images", missing_scenes: missingFlowSources.map((scene) => Number(scene.scene)), total: scenes.length };
+    }
+  } else if (!env.IMAGE_WORKER?.fetch) {
+    throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
+  }
   if (scenes.every((scene) => imageCheckpointReady(scene))) {
     project.status = "images_ready";
     const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
@@ -1201,12 +1214,14 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const batch = selectNextImageBatch(scenes, imageConcurrency);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", daily_free_limit: 100, status: "generating", batch_concurrency: imageConcurrency };
+  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
+  await updateProductionProgress(env, update, flowImportOnly
+    ? "📥 Google Flow source import started (maximum 2 scenes in parallel). Existing Flow images will be structurally validated and checkpointed to private Drive; visual QC is deferred. No image-generation API or paid fallback."
+    : "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
 
