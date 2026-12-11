@@ -60,6 +60,7 @@ from services.google_drive_picker import drive_picker_config, build_drive_folder
 from services.drive_asset_library import import_pack_to_drive
 from services.drive_asset_import import import_selected_assets as import_drive_assets_to_project
 from services.scene_asset_planning import build_project_scene_asset_plan
+from services.scene_asset_render import prepare_scene_images_from_asset_plan
 from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
 
@@ -1196,6 +1197,21 @@ if _app_page == "🏠 Studio":
                 st.markdown("### 6. Render YouTube video")
                 if st.button("🎬 Render 16:9 YouTube video", key="studio_render_video"):
                     image_dir = os.path.join(project_folder, "flow_images")
+                    _asset_handoff = {"copied": 0, "kept_existing": 0, "missing": []}
+                    _asset_plan_file = os.path.join(project_folder, "scene_asset_plan.json")
+                    if os.path.isfile(_asset_plan_file):
+                        try:
+                            _asset_handoff = prepare_scene_images_from_asset_plan(
+                                project_folder, prefer_existing=True
+                            )
+                            if _asset_handoff["copied"]:
+                                st.info(
+                                    f"Added {_asset_handoff['copied']} planned library image(s) "
+                                    "to the scene render inputs."
+                                )
+                        except Exception as _handoff_error:
+                            st.error(f"Scene asset hand-off failed: {_handoff_error}")
+                            st.stop()
                     with open(manifest_path, "r", encoding="utf-8") as manifest_file:
                         render_manifest = json.load(manifest_file)
                     expected_stems = {
