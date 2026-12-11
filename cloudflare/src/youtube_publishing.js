@@ -286,14 +286,31 @@ export function isProductionApprovedLibraryImage(file) {
     && !/\bNC\b|NON.?COMMERCIAL|\bND\b|NO.?DERIVATIVES/.test(license);
   return explicitlyApproved && permittedLicense && Number(file.size || 0) <= 6 * 1024 * 1024;
 }
-export async function listApprovedDriveLibraryImages(env, userId, folderId = "") {
+export function isReferenceEligibleLibraryImage(file) {
+  if (!String(file?.mimeType || "").match(/^image\/(png|jpeg|webp)$/i)) return false;
+  const size = Number(file?.size || 0);
+  return size > 0 && size <= 6 * 1024 * 1024;
+}
+function libraryAssetRecord(file) {
+  const props = file?.appProperties || {};
+  return {
+    id: String(file.id), name: String(file.name || ""), mime_type: String(file.mimeType),
+    size: Number(file.size || 0), description: String(file.description || ""),
+    tags: String(props.untraced_tags || props.tags || ""),
+    category: String(props.untraced_category || props.category || ""),
+    license: String(props.untraced_license_id || props.license_id || props.license || "not_recorded"),
+    license_review: String(props.untraced_license_review || props.license_review || props.license_status || "not_reviewed"),
+    production_approved: isProductionApprovedLibraryImage(file)
+  };
+}
+async function scanDriveLibraryImages(env, userId, folderId, eligibility) {
   const root = String(folderId || env.UNTRACED_MASTER_ASSET_FOLDER_ID || DEFAULT_MASTER_ASSET_FOLDER_ID);
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(root)) throw new Error("Master asset library folder ID is invalid.");
   const queue = [{ id: root, depth: 0 }];
   const visited = new Set();
-  const approved = [];
+  const assets = [];
   let foldersRead = 0;
-  while (queue.length && foldersRead < 60 && approved.length < 500) {
+  while (queue.length && foldersRead < 60 && assets.length < 500) {
     const current = queue.shift();
     if (!current || visited.has(current.id) || current.depth > 5) continue;
     visited.add(current.id);
@@ -308,23 +325,32 @@ export async function listApprovedDriveLibraryImages(env, userId, folderId = "")
       for (const file of body.files || []) {
         if (file.mimeType === "application/vnd.google-apps.folder") {
           if (queue.length + visited.size < 60) queue.push({ id: String(file.id), depth: current.depth + 1 });
-        } else if (isProductionApprovedLibraryImage(file)) {
-          approved.push({ id: String(file.id), name: String(file.name || ""), mime_type: String(file.mimeType), size: Number(file.size || 0), description: String(file.description || ""), license: String(file.appProperties?.untraced_license_id || file.appProperties?.license_id || file.appProperties?.license || "approved metadata") });
-          if (approved.length >= 500) break;
+        } else if (eligibility(file)) {
+          assets.push(libraryAssetRecord(file));
+          if (assets.length >= 500) break;
         }
       }
-      pageToken = approved.length >= 500 ? "" : String(body.nextPageToken || "");
+      pageToken = assets.length >= 500 ? "" : String(body.nextPageToken || "");
     } while (pageToken);
   }
-  return { assets: approved, folders_read: foldersRead, truncated: queue.length > 0 || approved.length >= 500 };
+  return { assets, folders_read: foldersRead, truncated: queue.length > 0 || assets.length >= 500 };
+}
+export async function listApprovedDriveLibraryImages(env, userId, folderId = "") {
+  return scanDriveLibraryImages(env, userId, folderId, isProductionApprovedLibraryImage);
+}
+export async function listDriveLibraryReferenceImages(env, userId, folderId = "") {
+  return scanDriveLibraryImages(env, userId, folderId, isReferenceEligibleLibraryImage);
 }
 export function selectDriveLibraryImageForScene(assets, scene, usedIds = new Set()) {
-  const source = [scene?.location, scene?.title, scene?.image_prompt, scene?.narration_beat].filter(Boolean).join(" ").toLowerCase();
-  const tokens = [...new Set(source.match(/[a-z0-9]{4,}/g) || [])].filter((token) => !["with","from","into","their","this","that","scene","cinematic","image","background","student","students"].includes(token));
+  const source = [scene?.location, scene?.title, scene?.image_prompt, scene?.narration_beat].filter(Boolean).join(" ").normalize("NFKC").toLocaleLowerCase();
+  const tokens = [...new Set(source.match(/[\p{L}\p{N}]{2,}/gu) || [])]
+    .filter((token) => !["with","from","into","their","this","that","scene","cinematic","image","background","student","students","आणि","मध्ये","एक"].includes(token));
   let best = null, bestScore = 0;
   for (const asset of assets || []) {
     if (!asset?.id || usedIds.has(asset.id)) continue;
-    const haystack = (String(asset.name || "") + " " + String(asset.description || "")).toLowerCase();
+    const props = asset.appProperties || {};
+    const haystack = [asset.name, asset.description, asset.tags, asset.category, props.untraced_tags, props.tags, props.untraced_category, props.category]
+      .filter(Boolean).join(" ").normalize("NFKC").toLocaleLowerCase();
     let score = 0;
     for (const token of tokens) if (haystack.includes(token)) score += token.length >= 7 ? 2 : 1;
     if (score > bestScore) { best = asset; bestScore = score; }

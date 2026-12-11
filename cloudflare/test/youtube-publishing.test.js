@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { encryptYoutubeToken, decryptYoutubeToken, createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, deriveRenderUploadToken, isProductionApprovedLibraryImage, selectDriveLibraryImageForScene } from "../src/youtube_publishing.js";
+import { encryptYoutubeToken, decryptYoutubeToken, createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, deriveRenderUploadToken, isProductionApprovedLibraryImage, isReferenceEligibleLibraryImage, selectDriveLibraryImageForScene } from "../src/youtube_publishing.js";
 
 function oauthEnv(statements) {
   return {
@@ -65,4 +65,23 @@ test("render upload authentication derives from the existing Google OAuth secret
   assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-configured-v1-token", GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" }), expected);
   assert.equal(await deriveRenderUploadToken({}), "");
   assert.equal(await deriveRenderUploadToken({ RENDER_RUNNER_TOKEN: "previously-exposed-v1-token" }), "");
+});
+
+test("reference library keeps review-pending assets available without marking them production approved", () => {
+  const review = { mimeType: "image/jpeg", size: "1200", appProperties: { license_review: "LICENSE_FOUND_REVIEW", license_id: "CC0" } };
+  const unknown = { mimeType: "image/png", size: "1200", appProperties: { license_review: "LICENSE_NOT_FOUND" } };
+  assert.equal(isReferenceEligibleLibraryImage(review), true);
+  assert.equal(isProductionApprovedLibraryImage(review), false);
+  assert.equal(isReferenceEligibleLibraryImage(unknown), true);
+  assert.equal(isProductionApprovedLibraryImage(unknown), false);
+  assert.equal(isReferenceEligibleLibraryImage({ mimeType: "image/gif", size: "1200" }), false);
+  assert.equal(isReferenceEligibleLibraryImage({ mimeType: "image/png", size: "7000000" }), false);
+});
+test("master asset scene matcher supports Marathi and Devanagari metadata", () => {
+  const assets = [
+    { id: "river", name: "नदीकाठचा प्राचीन आश्रम", description: "गुरुकुलातील विद्यार्थी वटवृक्षाखाली अभ्यास करत आहेत" },
+    { id: "desert", name: "Rajasthan desert dunes", description: "sand landscape" }
+  ];
+  const scene = { location: "प्राचीन आश्रम", image_prompt: "गुरुकुलातील विद्यार्थी वटवृक्षाखाली अभ्यास" };
+  assert.equal(selectDriveLibraryImageForScene(assets, scene)?.id, "river");
 });
