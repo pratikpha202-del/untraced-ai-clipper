@@ -107,7 +107,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
                 async () => {
                   try {
                     const workflowId = createImageResumeWorkflowId(
-                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
                     );
                     await this.env.TELEGRAM_WORKFLOW.create({
                       id: workflowId,
@@ -118,7 +118,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
                     const message = String(error?.message || error);
                     if (!message.includes("(instance.already_exists)")) throw error;
                     const workflowId = createImageResumeWorkflowId(
-                      result.project_id, Number(result.next_scene), event.instanceId || event.id
+                      result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
                     );
                     const existing = await this.env.TELEGRAM_WORKFLOW.get(workflowId);
                     const status = await existing.status();
