@@ -96,27 +96,27 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             currentStage = "Scene timing and Flow manifest (Flow Agent)";
             return deliverApprovedFlowManifest(this.env, update);
           },
-          images: async () => {
+          images: async ({ step: imageStep }) => {
             currentStage = "AI scene image generation (Image Agent)";
-            const result = await generateApprovedImagesStage(this.env, update, event.instanceId || event.id || update.production_lock_owner || update.update_id);
-            // Retry a transient queue failure inside this durable workflow. Do not
-            // defer the next image to the scheduled recovery scan.
-            if (result?.next_scene && result.queued === false) {
-              const retryHandoff = await step.do(
-                "retry-image-continuation-" + Number(result.next_scene),
-                { retries: { limit: 5, delay: "1 second", backoff: "exponential" }, timeout: "30 seconds" },
-                async () => {
-                  const workflowId = createImageResumeWorkflowId(
-                    result.project_id, Number(result.next_scene), event.instanceId || event.id || update.production_lock_owner || update.update_id
-                  );
-                  return createOrInspectWorkflow(this.env.TELEGRAM_WORKFLOW, workflowId, {
-                    ...update, auto_approved_project: true, auto_image_resume: true
-                  });
-                }
+            const parentWorkflowId = event.instanceId || event.id || update.production_lock_owner || update.update_id;
+            // Keep every bounded image batch inside this durable parent Workflow.
+            // This prevents the parent from entering a terminal "waiting" state
+            // while a child continuation is lost or blocked by a stale project lock.
+            for (let batch = 0; batch < 64; batch += 1) {
+              if (productionLock) {
+                const alive = await heartbeatProductionWorkflowLock(
+                  this.env.DB, productionLock.projectId, productionLock.ownerId, "image_batch_" + batch
+                );
+                if (!alive) throw new Error("Production workflow lock was lost before image batch " + batch + ".");
+              }
+              const result = await imageStep.do(
+                "image-generation-batch-" + batch,
+                { retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" },
+                async () => generateApprovedImagesStage(this.env, update, parentWorkflowId, { continueInline: true })
               );
-              return { ...result, queued: Boolean(retryHandoff?.queued) };
+              if (!result?.continue_inline) return result;
             }
-            return result;
+            throw new Error("Image Agent exceeded the safe 64-batch continuation limit; all saved scene checkpoints are preserved.");
           },
           image_qc: async () => {
             currentStage = "Scene image inspection and correction (Image Quality Supervisor)";
