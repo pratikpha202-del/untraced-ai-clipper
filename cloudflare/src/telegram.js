@@ -450,7 +450,9 @@ function projectVisualQcPassed(project) {
     && scenes.length > 0 && scenes.every((scene) => scene?.drive_file_id && scene?.qc?.status === "passed")
     && characters.every((character) => {
       const id = String(character.character_id || character.id || "");
-      return packs[id]?.manifest?.visual_qc?.status === "passed";
+      return packs[id]?.visual_qc_report?.status === "passed"
+        || packs[id]?.visual_qc_status === "passed"
+        || packs[id]?.manifest?.visual_qc?.status === "passed";
     });
 }
 async function startPublishingMetadataReview(env, chatId, project) {
@@ -1155,7 +1157,13 @@ export async function generateApprovedImagesStage(env, update) {
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
   if (scenes.every((scene) => imageCheckpointReady(scene))) {
     project.status = "images_ready";
-    project.images = { ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length };
+    const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
+    project.images = {
+      ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length,
+      qc: { ...(project.images?.qc || {}), status: visualQcPending ? "deferred" : "passed",
+        ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
+        total: scenes.length }
+    };
     await saveProject(env, project);
     return { skipped: true, images: scenes.length, status: "ready", project_status: project.status };
   }
@@ -1789,7 +1797,7 @@ export async function validateApprovedImagesQualityStage(env, update) {
   const pending = scenes.filter((scene) => !imageCheckpointReady(scene));
   if (pending.length) {
     await updateProductionProgress(env, update,
-      "🟠 Image QC is still running: " + (scenes.length - pending.length) + "/" + scenes.length + " images passed. The render stage will remain blocked until every image passes.");
+      "🟠 Scene image checkpoints are incomplete: " + (scenes.length - pending.length) + "/" + scenes.length + " files are structurally saved. Visual QC is deferred in preview-first mode.");
     return { status: "pending", approved: scenes.length - pending.length, total: scenes.length };
   }
   const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
