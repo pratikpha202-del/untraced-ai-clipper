@@ -560,7 +560,7 @@ export default {
     // One-time Google Flow remote-browser smoke test. The signed Live View URL is
     // sent only to the requesting authorized Telegram account; it is a credential.
     const incomingText = String(update.message?.text || "").trim();
-    const incomingCommand = incomingText.split(/\\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+    const incomingCommand = incomingText.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
     if (update.message && incomingCommand === "/connectflow") {
       const senderId = String(update.message.from?.id || "");
       const allowed = String(env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((value) => value.trim()).filter(Boolean);
@@ -584,7 +584,7 @@ export default {
         const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ chat_id: update.message.chat.id,
-            text: "🌐 UNTRACED — GOOGLE FLOW REMOTE TEST\\nOpen the remote browser below and sign in to Google Flow. This is a temporary test session (maximum 20 minutes idle). Do not share the link; it grants access to the browser session. This does not yet start image generation.",
+            text: "🌐 UNTRACED — GOOGLE FLOW REMOTE TEST\nOpen the remote browser below and sign in to Google Flow. This is a temporary test session (maximum 20 minutes idle). Do not share the link; it grants access to the browser session. This does not yet start image generation.",
             reply_markup: { inline_keyboard: [[{ text: "Open remote Google Flow", url: link }]] } })
         });
         const sent = await response.json();
