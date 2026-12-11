@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -38,6 +38,24 @@ test("builds a bounded corrective instruction after invalid scene JSON", () => {
   assert.match(instruction, /Output JSON only/);
   assert.match(instruction, /non-empty image_prompt/);
   assert.ok(instruction.length < 1200);
+});
+
+test("allocates a larger bounded response budget for long character bibles", () => {
+  assert.ok(characterBibleOutputBudget("short story") >= 4096);
+  assert.ok(characterBibleOutputBudget(Array(5000).fill("word").join(" ")) > 4096);
+  assert.equal(characterBibleOutputBudget(Array(20000).fill("word").join(" ")), 8192);
+});
+
+test("validates a complete unique character bible and rejects broken cast entries", () => {
+  const bible = {
+    visual_style: "Hand-drawn 2D anime",
+    characters: [{ id: "CHAR_01", name: "Asha" }, { id: "CHAR_02", name: "Dev" }],
+    locations: [{ id: "LOC_01", name: "Gurukul" }]
+  };
+  assert.equal(validateCharacterBible(bible), bible);
+  assert.throws(() => validateCharacterBible({ ...bible, characters: [{ id: "CHAR_01", name: "Asha" }, { id: "CHAR_01", name: "Dev" }] }), /duplicate character IDs/);
+  assert.throws(() => validateCharacterBible({ ...bible, characters: [{ id: "", name: "Asha" }] }), /requires a non-empty id and name/);
+  assert.throws(() => validateCharacterBible({ ...bible, locations: [{}] }), /location 1 requires/);
 });
 
 test("parses plain and fenced JSON model responses", () => {
