@@ -104,6 +104,79 @@ def _load_catalog(
                 })
     return images, clips
 
+
+def _load_drive_library(
+    project_root: str | Path,
+) -> list[dict[str, Any]]:
+    """Load explicitly imported Drive images as user-supplied references.
+
+    Drive assets have no machine-verifiable license record in this manifest.
+    They are never considered unless the caller separately confirms usage rights.
+    """
+    from PIL import Image, UnidentifiedImageError
+
+    root = Path(project_root).expanduser().resolve()
+    manifest_path = root / "assets" / "drive_library" / "drive_assets_manifest.json"
+    if not manifest_path.is_file():
+        return []
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SceneAssetWorkflowError("Drive asset manifest is unreadable") from exc
+    if manifest.get("source") != "google_drive" or manifest.get("schema_version") != 1:
+        raise SceneAssetWorkflowError("unsupported Drive asset manifest")
+    entries = manifest.get("assets")
+    if not isinstance(entries, list):
+        raise SceneAssetWorkflowError("Drive asset manifest assets must be a list")
+    role_map = {
+        "background_reference": "background_candidate",
+        "character_reference": "character_or_animation_candidate",
+        "effect_reference": "image_candidate",
+        "visual_reference": "image_candidate",
+    }
+    images = []
+    seen_ids = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise SceneAssetWorkflowError("Drive asset entries must be objects")
+        file_id = str(entry.get("drive_file_id") or "")
+        if not file_id or file_id in seen_ids:
+            raise SceneAssetWorkflowError("Drive asset IDs must be unique and non-empty")
+        seen_ids.add(file_id)
+        role_candidate = role_map.get(str(entry.get("role") or ""))
+        if not role_candidate:
+            continue
+        relative = str(entry.get("local_path") or "")
+        rel = Path(relative)
+        if not relative or rel.is_absolute() or ".." in rel.parts:
+            raise SceneAssetWorkflowError(f"unsafe Drive asset path: {relative}")
+        path = (root / rel).resolve()
+        if root not in path.parents or not path.is_file():
+            raise SceneAssetWorkflowError(f"missing or escaped Drive asset: {relative}")
+        try:
+            with Image.open(path) as image:
+                image.verify()
+        except (UnidentifiedImageError, OSError) as exc:
+            raise SceneAssetWorkflowError(f"invalid Drive reference image: {relative}") from exc
+        name = str(entry.get("name") or path.name)
+        tags = sorted(set(re.findall(r"[a-z0-9]+", f"{name} {entry.get('role', '')}".lower())))
+        images.append({
+            "path": str(path),
+            "relative_path": rel.as_posix(),
+            "library_scope": "user_drive",
+            "pack_id": "user-drive-library",
+            "filename": path.name,
+            "role": role_candidate,
+            "tags": tags,
+            "license_id": "USER_SUPPLIED_UNVERIFIED",
+            "license_status": "unverified_user_supplied",
+            "attribution_required": False,
+            "attribution_text": "",
+            "drive_file_id": file_id,
+            "source_folder_id": str(entry.get("source_folder_id") or ""),
+        })
+    return images
+
 def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None:
     wanted = {str(tag).lower() for tag in tags}
     scored = [(len(wanted.intersection(item.get("tags", []))), item) for item in items]
@@ -121,7 +194,7 @@ def _best(items: list[dict[str, Any]], tags: list[str]) -> dict[str, Any] | None
 
 
 def plan_scene_assets(
-    script: dict[str, Any], assets_root: str | Path, *, allow_download_fallback: bool | None = None, shared_assets_root: str | Path | None = None
+    script: dict[str, Any], assets_root: str | Path, *, allow_download_fallback: bool | None = None, shared_assets_root: str | Path | None = None, drive_assets_root: str | Path | None = None, include_user_drive_assets: bool = False, user_confirms_drive_asset_rights: bool = False
 ) -> dict[str, Any]:
     """Resolve local packs, try permitted remote references and opt-in downloads, then queue eligible still-image gaps.
 
@@ -135,6 +208,16 @@ def plan_scene_assets(
     shared_root_value = shared_assets_root or os.environ.get("UNTRACED_SHARED_ASSET_ROOT")
     shared_root = Path(shared_root_value).expanduser().resolve() if shared_root_value else None
     images, clips = _load_catalog(root, shared_root)
+    if include_user_drive_assets:
+        if not user_confirms_drive_asset_rights:
+            raise SceneAssetWorkflowError(
+                "Drive assets are private user-supplied files with unverified license terms. "
+                "Set user_confirms_drive_asset_rights=True only after confirming you own them "
+                "or have permission for the intended commercial use."
+            )
+        if drive_assets_root is None:
+            raise SceneAssetWorkflowError("drive_assets_root is required when including Drive assets")
+        images.extend(_load_drive_library(drive_assets_root))
     downloads_enabled = bool(script.get("allow_download_fallback", False)) if allow_download_fallback is None else bool(allow_download_fallback)
     resolved_scenes = []
     flow_requests = []
@@ -161,7 +244,11 @@ def plan_scene_assets(
                 if candidate:
                     if candidate.get("attribution_required") and candidate.get("attribution_text"):
                         attribution.add(candidate["attribution_text"])
-                    resolved.append({"role": role, "source": "licensed_bundle", "asset": candidate})
+                    resolved.append({
+                    "role": role,
+                    "source": "user_drive_library" if candidate.get("library_scope") == "user_drive" else "licensed_bundle",
+                    "asset": candidate,
+                })
                 else:
                     # Animation gaps are generated by the owned 2D engine, never by Google Flow.
                     job = {
@@ -209,6 +296,8 @@ def plan_scene_assets(
                 })
                 if fallback.get("status") == "downloaded_imported":
                     images, clips = _load_catalog(root, shared_root)
+                    if include_user_drive_assets and drive_assets_root is not None:
+                        images.extend(_load_drive_library(drive_assets_root))
                     pool = [item for item in images if item.get("role") == expected]
                     candidate = _best(pool, [str(tag) for tag in tags])
                 elif fallback.get("status") == "remote_ready":
@@ -224,7 +313,11 @@ def plan_scene_assets(
             if candidate:
                 if candidate.get("attribution_required") and candidate.get("attribution_text"):
                     attribution.add(candidate["attribution_text"])
-                resolved.append({"role": role, "source": "licensed_bundle", "asset": candidate})
+                resolved.append({
+                    "role": role,
+                    "source": "user_drive_library" if candidate.get("library_scope") == "user_drive" else "licensed_bundle",
+                    "asset": candidate,
+                })
                 continue
             request = {
                 "request_id": f"scene-{index:03d}-image-{need_index:02d}",
@@ -251,19 +344,21 @@ def plan_scene_assets(
         resolved_scenes.append({
             "scene_number": index, "description": str(scene.get("description", "")),
             "assets": resolved,
-            "status": "ready" if all(item["source"] == "licensed_bundle" for item in resolved)
+            "status": "ready" if all(item["source"] in {"licensed_bundle", "user_drive_library"} for item in resolved)
                 else ("waiting_for_remote_renderer" if any(item["source"] == "remote_asset_handoff" for item in resolved)
                       else ("waiting_for_flow" if any(item["source"] == "google_flow_image_queue" for item in resolved) else "waiting_for_engine")),
         })
     return {
-        "schema_version": 2, "strategy": "shared_and_project_licensed_assets_remote_first_opt_in_download_fallback_then_free_gap_queue",
+        "schema_version": 2, "strategy": "shared_project_and_explicit_user_drive_assets_remote_first_opt_in_download_fallback_then_free_gap_queue",
         "scene_count": len(resolved_scenes), "resolved_scenes": resolved_scenes,
         "flow_requests": flow_requests, "engine_motion_jobs": engine_motion_jobs,
         "asset_fallbacks": asset_fallbacks, "remote_handoffs": remote_handoffs,
         "attribution": sorted(attribution),
         "render_ready": not flow_requests and not engine_motion_jobs and not remote_handoffs,
         "notes": [
-            "Only exact-license, hash-verified assets from approved project or shared-vault bundle manifests are reused.",
+            "Only exact-license, hash-verified assets from approved project or shared-vault bundle manifests are automatically reused.",
+            "Private Drive library images are considered only when include_user_drive_assets and user_confirms_drive_asset_rights are explicitly enabled; their license remains recorded as USER_SUPPLIED_UNVERIFIED and is not represented as independently verified.",
+            "Drive still images can satisfy background/character-reference/prop image needs, but never animation-clip needs; missing character motion remains queued for the owned 2D engine.",
             "The optional shared_assets_root is read-only and allows backgrounds, props, character artwork and approved animation clips to be reused across projects.",
             "Animation clips must have explicit QC-approved frame lists and FPS in their bundle manifest.",
             "Google Flow is still-image-only; no video or animation generation is ever requested.",
