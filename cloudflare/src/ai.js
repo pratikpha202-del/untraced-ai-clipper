@@ -254,9 +254,9 @@ export async function generateWithFallback(env, prompt, {
         return result;
       } catch (error) {
         if (error?.name === "TimeoutError" || error?.name === "AbortError") {
-          error.httpStatus = 504;
-          error.retryAfter = error.retryAfter || "2s";
-          error.message = `${provider} request timed out after ${requestTimeoutMs(env)}ms`;
+          error = Object.assign(new Error(`${provider} request timed out after ${requestTimeoutMs(env)}ms`), {
+            name: "ProviderTimeoutError", provider, httpStatus: 504, retryAfter: "2s"
+          });
         }
         const cooldown = cooldownFor(Number(error.httpStatus || 0), error.retryAfter);
         await setProviderHealth(env, provider, cooldown, error.httpStatus || 0, error.message);
