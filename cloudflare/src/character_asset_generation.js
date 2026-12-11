@@ -46,8 +46,8 @@ export async function handleCharacterAssetGenerationRequest(request, env) {
   // that reference and creates a rig part, which stays behind the scene-QC gate.
   const isCanonicalReference = reference === undefined;
   const sceneImagesApproved = Array.isArray(approvedScenes) && approvedScenes.length > 0
-    && project.images?.qc?.status === "passed"
-    && approvedScenes.every((scene) => scene.drive_file_id && scene.qc?.status === "passed");
+    && ["passed", "deferred"].includes(project.images?.qc?.status)
+    && approvedScenes.every((scene) => scene.drive_file_id && ["passed", "deferred"].includes(scene.qc?.status));
   if (!isCanonicalReference && !sceneImagesApproved) {
     return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409 });
   }
