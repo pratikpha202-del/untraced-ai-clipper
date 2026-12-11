@@ -143,7 +143,7 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             manifest_data = json.dumps(manifest).encode("utf-8")
             assets[("manifest", "character_asset_manifest")] = manifest_data
             pack = {
-                "status": "ready",
+                "status": "manual_review",
                 "reference": {"drive_file_id": "reference-id", "sha256": sha(reference)},
                 "rig_parts": {
                     part_id: {"drive_file_id": "part-" + part_id, "sha256": sha(assets[("rig_part", part_id)])}
