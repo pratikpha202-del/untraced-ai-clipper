@@ -272,6 +272,66 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
   };
 }
 
+
+const DEFAULT_MASTER_ASSET_FOLDER_ID = "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_";
+export function isProductionApprovedLibraryImage(file) {
+  if (!String(file?.mimeType || "").startsWith("image/")) return false;
+  const props = file?.appProperties || {};
+  const description = String(file?.description || "");
+  const review = String(props.untraced_license_review || props.license_review || props.license_status || "").toUpperCase();
+  const license = String(props.untraced_license_id || props.license_id || props.license || description).toUpperCase();
+  const explicitlyApproved = ["APPROVED", "LICENSE_APPROVED", "PRODUCTION_APPROVED", "PASS"].includes(review)
+    || String(props.untraced_asset_approved || "").toLowerCase() === "true";
+  const permittedLicense = /CC0|PUBLIC[ _-]?DOMAIN|CC[ _-]?BY(?:[ _-]?SA)?(?:\\b|$)/.test(license)
+    && !/\\bNC\\b|NON.?COMMERCIAL|\\bND\\b|NO.?DERIVATIVES/.test(license);
+  return explicitlyApproved && permittedLicense && Number(file.size || 0) <= 6 * 1024 * 1024;
+}
+export async function listApprovedDriveLibraryImages(env, userId, folderId = "") {
+  const root = String(folderId || env.UNTRACED_MASTER_ASSET_FOLDER_ID || DEFAULT_MASTER_ASSET_FOLDER_ID);
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(root)) throw new Error("Master asset library folder ID is invalid.");
+  const queue = [{ id: root, depth: 0 }];
+  const visited = new Set();
+  const approved = [];
+  let foldersRead = 0;
+  while (queue.length && foldersRead < 60 && approved.length < 500) {
+    const current = queue.shift();
+    if (!current || visited.has(current.id) || current.depth > 5) continue;
+    visited.add(current.id);
+    foldersRead += 1;
+    let pageToken = "";
+    do {
+      const params = new URLSearchParams({ q: "'" + current.id + "' in parents and trashed = false", pageSize: "1000", fields: "nextPageToken,files(id,name,mimeType,size,description,appProperties)" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Master asset library lookup failed (HTTP " + response.status + "): " + String(body.error?.message || "Drive permission or folder access is missing."));
+      for (const file of body.files || []) {
+        if (file.mimeType === "application/vnd.google-apps.folder") {
+          if (queue.length + visited.size < 60) queue.push({ id: String(file.id), depth: current.depth + 1 });
+        } else if (isProductionApprovedLibraryImage(file)) {
+          approved.push({ id: String(file.id), name: String(file.name || ""), mime_type: String(file.mimeType), size: Number(file.size || 0), description: String(file.description || ""), license: String(file.appProperties?.untraced_license_id || file.appProperties?.license_id || file.appProperties?.license || "approved metadata") });
+          if (approved.length >= 500) break;
+        }
+      }
+      pageToken = approved.length >= 500 ? "" : String(body.nextPageToken || "");
+    } while (pageToken);
+  }
+  return { assets: approved, folders_read: foldersRead, truncated: queue.length > 0 || approved.length >= 500 };
+}
+export function selectDriveLibraryImageForScene(assets, scene, usedIds = new Set()) {
+  const source = [scene?.location, scene?.title, scene?.image_prompt, scene?.narration_beat].filter(Boolean).join(" ").toLowerCase();
+  const tokens = [...new Set(source.match(/[a-z0-9]{4,}/g) || [])].filter((token) => !["with","from","into","their","this","that","scene","cinematic","image","background","student","students"].includes(token));
+  let best = null, bestScore = 0;
+  for (const asset of assets || []) {
+    if (!asset?.id || usedIds.has(asset.id)) continue;
+    const haystack = (String(asset.name || "") + " " + String(asset.description || "")).toLowerCase();
+    let score = 0;
+    for (const token of tokens) if (haystack.includes(token)) score += token.length >= 7 ? 2 : 1;
+    if (score > bestScore) { best = asset; bestScore = score; }
+  }
+  return bestScore >= 2 ? best : null;
+}
+
 export async function downloadPrivateDriveImage(env, userId, fileId) {
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(fileId || ""))) throw new Error("Private Drive scene image ID is invalid.");
   const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media");

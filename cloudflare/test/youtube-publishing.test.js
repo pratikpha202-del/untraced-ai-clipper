@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { encryptYoutubeToken, decryptYoutubeToken, createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, deriveRenderUploadToken } from "../src/youtube_publishing.js";
+import { encryptYoutubeToken, decryptYoutubeToken, createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, deriveRenderUploadToken, isProductionApprovedLibraryImage, selectDriveLibraryImageForScene } from "../src/youtube_publishing.js";
 
 function oauthEnv(statements) {
   return {
@@ -39,6 +39,22 @@ test("Google Drive OAuth requests only the Drive file scope and stores a separat
   assert.notEqual(statements[0].values[0], url.searchParams.get("state"));
   assert.equal(statements[0].values[1], "12345");
 });
+test("master asset library excludes unreviewed, restricted and oversized images", () => {
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "LICENSE_FOUND_REVIEW", license_id: "CC0" } }), false);
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC-BY-NC" } }), false);
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "7000000", appProperties: { license_review: "APPROVED", license_id: "CC0" } }), false);
+  assert.equal(isProductionApprovedLibraryImage({ mimeType: "image/png", size: "1000", appProperties: { license_review: "APPROVED", license_id: "CC0" } }), true);
+});
+test("master asset scene matcher selects a relevant approved asset once", () => {
+  const assets = [
+    { id: "mountain", name: "Himalayan mountain landscape", description: "misty peaks" },
+    { id: "gurukul", name: "Ancient Indian gurukul courtyard", description: "students studying under a banyan tree" }
+  ];
+  const scene = { location: "ancient gurukul courtyard", image_prompt: "students studying under a banyan tree" };
+  assert.equal(selectDriveLibraryImageForScene(assets, scene)?.id, "gurukul");
+  assert.equal(selectDriveLibraryImageForScene(assets, scene, new Set(["gurukul"])), null);
+});
+
 test("render upload authentication derives from the existing Google OAuth secret", async () => {
   const token = await deriveRenderUploadToken({ GOOGLE_OAUTH_CLIENT_SECRET: "private-oauth-secret" });
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("UNTRACED_RENDER_UPLOAD_V2:private-oauth-secret"));
