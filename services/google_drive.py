@@ -309,7 +309,7 @@ def get_file_metadata(file_id: str, session: dict, config: dict[str, str]) -> di
         raise ValueError("A valid Google Drive file ID is required.")
     return _request(
         session, config, "GET", API_ROOT + "/files/" + quote(safe_id, safe=""),
-        params={"fields": "id,name,mimeType,webViewLink,parents,trashed"},
+        params={"fields": "id,name,mimeType,size,md5Checksum,webViewLink,parents,trashed"},
     ).json()
 
 
