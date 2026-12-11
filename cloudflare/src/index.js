@@ -557,6 +557,55 @@ export default {
     let update;
     try { update = await request.json(); } catch { return new Response("Invalid JSON", { status: 400 }); }
     if (!Number.isInteger(update?.update_id)) return new Response("Invalid Telegram update", { status: 400 });
+    // One-time Google Flow remote-browser smoke test. The signed Live View URL is
+    // sent only to the requesting authorized Telegram account; it is a credential.
+    const incomingText = String(update.message?.text || "").trim();
+    const incomingCommand = incomingText.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
+    if (update.message && incomingCommand === "/connectflow") {
+      const senderId = String(update.message.from?.id || "");
+      const allowed = String(env.TELEGRAM_ALLOWED_USER_IDS || "").split(",").map((value) => value.trim()).filter(Boolean);
+      if (!senderId || !allowed.includes(senderId)) {
+        await sendTelegramText(env, update.message.chat.id, "⛔ This command is not available for this account.");
+        return new Response("ok", { status: 200 });
+      }
+      if (update.message.chat?.type !== "private" || String(update.message.chat.id) !== senderId) {
+        await sendTelegramText(env, update.message.chat.id, "For security, /connectflow works only in your private chat with this bot.");
+        return new Response("ok", { status: 200 });
+      }
+      if (!env.BROWSER) {
+        await sendTelegramText(env, update.message.chat.id, "Browser Run binding is not active on this Worker yet. No login session was created.");
+        return new Response("ok", { status: 200 });
+      }
+      let sessionId;
+      try {
+        const session = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
+        sessionId = session.sessionId;
+        const target = await env.BROWSER.devtools.newTarget(session.sessionId, "https://labs.google/fx/tools/flow");
+        const liveView = await env.BROWSER.getLiveView(session.sessionId, { targetId: target.id, mode: "tab", expiresInMs: 60 * 60 * 1000 });
+        const link = liveView?.devtoolsFrontendUrl;
+        if (!link || !link.startsWith("https://live.browser.run/")) {
+          await env.BROWSER.closeSession(session.sessionId);
+          throw new Error("Cloudflare did not return a valid Live View URL.");
+        }
+        const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chat_id: update.message.chat.id,
+            text: "🌐 UNTRACED — GOOGLE FLOW REMOTE TEST\nOpen the remote browser below and sign in to Google Flow. This is a temporary test session (maximum 20 minutes idle). Do not share the link; it grants access to the browser session. This does not yet start image generation.",
+            reply_markup: { inline_keyboard: [[{ text: "Open remote Google Flow", url: link }]] } })
+        });
+        const sent = await response.json();
+        if (!response.ok || !sent.ok) throw new Error(sent.description || "Telegram could not deliver the private session link.");
+      } catch (error) {
+        if (sessionId) {
+          try { await env.BROWSER.closeSession(sessionId); } catch (closeError) {
+            console.error("Google Flow Browser Run cleanup failed", String(closeError?.message || closeError).slice(0, 180));
+          }
+        }
+        console.error("Google Flow Browser Run smoke test could not start", String(error?.message || error).slice(0, 250));
+        await sendTelegramText(env, update.message.chat.id, "🟠 Google Flow remote session could not start: " + String(error?.message || error).slice(0, 220));
+      }
+      return new Response("ok", { status: 200 });
+    }
     // Immediately turn the approved script message into the single live production status message.
     // Do this in the webhook request so the user sees progress without waiting for Workflow startup.
     if (String(update.callback_query?.data || "").startsWith("approve:") && update.callback_query?.message?.message_id) {
