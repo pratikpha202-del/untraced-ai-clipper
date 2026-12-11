@@ -282,8 +282,8 @@ export function isProductionApprovedLibraryImage(file) {
   const license = String(props.untraced_license_id || props.license_id || props.license || description).toUpperCase();
   const explicitlyApproved = ["APPROVED", "LICENSE_APPROVED", "PRODUCTION_APPROVED", "PASS"].includes(review)
     || String(props.untraced_asset_approved || "").toLowerCase() === "true";
-  const permittedLicense = /CC0|PUBLIC[ _-]?DOMAIN|CC[ _-]?BY(?:[ _-]?SA)?(?:\\b|$)/.test(license)
-    && !/\\bNC\\b|NON.?COMMERCIAL|\\bND\\b|NO.?DERIVATIVES/.test(license);
+  const permittedLicense = /CC0|PUBLIC[ _-]?DOMAIN|\bCC[ _-]?BY(?:[ _-]?SA)?\b/.test(license)
+    && !/\bNC\b|NON.?COMMERCIAL|\bND\b|NO.?DERIVATIVES/.test(license);
   return explicitlyApproved && permittedLicense && Number(file.size || 0) <= 6 * 1024 * 1024;
 }
 export async function listApprovedDriveLibraryImages(env, userId, folderId = "") {
