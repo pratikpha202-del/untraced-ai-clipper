@@ -7,6 +7,7 @@ import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectScen
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
+import { createOrInspectWorkflow } from "./workflow_recovery.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
 import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -1730,15 +1731,18 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       auto_image_resume: true
     };
     let queued = false;
+    const continuationId = createImageResumeWorkflowId(
+      project.project_id, nextScene, parentWorkflowId || update?.production_lock_owner || update?.update_id
+    );
     try {
-      await env.TELEGRAM_WORKFLOW.create({
-        id: createImageResumeWorkflowId(project.project_id, nextScene, parentWorkflowId || update?.production_lock_owner || update?.update_id),
-        params: { update: continuation }
-      });
-      queued = true;
+      const handoff = await createOrInspectWorkflow(env.TELEGRAM_WORKFLOW, continuationId, continuation);
+      queued = handoff.queued;
+      if (!queued) {
+        console.error("Image continuation is not active; scheduled recovery will create a fresh workflow ID",
+          project.project_id, nextScene, continuationId, handoff.status, handoff.error || "");
+      }
     } catch (error) {
-      if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) queued = true;
-      else console.error("Could not queue next image batch", project.project_id, nextScene, error);
+      console.error("Could not queue next image batch", project.project_id, nextScene, continuationId, error);
     }
     await updateProductionProgress(env, update,
       `🎨 Image checkpoint saved: ${generated}/${scenes.length}. Next batch starts at scene ${nextScene}; ${queued ? "continuation queued automatically" : "scheduled recovery will retry automatically"}.`);
