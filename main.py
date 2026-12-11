@@ -53,6 +53,7 @@ from services.google_drive import (
     upload_file as drive_upload_file,
     get_access_token as drive_get_access_token,
     get_file_metadata as drive_get_file_metadata,
+    verify_connection as drive_verify_connection,
 )
 from services.google_drive_picker import drive_picker_config, build_drive_folder_picker
 from services.drive_asset_library import import_pack_to_drive
@@ -126,7 +127,11 @@ restore_oauth_tokens(st.session_state)
 
 _drive_notice = st.session_state.pop("google_drive_notice", None)
 if _drive_notice:
-    st.success(_drive_notice)
+    if _drive_notice.startswith("Google Drive connected"):
+        st.success("✅ " + _drive_notice)
+    else:
+        st.error("❌ " + _drive_notice)
+        st.caption("Drive is NOT verified as connected. Check the exact error above before trying again.")
 _meta_instagram_notice = st.session_state.pop("meta_instagram_oauth_notice", None)
 if _meta_instagram_notice:
     if _meta_instagram_notice.startswith(("Instagram connected successfully:", "Facebook Page connected:")):
@@ -1601,7 +1606,16 @@ if _app_page == "⚙️ Settings":
         st.markdown("[Open Streamlit Community Cloud](https://share.streamlit.io/)")
         st.markdown("### ☁️ Primary file storage — Google Drive")
         st.info("Use Google Drive for normal Studio storage: imported images, narration, music, rendered videos and Shorts. R2 is not needed for these files.")
+        _drive_live_verified = False
+        _drive_live_error = ""
         if drive_connected(st.session_state):
+            try:
+                drive_verify_connection(st.session_state, _drive_config)
+                _drive_live_verified = True
+            except Exception as _drive_check_error:
+                _drive_live_error = type(_drive_check_error).__name__
+        if _drive_live_verified:
+            st.success("🟢 Google Drive CONNECTED — live Drive API check passed.")
             if st.session_state.get("google_drive_token_persistent"):
                 st.success("Google Drive connected. Encrypted connection will restore automatically in future sessions.")
             else:
@@ -1640,7 +1654,12 @@ if _app_page == "⚙️ Settings":
                 drive_disconnect(st.session_state)
                 st.rerun()
         else:
-            st.caption("Connect the Gmail account you want UNTRACED to use for file storage.")
+            if _drive_live_error:
+                st.error("🔴 Google Drive NOT VERIFIED — live Drive API check failed (" + _drive_live_error + ").")
+                st.warning("Use Reconnect below. Do not treat the previous OAuth success message as proof of an active Drive connection.")
+            else:
+                st.warning("🟡 Google Drive NOT CONNECTED — complete the Google permission step below.")
+            st.caption("Connect the same verified Gmail account used to sign in to UNTRACED.")
             if not drive_oauth_configured(_drive_config):
                 st.warning("Drive OAuth client is not configured. You can reuse the existing Web OAuth client if its root redirect URI is authorized and Drive scope is enabled.")
             if st.button("Connect Google Drive", key="google_drive_connect", type="primary", disabled=not drive_oauth_configured(_drive_config)):
