@@ -43,7 +43,7 @@ export async function handleCharacterAssetGenerationRequest(request, env) {
   }
   // The first image-only call in a character pack creates its canonical reference.
   // It must be allowed before scene keyframes exist; every subsequent call carries
-  // that reference and creates a rig part, which stays behind the scene-QC gate.
+  // that reference and creates a rig part after structural scene checkpoints exist.
   const isCanonicalReference = reference === undefined;
   const sceneImagesApproved = Array.isArray(approvedScenes) && approvedScenes.length > 0
     && ["passed", "deferred"].includes(project.images?.qc?.status)
