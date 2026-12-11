@@ -51,7 +51,10 @@ from services.google_drive import (
     disconnect as drive_disconnect,
     restore_drive_token,
     upload_file as drive_upload_file,
+    get_access_token as drive_get_access_token,
+    get_file_metadata as drive_get_file_metadata,
 )
+from services.google_drive_picker import drive_picker_config, build_drive_folder_picker
 from services.drive_asset_library import import_pack_to_drive
 from services.openverse_asset_library import import_openverse_to_drive, seed_openverse_starter_library
 
@@ -91,6 +94,33 @@ else:
 # Restore Drive OAuth first from the independent encrypted token backend.
 # Social OAuth records may then restore from the user's private Drive vault.
 restore_drive_token(st.session_state, _drive_config)
+
+# A folder selected in Google Picker is granted to this OAuth app under drive.file.
+_picker_folder_id = st.query_params.get("drive_picker_folder_id")
+if _picker_folder_id:
+    try:
+        _picker_metadata = drive_get_file_metadata(
+            str(_picker_folder_id), st.session_state, _drive_config
+        )
+        if _picker_metadata.get("mimeType") != "application/vnd.google-apps.folder":
+            st.session_state["google_drive_picker_notice"] = "The selected Drive item is not a folder."
+        else:
+            st.session_state["google_drive_selected_library_folder_id"] = str(_picker_metadata["id"])
+            st.session_state["google_drive_selected_library_folder_name"] = str(_picker_metadata.get("name") or "Selected folder")
+            st.session_state["google_drive_picker_notice"] = "Private Drive folder selected and verified."
+    except Exception as _picker_error:
+        st.session_state["google_drive_picker_notice"] = (
+            "Folder selection could not be verified. " + type(_picker_error).__name__
+        )
+    finally:
+        st.query_params.clear()
+
+_picker_notice = st.session_state.pop("google_drive_picker_notice", None)
+if _picker_notice:
+    if _picker_notice.endswith("verified."):
+        st.success(_picker_notice)
+    else:
+        st.warning(_picker_notice)
 from services.oauth_token_store import restore_oauth_tokens
 restore_oauth_tokens(st.session_state)
 
@@ -1578,6 +1608,34 @@ if _app_page == "⚙️ Settings":
                 st.success("Google Drive connected for this session.")
                 st.warning("Automatic reconnect is not enabled yet. Configure the optional Supabase Free token store using docs/SUPABASE_DRIVE_TOKEN_SETUP.md.")
             st.caption("App-created files and encrypted social account records are stored in your private UNTRACED_PRIVATE_STORAGE folder (drive.file scope).")
+            st.markdown("#### Select your existing asset-library folder")
+            _picker_config = drive_picker_config(st.secrets)
+            if _picker_config.get("api_key") and _picker_config.get("project_number"):
+                try:
+                    _picker_access_token = drive_get_access_token(st.session_state, _drive_config)
+                    st.components.v1.html(
+                        build_drive_folder_picker(
+                            api_key=_picker_config["api_key"],
+                            project_number=_picker_config["project_number"],
+                            access_token=_picker_access_token,
+                        ),
+                        height=86,
+                        scrolling=False,
+                    )
+                    _selected_folder_id = st.session_state.get("google_drive_selected_library_folder_id")
+                    if _selected_folder_id:
+                        st.success(
+                            "Selected folder: " +
+                            str(st.session_state.get("google_drive_selected_library_folder_name") or "Drive folder")
+                        )
+                        st.caption("Folder ID: " + str(_selected_folder_id))
+                except Exception as _picker_error:
+                    st.warning("Google Drive folder picker is unavailable: " + type(_picker_error).__name__)
+            else:
+                st.warning(
+                    "Folder picker setup is still needed. Add GOOGLE_PICKER_API_KEY and "
+                    "GOOGLE_CLOUD_PROJECT_NUMBER to Streamlit Secrets after enabling Google Picker API."
+                )
             if st.button("Disconnect Google Drive", key="google_drive_disconnect"):
                 drive_disconnect(st.session_state)
                 st.rerun()
