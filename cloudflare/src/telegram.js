@@ -1592,7 +1592,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
 
       const hasCharacterReferences = characterReferenceInputs.length > 0;
       const generationStartedAt = Date.now();
-      const imageResponse = await env.IMAGE_WORKER.fetch(
+      let imageResponse = await env.IMAGE_WORKER.fetch(
         (hasCharacterReferences || backgroundReferenceInput) ? "https://image-worker/generate-references" : "https://image-worker/generate",
         {
           method: "POST",
@@ -1602,6 +1602,23 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
             : { prompt })
         }
       );
+      // Master-library images can be larger than FLUX.2's strict reference-size
+      // limit. A bad background reference must not block the whole scene: retry
+      // once with canonical character references only (or text-only FLUX).
+      if (!imageResponse.ok && backgroundReferenceInput && imageResponse.status === 400) {
+        backgroundReferenceInput = null;
+        scene.asset_library = { ...(scene.asset_library || {}), status: "reference_rejected_fallback", reason: "Image Worker rejected the library image dimensions or format; generation retried without that background reference." };
+        imageResponse = await env.IMAGE_WORKER.fetch(
+          hasCharacterReferences ? "https://image-worker/generate-references" : "https://image-worker/generate",
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(hasCharacterReferences
+              ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })) }
+              : { prompt })
+          }
+        );
+      }
       let result;
       try { result = await imageResponse.json(); }
       catch { throw new Error("Image Worker returned an unreadable response for scene " + scene.scene + "."); }
