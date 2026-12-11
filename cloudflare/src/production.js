@@ -121,6 +121,42 @@ export function parseJson(text, label) {
   catch { throw new Error("AI returned malformed " + label + " JSON."); }
 }
 
+export function characterBibleOutputBudget(script) {
+  const words = String(script || "").trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(4096, Math.min(8192, 4096 + Math.ceil(words / 2)));
+}
+
+export function validateCharacterBible(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+      || typeof value.visual_style !== "string" || !value.visual_style.trim()
+      || !Array.isArray(value.characters) || !value.characters.length
+      || !Array.isArray(value.locations)) {
+    throw new Error("Character bible is incomplete; expected visual_style, non-empty characters, and locations arrays.");
+  }
+  const ids = new Set();
+  const names = new Set();
+  for (const [index, character] of value.characters.entries()) {
+    if (!character || typeof character !== "object" || Array.isArray(character)
+        || typeof character.id !== "string" || !character.id.trim()
+        || typeof character.name !== "string" || !character.name.trim()) {
+      throw new Error("Character bible character " + (index + 1) + " requires a non-empty id and name.");
+    }
+    const id = character.id.trim();
+    const name = character.name.trim().toLocaleLowerCase();
+    if (ids.has(id) || names.has(name)) throw new Error("Character bible contains duplicate character IDs or names.");
+    ids.add(id);
+    names.add(name);
+  }
+  for (const [index, location] of value.locations.entries()) {
+    if (!location || typeof location !== "object" || Array.isArray(location)
+        || typeof location.id !== "string" || !location.id.trim()
+        || typeof location.name !== "string" || !location.name.trim()) {
+      throw new Error("Character bible location " + (index + 1) + " requires a non-empty id and name.");
+    }
+  }
+  return value;
+}
+
 function scriptFor(project) {
   const script = project?.files?.["scripts/narration.txt"];
   if (!script) throw new Error("Approved narration script is missing from this project.");
@@ -463,34 +499,29 @@ export async function generateProductionPack(env, project, onProgress = async ()
 
   if (!characterBible) {
     let bibleError = null;
-    for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const maxBibleAttempts = 4;
+    const outputBudget = characterBibleOutputBudget(script);
+    for (let attempt = 1; attempt <= maxBibleAttempts; attempt += 1) {
       await onProgress(attempt === 1
         ? "Preparing character bible and visual style…"
-        : `Repairing character bible JSON (attempt ${attempt}/3)…`);
-      const retryInstruction = attempt === 1 ? "" : `
-PREVIOUS RESPONSE FAILED VALIDATION: ${String(bibleError?.message || "invalid JSON").slice(0, 300)}.
-Return a completely fresh response. Output one JSON object only. Do not use markdown fences, comments, trailing commas, or text before/after the object.`;
+        : \`Repairing character bible JSON (attempt \${attempt}/\${maxBibleAttempts})…\`);
+      const retryInstruction = attempt === 1 ? "" : \`
+PREVIOUS RESPONSE FAILED VALIDATION: \${String(bibleError?.message || "invalid JSON").slice(0, 300)}.
+Repair the specific problem and return a complete, compact Character Bible. Preserve all story characters. Output one JSON object only; no markdown fences, comments, trailing commas, or surrounding prose.\`;
       try {
         const bibleResult = await generateWithFallback(env,
-          `You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
-TOPIC: ${topic}
+          \`You are a professional 2D animation production designer. Build a concise continuity bible for this approved story. Preserve only details essential for consistent visuals.
+TOPIC: \${topic}
 APPROVED SCRIPT:
-${script}
+\${script}
 
 Return exactly one valid JSON object matching this schema:
 {"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string","voice_profile":{"voice_id":"VOICE_CHAR_01","perceived_gender":"masculine|feminine|androgynous","age_quality":"...","pitch":"low|mid|high","timbre":"...","accent":"...","speaking_style":"...","emotion_range":["..."],"gemini_voice_name":"Kore"}}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
-Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. For every character, create a distinct, consistent voice_profile: derive perceived gender and age quality only from the approved story/canon (never from a name alone); specify pitch, timbre, accent, speaking style, emotional range and one supported Gemini prebuilt voice name. Main characters must sound recognizably different from each other; narrator voice must remain separate from all character voices. Voice identity must remain locked across every scene and future episode. Lock each character's exact face shape, eye design, iris color, hairstyle silhouette, hair color, skin tone, body proportions, age appearance, costume colors, fabric details, accessories and signature silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, controlled cel shading, soft painted gradients, detailed fabric and hair highlights, rich illustrated environments, atmospheric perspective, layered foreground/midground/background and cinematic color grading. Avoid flat vector art, geometric cutout puppets, clip-art, chibi proportions, plastic 3D, photorealism, unfinished art, inconsistent designs and text.
-Output rules: JSON only; use double quotes for every key and string; no markdown; no comments; no trailing commas; no NaN or undefined; escape any quotation marks inside string values.${retryInstruction}`,
-          { maxOutputTokens: 1800, jsonMode: true }
+Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. For every character, create a distinct, consistent voice_profile grounded in the approved story/canon. Narrator voice remains separate. Lock face, eyes, hair, skin tone, body proportions, costume colors, fabric details, accessories and silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, cel shading, painted gradients, detailed environments and cinematic color grading. Avoid flat vector art, cutout puppets, clip-art, chibi, plastic 3D, photorealism, inconsistent designs and text.
+Output rules: JSON only; double quotes for keys and strings; no markdown, comments, trailing commas, NaN or undefined.\${retryInstruction}\`,
+          { maxOutputTokens: outputBudget, jsonMode: true }
         );
-        const parsedBible = parseJson(bibleResult.text, "character bible");
-        if (!parsedBible || typeof parsedBible !== "object" ||
-            typeof parsedBible.visual_style !== "string" || !parsedBible.visual_style.trim() ||
-            !Array.isArray(parsedBible.characters) || !parsedBible.characters.length ||
-            !Array.isArray(parsedBible.locations)) {
-          throw new Error("Character bible is incomplete; expected visual_style, non-empty characters, and locations arrays.");
-        }
-        characterBible = parsedBible;
+        characterBible = validateCharacterBible(parseJson(bibleResult.text, "character bible"));
         bibleError = null;
         break;
       } catch (error) {
