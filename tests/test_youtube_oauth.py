@@ -51,6 +51,7 @@ class YouTubeOAuthTests(unittest.TestCase):
         self.assertEqual(query["scope"], [YOUTUBE_UPLOAD_SCOPE])
         self.assertEqual(query["code_challenge_method"], ["S256"])
         self.assertTrue(session["youtube_pkce_verifier"])
+        self.assertTrue(query["state"][0].startswith("yt_"))
         self.assertTrue(query["state"][0] == session["youtube_oauth_state"])
         self.assertEqual(query["access_type"], ["offline"])
 
@@ -60,15 +61,34 @@ class YouTubeOAuthTests(unittest.TestCase):
             "youtube_pkce_verifier": "verifier",
             "youtube_pkce_challenge": "challenge",
         }
-        message = handle_oauth_callback(session, {"code": "authorization-code", "state": "wrong"}, self.config)
+        message = handle_oauth_callback(session, {"code": "authorization-code", "state": "yt_invalid"}, self.config)
         self.assertIn("could not be verified", message)
         self.assertNotIn("youtube_oauth_token", session)
 
     def test_declined_consent_keeps_publishing_disabled(self):
         session = {"youtube_oauth_state": "expected", "youtube_pkce_verifier": "v"}
-        message = handle_oauth_callback(session, {"error": "access_denied"}, self.config)
+        message = handle_oauth_callback(session, {"error": "access_denied", "state": "yt_invalid"}, self.config)
         self.assertIn("not approved", message)
         self.assertNotIn("youtube_oauth_token", session)
+
+
+    def test_callback_recovers_pkce_verifier_without_original_session(self):
+        from services.oauth_state import create_state
+        verifier = "persisted-pkce-verifier"
+        state = create_state("youtube", {"verifier": verifier})
+        response = Mock()
+        response.json.return_value = {
+            "access_token": "access-token", "refresh_token": "refresh-token",
+            "expires_in": 3600, "scope": YOUTUBE_UPLOAD_SCOPE,
+        }
+        response.raise_for_status = Mock()
+        fake_requests = ModuleType("requests")
+        fake_requests.RequestException = Exception
+        fake_requests.post = Mock(return_value=response)
+        with patch("services.oauth_token_store.save_oauth_token", return_value=False), patch.dict(sys.modules, {"requests": fake_requests}):
+            message = handle_oauth_callback({}, {"code": "auth-code", "state": state}, self.config)
+        self.assertIn("YouTube connected", message)
+        self.assertEqual(fake_requests.post.call_args.kwargs["data"]["code_verifier"], verifier)
 
     def test_resumable_upload_sends_bearer_token_and_defaults_to_private_metadata(self):
         fake_requests = ModuleType("requests")
