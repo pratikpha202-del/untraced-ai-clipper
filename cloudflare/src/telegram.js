@@ -13,7 +13,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listApprovedDriveLibraryImages, selectDriveLibraryImageForScene } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
@@ -1229,6 +1229,20 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   // Reuse the in-flight download only within this invocation/project; never share
   // private bytes across users or workflow runs. Failed downloads are evicted so
   // a later retry can make a fresh request.
+  let driveLibraryAssets = [];
+  let driveLibraryStatus = "unavailable";
+  try {
+    const library = await listApprovedDriveLibraryImages(env, String(project.owner_user_id));
+    driveLibraryAssets = library.assets;
+    driveLibraryStatus = driveLibraryAssets.length ? "connected_with_approved_assets" : "connected_no_production_approved_assets";
+    project.images.asset_library = { status: driveLibraryStatus, approved_images_found: driveLibraryAssets.length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
+  } catch (error) {
+    driveLibraryStatus = "access_unavailable";
+    project.images.asset_library = { status: driveLibraryStatus, approved_images_found: 0, reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString() };
+    console.warn("UNTRACED master asset library is not accessible; continuing without unverified assets.", String(error?.message || error).slice(0, 240));
+  }
+  const usedLibraryAssetIds = new Set();
+  await saveProject(env, project);
   const characterReferenceDownloads = new Map();
   const getCharacterReferenceBytes = async (fileId) => {
     const key = String(fileId || "");
@@ -1329,11 +1343,29 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         mime_type: referenceMimeType
       });
     }
+    let backgroundReferenceInput = null;
+    const libraryAsset = selectDriveLibraryImageForScene(driveLibraryAssets, scene, usedLibraryAssetIds);
+    if (libraryAsset) {
+      try {
+        const bytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), libraryAsset.id);
+        const mimeType = detectImageMimeType(bytes);
+        if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType) || bytes.byteLength > 6 * 1024 * 1024) throw new Error("Matched library image is not a supported image under 6 MB.");
+        let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte);
+        backgroundReferenceInput = { image_base64: btoa(binary), mime_type: mimeType };
+        usedLibraryAssetIds.add(libraryAsset.id);
+        scene.asset_library = { status: "matched", file_id: libraryAsset.id, file_name: libraryAsset.name, license: libraryAsset.license, role: "background_reference" };
+      } catch (error) {
+        scene.asset_library = { status: "download_failed", file_id: libraryAsset.id, reason: String(error?.message || error).slice(0, 180) };
+        console.warn("UNTRACED approved library image could not be downloaded; generating without it.", String(error?.message || error).slice(0, 180));
+      }
+    } else scene.asset_library = { status: driveLibraryStatus === "connected_with_approved_assets" ? "no_scene_match" : driveLibraryStatus };
+
     const basePrompt = [
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
       bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
       characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
       characterReferenceInputs.length ? "CANONICAL REFERENCE SHEETS: use every attached reference image as the authoritative design for its corresponding character. Preserve facial identity, hair silhouette, skin tone, proportions, costume, accessories and palette; do not invent alternate designs." : "",
+      backgroundReferenceInput ? "MASTER ASSET LIBRARY BACKGROUND REFERENCE: the final attached image is a background/environment reference only. Adapt its environment, architecture, landscape, lighting and palette to this scene; do not copy unrelated characters, text, logos or watermarks from it. Preserve all canonical character designs from the character references." : "",
       "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
       scene.location || "",
       scene.image_prompt || "",
@@ -1557,12 +1589,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       const hasCharacterReferences = characterReferenceInputs.length > 0;
       const generationStartedAt = Date.now();
       const imageResponse = await env.IMAGE_WORKER.fetch(
-        hasCharacterReferences ? "https://image-worker/generate-references" : "https://image-worker/generate",
+        (hasCharacterReferences || backgroundReferenceInput) ? "https://image-worker/generate-references" : "https://image-worker/generate",
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(hasCharacterReferences
-            ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })) }
+          body: JSON.stringify((hasCharacterReferences || backgroundReferenceInput)
+            ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })), ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
             : { prompt })
         }
       );
@@ -1640,7 +1672,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       private_drive_upload_ms: driveUploadMs,
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
-      model: characterReferenceInputs.length ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
+      model: (characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
       batch_concurrency: imageConcurrency,
       qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
