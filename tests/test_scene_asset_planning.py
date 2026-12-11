@@ -55,7 +55,7 @@ class SceneAssetPlanningBridgeTests(unittest.TestCase):
                 result["resolved_scenes"][0]["assets"][0]["source"],
                 "user_drive_library",
             )
-            self.assertFalse(result["render_ready"])
+            self.assertTrue(result["render_ready"])  # All requested background needs are resolved; this is not a final video-render claim.
             saved = json.loads((root / "project.json").read_text(encoding="utf-8"))
             self.assertEqual(saved["scene_asset_plan_summary"]["drive_asset_matches"], 1)
 
