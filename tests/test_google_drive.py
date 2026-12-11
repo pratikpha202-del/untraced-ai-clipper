@@ -42,7 +42,7 @@ class GoogleDriveOAuthTests(unittest.TestCase):
 
     def test_session_only_oauth_uses_existing_master_cookie_secret(self):
         from services.google_drive import _seal_oauth_state
-        with patch("services.google_drive._setting", return_value=""), \
+        with patch("services.drive_token_store._setting", return_value=""), \
              patch("services.google_drive._streamlit_cookie_secret", return_value="stable-master-secret"):
             sealed = _seal_oauth_state("session-only-verifier")
             self.assertEqual(_open_oauth_state(sealed), "session-only-verifier")
