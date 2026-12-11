@@ -27,7 +27,7 @@ const TASKS = Object.freeze({
   character_references: { agent: "character_references", dependsOn: ["character"], timeout: "45 minutes", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   scene: { agent: "scene", dependsOn: ["character_references"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   flow: { agent: "flow", dependsOn: ["scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
+  images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   image_qc: { agent: "image_qc", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
   render: { agent: "editor", dependsOn: ["image_qc"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
 });
