@@ -13,7 +13,7 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listApprovedDriveLibraryImages, selectDriveLibraryImageForScene } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene } from "./youtube_publishing.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
@@ -1175,7 +1175,11 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
+  const flowImportOnly = project.production?.image_generation_mode === "flow_import_only" && env.UNTRACED_FORCE_FLOW_IMPORT_ONLY === "true";
+  if (project.production?.image_generation_mode === "flow_import_only" && !flowImportOnly) {
+    project.production.image_generation_mode = "cloudflare_auto";
+    project.production.image_generation_mode_migrated_at = new Date().toISOString();
+  }
   if (flowImportOnly) {
     const missingFlowSources = scenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
     if (missingFlowSources.length) {
@@ -1232,10 +1236,10 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   let driveLibraryAssets = [];
   let driveLibraryStatus = "unavailable";
   try {
-    const library = await listApprovedDriveLibraryImages(env, String(project.owner_user_id));
+    const library = await listDriveLibraryReferenceImages(env, String(project.owner_user_id));
     driveLibraryAssets = library.assets;
-    driveLibraryStatus = driveLibraryAssets.length ? "connected_with_approved_assets" : "connected_no_production_approved_assets";
-    project.images.asset_library = { status: driveLibraryStatus, approved_images_found: driveLibraryAssets.length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
+    driveLibraryStatus = driveLibraryAssets.length ? "connected_with_reference_assets" : "connected_no_reference_assets";
+    project.images.asset_library = { status: driveLibraryStatus, reference_images_found: driveLibraryAssets.length, production_approved_images_found: driveLibraryAssets.filter((asset) => asset.production_approved).length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
   } catch (error) {
     driveLibraryStatus = "access_unavailable";
     project.images.asset_library = { status: driveLibraryStatus, approved_images_found: 0, reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString() };
@@ -1353,12 +1357,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte);
         backgroundReferenceInput = { image_base64: btoa(binary), mime_type: mimeType };
         usedLibraryAssetIds.add(libraryAsset.id);
-        scene.asset_library = { status: "matched", file_id: libraryAsset.id, file_name: libraryAsset.name, license: libraryAsset.license, role: "background_reference" };
+        scene.asset_library = { status: "matched", file_id: libraryAsset.id, file_name: libraryAsset.name, license: libraryAsset.license, role: "background_reference", production_approved: Boolean(libraryAsset.production_approved), license_review: libraryAsset.license_review };
       } catch (error) {
         scene.asset_library = { status: "download_failed", file_id: libraryAsset.id, reason: String(error?.message || error).slice(0, 180) };
-        console.warn("UNTRACED approved library image could not be downloaded; generating without it.", String(error?.message || error).slice(0, 180));
+        console.warn("UNTRACED library reference image could not be downloaded; generating without it.", String(error?.message || error).slice(0, 180));
       }
-    } else scene.asset_library = { status: driveLibraryStatus === "connected_with_approved_assets" ? "no_scene_match" : driveLibraryStatus };
+    } else scene.asset_library = { status: driveLibraryStatus === "connected_with_reference_assets" ? "no_scene_match" : driveLibraryStatus };
 
     const basePrompt = [
       "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
