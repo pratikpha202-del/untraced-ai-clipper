@@ -127,7 +127,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.deepEqual(result.completed, ["voice", "character", "character_references", "scene", "flow", "images", "image_qc", "render"]);
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
-    ["agent-voice", "agent-character", "scene-prompt-1", "agent-flow", "agent-images", "agent-image_qc", "agent-render"]);
+    ["agent-voice", "agent-character", "scene-prompt-1", "agent-flow", "agent-image_qc", "agent-render"]);
   assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
   assert.equal(statuses.length, 16);
 });
