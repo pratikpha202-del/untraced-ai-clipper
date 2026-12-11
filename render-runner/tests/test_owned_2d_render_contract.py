@@ -280,7 +280,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "not a QC-approved locked rig"):
+            with self.assertRaisesRegex(ValueError, "not a structurally valid locked rig"):
                 attach_private_character_manifests(
                     {"scenes": [{"sprites": [{"character_id": "mira"}]}]},
                     {"characters/mira/character_asset_manifest.json": {
