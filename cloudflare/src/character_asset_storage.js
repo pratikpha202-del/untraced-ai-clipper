@@ -355,7 +355,7 @@ export async function handleSceneImageDownload(request, env) {
   try { project = JSON.parse(row.project_json || "{}"); }
   catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
   if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved"
-      || project.images?.qc?.status !== "passed") {
+      || !["passed", "deferred"].includes(project.images?.qc?.status)) {
     return Response.json({ error: "project_not_approved_for_scene_asset_download" }, { status: 409, headers: noStore });
   }
   const scenes = project.production?.scenes || [];
