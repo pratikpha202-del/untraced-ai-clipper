@@ -1168,7 +1168,6 @@ async function deferImageQcProviderFailure(env, update, project, scene, error, g
 export async function generateApprovedImagesStage(env, update, parentWorkflowId = null) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!env.IMAGE_WORKER?.fetch) throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   let project = context.project;
   const { chatId } = context;
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
@@ -1176,6 +1175,20 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
+  const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
+  if (flowImportOnly) {
+    const missingFlowSources = scenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
+    if (missingFlowSources.length) {
+      project.status = "images_generating";
+      project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: scenes.length };
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "🟡 Google Flow import only: " + (scenes.length - missingFlowSources.length) + "/" + scenes.length + " scene sources received. Waiting for Flow images for scenes " + missingFlowSources.slice(0, 12).map((scene) => scene.scene).join(", ") + ". No FLUX/Cloudflare image generation was called.");
+      return { status: "awaiting_flow_images", missing_scenes: missingFlowSources.map((scene) => Number(scene.scene)), total: scenes.length };
+    }
+  } else if (!env.IMAGE_WORKER?.fetch) {
+    throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
+  }
   if (scenes.every((scene) => imageCheckpointReady(scene))) {
     project.status = "images_ready";
     const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
@@ -1201,12 +1214,14 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const batch = selectNextImageBatch(scenes, imageConcurrency);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", daily_free_limit: 100, status: "generating", batch_concurrency: imageConcurrency };
+  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
+  await updateProductionProgress(env, update, flowImportOnly
+    ? "📥 Google Flow source import started (maximum 2 scenes in parallel). Existing Flow images will be structurally validated and checkpointed to private Drive; visual QC is deferred. No image-generation API or paid fallback."
+    : "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
 
@@ -1361,7 +1376,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       if (sourceBytes) {
         let sourceReview;
         try {
-          sourceReview = await reviewGeneratedImage(env, sourceBytes, scene, characters);
+          sourceReview = scene.source_image_checkpoint?.provider === "google_flow"
+            ? { pass: true, review_mode: "structural_only", issues: [], confidence: 1, model: "google_flow_import" }
+            : await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
           const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, sourceBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, false);
           if (deferred) return deferred;
@@ -2715,6 +2732,60 @@ async function handleMessage(env, update) {
   const userId = String(sender.id || "");
   if (!chatId || !userId || chat.type !== "private") return;
   const text = String(message.text || "").trim();
+  const photo = Array.isArray(message.photo) && message.photo.length ? message.photo[message.photo.length - 1] : null;
+  const document = message.document && /^image\/(png|jpeg|webp)$/i.test(String(message.document.mime_type || "")) ? message.document : null;
+  const flowImage = photo || document;
+  if (flowImage) {
+    if (!isAdmin(env, userId)) { await sendText(env, chatId, "Google Flow image import is available to the studio admin only."); return; }
+    const caption = String(message.caption || "");
+    const sceneMatch = caption.match(/\bscene\s*[_# -]?0*(\d+)\b/i) || caption.match(/\b0*(\d+)\b/);
+    if (!sceneMatch) { await sendText(env, chatId, "Image received nahi. Flow madhun image Telegram la pathavtana caption madhye 'Scene 3' asa scene number taka."); return; }
+    const sceneNumber = Number(sceneMatch[1]);
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || !["images_generating", "flow_assets_pending", "voice_ready", "production_pack_ready"].includes(String(project.status || ""))) {
+      await sendText(env, chatId, "Flow import sathi approved project image stage madhye asava. Current status: " + String(project?.status || "no project") + ". Existing files untouched.");
+      return;
+    }
+    const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
+    if (!drive) { await sendText(env, chatId, "Private Google Drive connect nahi. /connectdrive complete kar, mag hech Flow image parat pathav."); return; }
+    const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+    const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
+    if (!scene) { await sendText(env, chatId, "Scene " + sceneNumber + " ya project madhye nahi. /prompts madhun exact scene numbers bagh."); return; }
+    if (scene.drive_file_id) { await sendText(env, chatId, "Scene " + sceneNumber + " already private Drive madhye saved aahe. Existing checkpoint overwrite kela nahi."); return; }
+    if (scene.image_file_id && String(scene.image_file_id) !== String(flowImage.file_id)) {
+      await sendText(env, chatId, "Scene " + sceneNumber + " sathi dusri source image already saved aahe. Existing image overwrite keli nahi."); return;
+    }
+    scene.image_file_id = String(flowImage.file_id);
+    scene.image_status = "flow_source_received";
+    scene.source_image_checkpoint = {
+      type: "telegram", image_file_id: String(flowImage.file_id),
+      provider: "google_flow", received_at: new Date().toISOString()
+    };
+    project.status = "images_generating";
+    project.images = { ...(project.images || {}), status: "generating", source: "google_flow", provider: "google_flow" };
+    project.production = { ...(project.production || {}), image_provider: "google_flow", image_generation_mode: "flow_import_only" };
+    await saveProject(env, project);
+    const readyForImport = scenes.every((item) => item.drive_file_id || item.image_file_id);
+    if (!readyForImport) {
+      const received = scenes.filter((item) => item.drive_file_id || item.image_file_id).length;
+      await sendText(env, chatId, "🟢 Google Flow Scene " + sceneNumber + " received. " + received + "/" + scenes.length + " scene images collected. Existing Drive checkpoints preserved. Remaining images sुद्धा 'Scene N' caption ne pathav; saglya aalyavar UNTRACED automatic Drive import + render continuation suru karel.");
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) { await sendText(env, chatId, "All Flow images received, pan approval reference missing aahe. Files preserved; render auto-start zala nahi."); return; }
+    const workflowId = "flow-import-" + String(project.project_id).slice(-28) + "-" + crypto.randomUUID().slice(0, 12);
+    try {
+      await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: {
+        callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref },
+        auto_approved_project: true, auto_image_resume: true, flow_import_only: true
+      } } });
+      await sendText(env, chatId, "🟢 ALL " + scenes.length + " FLOW SCENE IMAGES RECEIVED. UNTRACED ata tyach images private Google Drive madhye checkpoint karun render stage la pathavel. Existing images overwrite honar nahi; visual QC deferred aahe.");
+    } catch (error) {
+      await sendText(env, chatId, "Flow images preserved in Telegram checkpoints, pan Drive import workflow queue zala nahi: " + String(error?.message || error).slice(0, 220));
+    }
+    return;
+  }
   if (!text) return;
   const command = text.split(/\s+/, 1)[0].split("@", 1)[0].toLowerCase();
   const admin = isAdmin(env, userId);
@@ -3276,7 +3347,7 @@ async function handleMessage(env, update) {
   if (command === "/flowpack") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || !["production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    if (!project || !["production_pack_ready", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"].includes(project.status)) {
       await sendText(env, chatId, "Complete /produce first. Current project status: " + (project?.status || "no project"));
       return;
     }
@@ -3286,7 +3357,7 @@ async function handleMessage(env, update) {
       await sendJsonDocument(env, chatId, manifest, filename,
         `Google Flow manifest ready: ${manifest.scenes.length} scenes and ${manifest.character_bible.characters.length} locked character references. Download this JSON and use it with the UNTRACED desktop Flow connector.`);
       await sendText(env, chatId,
-        "FLOW PACK READY\nCharacter Bible + scene-to-character mapping exported.\nNext: download the JSON on your desktop, then run tools/flow_connector.py with it. Flow generation requires your signed-in Chrome session and local R2 credentials.");
+        "FLOW PACK READY\nCharacter Bible + numbered scene prompts exported. Use Google Flow to generate each scene image. On iPhone, download each Flow image, then send it to this Telegram bot as a photo/document with caption 'Scene 3' (replace 3 with its exact scene number). After every missing scene image is received, UNTRACED will save it to your private Google Drive and continue rendering. Existing Drive scene checkpoints are protected; this project is set to Flow-only with no FLUX/Cloudflare image fallback.");
     } catch (error) {
       await sendText(env, chatId, "FLOW PACK ERROR\n" + String(error?.message || error).slice(0, 500));
     }
