@@ -16,8 +16,27 @@ function imageFailure(error, provider = "Cloudflare Workers AI") {
     console.warn("Workers AI daily free Neuron allocation exhausted; generation paused.", String(error?.message || error).slice(0, 300));
     return quotaResponse(provider);
   }
-  console.error("Image Worker AI generation failed", error);
-  return Response.json({ error: "image_generation_failed" }, { status: 502 });
+  const rawMessage = String(error?.message || error || "Unknown provider failure");
+  // Preserve actionable provider diagnostics without returning credentials, long tokens,
+  // request payloads, image bytes, or other potentially sensitive values to callers.
+  const safeMessage = rawMessage
+    .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
+    .replace(/(?:api[_-]?key|token|secret)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[redacted]")
+    .replace(/[A-Za-z0-9_-]{48,}/g, "[redacted]")
+    .slice(0, 240);
+  console.error("Image Worker AI generation failed", {
+    provider,
+    name: String(error?.name || "Error").slice(0, 80),
+    code: String(error?.code || "").slice(0, 80),
+    message: safeMessage
+  });
+  return Response.json({
+    error: "image_generation_failed",
+    provider,
+    provider_error: safeMessage,
+    provider_code: error?.code == null ? null : String(error.code).slice(0, 80),
+    retryable: true
+  }, { status: 502, headers: { "cache-control": "no-store" } });
 }
 
 function decodeReferenceImage(value, mimeType) {
