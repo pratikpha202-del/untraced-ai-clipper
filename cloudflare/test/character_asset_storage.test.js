@@ -5,6 +5,8 @@ import {
   handleCharacterAssetDownload,
   handleSceneImageDownload,
   handleCharacterAssetStageEvent,
+  restoreCharacterAssetCheckpoints,
+  persistCharacterAssetCheckpoint,
   REQUIRED_CHARACTER_RIG_PARTS
 } from "../src/character_asset_storage.js";
 
@@ -833,4 +835,59 @@ test("QC-only pass event rejects a report with a failed visual check", async () 
   const response = await handleCharacterAssetStageEvent(request, eventEnv);
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "invalid_existing_rig_qc_pass_report");
+});
+
+
+test("character asset checkpoints restore packs and generation state for the exact script version", async () => {
+  const project = {
+    project_id: PROJECT_ID,
+    files: { "scripts/narration.txt": "Approved script version A" },
+    production: { character_bible: { characters: [{ id: CHARACTER_ID }] }, character_assets: {} }
+  };
+  const savedAsset = {
+    status: "ready", updated_at: "2026-12-12T12:00:00.000Z",
+    reference: { drive_file_id: "reference-drive-id", sha256: "a".repeat(64) },
+    rig_parts: { head: { drive_file_id: "head-drive-id", sha256: "b".repeat(64) } },
+    manifest: { drive_file_id: "manifest-drive-id", sha256: "c".repeat(64) }
+  };
+  const savedGeneration = { status: "ready", character_count: 1, completed_characters: 1, updated_at: "2026-12-12T12:00:00.000Z" };
+  const rows = [
+    { task_key: "character-" + CHARACTER_ID, status: "ready", checkpoint_json: JSON.stringify({ character_asset: savedAsset }), attempt: 0, updated_at: savedAsset.updated_at },
+    { task_key: "generation-state", status: "ready", checkpoint_json: JSON.stringify({ generation: savedGeneration }), attempt: 0, updated_at: savedGeneration.updated_at }
+  ];
+  const DB = { prepare() { return { bind() { return { all: async () => ({ results: rows }) }; } }; } };
+  const result = await restoreCharacterAssetCheckpoints({ DB }, project);
+  assert.equal(result.restored, 2);
+  assert.deepEqual(project.production.character_assets[CHARACTER_ID], savedAsset);
+  assert.equal(project.production.character_asset_generation.status, "ready");
+  assert.equal(project.production.status, "character_assets_ready");
+});
+
+test("character asset checkpoint restore does not replace a newer aggregate asset", async () => {
+  const newer = { status: "ready", updated_at: "2026-12-13T12:00:00.000Z", reference: { drive_file_id: "newer" } };
+  const project = {
+    project_id: PROJECT_ID,
+    files: { "scripts/narration.txt": "Approved script version B" },
+    production: { character_bible: { characters: [{ id: CHARACTER_ID }] }, character_assets: { [CHARACTER_ID]: newer } }
+  };
+  const DB = { prepare() { return { bind() { return { all: async () => ({ results: [
+    { task_key: "character-" + CHARACTER_ID, status: "ready",
+      checkpoint_json: JSON.stringify({ character_asset: { status: "ready", updated_at: "2026-12-12T12:00:00.000Z", reference: { drive_file_id: "older" } } }),
+      attempt: 0, updated_at: "2026-12-12T12:00:00.000Z" }
+  ] }) }; } }; } };
+  const result = await restoreCharacterAssetCheckpoints({ DB }, project);
+  assert.equal(result.restored, 0);
+  assert.equal(project.production.character_assets[CHARACTER_ID].reference.drive_file_id, "newer");
+});
+
+test("character asset checkpoint persistence hashes the saved narration file", async () => {
+  let saved;
+  const DB = { prepare() { return { bind(...args) { saved = args; return { run: async () => ({ success: true }) }; } }; } };
+  const project = { project_id: PROJECT_ID, files: { "scripts/narration.txt": "Narration from saved project file" } };
+  const ok = await persistCharacterAssetCheckpoint({ DB }, project, CHARACTER_ID, "ready", { character_asset: { status: "ready" } });
+  assert.equal(ok, true);
+  assert.equal(saved[1], await (async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("Narration from saved project file"));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  })());
 });
