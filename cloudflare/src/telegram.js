@@ -1262,7 +1262,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const batch = selectNextImageBatch(scenes, imageConcurrency);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : (backgroundOnly ? "Cloudflare Workers AI FLUX.1 Schnell (background-only; no character references)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)"), ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
+  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : (backgroundOnly ? "Cloudflare Workers AI FLUX.2 Klein 4B (background-only, portrait 576x1024)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)"), ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
@@ -1649,8 +1649,11 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       const hasCharacterReferences = !backgroundOnly && characterReferenceInputs.length > 0;
       const useReferenceGeneration = !backgroundOnly && (hasCharacterReferences || backgroundReferenceInput);
       const generationStartedAt = Date.now();
+      const generationEndpoint = backgroundOnly
+        ? "https://image-worker/generate-background"
+        : (useReferenceGeneration ? "https://image-worker/generate-references" : "https://image-worker/generate");
       let imageResponse = await env.IMAGE_WORKER.fetch(
-        useReferenceGeneration ? "https://image-worker/generate-references" : "https://image-worker/generate",
+        generationEndpoint,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -1751,7 +1754,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       private_drive_upload_ms: driveUploadMs,
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
-      model: backgroundOnly ? "FLUX.1 schnell (background-only)" : ((characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell"),
+      model: backgroundOnly ? "FLUX.2 Klein 4B (background-only, 576x1024)" : ((characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell"),
       batch_concurrency: imageConcurrency,
       qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
