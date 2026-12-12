@@ -505,7 +505,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 definition["color_palette"] = resolve_character_palette(char_description, description)
             if not definition.get("rig"):
                 definition["rig"] = build_anatomical_rig(
-                    root, str(character_id), char_description,
+                    root, str(character_id), char_description + " " + description,
                     palette=definition["color_palette"]
                 )
             characters[character_id] = definition
