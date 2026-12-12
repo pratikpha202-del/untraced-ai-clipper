@@ -72,6 +72,29 @@ def has_owned_rig_assets(production: dict) -> bool:
     )
 
 
+def is_background_only_qc_eligible(project: dict) -> bool:
+    """Allow deferred visual review only for explicit background-only projects."""
+    production = project.get("production") or {}
+    if production.get("image_generation_mode") != "background_only":
+        return False
+    images_qc = (project.get("images") or {}).get("qc") or {}
+    if images_qc.get("status") not in ("passed", "deferred"):
+        return False
+    scenes = production.get("scenes") or []
+    return bool(scenes) and all(
+        isinstance(scene, dict)
+        and (scene.get("qc") or {}).get("status") in ("passed", "deferred")
+        for scene in scenes
+    )
+
+
+def is_render_queue_status_eligible(status: str, render_status: str) -> bool:
+    """Only reclaim awaiting-approval projects whose render is still queued."""
+    return status in ("images_ready", "video_rejected") or (
+        status == "awaiting_video_approval" and render_status == "queued"
+    )
+
+
 def build_render_payload_project(project: dict) -> dict:
     """Preserve the owned-animation manifest and private rig checkpoints for the renderer.
 
@@ -199,6 +222,8 @@ def main() -> None:
                FROM projects p
                WHERE (
                       p.status = 'images_ready'
+                      OR (p.status = 'awaiting_video_approval'
+                          AND json_extract(p.project_json, '$.render.status') = 'queued')
                       OR (p.status = 'video_rejected'
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision')
                       OR (p.status = 'metadata_approved'
@@ -210,11 +235,17 @@ def main() -> None:
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
-                 AND COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'passed'
+                 AND (
+                      COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'passed'
+                      OR (json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
+                          AND COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'deferred')
+                 )
                  AND NOT EXISTS (
                       SELECT 1 FROM json_each(json_extract(p.project_json, '$.production.scenes')) AS scene_item
                       WHERE COALESCE(json_extract(scene_item.value, '$.drive_file_id'), '') = ''
-                         OR COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed'
+                         OR (COALESCE(json_extract(scene_item.value, '$.qc.status'), '') <> 'passed'
+                             AND NOT (json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
+                                      AND COALESCE(json_extract(scene_item.value, '$.qc.status'), '') = 'deferred'))
                  )
                  AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
                  AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
@@ -397,7 +428,12 @@ def main() -> None:
             base,
             database_id,
             cf_token,
-            "UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ? AND status IN ('images_ready', 'video_rejected') RETURNING project_id",
+            """UPDATE projects SET status = ?, updated_at = ?, project_json = ?
+               WHERE project_id = ?
+                 AND (status IN ('images_ready', 'video_rejected')
+                      OR (status = 'awaiting_video_approval'
+                          AND json_extract(project_json, '$.render.status') = 'queued'))
+               RETURNING project_id""",
             ["awaiting_video_approval", now, json.dumps(project, separators=(",", ":")), row["project_id"]],
         )
     if not claimed.get("results"):
