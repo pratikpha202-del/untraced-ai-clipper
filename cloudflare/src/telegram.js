@@ -842,6 +842,19 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedReferences = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references"
+  });
+  if (savedReferences && ["queued", "generating", "ready", "paused_daily_neuron_limit"].includes(savedReferences.status) &&
+      savedReferences.payload?.character_references) {
+    project.production = {
+      ...(project.production || {}),
+      character_references: savedReferences.payload.character_references,
+      character_assets: savedReferences.payload.character_assets || project.production?.character_assets || {}
+    };
+    await saveProject(env, project);
+  }
   const bible = project.production?.character_bible;
   const characters = Array.isArray(bible?.characters) ? bible.characters : [];
   if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
@@ -860,6 +873,14 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
         : "Image Agent generates environment backgrounds only; verified private rig packs are reused at render."
     };
     await saveProject(env, project);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+      status: "ready",
+      payload: {
+        character_references: project.production.character_references,
+        character_assets: project.production.character_assets || {}
+      }
+    });
     await updateProductionProgress(env, update, flowImportOnly
       ? "✅ Character Reference Agent skipped: Google Flow import mode does not need generated character references."
       : "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
@@ -869,6 +890,16 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     throw new Error("Character references and 2D rigs are blocked until the approved-script Story Blueprint checkpoint is ready.");
   }
   if (project.production?.character_references?.status === "ready") {
+    if (!savedReferences || savedReferences.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+        status: "ready",
+        payload: {
+          character_references: project.production.character_references,
+          character_assets: project.production.character_assets || {}
+        }
+      });
+    }
     return { skipped: true, status: "ready", character_count: characters.length };
   }
   if (!env.DB) throw new Error("Project database is required for reference-stage checkpoint polling.");
@@ -912,6 +943,14 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       paid_services_allowed: false
     };
     await saveProject(env, project);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+      status: "queued",
+      payload: {
+        character_references: project.production.character_references,
+        character_assets: project.production.character_assets || {}
+      }
+    });
     const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-references.yml/dispatches", {
       method: "POST",
       headers: {
@@ -951,6 +990,17 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       };
     });
     if (state.status === "ready" && state.count === characters.length) {
+      const latestRow = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(project.project_id).first();
+      if (!latestRow?.project_json) throw new Error("Project disappeared after canonical references were checkpointed.");
+      const latestProject = JSON.parse(latestRow.project_json);
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+        status: "ready",
+        payload: {
+          character_references: latestProject.production?.character_references || { status: "ready", character_count: state.count },
+          character_assets: latestProject.production?.character_assets || {}
+        }
+      });
       await updateProductionProgress(env, update, "✅ Canonical character references saved and verified in private Drive (" + state.count + "/" + characters.length + "). Scene Agent can start.");
       return { status: "ready", character_count: state.count };
     }
