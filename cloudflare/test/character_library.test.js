@@ -116,7 +116,7 @@ test("replaces a story character with a role-compatible complete private rig", a
 
 test("does not substitute a complete rig with an incompatible story role", async () => {
   const target = { ...character, id: "aryaman", role: "Gurukul student", age_range: "young adult" };
-  const source = { ...character, id: "old_guard", role: "soldier guard", age_range: "young adult" };
+  const source = { ...character, id: "old_guard", role: "soldier guard", age_range: "young adult", face_and_hair: "square face, shaved head", fixed_costume: "leather armor", distinctive_details: "iron helmet" };
   const pack = {
     status: "ready", reference: record("reference"), manifest: record("manifest"),
     rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part) => [part, record(part)]))
