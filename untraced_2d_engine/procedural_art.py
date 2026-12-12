@@ -529,6 +529,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             sprite = {
                 "id": str(character_id), "character_id": str(character_id),
                 "x": x, "y": ground_anchor_y, "scale": 1.0, "keyframes": keyframes,
+                "ground_shadow": {"offset_y": 78, "width": 170, "height": 26, "opacity": 0.24, "blur": 10},
                 "part_motion": physiology_part_motion(duration, action, emotion,
                                                        int(project.get("fps") or 12)),
                 "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
