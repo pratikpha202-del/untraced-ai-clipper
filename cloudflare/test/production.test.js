@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -345,4 +345,17 @@ test("dialogue TTS speaks only dialogue text, excluding speaker labels and stage
 
 test("dialogue text extractor preserves ordinary parenthetical spoken wording", () => {
   assert.equal(extractSpokenDialogueText({ text: "I thought (for a moment) this was safe." }), "I thought (for a moment) this was safe.");
+});
+
+
+test("narration TTS removes narrator labels and all bracketed production directions", () => {
+  const source = "निवेदक: ही खरी गोष्ट आहे.\n[गंभीर संगीत सुरू]\n(हळू आवाजात) तो दरवाजा उघडतो.\nNarrator: Nobody was there.\n{pause 2 seconds} पण अचानक आवाज आला.";
+  const clean = cleanSpeakableNarration(source);
+  assert.equal(clean, "ही खरी गोष्ट आहे.\nतो दरवाजा उघडतो.\nNobody was there.\nपण अचानक आवाज आला.");
+  assert.doesNotMatch(clean, /निवेदक|Narrator|गंभीर संगीत|हळू आवाजात|pause|\[|\(|\{/i);
+});
+
+test("narration TTS preserves spoken words and punctuation when no production cues exist", () => {
+  const source = "आजची गोष्ट एका छोट्या गावातून सुरू होते. पण पुढे जे घडले, ते कुणालाच अपेक्षित नव्हते!";
+  assert.equal(cleanSpeakableNarration(source), source);
 });
