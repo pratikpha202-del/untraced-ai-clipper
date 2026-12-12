@@ -1,6 +1,6 @@
 name: UNTRACED Free D1 Render Queue
-# Free recovery queue: normal rendering is event-driven; this poll only reclaims
-# stale queued projects after interrupted/missed dispatches. It never resets projects.
+# Master recovery queue: normal rendering is event-driven; this 5-minute poll
+# reclaims interrupted/missed dispatches. Never cancel an active render or reset project assets.
 on:
   workflow_dispatch:
   push:
@@ -12,14 +12,14 @@ on:
       - "render-runner/**"
       - "untraced_2d_engine/**"
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "*/5 * * * *"
 
 permissions:
   contents: read
 
 concurrency:
   group: untraced-free-d1-render-queue
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   render-next:
