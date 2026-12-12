@@ -319,6 +319,8 @@ def compile_owned_scene_project(
             "background": scene_backgrounds[scene["id"]], "sprites": sprites,
             "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
             "effects": effects,
+            "world_theme": scene.get("world_theme", checked.get("world_theme", "modern_urban")),
+            "shot_type": scene.get("shot_type", ""),
             "transition_in": scene["transition_in"],
         }
         if scene.get("transition_duration_seconds") is not None:
@@ -330,6 +332,10 @@ def compile_owned_scene_project(
 
     return {
         "title": checked["title"], "fps": int(fps),
-        "aspect_ratio": checked["aspect_ratio"], "characters": characters,
+        "aspect_ratio": checked["aspect_ratio"],
+        "story_title": checked.get("story_title", ""),
+        "era": checked.get("era", ""),
+        "world_theme": checked.get("world_theme", "modern_urban"),
+        "characters": characters,
         "scenes": scenes_out, "transition": {"type": "crossfade", "duration": 0.18},
     }
