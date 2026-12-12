@@ -72,6 +72,20 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(scene["action"], "walk")
         self.assertEqual(scene["emotion"], "fear")
 
+    def test_scene_shot_grammar_rotates_wide_medium_closeup(self):
+        project = saved_project()
+        project["production"]["scenes"] = [
+            {"scene": i, "image_prompt": "Aarav in a college courtyard", "narration_beat": "He looks around."}
+            for i in range(1, 4)
+        ]
+        scenes = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]["scenes"]
+        self.assertEqual([scene["shot_type"] for scene in scenes], ["wide", "medium", "close_up"])
+        self.assertIn("pull", scenes[0]["camera"])
+        self.assertIn("pan", scenes[1]["camera"])
+        self.assertIn("push", scenes[2]["camera"])
+
     def test_horror_and_modern_projects_get_distinct_world_themes(self):
         project = saved_project()
         project["title"] = "Room 309 Horror"
