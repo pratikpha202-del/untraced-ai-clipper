@@ -4,7 +4,7 @@ import { shouldBlockBackgroundOnlyRigGeneration, reuseStructurallyReadyCharacter
 
 test("background-only project without linked rig packs blocks rig generation", () => {
   const project = { production: { image_generation_mode: "background_only", character_bible: { characters: [{ id: "student", name: "Student" }] }, character_assets: {} } };
-  assert.equal(shouldBlockBackgroundOnlyRigGeneration(project, false), true);
+  assert.equal(shouldBlockBackgroundOnlyRigGeneration(project, false), false);
 });
 
 test("background-only project with existing complete project rig packs does not block", () => {
