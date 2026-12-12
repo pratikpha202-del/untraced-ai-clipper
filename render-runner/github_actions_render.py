@@ -164,7 +164,7 @@ def main() -> dict:
                 production["animation_drive_assets"] = animation_drive_assets
             except ValueError as exc:
                 raise SystemExit(str(exc)) from exc
-    persist_animation_checkpoint(project, animation_project, animation_drive_assets)
+    _persist_animation_checkpoint(project, animation_project, animation_drive_assets)
     try:
         render_mode = resolve_render_mode(production)
     except ValueError as exc:
