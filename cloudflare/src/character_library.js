@@ -50,14 +50,23 @@ export async function handleCharacterLibraryResolve(request, env) {
 
     // Fetch only the small Character Bible and asset-checkpoint JSON columns, not
     // complete historical project manifests and their scene lists.
-    const rows = await env.DB.prepare(
-      "SELECT project_id, json_extract(project_json, '$.owner_user_id') AS owner_user_id, " +
-      "json_extract(project_json, '$.production.character_bible') AS character_bible, " +
-      "json_extract(project_json, '$.production.character_assets') AS character_assets " +
-      "FROM projects WHERE user_id = ? AND project_id != ? " +
-      "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
-      "ORDER BY updated_at DESC LIMIT 1000"
-    ).bind(userId, projectId).all();
+    const rows = { results: [] };
+    let offset = 0;
+    while (true) {
+      const page = await env.DB.prepare(
+        "SELECT project_id, json_extract(project_json, '$.owner_user_id') AS owner_user_id, " +
+        "json_extract(project_json, '$.production.character_bible') AS character_bible, " +
+        "json_extract(project_json, '$.production.character_assets') AS character_assets " +
+        "FROM projects WHERE user_id = ? AND project_id != ? " +
+        "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
+        "ORDER BY updated_at DESC LIMIT 500 OFFSET " + offset
+      ).bind(userId, projectId).all();
+      const pageRows = page.results || [];
+      rows.results.push(...pageRows);
+      if (pageRows.length < 500) break;
+      offset += 500;
+      if (offset >= 50000) throw new Error("Character Library history exceeds the safe 50,000-project scan limit; refusing a partial match.");
+    }
 
     // D1 identifies candidate project/character packs. A full private Drive
     // inventory verifies that every referenced file still exists for this owner.
@@ -89,7 +98,7 @@ export async function handleCharacterLibraryResolve(request, env) {
       const targetKey = await fingerprint(target, bible);
       if (!targetKey) continue;
       const current = assets[targetId] || {};
-      if (completeRig(current)) continue;
+      if (driveCompleteRig(current, projectId, targetId)) continue;
       let best = null, bestScore = -1;
       for (const row of rows.results || []) {
         if (String(row.owner_user_id || "") !== userId) continue;
