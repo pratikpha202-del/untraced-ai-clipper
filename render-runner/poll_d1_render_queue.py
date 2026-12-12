@@ -111,7 +111,7 @@ def can_auto_author_owned_animation(production: dict) -> bool:
 
 
 def is_render_queue_status_eligible(status: str, render_status: str, stale_render: bool = False) -> bool:
-    """Reclaim queued work, or a rendering claim older than the 90-minute runner limit."""
+    """Reclaim queued work, or a rendering claim older than the 10-minute stale-claim window."""
     return (status == "images_ready" and render_status in ("", "queued", "failed")) or status == "video_rejected" or (
         status == "awaiting_video_approval" and (render_status == "queued" or (render_status == "rendering" and stale_render))
     )
@@ -258,7 +258,7 @@ def main() -> None:
                               json_extract(p.project_json, '$.render.status') = 'queued'
                               OR (
                                   json_extract(p.project_json, '$.render.status') = 'rendering'
-                                  AND datetime(p.updated_at) <= datetime('now', '-100 minutes')
+                                  AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
                                   AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
                               )
@@ -299,7 +299,7 @@ def main() -> None:
                       OR (
                           p.status = 'awaiting_video_approval'
                           AND json_extract(p.project_json, '$.render.status') = 'rendering'
-                          AND datetime(p.updated_at) <= datetime('now', '-100 minutes')
+                          AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                           AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
                           AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
                       )
@@ -484,7 +484,7 @@ def main() -> None:
                               json_extract(project_json, '$.render.status') = 'queued'
                               OR (
                                   json_extract(project_json, '$.render.status') = 'rendering'
-                                  AND datetime(updated_at) <= datetime('now', '-100 minutes')
+                                  AND datetime(updated_at) <= datetime('now', '-10 minutes')
                                   AND COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
                                   AND COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
                               )
