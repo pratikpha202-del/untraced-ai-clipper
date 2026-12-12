@@ -22,21 +22,21 @@ export const AGENT_CATALOG = Object.freeze({
 });
 
 const TASKS = Object.freeze({
-  voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  character: { agent: "character", dependsOn: ["voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  character: { agent: "character", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   character_references: { agent: "character_references", dependsOn: ["character"], timeout: "45 minutes", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   scene: { agent: "scene", dependsOn: ["character_references"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
-  flow: { agent: "flow", dependsOn: ["scene"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  voice: { agent: "voice", dependsOn: ["scene"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  flow: { agent: "flow", dependsOn: ["scene", "voice"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   image_qc: { agent: "image_qc", dependsOn: ["images"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } },
   render: { agent: "editor", dependsOn: ["image_qc"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" } }
 });
 
 const MODES = Object.freeze({
-  full: ["voice", "character", "character_references", "scene", "flow", "images", "image_qc", "render"],
+  full: ["character", "character_references", "scene", "voice", "flow", "images", "image_qc", "render"],
   pack: ["character", "character_references", "flow", "images", "image_qc", "render"],
   images: ["character", "character_references", "images", "image_qc", "render"],
-  scene_resume: ["character", "character_references", "scene", "flow", "images", "image_qc", "render"]
+  scene_resume: ["character", "character_references", "scene", "voice", "flow", "images", "image_qc", "render"]
 });
 
 export function listProductionAgents() {
