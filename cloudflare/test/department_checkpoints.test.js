@@ -47,7 +47,7 @@ test("lists only exact project, script-version and department checkpoints", asyn
   let bound;
   const db = {
     prepare(sql) {
-      assert.match(sql, /WHERE project_id = \\? AND script_version = \\? AND department = \\?/);
+      assert.match(sql, /WHERE project_id = \? AND script_version = \? AND department = \?/);
       return {
         bind(...values) {
           bound = values;
