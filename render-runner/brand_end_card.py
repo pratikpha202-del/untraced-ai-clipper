@@ -8,6 +8,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
+from untraced_2d_engine.engine import _ffmpeg_subprocess_env
+
 SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "4:5": (864, 1080)}
 GOLD_TOP = (255, 239, 190)
 GOLD_MID = (218, 174, 91)
@@ -239,13 +241,13 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         "-t", "2.8", "-r", "30", "-vf", f"scale={width}:{height},setsar=1,format=yuv420p",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
         "-c:a", "aac", "-b:a", "128k", "-shortest", str(outro)
-    ], check=True, capture_output=True, text=True)
+    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     # Normalize source audio to stereo; if the story has no audio stream, add silence
     # rather than failing the entire render during concat.
     probe = subprocess.run([
         "ffprobe", "-v", "error", "-select_streams", "a:0",
         "-show_entries", "stream=index", "-of", "csv=p=0", str(source)
-    ], check=True, capture_output=True, text=True)
+    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     has_audio = bool(probe.stdout.strip())
     if has_audio:
         source_audio = "[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a0];"
@@ -253,7 +255,7 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         duration_probe = subprocess.run([
             "ffprobe", "-v", "error", "-show_entries", "format=duration",
             "-of", "default=noprint_wrappers=1:nokey=1", str(source)
-        ], check=True, capture_output=True, text=True)
+        ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
         source_duration = float(duration_probe.stdout.strip())
         if source_duration <= 0:
             raise ValueError("Rendered source video has an invalid duration.")
@@ -273,7 +275,7 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
         "-crf", "24", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(destination)
-    ], check=True, capture_output=True, text=True)
+    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     if not destination.is_file() or destination.stat().st_size == 0:
         raise RuntimeError("UNTRACED branded final video was not created.")
     return destination
