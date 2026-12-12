@@ -98,7 +98,7 @@ test("concurrent department writes use isolated upsert keys and never replace pr
   const db = {
     prepare(sql) {
       assert.match(sql, /INSERT INTO production_department_checkpoints/);
-      assert.match(sql, /ON CONFLICT\\(project_id, script_version, department, task_key\\)/);
+      assert.match(sql, /ON CONFLICT\(project_id, script_version, department, task_key\)/);
       assert.doesNotMatch(sql, /UPDATE projects|project_json/i);
       return {
         bind(...values) {
