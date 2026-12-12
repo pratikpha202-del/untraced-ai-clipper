@@ -1,4 +1,4 @@
-import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, listPrivateDriveCharacterAssetInventory } from "./youtube_publishing.js";
 import { REQUIRED_CHARACTER_RIG_PARTS } from "./character_asset_storage.js";
 const noStore = { "cache-control": "no-store" };
 
@@ -56,9 +56,29 @@ export async function handleCharacterLibraryResolve(request, env) {
       "json_extract(project_json, '$.production.character_assets') AS character_assets " +
       "FROM projects WHERE user_id = ? AND project_id != ? " +
       "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
-      "ORDER BY updated_at DESC LIMIT 100"
+      "ORDER BY updated_at DESC LIMIT 1000"
     ).bind(userId, projectId).all();
 
+    // D1 identifies candidate project/character packs. A full private Drive
+    // inventory verifies that every referenced file still exists for this owner.
+    const driveFiles = await listPrivateDriveCharacterAssetInventory(env, userId);
+    const driveById = new Map(driveFiles.map((file) => [String(file.id), file]));
+    const driveRecordMatches = (record, sourceProjectId, sourceId, assetType, assetName) => {
+      if (!validRecord(record)) return false;
+      const file = driveById.get(String(record.drive_file_id));
+      const props = file?.appProperties || {};
+      return Boolean(file && String(props.untraced_project_id || "") === sourceProjectId
+        && String(props.untraced_character_id || "") === sourceId
+        && String(props.untraced_asset_type || "") === assetType
+        && String(props.untraced_asset_name || "") === assetName
+        && String(props.untraced_sha256 || "").toLowerCase() === String(record.sha256 || "").toLowerCase());
+    };
+    const driveCompleteRig = (pack, sourceProjectId, sourceId) =>
+      pack?.status === "ready"
+      && driveRecordMatches(pack.reference, sourceProjectId, sourceId, "reference", "reference")
+      && driveRecordMatches(pack.manifest, sourceProjectId, sourceId, "manifest", "manifest")
+      && REQUIRED_CHARACTER_RIG_PARTS.every((part) =>
+        driveRecordMatches(pack.rig_parts?.[part], sourceProjectId, sourceId, "rig_part", part));
     const assets = { ...(project.production?.character_assets || {}) };
     let reusedCharacters = 0, reusedCompleteRigs = 0, reusedReferences = 0;
     for (const target of characters) {
@@ -81,16 +101,17 @@ export async function handleCharacterLibraryResolve(request, env) {
           if (await fingerprint(sourceCharacter, sourceBible) !== targetKey) continue;
           const sourceId = String(sourceCharacter.character_id || sourceCharacter.id || "");
           const pack = sourceAssets[sourceId];
-          if (!pack || !validRecord(pack.reference)) continue;
-          const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) => validRecord(pack.rig_parts?.[part])).length;
-          const score = count + (validRecord(pack.reference_preview) ? 2 : 0)
-            + (validRecord(pack.manifest) ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
+          if (!pack || !driveRecordMatches(pack.reference, String(row.project_id), sourceId, "reference", "reference")) continue;
+          const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) =>
+            driveRecordMatches(pack.rig_parts?.[part], String(row.project_id), sourceId, "rig_part", part)).length;
+          const manifestPresent = driveRecordMatches(pack.manifest, String(row.project_id), sourceId, "manifest", "manifest");
+          const score = count + (manifestPresent ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
           if (score > bestScore) { bestScore = score; best = { sourceProjectId: String(row.project_id), sourceId, pack }; }
         }
       }
       if (!best) continue;
       const sourcePack = best.pack;
-      const canSkip = completeRig(sourcePack) && best.sourceId === targetId;
+      const canSkip = driveCompleteRig(sourcePack, best.sourceProjectId, best.sourceId);
       const merged = canSkip ? { ...sourcePack } : {
         ...sourcePack, ...current, reference: sourcePack.reference,
         reference_preview: sourcePack.reference_preview || current.reference_preview || null,
