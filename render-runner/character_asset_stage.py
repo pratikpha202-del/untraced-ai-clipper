@@ -254,16 +254,17 @@ def generate_character_assets_for_project(
     if declared_character_count != len(bible["characters"]):
         raise CharacterAssetStageError("Character Bible character_count does not match its unique character list.")
     scenes = production.get("scenes") or []
+    structurally_ready_statuses = {"passed", "deferred"}
     if not scenes or any(
-        not scene.get("drive_file_id") or (scene.get("qc") or {}).get("status") != "passed"
+        not scene.get("drive_file_id") or (scene.get("qc") or {}).get("status") not in structurally_ready_statuses
         for scene in scenes
     ):
         raise CharacterAssetStageError(
-            "Character asset generation waits until every existing scene image has passed QC in private Drive."
+            "Character asset generation waits until every scene image is structurally saved in private Drive."
         )
     image_qc = (project.get("images") or {}).get("qc") or {}
-    if image_qc.get("status") != "passed":
-        raise CharacterAssetStageError("Project-wide scene image QC must be passed before character asset generation.")
+    if image_qc.get("status") not in structurally_ready_statuses:
+        raise CharacterAssetStageError("Project-wide scene images must be structurally saved before character asset generation.")
 
     project_id = str(project.get("project_id") or "")
     user_id = str(project.get("owner_user_id") or "")
