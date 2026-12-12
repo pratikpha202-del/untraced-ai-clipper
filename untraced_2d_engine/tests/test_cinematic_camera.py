@@ -3,7 +3,7 @@ import unittest
 
 from PIL import Image
 
-from untraced_2d_engine.engine import EngineError, _apply_camera, _camera_state
+from untraced_2d_engine.engine import EngineError, _apply_camera, _camera_state, _normalize_camera
 
 
 class CinematicCameraTests(unittest.TestCase):
@@ -44,6 +44,12 @@ class CinematicCameraTests(unittest.TestCase):
         state = _camera_state(camera, 1)
         self.assertAlmostEqual(state["zoom"], 1.5)
         self.assertAlmostEqual(state["x"], 10.0)
+
+
+    def test_descriptive_camera_direction_is_safe_and_keeps_neutral_transform(self):
+        camera = _normalize_camera("Slow push-in toward the teacher")
+        self.assertEqual(camera["description"], "Slow push-in toward the teacher")
+        self.assertEqual(_camera_state(camera, 2), {"x": 0.0, "y": 0.0, "zoom": 1.0})
 
     def test_camera_transform_preserves_output_dimensions_and_changes_pixels(self):
         frame = Image.new("RGBA", (64, 64), (0, 0, 0, 255))
