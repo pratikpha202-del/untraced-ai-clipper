@@ -5,6 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops
 
+from untraced_2d_engine.engine import _apply_ground_shadow
 from untraced_2d_engine.procedural_art import (
     _background,
     _is_ancient_india_scene,
@@ -58,6 +59,16 @@ class EraAndFramingTests(unittest.TestCase):
             self.assertEqual(generated["scenes"][0]["transition_in"], "crossfade")
             self.assertGreater(generated["scenes"][0]["camera"]["keyframes"][-1]["zoom"], 1.0)
             self.assertEqual(generated["transition"]["type"], "crossfade")
+
+    def test_ground_shadow_is_drawn_beneath_character_anchor(self):
+        canvas = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
+        result = _apply_ground_shadow(
+            canvas,
+            {"ground_shadow": {"offset_y": 30, "width": 80, "height": 20, "opacity": 0.5, "blur": 0}},
+            {"x": 100, "y": 100},
+        )
+        self.assertGreater(result.getpixel((100, 130))[3], 0)
+        self.assertEqual(result.getpixel((0, 0))[3], 0)
 
     def test_horizontal_character_is_centered_on_horizontal_canvas(self):
         source = {
