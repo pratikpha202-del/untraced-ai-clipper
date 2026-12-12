@@ -57,6 +57,22 @@ def _character_ids(project: dict[str, Any]) -> list[str]:
     return result
 
 
+
+def _has_complete_saved_private_rigs(project: dict[str, Any]) -> bool:
+    """Return true only when every Character Bible identity has a complete private Drive rig pack."""
+    production = project.get("production") or {}
+    try:
+        identifiers = set(_character_ids(project))
+        if not identifiers:
+            return False
+        build_private_character_asset_map(
+            production.get("character_assets") or {}, character_ids=identifiers
+        )
+        return True
+    except (AutomaticSceneAuthoringError, TypeError, ValueError):
+        return False
+
+
 def _make_vertical_variant(source: Path, destination: Path, factor: float) -> None:
     with Image.open(source) as opened:
         image = opened.convert("RGBA")
@@ -220,12 +236,15 @@ def prepare_automatic_owned_animation(
     if not isinstance(production.get("character_bible"), dict):
         raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
 
-    # Explicit quota-free mode: build original stylized character rigs and scene
-    # plates locally from the approved Character Bible and saved scene prompts.
-    # It intentionally does not claim visual parity with reference-image rigs;
-    # independent final visual review remains mandatory. Existing image
-    # checkpoints are neither read nor modified by this path.
-    if str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural":
+    quota_free_mode = str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural"
+    saved_private_rigs_available = quota_free_mode and _has_complete_saved_private_rigs(project)
+
+    # Explicit quota-free mode prefers the owner's already-checkpointed private
+    # rig packs when every scene character has a complete, hash-verified descriptor
+    # set. Only fall back to locally generated rigs when no complete saved set exists.
+    # Scene backgrounds remain independently authored locally; no image provider or
+    # scene-image checkpoint is required in this mode.
+    if quota_free_mode and not saved_private_rigs_available:
         all_ids = _character_ids(project)
         references = {identifier: ["procedural-only/" + identifier + "/reference-not-used.png"] for identifier in all_ids}
         try:
@@ -306,9 +325,17 @@ def prepare_automatic_owned_animation(
         except Exception as exc:
             raise AutomaticSceneAuthoringError("Quota-free procedural authoring failed: " + str(exc)) from exc
 
-    if production.get("character_asset_generation", {}).get("status") != "ready":
+    if saved_private_rigs_available:
+        # Reuse complete saved private rigs without requiring provider-generated
+        # scene images. Mark scene plates procedural in this render-only copy so
+        # the original project checkpoints and image-role metadata stay untouched.
+        production["character_asset_generation"] = {"status": "ready"}
+        for scene in scenes:
+            if isinstance(scene, dict):
+                scene["image_role"] = "procedural"
+    elif production.get("character_asset_generation", {}).get("status") != "ready":
         raise AutomaticSceneAuthoringError("All canonical character rig packs must be structurally ready first.")
-    if any(
+    if not saved_private_rigs_available and any(
         not isinstance(scene, dict)
         or not scene.get("drive_file_id")
         or (scene.get("qc") or {}).get("status") not in {"passed", "deferred"}
@@ -462,6 +489,8 @@ def prepare_automatic_owned_animation(
         compiled["automatic_scene_authoring"] = {
             "schema_version": 1,
             "compiler": "telegram_story_to_owned_2d",
+            "character_mode": "reused_private_drive_rigs" if saved_private_rigs_available else "reused_project_private_rigs",
+            "quota_free_scene_backgrounds": bool(quota_free_mode),
             "background_provider": (
                 "private_drive_background_only" if background_drive_count == len(background_paths)
                 else ("mixed_private_drive_and_procedural" if background_drive_count else "local_procedural_art")
