@@ -2398,7 +2398,7 @@ export async function handleRenderEvent(env, update) {
       status: checkpointStatus,
       payload: {
         stage: stageEvent.stage, status: stageEvent.status, aspect: stageEvent.aspect,
-        updated_at: now, event_id: eventId
+        updated_at: now, event_id: eventId, error: String(event.error || "").slice(0, 500)
       }
     });
     const labels = {
