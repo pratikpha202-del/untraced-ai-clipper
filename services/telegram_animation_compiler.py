@@ -151,20 +151,11 @@ def compile_telegram_project_animation_plan(
                 action = "idle"
         emotion = _text(source.get("emotion")) or "Use the emotion explicitly conveyed by the approved narration and visual prompt."
         duration = _duration(source)
-        camera_source = source.get("camera")
-        if isinstance(camera_source, dict):
+        camera_source = _text(source.get("camera"))
+        if camera_source:
             camera = camera_source
         else:
-            # Convert absent or prose-only camera notes into a real, gentle camera track.
-            shot = index % 4
-            close_up = any(token in prompt_text.casefold() for token in ("close-up", "close up", "चेहरा", "चेहऱ्या"))
-            wide = any(token in prompt_text.casefold() for token in ("wide shot", "establishing", "landscape", "विस्तीर्ण"))
-            zoom = 1.045 if wide else (1.10 if close_up else (1.065 if shot in (1, 3) else 1.035))
-            pan_x = (-14.0 if shot == 1 else (14.0 if shot == 3 else 0.0))
-            camera = {"parallax_pixels": 10, "keyframes": [
-                {"time": 0, "x": 0, "y": 0, "zoom": 1.0},
-                {"time": duration, "x": pan_x, "y": -5.0 if shot == 2 else 0.0, "zoom": zoom},
-            ]}
+            camera = "slow cinematic push-in with gentle parallax"
         ids = _scene_character_ids(source, characters, prompt_text)
         scenes.append({
             "id": scene_id,
