@@ -1306,7 +1306,10 @@ export async function generateApprovedSceneStage(env, update, step) {
         });
     }
     const failed = outcomes.find((outcome) => outcome.error);
-    if (failed) throw failed.error;
+    if (failed) {
+      if (pendingImageHandoffs.length) await Promise.all(pendingImageHandoffs);
+      throw failed.error;
+    }
   }
 
   if (pendingImageHandoffs.length) {
