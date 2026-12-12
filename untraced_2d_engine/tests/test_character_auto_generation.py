@@ -188,6 +188,22 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
                 self.assertEqual(part.getchannel("A").getbbox(), (12, 12, 52, 52))
 
+    def test_cutout_preserves_non_background_edge_pixels_without_rejecting_safe_background(self):
+        image = Image.new("RGBA", (64, 64), (245, 245, 245, 255))
+        image.paste((30, 40, 60, 255), (20, 20, 44, 44))
+        # An isolated edge artifact must be preserved, not cause the whole rig
+        # part to fail and not be erased as background.
+        image.putpixel((0, 32), (10, 20, 30, 255))
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "edge_artifact.png"
+            _write_png(buffer.getvalue(), output, require_alpha=True)
+            with Image.open(output) as part:
+                self.assertEqual(part.getpixel((0, 32))[3], 255)
+                self.assertEqual(part.getpixel((2, 32))[3], 0)
+                self.assertEqual(part.getpixel((32, 32))[3], 255)
+
     def test_pipeline_rejects_nonuniform_background_after_one_corrective_retry(self):
         calls = []
         def generator(*, prompt, reference_image):
