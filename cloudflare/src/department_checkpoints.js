@@ -59,3 +59,38 @@ export async function getDepartmentCheckpoint(db, input) {
   catch { throw new Error("Saved department checkpoint JSON is invalid."); }
   return { ...item, status: row.status, payload, attempt: Number(row.attempt || 0), updatedAt: row.updated_at };
 }
+
+
+/** Stable SHA-256 version for approved script-bound checkpoints. */
+export async function createScriptVersion(script) {
+  const source = String(script ?? "");
+  if (!source.trim()) throw new Error("Approved script is required to derive a checkpoint version.");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** List one department's checkpoints for the exact approved-script version. */
+export async function listDepartmentCheckpoints(db, input) {
+  if (!db?.prepare) throw new Error("A D1 database binding is required.");
+  const projectId = required(input?.projectId, "projectId");
+  const scriptVersion = required(input?.scriptVersion, "scriptVersion");
+  const department = required(input?.department, "department").toLowerCase();
+  if (!VALID_DEPARTMENTS.has(department)) throw new Error("Unknown production department: " + department);
+  const result = await db.prepare(\`SELECT task_key, status, checkpoint_json, attempt, updated_at
+    FROM production_department_checkpoints
+    WHERE project_id = ? AND script_version = ? AND department = ?
+    ORDER BY task_key ASC\`)
+    .bind(projectId, scriptVersion, department).all();
+  return (result?.results || []).map((row) => {
+    let payload;
+    try { payload = JSON.parse(row.checkpoint_json || "{}"); }
+    catch { throw new Error("Saved department checkpoint JSON is invalid for " + row.task_key + "."); }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new Error("Saved department checkpoint payload is invalid for " + row.task_key + ".");
+    }
+    return {
+      projectId, scriptVersion, department, taskKey: row.task_key,
+      status: row.status, payload, attempt: Number(row.attempt || 0), updatedAt: row.updated_at
+    };
+  });
+}
