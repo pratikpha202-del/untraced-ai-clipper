@@ -482,7 +482,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             raise ValueError(f"scene {index} must be an object.")
         scene = dict(source)
         scene_id = str(scene.get("id") or f"scene_{index:03d}")
-        description = " ".join(str(scene.get(key, "")) for key in ("visual_description", "action", "background_description"))
+        description = " ".join(str(scene.get(key, "")) for key in ("visual_description", "narration", "dialogue", "action", "background_description", "era", "story_title"))
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
@@ -539,7 +539,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 sprite["character_lights"] = [
                     {"position": [max(0.02, min(0.98, x / canvas_width)), 0.43],
                      "color": [115, 174, 238], "radius": 0.13, "intensity": 0.28},
-                    {"position": [max(0.02, min(0.98, x / 540)), 0.58],
+                    {"position": [max(0.02, min(0.98, x / canvas_width)), 0.58],
                      "color": [104, 163, 226], "radius": 0.10, "intensity": 0.20},
                 ]
             sprites.append(sprite)
