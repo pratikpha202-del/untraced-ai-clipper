@@ -115,7 +115,7 @@ export async function beginStoryWizard(env, chatId, userId, topic) {
     return false;
   }
   const state = { step: "language", topic: cleanTopic, chat_id: Number(chatId), message_id: null };
-  const message = await send(env, chatId, "UNTRACED STORY SETUP\\nTopic: " + cleanTopic + "\\n\\nChoose your story language:", {
+  const message = await send(env, chatId, "UNTRACED STORY SETUP\nTopic: " + cleanTopic + "\n\nChoose your story language:", {
     inline_keyboard: [[
       { text: "मराठी", callback_data: "wiz:language:Marathi" },
       { text: "हिन्दी", callback_data: "wiz:language:Hindi" },
