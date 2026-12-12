@@ -986,15 +986,18 @@ export async function generateApprovedSceneStage(env, update, step) {
   });
   if (departmentScenes.length) {
     const mergedScenes = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+    let recoveredChanged = false;
     for (const checkpoint of departmentScenes) {
       const scene = checkpoint.payload?.scene;
       const sceneNo = Number(scene?.scene);
       if (checkpoint.status === "ready" && Number.isInteger(sceneNo) && sceneNo >= 1 &&
           sceneNo <= target && scene?.image_prompt) {
+        const existing = mergedScenes.get(sceneNo);
+        if (!existing?.image_prompt || existing.image_prompt !== scene.image_prompt) recoveredChanged = true;
         mergedScenes.set(sceneNo, scene);
       }
     }
-    if (mergedScenes.size !== (project.production?.scenes || []).length) {
+    if (recoveredChanged) {
       project.production = {
         ...(project.production || {}),
         scenes: [...mergedScenes.values()].sort((a, b) => Number(a.scene) - Number(b.scene)),
@@ -1072,13 +1075,7 @@ export async function generateApprovedSceneStage(env, update, step) {
                 );
                 const scene = (updated.production?.scenes || []).find((item) => Number(item.scene) === sceneNo && item.image_prompt);
                 if (!scene) throw new Error("Scene Agent returned without a durable scene prompt for scene " + sceneNo + ".");
-                await saveDepartmentCheckpoint(env.DB, {
-                  projectId: project.project_id, scriptVersion, department: "scene",
-                  taskKey: "scene-" + String(sceneNo).padStart(4, "0"),
-                  status: "ready", attempt,
-                  payload: { scene }
-                });
-                return { saved: true, scene, claimToken };
+                return { saved: true, scene, claimToken, attempt };
               } catch (error) {
                 if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
                   return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
@@ -1093,7 +1090,17 @@ export async function generateApprovedSceneStage(env, update, step) {
             );
             if (!lockAlive) throw new Error("Production workflow lock was lost during parallel scene generation.");
           }
-          if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
+          if (attemptResult?.saved) {
+            if (attemptResult.scene?.image_prompt) {
+              await saveDepartmentCheckpoint(env.DB, {
+                projectId: project.project_id, scriptVersion, department: "scene",
+                taskKey: "scene-" + String(sceneNo).padStart(4, "0"),
+                status: "ready", attempt: attemptResult.attempt || attempt,
+                payload: { scene: attemptResult.scene }
+              });
+            }
+            return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
+          }
           if (attemptResult?.claimed === false) {
             const latest = await approvedProjectContext(env, update);
             const existing = (latest?.project.production?.scenes || [])
