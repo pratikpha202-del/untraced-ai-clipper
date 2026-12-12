@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "render-runner"))
 
-from poll_d1_render_queue import (build_render_payload_project, has_owned_rig_assets,\n                                  is_background_only_qc_eligible, is_render_queue_status_eligible)
+from poll_d1_render_queue import (\n    build_render_payload_project,\n    has_owned_rig_assets,\n    is_background_only_qc_eligible,\n    is_render_queue_status_eligible,\n)
 
 
 class RenderQueuePayloadTests(unittest.TestCase):
