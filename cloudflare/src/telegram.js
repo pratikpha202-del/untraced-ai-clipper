@@ -1618,14 +1618,17 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const backgroundOnly = !flowImportOnly && project.production?.image_generation_mode !== "full_scene";
   if (backgroundOnly) project.production.image_generation_mode = "background_only";
   if (flowImportOnly) {
-    const missingFlowSources = scenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
+    const flowScenes = partialSceneMode ? selectedScenes : scenes;
+    const missingFlowSources = flowScenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
     if (missingFlowSources.length) {
-      project.status = "images_generating";
-      project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: scenes.length };
-      await saveProject(env, project);
+      if (!partialSceneMode) project.status = "images_generating";
+      if (!partialSceneMode) {
+        project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: scenes.length };
+        await saveProject(env, project);
+      }
       await updateProductionProgress(env, update,
-        "🟡 Google Flow import only: " + (scenes.length - missingFlowSources.length) + "/" + scenes.length + " scene sources received. Waiting for Flow images for scenes " + missingFlowSources.slice(0, 12).map((scene) => scene.scene).join(", ") + ". No FLUX/Cloudflare image generation was called.");
-      return { status: "awaiting_flow_images", missing_scenes: missingFlowSources.map((scene) => Number(scene.scene)), total: scenes.length };
+        "🟡 Google Flow import only: " + (flowScenes.length - missingFlowSources.length) + "/" + flowScenes.length + " selected scene sources received. Waiting for Flow images for scenes " + missingFlowSources.slice(0, 12).map((scene) => scene.scene).join(", ") + ". No FLUX/Cloudflare image generation was called.");
+      return { status: "awaiting_flow_images", missing_scenes: missingFlowSources.map((scene) => Number(scene.scene)), total: flowScenes.length };
     }
   } else if (!env.IMAGE_WORKER?.fetch) {
     throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
@@ -1648,10 +1651,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     throw new Error("Full-scene Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
   }
 
-  // Process at most two independent scenes inside this one project-locked
-  // Workflow invocation. Each scene checkpoints only its own JSON path through
-  // D1 json_set, so concurrent writes cannot overwrite sibling scene results.
-  // The former unbounded batch exhausted Cloudflare's subrequest budget.
+  // Each durable image handoff processes exactly one scene. The Scene Agent
+  // bounds concurrent handoffs to two separate Workflow steps, preventing a
+  // single invocation from exhausting Cloudflare's subrequest budget.
   const imageConcurrency = 1;
   const batch = selectNextImageBatch(selectedScenes, imageConcurrency);
   if (!batch.length) return { skipped: true, status: "ready", scene_numbers: requestedSceneNumbers };
