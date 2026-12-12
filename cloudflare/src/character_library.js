@@ -61,7 +61,9 @@ export async function handleCharacterLibraryResolve(request, env) {
 
     // D1 identifies candidate project/character packs. A full private Drive
     // inventory verifies that every referenced file still exists for this owner.
-    const driveFiles = await listPrivateDriveCharacterAssetInventory(env, userId);
+    const driveFiles = Array.isArray(env.__TEST_DRIVE_ASSET_INVENTORY)
+      ? env.__TEST_DRIVE_ASSET_INVENTORY
+      : await listPrivateDriveCharacterAssetInventory(env, userId);
     const driveById = new Map(driveFiles.map((file) => [String(file.id), file]));
     const driveRecordMatches = (record, sourceProjectId, sourceId, assetType, assetName) => {
       if (!validRecord(record)) return false;
