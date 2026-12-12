@@ -168,6 +168,25 @@ test("builds a studio animatic timeline with separate visual, narration, dialogu
   assert.equal(animatic.runtime_seconds, 18);
 });
 
+
+test("animatic falls back to deterministic seven-second scene timing without narration alignment", () => {
+  const animatic = buildAnimaticTimeline({
+    project_id: "animatic-no-voice",
+    topic: "Silent sequence",
+    audio_timing_source: "not_available",
+    audio_duration_seconds: null,
+    scenes: [
+      { scene: 1, narration_beat: "First beat." },
+      { scene: 2, narration_beat: "Second beat." }
+    ]
+  });
+  assert.equal(animatic.tracks.visual[0].start_seconds, 0);
+  assert.equal(animatic.tracks.visual[0].end_seconds, 7);
+  assert.equal(animatic.tracks.visual[1].start_seconds, 7);
+  assert.equal(animatic.runtime_seconds, 14);
+  assert.equal(animatic.timing_source, "estimated_scene_pacing_7s");
+});
+
 test("rejects animatic timelines with invalid scene timing", () => {
   assert.throws(() => buildAnimaticTimeline({
     scenes: [{ scene: 1, start_seconds: 2, end_seconds: 1, duration_seconds: 0 }]
