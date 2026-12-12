@@ -2404,7 +2404,7 @@ export async function handleRenderEvent(env, update) {
     const labels = {
       animation_authoring: "Animation Department — scene, rig, camera आणि motion plan",
       animation_render: "Animation Department — 2D frame rendering",
-      compositing: "Compositing Department — narration आणि audio/video mix",
+      compositing: "Compositing Department — rendered video आणि narration mux",
       mastering: "Mastering Department — aspect ratio, brand card आणि encoding",
       final_qc: "Final QC Department — MP4 integrity आणि delivery validation"
     };
