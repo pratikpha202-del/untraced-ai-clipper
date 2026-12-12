@@ -147,6 +147,29 @@ def _render_owned_2d(
         )
     except AutomaticLipSyncError as exc:
         raise RuntimeError("Configured phoneme lip-sync could not be completed: " + str(exc)) from exc
+    # When no phoneme aligner is configured, use the CPU-only narration envelope
+    # against a real closed/half/open mouth rig. Never animate a flattened sprite.
+    if not render_project_data.get("audio_lipsync"):
+        for character_id, definition in (render_project_data.get("characters") or {}).items():
+            rig = definition.get("rig") if isinstance(definition, dict) else None
+            mouth = next((
+                part for part in (rig or [])
+                if isinstance(part, dict)
+                and str(part.get("id", "")).lower() in {"mouth", "lips"}
+                and {"closed", "half", "open"}.issubset(set((part.get("states") or {}).keys()))
+            ), None)
+            if mouth is not None:
+                render_project_data["audio_lipsync"] = {
+                    "asset": "narration.wav",
+                    "character_id": str(character_id),
+                    "part_id": str(mouth["id"]),
+                    "recognizer": "amplitude",
+                    "threshold": 0.018,
+                    "medium_state": "half",
+                    "open_threshold": 0.08,
+                }
+                print("CPU narration-envelope lip-sync enabled for character " + str(character_id), flush=True)
+                break
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
