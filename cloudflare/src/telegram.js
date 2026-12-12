@@ -636,6 +636,23 @@ export function resetDerivedProductionForScript(project, script) {
   return project;
 }
 
+export function cancelProjectForScriptRejection(project, userId, at = new Date().toISOString()) {
+  project.script = { ...(project.script || {}), status: "rejected", rejected_at: at };
+  project.status = "cancelled";
+  project.cancelled_at = at;
+  project.cancelled_by = String(userId);
+  project.cancellation_reason = "script_rejected";
+  if (project.series?.enabled) project.series.status = "cancelled";
+  if (project.production) project.production.status = "cancelled";
+  if (project.trend_radar) {
+    project.trend_radar.script_status = "rejected";
+    project.trend_radar.editorial_status = "rejected";
+    project.trend_radar.production_queued = false;
+    project.trend_radar.reviewed_at = at;
+  }
+  return project;
+}
+
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   if (!existingProject && env.DB) {
     const activeRow = await env.DB.prepare("SELECT project_id, topic, status, project_json FROM projects WHERE user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1")
@@ -4247,19 +4264,7 @@ async function handleCallback(env, callback) {
     }
     if (action === "reject") {
       const cancelledAt = new Date().toISOString();
-      project.script = { ...project.script, status: "rejected", rejected_at: cancelledAt };
-      project.status = "cancelled";
-      project.cancelled_at = cancelledAt;
-      project.cancelled_by = String(userId);
-      project.cancellation_reason = "script_rejected";
-      if (project.series?.enabled) project.series.status = "cancelled";
-      if (project.production) project.production.status = "cancelled";
-      if (project.trend_radar) {
-        project.trend_radar.script_status = "rejected";
-        project.trend_radar.editorial_status = "rejected";
-        project.trend_radar.production_queued = false;
-        project.trend_radar.reviewed_at = cancelledAt;
-      }
+      cancelProjectForScriptRejection(project, userId, cancelledAt);
       await saveProject(env, project);
       await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
       await answerCallback(env, callbackId, "Script rejected — project cancelled.");
