@@ -10,6 +10,7 @@ on:
       - "render-runner/poll_d1_render_queue.py"
       - "render-runner/automatic_scene_authoring.py"
       - "render-runner/**"
+      - "untraced_2d_engine/**"
   schedule:
     - cron: "*/15 * * * *"
 
