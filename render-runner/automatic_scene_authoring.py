@@ -9,6 +9,7 @@ backgrounds and never enables slideshow fallback.
 from __future__ import annotations
 
 import copy
+import io
 import math
 import re
 import tempfile
@@ -97,6 +98,48 @@ def _prepare_expression_states(characters: dict[str, Any], root: Path) -> None:
                 _make_vertical_variant(source, safe_asset_destination(root, open_rel), 2.15)
                 part["states"] = {"closed": source_rel, "half": half_rel, "open": open_rel}
             part["transition_seconds"] = 0.08
+
+
+def _download_background_only_scene(
+    scene: dict[str, Any],
+    project: dict[str, Any],
+    *,
+    worker_url: str,
+    token: str,
+    session: Any,
+    destination: Path,
+) -> None:
+    """Restore a separately generated background plate from the owner's private Drive."""
+    if not worker_url or not token or session is None:
+        raise AutomaticSceneAuthoringError("Background-only scene requires authenticated private Drive download access.")
+    try:
+        scene_number = int(scene.get("scene") or 0)
+    except (TypeError, ValueError) as exc:
+        raise AutomaticSceneAuthoringError("Background-only scene number is invalid.") from exc
+    response = session.get(
+        worker_url.rstrip("/") + "/render-scene-image",
+        headers={"Authorization": "Bearer " + token, "Accept": "application/octet-stream"},
+        params={
+            "project_id": str(project.get("project_id") or ""),
+            "user_id": str(project.get("owner_user_id") or ""),
+            "scene": scene_number,
+        },
+        timeout=(30, 180),
+    )
+    if not getattr(response, "ok", False) or not getattr(response, "content", b""):
+        raise AutomaticSceneAuthoringError(
+            "Private Drive background download failed for scene "
+            + str(scene_number) + " (HTTP " + str(getattr(response, "status_code", "unknown")) + ")."
+        )
+    try:
+        with Image.open(io.BytesIO(response.content)) as source:
+            source.verify()
+        with Image.open(io.BytesIO(response.content)) as source:
+            source.convert("RGBA").save(destination, format="PNG", optimize=True)
+    except Exception as exc:
+        raise AutomaticSceneAuthoringError(
+            "Private Drive background is not a valid image for scene " + str(scene_number) + "."
+        ) from exc
 
 
 def _apply_visual_revision_plan(project: dict[str, Any]) -> tuple[int, str]:
@@ -352,6 +395,12 @@ def prepare_automatic_owned_animation(
 
         background_paths: dict[str, str] = {}
         background_bytes: dict[str, bytes] = {}
+        source_scenes = {
+            "scene_" + str(int(item.get("scene") or index)).zfill(3): item
+            for index, item in enumerate(scenes, start=1)
+            if isinstance(item, dict)
+        }
+        background_drive_count = 0
         # Expression drawings are derived from the approved eye/mouth source PNGs.
         # Ship them alongside background plates so the render worker can recreate
         # the same stateful rig after its own private-Drive download/manifest attach.
@@ -370,8 +419,16 @@ def prepare_automatic_owned_animation(
             ).strip()
             relative = "backgrounds/" + scene_id + ".png"
             destination = safe_asset_destination(root, relative)
+            source_scene = source_scenes.get(scene_id) or {}
             try:
-                build_procedural_background_plate(description, destination, scene_id)
+                if source_scene.get("image_role") == "background_only":
+                    _download_background_only_scene(
+                        source_scene, project, worker_url=worker_url, token=token,
+                        session=session, destination=destination,
+                    )
+                    background_drive_count += 1
+                else:
+                    build_procedural_background_plate(description, destination, scene_id)
             except Exception as exc:
                 raise AutomaticSceneAuthoringError("Background authoring failed for " + scene_id + ": " + str(exc)) from exc
             background_paths[scene_id] = relative
@@ -390,7 +447,11 @@ def prepare_automatic_owned_animation(
         compiled["automatic_scene_authoring"] = {
             "schema_version": 1,
             "compiler": "telegram_story_to_owned_2d",
-            "background_provider": "local_procedural_art",
+            "background_provider": (
+                "private_drive_background_only" if background_drive_count == len(background_paths)
+                else ("mixed_private_drive_and_procedural" if background_drive_count else "local_procedural_art")
+            ),
+            "background_drive_scene_count": background_drive_count,
             "background_scene_count": len(background_paths),
             "background_qc": "structural_file_validation_only",
             "final_visual_review_required": True,
