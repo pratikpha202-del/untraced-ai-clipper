@@ -111,7 +111,7 @@ def can_auto_author_owned_animation(production: dict) -> bool:
 
 def is_render_queue_status_eligible(status: str, render_status: str) -> bool:
     """Only reclaim awaiting-approval projects whose render is still queued."""
-    return status in ("images_ready", "video_rejected") or (
+    return (status == "images_ready" and render_status in ("", "queued", "failed")) or status == "video_rejected" or (
         status == "awaiting_video_approval" and render_status == "queued"
     )
 
@@ -282,6 +282,7 @@ def main() -> None:
                  AND (
                       json_extract(p.project_json, '$.render.status') IS NULL
                       OR json_extract(p.project_json, '$.render.status') = 'queued'
+                      OR (p.status = 'images_ready' AND json_extract(p.project_json, '$.render.status') = 'failed')
                       OR (
                           p.status = 'video_rejected'
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision'
