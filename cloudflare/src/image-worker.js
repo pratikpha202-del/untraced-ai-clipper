@@ -215,7 +215,18 @@ export async function handleImageWorkerRequest(request, env) {
     }
     let result;
     if (url.pathname === "/generate-background") {
-      result = await generateWithFluxKlein(prompt, [], env, { width: 576, height: 1024 });
+      let backgroundReference = [];
+      if (body.background_reference) {
+        try {
+          backgroundReference = [decodeSceneReferenceImage(
+            body.background_reference.image_base64,
+            String(body.background_reference.mime_type || "")
+          )];
+        } catch (error) {
+          return Response.json({ error: String(error?.message || "invalid_background_reference") }, { status: 400 });
+        }
+      }
+      result = await generateWithFluxKlein(prompt, backgroundReference, env, { width: 576, height: 1024 });
     } else if (url.pathname === "/generate-references") {
       const supplied = body.reference_images == null ? [] : body.reference_images;
       if (!Array.isArray(supplied) || supplied.length > 4 || (!supplied.length && !body.background_reference)) return Response.json({ error: "one_to_four_character_references_or_background_reference_required" }, { status: 400 });
