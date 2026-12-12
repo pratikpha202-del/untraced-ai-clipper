@@ -210,6 +210,34 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             self.assertEqual(len(result["animation_drive_assets"]), 18)
             self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
 
+            # Quota-free mode must still prefer the already-saved, hash-checkpointed
+            # private rig pack, and must not require a scene image checkpoint.
+            quota_project = json.loads(json.dumps(project))
+            quota_project["production"]["render_engine_mode"] = "quota_free_procedural"
+            quota_project["production"]["character_asset_generation"] = {
+                "status": "paused_daily_neuron_limit"
+            }
+            quota_scene = quota_project["production"]["scenes"][0]
+            # A QC-checkpointed background-only image remains reusable even
+            # though the scene image provider is paused by quota.
+            quota_result = prepare_automatic_owned_animation(
+                quota_project, worker_url="https://worker.example", token="test-token",
+                session=FakeSession(assets),
+            )
+            quota_animation = quota_result["animation_project"]
+            self.assertEqual(
+                quota_animation["automatic_scene_authoring"]["character_mode"],
+                "reused_private_drive_rigs",
+            )
+            self.assertTrue(quota_animation["automatic_scene_authoring"]["quota_free_scene_backgrounds"])
+            self.assertEqual(quota_animation["automatic_scene_authoring"]["background_provider"], "private_drive_background_only")
+            self.assertEqual(quota_animation["automatic_scene_authoring"]["background_drive_scene_count"], 1)
+            self.assertEqual(quota_result["character_count"], 1)
+            self.assertEqual(len(quota_result["animation_drive_assets"]), 18)
+            self.assertEqual(quota_animation["scenes"][0]["sprites"][0]["character_id"], "hero")
+            self.assertEqual(quota_scene["image_role"], "background_only")
+            self.assertEqual(project["production"]["scenes"][0]["image_role"], "background_only")
+
 
     def test_quota_free_procedural_mode_builds_local_animation_without_provider_rigs(self):
         project = {
