@@ -2179,14 +2179,23 @@ export async function handleRenderEvent(env, update) {
 export async function validateApprovedImagesQualityStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!hasCompleteScenePrompts(context.project) || context.project.production?.scene_status !== "ready") {
+  const project = context.project;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedQc = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc"
+  });
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
-  const scenes = context.project.production?.scenes || [];
+  const scenes = project.production?.scenes || [];
   const pending = scenes.filter((scene) => !imageCheckpointReady(scene));
   if (pending.length) {
     await updateProductionProgress(env, update,
       "🟠 Scene image checkpoints are incomplete: " + (scenes.length - pending.length) + "/" + scenes.length + " files are structurally saved. Visual QC is deferred in preview-first mode.");
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc",
+      status: "pending", payload: { approved: scenes.length - pending.length, total: scenes.length }
+    });
     return { status: "pending", approved: scenes.length - pending.length, total: scenes.length };
   }
   const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
@@ -2196,7 +2205,17 @@ export async function validateApprovedImagesQualityStage(env, update) {
       ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
       total: scenes.length, completed_at: new Date().toISOString() }
   };
-  await saveProject(env, context.project);
+  await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc",
+    status: "ready",
+    payload: {
+      qc: project.images.qc,
+      image_status: project.images.status,
+      completed: scenes.length,
+      approved: visualQcPending ? 0 : scenes.length
+    }
+  });
   return { status: visualQcPending ? "deferred" : "passed", approved: visualQcPending ? 0 : scenes.length, completed: scenes.length, total: scenes.length };
 }
 
