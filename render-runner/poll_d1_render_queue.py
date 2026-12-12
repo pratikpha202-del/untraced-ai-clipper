@@ -322,7 +322,8 @@ def main() -> None:
     has_animation_scenes = isinstance(animation_project.get("scenes"), list) and bool(animation_project["scenes"])
     has_rig_assets = has_owned_rig_assets(production)
 
-    if not image_less and (not has_animation_scenes or not has_rig_assets):
+    if (not image_less and (not has_animation_scenes or not has_rig_assets)
+            and not can_auto_author_owned_animation(production)):
         if needs_character_asset_stage(production):
             print("Owned 2D rig assets are missing; starting the resumable private-Drive character asset stage.", flush=True)
             try:
