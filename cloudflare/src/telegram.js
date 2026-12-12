@@ -1402,7 +1402,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const { chatId } = context;
   const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
   const savedImageScenes = await listDepartmentCheckpoints(env.DB, {
-    projectId: project.project_id, scriptVersion, department: "images"
+    projectId: project.project_id, scriptVersion, department: "image"
   });
   if (savedImageScenes.length) {
     const recovered = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
@@ -1543,7 +1543,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         checkpoint.status, checkpoint.images_json, now, project.project_id).run();
     if (result?.meta?.changes === 0) throw new Error("Scene checkpoint project row disappeared: " + project.project_id);
     await saveDepartmentCheckpoint(env.DB, {
-      projectId: project.project_id, scriptVersion, department: "images",
+      projectId: project.project_id, scriptVersion, department: "image",
       taskKey: "scene-" + String(scene.scene).padStart(4, "0"),
       status: imageCheckpointReady(scene) ? "ready" : "generating",
       payload: { scene }
