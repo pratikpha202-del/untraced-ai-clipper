@@ -333,7 +333,7 @@ test("dialogue TTS speaks only dialogue text, excluding speaker labels and stage
         { speaker_id: "CHAR_01", speaker_name: "Asha", text: "Asha: [whispers] The door is open.", emotion: "fear", delivery: "whispering" },
         { speaker_id: "CHAR_01", text: "[gasps] (angrily) Run now!" },
         { speaker_id: "CHAR_01", text: "[looks around] (pause) " }
-      ] }
+      ] }]
     }
   };
   const turns = buildCharacterDialogueTurns(project, "Kore");
