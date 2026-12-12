@@ -65,8 +65,8 @@ test("animation checkpoint stores the owned manifest under the exact approved sc
   assert.equal(body.ok, true);
   assert.equal(body.scene_count, 1);
   assert.equal(saved.length, 1);
-  assert.equal(saved[2], "animation");
-  assert.equal(saved[3], "owned-animation-manifest");
+  assert.equal(saved[0][2], "animation");
+  assert.equal(saved[0][3], "owned-animation-manifest");
 });
 
 test("animation checkpoint rejects stale script versions and wrong project owners", async () => {
