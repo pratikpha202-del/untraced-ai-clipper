@@ -331,7 +331,14 @@ def prepare_automatic_owned_animation(
         # the original project checkpoints and image-role metadata stay untouched.
         production["character_asset_generation"] = {"status": "ready"}
         for scene in scenes:
-            if isinstance(scene, dict):
+            if not isinstance(scene, dict):
+                continue
+            saved_background_is_valid = (
+                scene.get("image_role") == "background_only"
+                and bool(scene.get("drive_file_id"))
+                and (scene.get("qc") or {}).get("status") in {"passed", "deferred"}
+            )
+            if not saved_background_is_valid:
                 scene["image_role"] = "procedural"
     elif production.get("character_asset_generation", {}).get("status") != "ready":
         raise AutomaticSceneAuthoringError("All canonical character rig packs must be structurally ready first.")
