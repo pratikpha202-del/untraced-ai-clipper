@@ -505,9 +505,14 @@ async function saveProject(env, project) {
       if (mutation.op === "remove") {
         expression = `json_remove(${expression}, ?)`;
         bindings.push(mutation.path);
-      } else {
+      } else if (mutation.op === "append") {
+        expression = `json_insert(${expression}, ?, json(?))`;
+        bindings.push(mutation.path, JSON.stringify(mutation.value));
+      } else if (mutation.op === "set") {
         expression = `json_set(${expression}, ?, json(?))`;
         bindings.push(mutation.path, JSON.stringify(mutation.value));
+      } else {
+        throw new Error("Unknown project JSON mutation: " + mutation.op);
       }
     }
     await env.DB.prepare(`UPDATE projects SET user_id = ?, topic = ?, status = ?, updated_at = ?,
