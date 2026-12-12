@@ -13,7 +13,8 @@ import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCa
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
-import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene } from "./youtube_publishing.js";
+import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
+import { handleCharacterLibraryResolve } from "./character_library.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
@@ -2020,6 +2021,39 @@ export async function dispatchApprovedRender(env, update) {
   const hasAnimationScenes = Array.isArray(animationProject?.scenes) && animationProject.scenes.length > 0;
   const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
+  if (shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets)) {
+    // Before blocking background-only render, resolve identity-matched complete
+    // character packs already checkpointed by this same owner in prior projects.
+    // This lookup only reuses existing Drive IDs; it never generates or overwrites assets.
+    try {
+      const userId = String(project.owner_user_id || "");
+      const token = await deriveRenderUploadToken(env);
+      const lookup = await handleCharacterLibraryResolve(new Request("https://worker/internal/character-library/resolve", {
+        method: "POST",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+        body: JSON.stringify({ project_id: String(project.project_id || ""), user_id: userId })
+      }), env);
+      const result = await lookup.json().catch(() => ({}));
+      if (lookup.ok && result?.ok && result.character_assets) {
+        project.production = {
+          ...(project.production || {}),
+          character_assets: result.character_assets,
+          character_library: result.character_library || {
+            status: "checked", reused_characters: result.reused_characters || 0,
+            reused_complete_rigs: result.reused_complete_rigs || 0,
+            checked_at: new Date().toISOString(), scope: "same_owner_private_drive_only"
+          }
+        };
+        await saveProject(env, project);
+        if (hasStructurallyReadyCharacterPacks(project)) {
+          await updateProductionProgress(env, update,
+            "♻️ Same-owner private Drive Character Library मधील existing complete rigs link केले. नवीन character PNG/rig generation नाही; Visual QC skip.");
+        }
+      }
+    } catch (error) {
+      console.error("Existing Character Library lookup before render failed", String(error?.message || error).slice(0, 240));
+    }
+  }
   if (shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets)) {
     project.render = {
       ...(project.render || {}),
