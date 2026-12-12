@@ -1270,25 +1270,56 @@ export async function generateApprovedVoiceStage(env, update) {
     if (["script_approved", "voice_generating", "voice_failed"].includes(project.status)) project.status = "voice_ready";
     await saveProject(env, project);
   }
-  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) {
+
+  const hasSceneDialogue = (project.production?.scenes || []).some((scene) =>
+    Array.isArray(scene.dialogues) && scene.dialogues.some((line) => String(line?.text || "").trim())
+  );
+  const narratorReady = project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0 &&
+    Boolean(project.voice?.file_id);
+  const dialogueReady = project.voice?.character_dialogue?.status === "preview_ready" &&
+    Boolean(project.voice?.character_dialogue?.file_id);
+
+  // A previously generated narrator track may predate scene extraction. Reuse it,
+  // but do not skip the Voice Agent until newly extracted character dialogue exists.
+  if (narratorReady && (!hasSceneDialogue || dialogueReady)) {
     if (!savedVoice || savedVoice.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
         status: "ready", payload: { voice: project.voice }
       });
     }
-    return { skipped: true, status: project.status, reason: "saved narration reused" };
+    return { skipped: true, status: project.status, reason: "saved narration and scene dialogue reused" };
   }
-  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
-  project.status = "voice_generating"; await saveProject(env, project);
+
+  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+    throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
+  }
+  project.status = "voice_generating";
+  await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
   const voiceEnv = project.voice_profile?.narrator_voice
     ? { ...env, GEMINI_TTS_VOICE: project.voice_profile.narrator_voice }
     : env;
-  const result = await generateNarrationAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎙️ " + message));
-  const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
-  const dialogueResult = await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message));
-  let dialogueAudio = null;
+
+  let narrator = project.voice;
+  if (!narratorReady) {
+    const result = await generateNarrationAudio(voiceEnv, project, (message) =>
+      updateProductionProgress(env, update, "🎙️ " + message)
+    );
+    const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
+    narrator = {
+      status: "ready", filename: result.filename,
+      file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
+      file_unique_id: sentAudio?.audio?.file_unique_id || null,
+      bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,
+      provider: "Gemini TTS", voice: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore"
+    };
+  }
+
+  const dialogueResult = hasSceneDialogue
+    ? await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message))
+    : null;
+  let dialogueAudio = project.voice?.character_dialogue || null;
   if (dialogueResult) {
     const sentDialogue = await sendAudioFile(env, chatId, dialogueResult.audio, dialogueResult.filename, "UNTRACED character dialogue preview | " + project.topic);
     dialogueAudio = {
@@ -1302,14 +1333,8 @@ export async function generateApprovedVoiceStage(env, update) {
       turns: dialogueResult.turns
     };
   }
-  project.voice = {
-    status: "ready", filename: result.filename,
-    file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
-    file_unique_id: sentAudio?.audio?.file_unique_id || null,
-    bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,
-    provider: "Gemini TTS", voice: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore",
-    character_dialogue: dialogueAudio
-  };
+
+  project.voice = { ...narrator, status: "ready", character_dialogue: dialogueAudio };
   project.status = "voice_ready";
   if (project.series?.enabled) {
     const partIndex = Number(project.series.current_part || 1) - 1;
@@ -1323,9 +1348,9 @@ export async function generateApprovedVoiceStage(env, update) {
     status: "ready", payload: { voice: project.voice }
   });
   await updateProductionProgress(env, update, dialogueAudio
-    ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
+    ? "✅ Narration is ready and scene-specific character dialogue has been generated with distinct voice profiles. Final interleaving, soundscape mix and lip-sync remain render-stage requirements.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
-  return { status: project.status, voice: project.voice.status, character_dialogue: dialogueAudio?.status || "not_required" };
+  return { status: project.status, voice: project.voice.status, character_dialogue: dialogueAudio?.status || "not_required", narrator_reused: narratorReady };
 }
 
 export async function deliverApprovedFlowManifest(env, update) {
