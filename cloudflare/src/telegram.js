@@ -1294,15 +1294,37 @@ export async function deliverApprovedFlowManifest(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedFlow = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest"
+  });
+  if (savedFlow?.status === "ready" && savedFlow.payload?.flow?.status === "manifest_prepared" &&
+      project.flow?.status !== "manifest_prepared") {
+    project.flow = savedFlow.payload.flow;
+    if (project.status === "voice_ready" || project.status === "production_pack_ready") project.status = "flow_assets_pending";
+    await saveProject(env, project);
+  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Flow Agent is blocked until every numbered scene prompt is saved and Scene Agent marks 100% complete.");
   }
   if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
-  if (project.flow?.status === "manifest_prepared") return { skipped: true, status: project.flow.status };
+  if (project.flow?.status === "manifest_prepared") {
+    if (!savedFlow || savedFlow.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
+        status: "ready", payload: { flow: project.flow, scene_count: project.production?.scenes?.length || 0 }
+      });
+    }
+    return { skipped: true, status: project.flow.status };
+  }
   await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
   const manifest = buildFlowManifest(project);
   project.flow = { status: "manifest_prepared", scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
   project.status = "flow_assets_pending"; await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
+    status: "ready", payload: { flow: project.flow, scene_count: manifest.scenes.length }
+  });
   await updateProductionProgress(env, update, "✅ Script, narration and scene timing are ready. 🎨 Starting automatic free image generation…");
   return { status: project.status, scenes: manifest.scenes.length };
 }
@@ -1378,6 +1400,27 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   if (!context) return { skipped: true, reason: "approved project not found" };
   let project = context.project;
   const { chatId } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedImageScenes = await listDepartmentCheckpoints(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "images"
+  });
+  if (savedImageScenes.length) {
+    const recovered = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+    let changed = false;
+    for (const item of savedImageScenes) {
+      const scene = item.payload?.scene;
+      const sceneNo = Number(scene?.scene);
+      if (item.status === "ready" && Number.isInteger(sceneNo) && sceneNo > 0 && imageCheckpointReady(scene)) {
+        const existing = recovered.get(sceneNo);
+        if (!imageCheckpointReady(existing)) changed = true;
+        recovered.set(sceneNo, scene);
+      }
+    }
+    if (changed) {
+      project.production.scenes = [...recovered.values()].sort((a, b) => Number(a.scene) - Number(b.scene));
+      await saveProject(env, project);
+    }
+  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
     throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
   }
@@ -1499,6 +1542,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       .bind(checkpoint.status, now, checkpoint.scene_path, checkpoint.scene_json,
         checkpoint.status, checkpoint.images_json, now, project.project_id).run();
     if (result?.meta?.changes === 0) throw new Error("Scene checkpoint project row disappeared: " + project.project_id);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "images",
+      taskKey: "scene-" + String(scene.scene).padStart(4, "0"),
+      status: imageCheckpointReady(scene) ? "ready" : "generating",
+      payload: { scene }
+    });
     project.updated_at = now;
   };
   let progressQueue = Promise.resolve();
