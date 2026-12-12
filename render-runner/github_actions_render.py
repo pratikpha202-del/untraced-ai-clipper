@@ -155,12 +155,20 @@ def main() -> dict:
                 flush=True,
             )
         except AutomaticSceneAuthoringError as exc:
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                error=str(exc), stage="animation_authoring", stage_status="failed", aspect="all"
+            )
             raise SystemExit("Automatic owned 2D scene authoring is blocked: " + str(exc)) from exc
     if animation_project is None and production.get("animation_scene_authoring"):
         try:
             animation_project = compile_telegram_production_project(project)
             production["animation_project"] = animation_project
         except TelegramProjectCompileError as exc:
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                error=str(exc), stage="animation_authoring", stage_status="failed", aspect="all"
+            )
             raise SystemExit("Saved Telegram animation authoring is incomplete: " + str(exc)) from exc
     if (animation_project and animation_project.get("image_less_mode") is not True
             and not animation_assets and animation_drive_assets is None):
