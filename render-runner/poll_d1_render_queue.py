@@ -387,7 +387,12 @@ def main() -> None:
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                       )
                  )
-               ORDER BY p.updated_at ASC LIMIT 1""",
+               ORDER BY CASE
+                          WHEN p.status = 'images_generating'
+                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
+                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
+                          THEN 0 ELSE 1 END,
+                        p.updated_at ASC LIMIT 1""",
         )
     except RuntimeError as exc:
         if "no such table: youtube_publish_tokens" in str(exc) or "no such table: google_drive_tokens" in str(exc):
