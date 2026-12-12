@@ -2165,6 +2165,23 @@ export async function handleRenderEvent(env, update) {
   if (eventType === "completed") project.status = "awaiting_video_approval";
   else project.status = "images_ready";
   await saveProject(env, project);
+  try {
+    const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "render",
+      taskKey: "final-render-r" + String(project.render?.revision || 1),
+      status: eventType === "completed" ? "ready" : "failed",
+      payload: {
+        render: project.render,
+        project_status: project.status,
+        event_id: eventId,
+        event_type: eventType
+      }
+    });
+  } catch (checkpointError) {
+    console.warn("Render event department checkpoint could not be saved; aggregate project event remains persisted.",
+      String(checkpointError?.message || checkpointError).slice(0, 240));
+  }
   const chatId = Number(event.user_id);
   const statusUpdate = {
     callback_query: { from: { id: chatId }, message: { chat: { id: chatId } } }
