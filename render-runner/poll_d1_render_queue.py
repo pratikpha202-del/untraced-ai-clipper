@@ -99,13 +99,13 @@ def is_quota_free_background_recovery_eligible(project: dict) -> bool:
     script = project.get("script") or {}
     voice = project.get("voice") or {}
     render = project.get("render") or {}
+    if not all(isinstance(value, dict) for value in (images, production, script, voice, render)):
+        return False
     authoring = production.get("animation_auto_authoring") or {}
     bible = production.get("character_bible") or {}
     scenes = production.get("scenes") or []
     return (
-        isinstance(images, dict)
-        and str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
-        and isinstance(production, dict)
+        str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
         and production.get("image_generation_mode") == "background_only"
         and isinstance(authoring, dict)
         and authoring.get("enabled") is True
