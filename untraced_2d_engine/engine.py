@@ -18,6 +18,19 @@ ASPECTS = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 _FFMPEG_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"}
 
 
+def _ffmpeg_subprocess_env() -> dict[str, str]:
+    """Keep FFmpeg's child environment small enough for execve on hosted runners.
+
+    Project payloads and CI metadata can be large; FFmpeg only needs runtime
+    loader, executable lookup, temp, and locale variables from the parent.
+    """
+    allowed = {
+        "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
+        "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SYSTEMROOT", "WINDIR", "PATHEXT",
+    }
+    return {key: value for key, value in os.environ.items() if key in allowed}
+
+
 def _ffmpeg_encoding_options() -> list[str]:
     """Use a speed-oriented, configurable H.264 profile for owned 2D exports."""
     requested = os.getenv("UNTRACED_2D_FFMPEG_PRESET", "veryfast").strip().lower()
@@ -1686,7 +1699,7 @@ def encode_video(
         "-shortest", "-movflags", "+faststart", str(target),
     ])
     try:
-        subprocess.run(command, check=True, capture_output=True, text=True)
+        subprocess.run(command, check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
         if not target.is_file() or target.stat().st_size == 0:
             raise RuntimeError("FFmpeg did not create a valid MP4")
         return str(target)
