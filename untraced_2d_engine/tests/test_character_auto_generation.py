@@ -213,8 +213,10 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
 
     def test_pipeline_recovers_head_cutout_on_corrective_retry(self):
         rig_calls = 0
+        prompts = []
         def generator(*, prompt, reference_image):
             nonlocal rig_calls
+            prompts.append(prompt)
             if reference_image is None:
                 return self.png(transparent=False)
             rig_calls += 1
@@ -238,7 +240,9 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertTrue(result["qc"]["complete"])
             self.assertEqual(result["generation_calls"], 18)
             self.assertEqual(rig_calls, 17)
-            self.assertTrue(all(len(prompt) <= 2048 for prompt, _ in []))  # provider limit is asserted below via captured prompts
+            self.assertTrue(all(len(prompt) <= 2048 for prompt in prompts))
+            self.assertIn("CRITICAL CORRECTION", prompts[2])
+            self.assertIn("Component: head", prompts[2])
             with Image.open(Path(temp) / "head.png") as part:
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
