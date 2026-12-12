@@ -258,15 +258,22 @@ def main() -> dict:
                 "stage", str(project.get("project_id") or ""), user_id,
                 stage="mastering", stage_status="running", aspect=aspect
             )
-            subprocess.run([
-                "ffmpeg", "-hide_banner", "-y", "-i", str(source),
-                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
-            ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
-            # Every deliverable ends with the same UNTRACED brand identity,
-            # composed safely for its own aspect ratio.
-            append_brand_end_card(scaled, final, aspect, root)
+            try:
+                subprocess.run([
+                    "ffmpeg", "-hide_banner", "-y", "-i", str(source),
+                    "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                    "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
+                ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
+                # Every deliverable ends with the same UNTRACED brand identity,
+                # composed safely for its own aspect ratio.
+                append_brand_end_card(scaled, final, aspect, root)
+            except Exception as exc:
+                _notify_master_render_event(
+                    "stage", str(project.get("project_id") or ""), user_id,
+                    error=str(exc), stage="mastering", stage_status="failed", aspect=aspect
+                )
+                raise
             _notify_master_render_event(
                 "stage", str(project.get("project_id") or ""), user_id,
                 stage="mastering", stage_status="completed", aspect=aspect
@@ -276,7 +283,14 @@ def main() -> dict:
                 "stage", str(project.get("project_id") or ""), user_id,
                 stage="final_qc", stage_status="running", aspect=aspect
             )
-            technical_qc = run_final_video_qc(final, aspect=aspect)
+            try:
+                technical_qc = run_final_video_qc(final, aspect=aspect)
+            except Exception as exc:
+                _notify_master_render_event(
+                    "stage", str(project.get("project_id") or ""), user_id,
+                    error=str(exc), stage="final_qc", stage_status="failed", aspect=aspect
+                )
+                raise
             _notify_master_render_event(
                 "stage", str(project.get("project_id") or ""), user_id,
                 stage="final_qc", stage_status="completed", aspect=aspect
