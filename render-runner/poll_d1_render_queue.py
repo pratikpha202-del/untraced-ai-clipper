@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import sys
 import traceback
@@ -155,7 +156,11 @@ def build_render_payload_project(project: dict) -> dict:
     return {
         "project_id": project.get("project_id"),
         "owner_user_id": project.get("owner_user_id"),
-        "script_version": project.get("script_version"),
+        "script_version": project.get("script_version") or hashlib.sha256(
+            str((project.get("files") or {}).get("scripts/narration.txt")
+                or (project.get("script") or {}).get("script")
+                or (project.get("script") or {}).get("content") or "").encode("utf-8")
+        ).hexdigest(),
         "topic": project.get("topic"),
         "title": project.get("title"),
         "story_title": project.get("story_title"),
