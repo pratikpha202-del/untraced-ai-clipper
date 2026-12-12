@@ -246,9 +246,9 @@ def generate_character_asset_pack(
                 raise CharacterAssetPipelineError(f"saved {kind} asset {name} could not be decoded: {exc}") from exc
             return {"filename": destination.name, "sha256": actual, "width": restored.width, "height": restored.height}
         reference = None if kind == "reference" else reference_path
+        generation_calls += 1
         try:
             data = image_generator(prompt=prompt, reference_image=reference)
-            generation_calls += 1
         except Exception as provider_error:
             # Cloudflare Workers AI can reject a prompt/reference combination with
             # moderation code 3030. Retry this one asset once with a concise,
@@ -267,8 +267,8 @@ def generate_character_asset_pack(
                 "violence, injury, or realistic photography. "
                 "This is a fictional educational animation character asset."
             )
-            data = image_generator(prompt=safe_prompt, reference_image=reference)
             generation_calls += 1
+            data = image_generator(prompt=safe_prompt, reference_image=reference)
         try:
             info = _write_png(data, destination, require_alpha=require_alpha)
         except CharacterAssetPipelineError as exc:
