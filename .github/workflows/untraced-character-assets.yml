@@ -50,12 +50,13 @@ jobs:
           # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Queue character generation on Colab T4 and wait for QC checkpoints
+      - name: Generate or resume character references and rig parts on the free Cloudflare image worker
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           PROJECT_ID: ${{ inputs.project_id }}
           UNTRACED_CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
-        run: python render-runner/queue_character_assets.py
+          UNTRACED_IMAGE_FORGE_MODE: cloudflare_workers_ai
+        run: python render-runner/generate_character_assets.py
       - name: Mark interrupted character asset generation as retryable
         if: failure() || cancelled()
         env:
