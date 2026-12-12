@@ -994,12 +994,16 @@ export function buildAnimaticTimeline(manifest) {
     const suppliedEnd = Number(scene.end_seconds);
     const suppliedDuration = Number(scene.duration_seconds);
     const hasValidTiming = Number.isFinite(suppliedStart) && Number.isFinite(suppliedEnd) && suppliedEnd > suppliedStart;
-    const start = hasValidTiming ? suppliedStart : estimatedCursor;
-    const duration = suppliedDuration > 0 ? suppliedDuration : 7;
-    const end = hasValidTiming ? suppliedEnd : start + duration;
+    const hasAnyTiming = scene.start_seconds != null || scene.end_seconds != null;
     if (!Number.isInteger(sceneNo) || sceneNo < 1) {
       throw new Error("Animatic scene " + String(scene.scene) + " has invalid scene identity.");
     }
+    if (hasAnyTiming && !hasValidTiming) {
+      throw new Error("Animatic scene " + String(scene.scene) + " has invalid timing.");
+    }
+    const start = hasValidTiming ? suppliedStart : estimatedCursor;
+    const duration = hasValidTiming ? suppliedEnd - suppliedStart : (suppliedDuration > 0 ? suppliedDuration : 7);
+    const end = hasValidTiming ? suppliedEnd : start + duration;
     estimatedCursor = end;
     visual.push({
       scene: sceneNo,
@@ -1054,7 +1058,9 @@ export function buildAnimaticTimeline(manifest) {
     topic: manifest.topic,
     runtime_seconds: Number(manifest.audio_duration_seconds || visual[visual.length - 1].end_seconds),
     frame_rate: 24,
-    timing_source: manifest.audio_timing_source || "scene_estimate",
+    timing_source: manifest.audio_timing_source && manifest.audio_timing_source !== "not_available"
+      ? manifest.audio_timing_source
+      : "estimated_scene_pacing_7s",
     scene_count: visual.length,
     tracks: { visual, narration, dialogue, sound },
     created_at: new Date().toISOString()
