@@ -482,7 +482,30 @@ async function findOrCreatePrivateFolder(env, userId) {
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
-export function isApprovedYoutubeAutoPublishReady(project) {
+export // Inventory all app-owned assets in this user's private storage folder.
+// Includes character references, manifests and transparent rig body parts.
+export async function listPrivateDriveCharacterAssetInventory(env, userId) {
+  const folderId = await findOrCreatePrivateFolder(env, userId);
+  const files = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      q: "'" + folderId + "' in parents and trashed = false",
+      spaces: "drive", pageSize: "1000",
+      fields: "nextPageToken,files(id,name,size,mimeType,appProperties)"
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error("Private Drive asset inventory failed (HTTP " + response.status + "): " + String(body.error?.message || "Drive lookup failed."));
+    files.push(...(body.files || []));
+    if (files.length > 20000) throw new Error("Private Drive asset inventory exceeded the safe 20,000-file scan limit; refusing a partial asset match.");
+    pageToken = String(body.nextPageToken || "");
+  } while (pageToken);
+  return files;
+}
+
+function isApprovedYoutubeAutoPublishReady(project) {
   const variants = project?.render?.variants || {};
   const metadata = project?.metadata?.platforms || {};
   const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
