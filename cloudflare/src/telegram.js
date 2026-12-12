@@ -846,8 +846,9 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const savedReferences = await getDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references"
   });
+  const projectReferencesReady = project.production?.character_references?.status === "ready";
   if (savedReferences && ["queued", "generating", "ready", "paused_daily_neuron_limit"].includes(savedReferences.status) &&
-      savedReferences.payload?.character_references) {
+      savedReferences.payload?.character_references && (!projectReferencesReady || savedReferences.status === "ready")) {
     project.production = {
       ...(project.production || {}),
       character_references: savedReferences.payload.character_references,
