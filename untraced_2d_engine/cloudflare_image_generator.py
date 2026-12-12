@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -100,34 +101,57 @@ class CloudflareWorkersAIImageGenerator:
             "Accept": "application/json",
             "User-Agent": "UNTRACED-2D-Engine/1.0",
         }
-        try:
-            if self.session is not None:
-                response = self.session.post(
-                    self.worker_url + "/internal/generate-character-asset",
-                    headers=headers,
-                    json=payload,
-                    timeout=self.timeout,
-                )
-                status_code = int(response.status_code)
-                body = response.json()
-            else:
-                request = urllib.request.Request(
-                    self.worker_url + "/internal/generate-character-asset",
-                    data=json.dumps(payload).encode("utf-8"),
-                    headers=headers,
-                    method="POST",
-                )
-                try:
-                    with urllib.request.urlopen(request, timeout=max(self.timeout)) as raw:
-                        status_code = int(raw.status)
-                        raw_body = raw.read()
-                except urllib.error.HTTPError as exc:
-                    status_code = int(exc.code)
-                    raw_body = exc.read()
-                body = json.loads(raw_body.decode("utf-8"))
-        except Exception as exc:
-            raise WorkersAIGenerationError(f"Private Workers AI request failed: {exc}") from exc
+        body: dict[str, Any] = {}
+        status_code = 0
+        # Workers AI may transiently return 502/503 during capacity spikes.
+        # Retry only explicitly retryable service failures; never retry quota exhaustion.
+        for attempt in range(3):
+            try:
+                if self.session is not None:
+                    response = self.session.post(
+                        self.worker_url + "/internal/generate-character-asset",
+                        headers=headers,
+                        json=payload,
+                        timeout=self.timeout,
+                    )
+                    status_code = int(response.status_code)
+                    body = response.json()
+                else:
+                    request = urllib.request.Request(
+                        self.worker_url + "/internal/generate-character-asset",
+                        data=json.dumps(payload).encode("utf-8"),
+                        headers=headers,
+                        method="POST",
+                    )
+                    try:
+                        with urllib.request.urlopen(request, timeout=max(self.timeout)) as raw:
+                            status_code = int(raw.status)
+                            raw_body = raw.read()
+                    except urllib.error.HTTPError as exc:
+                        status_code = int(exc.code)
+                        raw_body = exc.read()
+                    body = json.loads(raw_body.decode("utf-8"))
+            except Exception as exc:
+                if attempt >= 2:
+                    raise WorkersAIGenerationError(f"Private Workers AI request failed: {exc}") from exc
+                time.sleep(1.5 * (attempt + 1))
+                continue
 
+            if not isinstance(body, dict):
+                raise WorkersAIGenerationError("Private Workers AI returned an invalid JSON object.")
+            if status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
+                raise FreeWorkersAIQuotaExceeded(
+                    "Cloudflare Workers AI daily free Neuron allocation exhausted. "
+                    "Pause character generation and retry after the provider reset; no paid fallback.",
+                    quota=body.get("quota")
+                )
+            if 200 <= status_code < 300 and isinstance(body.get("image"), str):
+                break
+            retryable = body.get("retryable") is True or status_code in (502, 503, 504)
+            if not retryable or attempt >= 2:
+                detail = str(body.get("provider_error") or body.get("error") or status_code)
+                raise WorkersAIGenerationError("Private Workers AI generation failed: " + detail)
+            time.sleep(2.0 * (attempt + 1))
         if not isinstance(body, dict):
             raise WorkersAIGenerationError("Private Workers AI returned an invalid JSON object.")
         if status_code == 429 and body.get("error") == "workers_ai_daily_neuron_limit":
