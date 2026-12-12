@@ -83,6 +83,20 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("from untraced_2d_engine.engine import _ffmpeg_subprocess_env", source)
         self.assertIn("check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env()", source)
 
+    def test_owned_renderer_reports_animation_and_compositing_stage_boundaries(self):
+        app_source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
+        workflow_source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn('report_stage("animation_render", "running")', app_source)
+        self.assertIn('report_stage("animation_render", "completed")', app_source)
+        self.assertIn('report_stage("animation_render", "failed")', app_source)
+        self.assertIn('report_stage("compositing", "running")', app_source)
+        self.assertIn('report_stage("compositing", "completed")', app_source)
+        self.assertIn('report_stage("compositing", "failed")', app_source)
+        self.assertIn('progress_callback=lambda stage, status:', workflow_source)
+        self.assertIn('stage="mastering", stage_status="running"', workflow_source)
+        self.assertIn('stage="final_qc", stage_status="completed"', workflow_source)
+
+
     def test_asset_paths_are_kept_inside_project_root(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
