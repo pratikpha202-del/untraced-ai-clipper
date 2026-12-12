@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildStructuralImageReview, detectImageMimeType, reviewGeneratedImage, isRetryableVisionStatus } from "../src/image_quality.js";
+import { buildImageQualityPrompt, buildStructuralImageReview, detectImageMimeType, reviewGeneratedImage, isRetryableVisionStatus } from "../src/image_quality.js";
 
 function makePngFixture() {
   const bytes = new Uint8Array(8192);
@@ -21,6 +21,18 @@ test("basic image validation checks supported formats, size and dimensions", () 
   assert.equal(detectImageMimeType(new Uint8Array([0xff,0xd8,0xff,0,0,0,0,0,0,0,0,0])), "image/jpeg");
   assert.equal(detectImageMimeType(new Uint8Array([0x52,0x49,0x46,0x46,0,0,0,0,0x57,0x45,0x42,0x50])), "image/webp");
   assert.throws(() => detectImageMimeType(new Uint8Array([1,2,3,4,5,6,7,8,9,10,11,12])), /supports PNG, JPEG and WEBP/);
+});
+
+test("background-only visual QC does not require characters and rejects people in the plate", () => {
+  const prompt = buildImageQualityPrompt({
+    scene: 7, image_role: "background_only",
+    location: "Takshashila University courtyard",
+    image_prompt: "An empty ancient university courtyard at sunrise"
+  }, []);
+  assert.match(prompt, /No character is expected/);
+  assert.match(prompt, /Reject any visible person/);
+  assert.match(prompt, /Do not penalize the image for having no characters/);
+  assert.doesNotMatch(prompt, /Locked character references/);
 });
 
 test("preview-first image review performs structural validation and defers visual QC", async () => {

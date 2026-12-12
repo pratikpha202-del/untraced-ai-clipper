@@ -50,6 +50,8 @@ class FakeSession:
         self.assets = assets
 
     def get(self, url, headers=None, params=None, timeout=None):
+        if "scene" in params:
+            return FakeResponse(png_bytes((720, 1280), transparent=False), "image/png")
         key = (params["asset_type"], params["asset_name"])
         content = self.assets[key]
         mime = "application/json" if key[0] == "manifest" else "image/png"
@@ -171,6 +173,7 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                     "scenes": [{
                         "scene": 1,
                         "drive_file_id": "scene-image-drive-id",
+                        "image_role": "background_only",
                         "qc": {"status": "deferred"},
                         "visual_description": "Mira walks along a deserted railway platform at night in heavy rain and fog",
                         "narration_beat": "Mira hears footsteps behind her.",
@@ -196,6 +199,8 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             self.assertIn("backgrounds/scene_001.png", result["generated_backgrounds"])
             self.assertEqual(result["character_count"], 1)
             self.assertEqual(result["background_count"], 1)
+            self.assertEqual(animation["automatic_scene_authoring"]["background_provider"], "private_drive_background_only")
+            self.assertEqual(animation["automatic_scene_authoring"]["background_drive_scene_count"], 1)
             self.assertEqual(len(result["animation_drive_assets"]), 18)
             self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
 

@@ -167,11 +167,16 @@ async function generateWithFluxSchnell(prompt, env) {
   return env.AI.run("@cf/black-forest-labs/flux-1-schnell", { prompt, steps: 4 });
 }
 
-async function generateWithFluxKlein(prompt, referenceImages, env) {
+async function generateWithFluxKlein(prompt, referenceImages, env, dimensions = {}) {
   const form = new FormData();
   form.set("prompt", prompt);
-  form.set("width", "512");
-  form.set("height", "512");
+  const width = Number(dimensions.width || 512);
+  const height = Number(dimensions.height || 512);
+  if (!Number.isInteger(width) || width < 256 || width > 1920 || !Number.isInteger(height) || height < 256 || height > 1920) {
+    throw new Error("FLUX.2 Klein dimensions must be integers between 256 and 1920.");
+  }
+  form.set("width", String(width));
+  form.set("height", String(height));
   const images = Array.isArray(referenceImages) ? referenceImages : [referenceImages];
   images.forEach((referenceImage, index) => {
     form.set("input_image_" + index, referenceImage, "character-reference-" + index + ".png");
@@ -187,7 +192,7 @@ async function generateWithFluxKlein(prompt, referenceImages, env) {
 
 export async function handleImageWorkerRequest(request, env) {
   const url = new URL(request.url);
-  if (request.method !== "POST" || !["/generate", "/generate-reference", "/generate-references", "/stylize-scene", "/inspect-character-rig", "/inspect-scene"].includes(url.pathname)) {
+  if (request.method !== "POST" || !["/generate", "/generate-background", "/generate-reference", "/generate-references", "/stylize-scene", "/inspect-character-rig", "/inspect-scene"].includes(url.pathname)) {
     return Response.json({ error: "not_found" }, { status: 404 });
   }
   let body;
@@ -209,7 +214,9 @@ export async function handleImageWorkerRequest(request, env) {
       return Response.json({ error: "invalid_prompt" }, { status: 400 });
     }
     let result;
-    if (url.pathname === "/generate-references") {
+    if (url.pathname === "/generate-background") {
+      result = await generateWithFluxKlein(prompt, [], env, { width: 576, height: 1024 });
+    } else if (url.pathname === "/generate-references") {
       const supplied = body.reference_images == null ? [] : body.reference_images;
       if (!Array.isArray(supplied) || supplied.length > 4 || (!supplied.length && !body.background_reference)) return Response.json({ error: "one_to_four_character_references_or_background_reference_required" }, { status: 400 });
       const referenceImages = [];
@@ -245,7 +252,7 @@ export async function handleImageWorkerRequest(request, env) {
   } catch (error) {
     return imageFailure(error, ["/inspect-character-rig", "/inspect-scene"].includes(url.pathname)
       ? "Cloudflare Workers AI Moondream 3.1"
-      : (url.pathname === "/generate-reference" || url.pathname === "/generate-references" || url.pathname === "/stylize-scene")
+      : (url.pathname === "/generate-background" || url.pathname === "/generate-reference" || url.pathname === "/generate-references" || url.pathname === "/stylize-scene")
         ? "Cloudflare Workers AI FLUX.2 Klein 4B"
         : "Cloudflare Workers AI FLUX.1 schnell");
   }

@@ -18,6 +18,18 @@ export function detectImageMimeType(bytes) {
 }
 
 export function buildImageQualityPrompt(scene, characterDescriptions = []) {
+  if (scene?.image_role === "background_only") {
+    return [
+      "Act as the dedicated UNTRACED environment-background Quality Control Supervisor.",
+      "Inspect this image as a background plate only. No character is expected in this image.",
+      "Check environment/location accuracy, coherent architecture and perspective, foreground/midground/background depth, lighting, composition space for later character compositing, clean edges, and absence of unintended text, logos or watermarks.",
+      "Reject any visible person, human, student, teacher, guru, face, body, character, crowd, human silhouette, portrait, or human reflection. Do not penalize the image for having no characters.",
+      "The art direction must be premium hand-drawn 2D anime environment art with painterly backgrounds, intentional linework and coherent cel-shaded lighting. Reject photorealism, 3D CGI, flat clip-art/vector cutouts, unfinished sketches, text and watermarks.",
+      "Return ONLY JSON with keys: pass (boolean), issues (array of short strings), correction_prompt (string; empty when pass=true), confidence (number 0..1).",
+      "Scene " + String(scene?.scene ?? "") + ": " + String(scene?.background_description || scene?.environment_description || scene?.image_prompt || scene?.prompt || ""),
+      "Location: " + String(scene?.location || "")
+    ].join("\n").slice(0, 7000);
+  }
   return [
     "Act as the dedicated UNTRACED Image Quality Control Supervisor.",
     "Inspect the supplied image against the scene brief and locked character descriptions.",
