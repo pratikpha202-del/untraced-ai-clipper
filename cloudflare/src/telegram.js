@@ -621,6 +621,21 @@ async function getLatestProject(env, userId) {
   return selected;
 }
 
+export function canReviewScript(project) {
+  return project?.status === "script_awaiting_approval" && project?.script?.status === "awaiting_approval";
+}
+
+export function resetDerivedProductionForScript(project, script) {
+  project.files = { "scripts/narration.txt": String(script || "") };
+  project.production = {};
+  project.voice = null;
+  project.flow = null;
+  project.images = {};
+  project.render = null;
+  project.metadata = null;
+  return project;
+}
+
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   if (!existingProject && env.DB) {
     const activeRow = await env.DB.prepare("SELECT project_id, topic, status, project_json FROM projects WHERE user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1")
@@ -682,13 +697,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   if (existingProject) {
     // A new script is a new source-of-truth version. Never reuse scene, voice,
     // image, animation, QC or render outputs generated from the previous text.
-    project.production = {};
-    project.voice = null;
-    project.flow = null;
-    project.images = {};
-    project.render = null;
-    project.metadata = null;
-    project.files = { "scripts/narration.txt": script };
+    resetDerivedProductionForScript(project, script);
     project.distribution_plan = existingProject.distribution_plan || project.distribution_plan || null;
   }
   if (existingProject?.series?.enabled) {
@@ -4232,7 +4241,7 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "approve" || action === "reject") {
-    if (project.status !== "script_awaiting_approval" || project.script?.status !== "awaiting_approval") {
+    if (!canReviewScript(project)) {
       await answerCallback(env, callbackId, "This script review is no longer active. Open the latest script message.");
       return;
     }
