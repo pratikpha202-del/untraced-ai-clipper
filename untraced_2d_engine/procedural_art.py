@@ -6,6 +6,7 @@ structured scene descriptions. It is a stylized fallback, not a generative image
 from __future__ import annotations
 
 import hashlib
+import copy
 import math
 import re
 from pathlib import Path
@@ -386,8 +387,11 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         raise ValueError("Image-less mode requires a non-empty structured scenes list.")
     root = Path(output_dir).resolve()
     root.mkdir(parents=True, exist_ok=True)
-    result = dict(project)
-    characters = project.get("characters") or {}
+    # Each aspect ratio is rendered in its own temporary workspace. Deep-copy
+    # the nested character definitions so generated rig asset paths from one
+    # aspect cannot leak into the next aspect's workspace.
+    result = copy.deepcopy(project)
+    characters = result.get("characters") or {}
     if not isinstance(characters, dict):
         raise ValueError("characters must be an object keyed by stable character ID.")
     compiled_scenes = []
