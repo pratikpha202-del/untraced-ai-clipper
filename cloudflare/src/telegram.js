@@ -2389,7 +2389,9 @@ export async function handleRenderEvent(env, update) {
       last_stage_event_at: now
     };
     await saveProject(env, project);
-    const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+    const scriptVersion = await createScriptVersion(
+      project.files?.["scripts/narration.txt"] || project.script?.script || project.script?.content || ""
+    );
     const checkpointStatus = stageEvent.status === "completed" ? "ready"
       : stageEvent.status === "failed" ? "failed" : "generating";
     await saveDepartmentCheckpoint(env.DB, {
