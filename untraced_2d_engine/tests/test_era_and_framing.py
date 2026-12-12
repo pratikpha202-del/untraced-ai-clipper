@@ -49,7 +49,7 @@ class EraAndFramingTests(unittest.TestCase):
             sprite = generated["scenes"][0]["sprites"][0]
             torso = next(part for part in generated["characters"]["lead"]["rig"] if part["id"] == "torso")
             with Image.open(Path(directory) / torso["asset"]) as image:
-                self.assertEqual(image.convert("RGBA").getpixel((50, 200))[:3], (207, 190, 151))
+                self.assertEqual(image.convert("RGBA").getpixel((70, 200))[:3], (207, 190, 151))
             self.assertEqual(sprite["x"], 540)
             self.assertAlmostEqual(sprite["y"], 1920 * 0.82)
             self.assertEqual(generated["scenes"][0]["transition_in"], "crossfade")
