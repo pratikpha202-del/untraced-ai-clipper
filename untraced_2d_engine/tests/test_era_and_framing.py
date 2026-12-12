@@ -8,6 +8,7 @@ from PIL import Image, ImageChops
 from untraced_2d_engine.engine import _apply_ground_shadow
 from untraced_2d_engine.procedural_art import (
     _background,
+    _detect_world_theme,
     _is_ancient_india_scene,
     build_image_less_project,
 )
@@ -18,6 +19,35 @@ class EraAndFramingTests(unittest.TestCase):
         self.assertTrue(_is_ancient_india_scene("Ancient Gurukul near Takshashila, 500 BCE"))
         self.assertTrue(_is_ancient_india_scene("प्राचीन भारतातील गुरुकुल"))
         self.assertFalse(_is_ancient_india_scene("Modern railway station at night"))
+
+    def test_universal_world_theme_detection_keeps_genres_separate(self):
+        self.assertEqual(_detect_world_theme("प्राचीन भारतातील तक्षशिला गुरुकुल"), "historical_ancient")
+        self.assertEqual(_detect_world_theme("Room 309 haunted house horror"), "dark_horror")
+        self.assertEqual(_detect_world_theme("College campus cafe romance"), "modern_urban")
+
+    def test_image_less_scene_receives_two_parallax_depth_overlays(self):
+        source = {
+            "title": "Room 309 Horror",
+            "aspect_ratio": "9:16",
+            "fps": 2,
+            "characters": {"lead": {"description": "young adult in casual clothes"}},
+            "scenes": [{
+                "id": "horror_001",
+                "duration_seconds": 2,
+                "visual_description": "A deserted room with a flickering lamp",
+                "action": "The character slowly turns",
+                "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            generated = build_image_less_project(source, Path(directory))
+            scene = generated["scenes"][0]
+            self.assertEqual(scene["world_theme"], "dark_horror")
+            self.assertEqual(len(scene["background_layers"]), 2)
+            for layer in scene["background_layers"]:
+                self.assertTrue((Path(directory) / layer["asset"]).is_file())
+                self.assertGreater(layer["depth"], 0)
+            self.assertLess(scene["background_layers"][0]["depth"], scene["background_layers"][1]["depth"])
 
     def test_ancient_background_uses_period_specific_art_not_city_default(self):
         with tempfile.TemporaryDirectory() as directory:
