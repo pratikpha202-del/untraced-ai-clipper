@@ -1021,16 +1021,55 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
+def _draw_title_hook_overlay(
+    frame: Image.Image, project: dict[str, Any], scene: dict[str, Any],
+    scene_index: int, seconds: float,
+) -> Image.Image:
+    """Burn a restrained episode hook into the opening five seconds."""
+    title = str(scene.get("title_card") or project.get("story_title") or project.get("title") or "").strip()
+    if not title or (scene_index != 0 and not scene.get("title_card")) or seconds < 0 or seconds > 5.0:
+        return frame
+    from PIL import ImageDraw, ImageFont
+    result = frame.copy().convert("RGBA")
+    width, height = result.size
+    fade_in = min(1.0, seconds / 0.55)
+    fade_out = min(1.0, max(0.0, (5.0 - seconds) / 0.65))
+    alpha = round(226 * min(fade_in, fade_out))
+    if alpha <= 0:
+        return frame
+    draw = ImageDraw.Draw(result, "RGBA")
+    margin = round(width * 0.075)
+    top = round(height * (0.115 if height > width else 0.075))
+    box = (margin, top, width - margin, top + round(height * 0.105))
+    draw.rounded_rectangle(box, radius=max(12, round(width * 0.018)), fill=(12, 13, 18, alpha), outline=(218, 170, 82, min(220, alpha)), width=max(2, width // 540))
+    candidates = [
+        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf")),
+        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf")),
+        "DejaVuSans.ttf",
+    ]
+    font = None
+    for candidate in candidates:
+        try:
+            font = ImageFont.truetype(candidate, max(22, round(width * 0.038)), layout_engine=ImageFont.Layout.RAQM)
+            break
+        except (OSError, AttributeError):
+            continue
+    if font is not None:
+        draw.text((margin + 22, top + round(height * 0.018)), title[:90], font=font, fill=(255, 226, 166, alpha))
+    return result.convert(frame.mode)
+
+
 def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None) -> Image.Image:
-    """Render authored speaker/dialogue as a readable screen-space subtitle."""
-    if not scene.get("subtitle", False) or not str(scene.get("dialogue", "")).strip():
+    """Render narration/dialogue as a readable screen-space subtitle."""
+    dialogue_value = scene.get("dialogue") or scene.get("narration") or ""
+    if scene.get("subtitle") is False or not str(dialogue_value).strip():
         return frame
     from PIL import ImageDraw, ImageFont
     result = frame.copy()
     draw = ImageDraw.Draw(result, "RGBA")
     width, height = result.size
     speaker = str(scene.get("speaker", "")).strip()
-    dialogue = str(scene.get("dialogue", "")).strip()
+    dialogue = str(scene.get("dialogue") or scene.get("narration") or "").strip()
     margin = max(28, round(width * 0.07))
     box_width = width - margin * 2
     font_size = max(18, round(width * 0.027))
@@ -1055,7 +1094,11 @@ def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_r
         bundled_font = Path(project_root) / "assets" / "fonts" / "NotoSansDevanagari-Bold.ttf"
         if bundled_font.is_file():
             candidates.append(str(bundled_font))
-    candidates.extend(["DejaVuSans.ttf"])
+    candidates.extend([
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "DejaVuSans.ttf",
+    ])
     body_font = speaker_font = None
     for candidate in candidates:
         try:
@@ -1576,6 +1619,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
                 frame = _draw_dialogue_subtitle(frame, scene, root)
+                frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path, compress_level=1); paths.append(frame_path)
