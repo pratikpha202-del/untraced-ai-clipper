@@ -113,3 +113,24 @@ test("image recovery allows retry after an expired lock lease", async () => {
   assert.equal(result.recover, true);
   assert.equal(result.reason, "expired_lock");
 });
+
+
+test("image recovery preserves paused and unknown workflow states", async () => {
+  for (const status of ["paused", "sleeping", "unknown", "waitingForEvent"]) {
+    const db = lockDb({ owner_id: "wf-" + status, lease_expires_at: new Date(Date.now() + 60000).toISOString() });
+    const binding = { get: async () => ({ status: async () => ({ status }) }) };
+    const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+    assert.equal(result.recover, false, status);
+    assert.equal(result.reason, status === "paused" || status === "sleeping" ? "owner_active" : "owner_status_not_terminal", status);
+  }
+});
+
+test("image recovery releases only explicitly terminal workflow states", async () => {
+  for (const status of ["complete", "completed", "errored", "failed", "terminated", "cancelled", "canceled"]) {
+    const db = lockDb({ owner_id: "wf-" + status, lease_expires_at: new Date(Date.now() + 60000).toISOString() });
+    const binding = { get: async () => ({ status: async () => ({ status }) }) };
+    const result = await inspectAndReleaseTerminalWorkflowLock(db, binding, "project-1");
+    assert.equal(result.recover, true, status);
+    assert.equal(result.reason, "terminal_owner_lock_released", status);
+  }
+});

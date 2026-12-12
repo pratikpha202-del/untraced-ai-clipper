@@ -70,8 +70,14 @@ export async function inspectAndReleaseTerminalWorkflowLock(db, binding, project
     };
   }
   const normalized = status.toLowerCase().replace(/[^a-z]/g, "");
-  if (["queued", "running", "waiting", "waitingforpause"].includes(normalized)) {
+  if (["queued", "running", "waiting", "waitingforpause", "paused", "sleeping", "pending"].includes(normalized)) {
     return { recover: false, reason: "owner_active", owner_id: String(lock.owner_id), status };
+  }
+  // Fail closed: only documented terminal states may release a non-expired
+  // lease. Unknown/new platform states must never be mistaken for completion.
+  const terminalStatuses = new Set(["complete", "completed", "errored", "failed", "terminated", "cancelled", "canceled"]);
+  if (!terminalStatuses.has(normalized)) {
+    return { recover: false, reason: "owner_status_not_terminal", owner_id: String(lock.owner_id), status };
   }
   const deleted = await db.prepare(
     "DELETE FROM production_workflow_locks WHERE project_id = ? AND owner_id = ? AND lease_expires_at = ?"
