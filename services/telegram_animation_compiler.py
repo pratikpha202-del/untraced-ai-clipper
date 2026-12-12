@@ -154,7 +154,7 @@ def compile_telegram_project_animation_plan(
         emotion = _text(source.get("emotion"))
         if not emotion:
             lowered = prompt_text.casefold()
-            if any(token in lowered for token in ("afraid", "fear", "scared", "घाबर", "भय", "डर")):
+            if any(token in lowered for token in ("afraid", "fear", "scared", "घाबर", "भय", "भीती", "डर")):
                 emotion = "fear"
             elif any(token in lowered for token in ("sad", "cry", "दुःख", "रड", "आंसू", "अश्रू")):
                 emotion = "sad"
