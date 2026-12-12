@@ -6,11 +6,43 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "render-runner"))
 
-from poll_d1_render_queue import build_render_payload_project, has_owned_rig_assets
+from poll_d1_render_queue import (build_render_payload_project, has_owned_rig_assets,\n                                  is_background_only_qc_eligible, is_render_queue_status_eligible)
 
 
 class RenderQueuePayloadTests(unittest.TestCase):
-    def test_private_drive_rig_assets_count_as_owned_rig_assets(self):
+
+    def test_background_only_deferred_visual_qc_is_render_eligible(self):
+        project = {
+            "images": {"qc": {"status": "deferred"}},
+            "production": {
+                "image_generation_mode": "background_only",
+                "scenes": [
+                    {"drive_file_id": f"drive-{i}", "qc": {"status": "deferred"}}
+                    for i in range(41)
+                ],
+            },
+        }
+        self.assertTrue(is_background_only_qc_eligible(project))
+
+    def test_deferred_qc_does_not_bypass_normal_or_failed_qc(self):
+        normal = {
+            "images": {"qc": {"status": "deferred"}},
+            "production": {"image_generation_mode": "full_scene",
+                           "scenes": [{"drive_file_id": "x", "qc": {"status": "deferred"}}]},
+        }
+        failed = {
+            "images": {"qc": {"status": "deferred"}},
+            "production": {"image_generation_mode": "background_only",
+                           "scenes": [{"drive_file_id": "x", "qc": {"status": "failed"}}]},
+        }
+        self.assertFalse(is_background_only_qc_eligible(normal))
+        self.assertFalse(is_background_only_qc_eligible(failed))
+
+    def test_stale_queued_approval_project_can_be_reclaimed_but_active_render_cannot(self):
+        self.assertTrue(is_render_queue_status_eligible("awaiting_video_approval", "queued"))
+        self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
+        self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "delivered_for_approval"))
+\n    def test_private_drive_rig_assets_count_as_owned_rig_assets(self):
         self.assertTrue(has_owned_rig_assets({"animation_drive_assets": {"characters/lead/head.png": {"sha256": "a" * 64}}}))
 
     def test_telegram_rig_assets_count_as_owned_rig_assets(self):
