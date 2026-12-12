@@ -44,6 +44,28 @@ class ImageLessProceduralArtTests(unittest.TestCase):
                     self.assertEqual(image.mode, "RGBA")
             self.assertGreater(len(list(root.rglob("*.png"))), 5)
 
+    def test_multiple_aspect_workspaces_do_not_share_generated_rig_paths(self):
+        source = {
+            "title": "Aspect isolation",
+            "fps": 2,
+            "image_less_mode": True,
+            "characters": {"lead": {"description": "young traveler in a jacket"}},
+            "scenes": [{
+                "id": "platform_night", "duration_seconds": 2,
+                "visual_description": "A deserted railway station at night",
+                "action": "The traveler waits", "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first_root, second_root = root / "vertical", root / "horizontal"
+            first = build_image_less_project(source, first_root)
+            second = build_image_less_project(source, second_root)
+            self.assertNotIn("rig", source["characters"]["lead"])
+            for generated, workspace in ((first, first_root), (second, second_root)):
+                for part in generated["characters"]["lead"]["rig"]:
+                    self.assertTrue((workspace / part["asset"]).is_file(), part["asset"])
+
     def test_location_specific_backgrounds_differ_for_corridor_forest_and_cemetery(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
