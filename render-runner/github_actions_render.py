@@ -89,7 +89,8 @@ def _notify_master_render_event(
             json={
                 "project_id": project_id, "user_id": user_id, "event": event,
                 "event_id": event_id, "error": error[:500],
-                "stage": stage, "stage_status": stage_status, "aspect": aspect
+                "stage": stage, "stage_status": stage_status, "aspect": aspect,
+                "run_id": os.environ.get("GITHUB_RUN_ID", event_id)[:80]
             },
             timeout=(15, 30),
         )
