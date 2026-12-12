@@ -81,7 +81,13 @@ def _notify_master_render_event(
         return
     event_id = os.environ.get("GITHUB_RUN_ID") or str(int(__import__("time").time()))
     if event == "stage":
-        event_id += "-stage-" + stage + "-" + stage_status + "-" + aspect.replace(":", "x")
+        stage_code = {
+            "animation_authoring": "author", "animation_render": "anim",
+            "compositing": "comp", "mastering": "master", "final_qc": "qc",
+        }.get(stage, "stage")
+        status_code = {"running": "run", "completed": "ok", "failed": "fail"}.get(stage_status, "state")
+        aspect_code = {"9:16": "916", "16:9": "169", "4:5": "45", "all": "all"}.get(aspect, "all")
+        event_id += "-s-" + stage_code + "-" + status_code + "-" + aspect_code
     try:
         response = requests.post(
             worker_url + "/internal/render-event",
