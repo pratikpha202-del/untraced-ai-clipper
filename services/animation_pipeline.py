@@ -103,6 +103,9 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
             "transition_in": transition_in,
             "transition_duration_seconds": transition_duration,
             "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
+            "dialogue": str(scene.get("dialogue", "")).strip(),
+            "subtitle": bool(scene.get("subtitle", False)),
+            "speaker": str(scene.get("speaker", "")).strip(),
         })
     return {
         "title": title, "aspect_ratio": aspect,
