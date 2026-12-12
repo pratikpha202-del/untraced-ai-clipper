@@ -1,0 +1,78 @@
+"""Regression tests for historical scene guardrails and aspect-aware character placement."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+from untraced_2d_engine.procedural_art import (
+    _background,
+    _is_ancient_india_scene,
+    build_image_less_project,
+)
+
+
+class EraAndFramingTests(unittest.TestCase):
+    def test_ancient_india_detection_covers_takshashila_and_gurukul(self):
+        self.assertTrue(_is_ancient_india_scene("Ancient Gurukul near Takshashila, 500 BCE"))
+        self.assertTrue(_is_ancient_india_scene("प्राचीन भारतातील गुरुकुल"))
+        self.assertFalse(_is_ancient_india_scene("Modern railway station at night"))
+
+    def test_ancient_background_uses_period_specific_art_not_city_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ancient = root / "takshashila.png"
+            modern = root / "modern.png"
+            _background("Ancient Takshashila university stone gate, 500 BCE", ancient, "same-seed")
+            _background("Modern city skyline at night", modern, "same-seed")
+            with Image.open(ancient) as image:
+                self.assertEqual(image.size, (540, 960))
+            with Image.open(ancient) as a, Image.open(modern) as b:
+                self.assertIsNotNone(ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox())
+
+    def test_vertical_character_is_centered_and_ground_anchor_uses_full_render_canvas(self):
+        source = {
+            "title": "Ancient Gurukul",
+            "aspect_ratio": "9:16",
+            "fps": 2,
+            "characters": {"lead": {"description": "ancient Indian student"}},
+            "scenes": [{
+                "id": "gurukul",
+                "duration_seconds": 2,
+                "visual_description": "Ancient Gurukul forest clearing near Takshashila",
+                "action": "The student stands and observes the ashram",
+                "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            generated = build_image_less_project(source, Path(directory))
+            sprite = generated["scenes"][0]["sprites"][0]
+            self.assertEqual(sprite["x"], 540)
+            self.assertAlmostEqual(sprite["y"], 1920 * 0.82)
+            self.assertEqual(generated["scenes"][0]["transition_in"], "crossfade")
+            self.assertGreater(generated["scenes"][0]["camera"]["keyframes"][-1]["zoom"], 1.0)
+            self.assertEqual(generated["transition"]["type"], "crossfade")
+
+    def test_horizontal_character_is_centered_on_horizontal_canvas(self):
+        source = {
+            "title": "Takshashila",
+            "aspect_ratio": "16:9",
+            "fps": 2,
+            "characters": {"lead": {"description": "ancient Indian student"}},
+            "scenes": [{
+                "id": "university",
+                "duration_seconds": 2,
+                "visual_description": "Takshashila university stone gate",
+                "action": "The student walks toward the gate",
+                "character_ids": ["lead"],
+            }],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            generated = build_image_less_project(source, Path(directory))
+            sprite = generated["scenes"][0]["sprites"][0]
+            self.assertEqual(sprite["x"], 960)
+            self.assertAlmostEqual(sprite["y"], 1080 * 0.82)
+
+
+if __name__ == "__main__":
+    unittest.main()
