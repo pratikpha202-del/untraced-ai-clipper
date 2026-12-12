@@ -535,13 +535,13 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             if any(word in description.lower() for word in ("phone", "texting", "text message", "typing", "मेसेज", "फोन")):
                 # Cool light from the phone softly reaches the face and hands.
                 sprite["character_lights"] = [
-                    {"position": [max(0.02, min(0.98, x / 540)), 0.43],
+                    {"position": [max(0.02, min(0.98, x / canvas_width)), 0.43],
                      "color": [115, 174, 238], "radius": 0.13, "intensity": 0.28},
                     {"position": [max(0.02, min(0.98, x / 540)), 0.58],
                      "color": [104, 163, 226], "radius": 0.10, "intensity": 0.20},
                 ]
             sprites.append(sprite)
-        vehicle_kind = detect_vehicle_type(description)
+        vehicle_kind = None if _is_ancient_india_scene(description) else detect_vehicle_type(description)
         if vehicle_kind:
             vehicle_id = f"vehicle_{scene_id}"
             vehicle_key = f"__{vehicle_id}"
