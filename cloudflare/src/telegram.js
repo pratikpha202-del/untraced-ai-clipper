@@ -3627,6 +3627,10 @@ async function handleMessage(env, update) {
     const saved = project.telegram_status || {};
     const production = project.production || {};
     const render = project.render || {};
+    const imageRecovery = project.supervisor?.image_recovery || {};
+    const workflowLock = await env.DB.prepare(
+      "SELECT owner_id, active_stage, lease_expires_at FROM production_workflow_locks WHERE project_id = ?"
+    ).bind(project.project_id).first();
     const scenes = Array.isArray(production.scenes) ? production.scenes : [];
     const progress = calculateProductionProgress(project);
     const error = project.last_production_error || production.last_error ||
@@ -3662,6 +3666,15 @@ async function handleMessage(env, update) {
       "Final video: " + (render.status === "delivered_for_approval" && render.telegram_video_file_id
         ? "Telegram preview delivered"
         : "Not yet verified as delivered"),
+      "Image engine state: " + String(project.images?.status || "not recorded"),
+      "Supervisor decision: " + String(imageRecovery.decision || "not yet recorded"),
+      "Supervisor reason: " + String(imageRecovery.reason || "not yet recorded"),
+      "Last recovery check: " + String(imageRecovery.checked_at || "not recorded"),
+      "Recovery queue: " + String(imageRecovery.queue_status || "not attempted"),
+      "Recovery error: " + String(imageRecovery.error || "none").slice(0, 220),
+      "Workflow lock: " + (workflowLock
+        ? String(workflowLock.owner_id || "owner missing") + " | " + String(workflowLock.active_stage || "stage unknown") + " | expires " + String(workflowLock.lease_expires_at || "unknown")
+        : "none"),
       "",
       "CURRENT WORK",
       currentWork
