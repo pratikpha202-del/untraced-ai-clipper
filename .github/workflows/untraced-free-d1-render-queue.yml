@@ -28,6 +28,11 @@ jobs:
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v7
+      - name: Restore persistent UNTRACED end-card PNG cache
+        uses: actions/cache@v4
+        with:
+          path: render-runner/assets/end_cards
+          key: untraced-end-cards-v1
       - name: Set up supported Python
         uses: actions/setup-python@v7
         with:
