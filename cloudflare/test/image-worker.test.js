@@ -41,6 +41,23 @@ test("image worker preserves the existing FLUX Schnell scene-image route", async
   assert.deepEqual(await response.json(), { image: "base64-image" });
 });
 
+test("background-only generation uses portrait FLUX.2 Klein with no character reference inputs", async () => {
+  let model, options;
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-background", {
+    prompt: "Empty ancient university courtyard, no people"
+  }), { AI: { run: async (...args) => { [model, options] = args; return { image: "portrait-background" }; } } });
+  assert.equal(response.status, 200);
+  assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
+  const form = await new Response(options.multipart.body, {
+    headers: { "content-type": options.multipart.contentType }
+  }).formData();
+  assert.equal(form.get("prompt"), "Empty ancient university courtyard, no people");
+  assert.equal(form.get("width"), "576");
+  assert.equal(form.get("height"), "1024");
+  assert.equal(form.has("input_image_0"), false);
+  assert.deepEqual(await response.json(), { image: "portrait-background" });
+});
+
 test("reference generation sends the canonical PNG as multipart input to FLUX.2 Klein", async () => {
   let model, options;
   const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", referenceBody()), {
@@ -130,7 +147,7 @@ test("reference generation rejects dimensions at or above the documented 512px l
 });
 
 test("both generation routes return the dedicated free Neuron exhaustion pause signal", async () => {
-  for (const path of ["/generate", "/generate-reference", "/generate-references", "/stylize-scene"]) {
+  for (const path of ["/generate", "/generate-background", "/generate-reference", "/generate-references", "/stylize-scene"]) {
     const body = path === "/generate" ? { prompt: "A scene" }
       : path === "/generate-references"
         ? { prompt: "A multi-character scene", reference_images: [{ image_base64: REFERENCE_PNG, mime_type: "image/png" }] }
