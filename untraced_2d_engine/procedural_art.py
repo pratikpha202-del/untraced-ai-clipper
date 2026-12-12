@@ -51,8 +51,9 @@ def _detect_world_theme(description: str) -> str:
         return "historical_ancient"
     horror_markers = (
         "horror", "haunted", "ghost", "paranormal", "cemetery", "graveyard",
-        "dark mystery", "भयकथा", "भूत", "भुताटकी", "भय", "स्मशान", "कब्रिस्तान",
-        "हवेली", "रहस्यमय", "डरावना",
+        "dark mystery", "mystery", "mysterious", "creepy", "spooky", "dark_horror",
+        "भयकथा", "भूत", "भुताटकी", "भय", "भीती", "डर", "भयानक", "भितीदायक",
+        "स्मशान", "कब्रिस्तान", "हवेली", "रहस्यमय", "डरावना",
     )
     if any(marker in text for marker in horror_markers):
         return "dark_horror"
