@@ -14,6 +14,7 @@ import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharact
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
+import { classifyImageRecoveryStatus } from "./image_recovery_supervisor.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -229,12 +230,10 @@ export default {
     for (const row of stalledImages.results || []) {
       const checkedAt = new Date().toISOString();
       const imageStatus = String(row.image_status || "missing");
-      const quotaPaused = ["paused_daily_free_limit", "paused_daily_neuron_limit"].includes(imageStatus);
-      const eligible = imageStatus === "generating" || quotaPaused;
-      let decision = eligible ? (quotaPaused ? "waiting_for_daily_quota_reset" : "checking_workflow_lock") :
-        imageStatus === "awaiting_flow_images" ? "waiting_for_manual_flow_assets" : "blocked_unsupported_image_state";
-      let reason = eligible ? (quotaPaused ? "daily_quota_pause" : "stale_generation_checkpoint") :
-        imageStatus === "awaiting_flow_images" ? "flow_assets_required" : "image_state_not_recoverable";
+      const classification = classifyImageRecoveryStatus(imageStatus, row.checkpoint_updated_at, checkedAt);
+      const eligible = classification.eligible;
+      let decision = classification.decision;
+      let reason = classification.reason;
       let lockState = { recover: false, reason: "not_checked" };
       let workflowId = "";
       let queueStatus = "not_attempted";
