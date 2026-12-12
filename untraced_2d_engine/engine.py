@@ -76,10 +76,20 @@ def _motion(sprite: dict[str, Any], seconds: float) -> dict[str, float]:
             return result
     return {**base, **values(ordered[-1])}
 
-def _normalize_camera(camera: dict[str, Any]) -> dict[str, Any]:
-    """Normalize legacy camera scale keyframes to the canonical zoom field."""
+def _normalize_camera(camera: Any) -> dict[str, Any]:
+    """Normalize structured camera settings and tolerate authoring text.
+
+    Scene authoring may store a natural-language camera direction (for example,
+    "slow push-in") rather than a numeric camera object. Treat that description
+    as advisory metadata and use the safe neutral transform instead of crashing
+    the entire render. Structured camera objects retain their full behavior.
+    """
+    if camera is None:
+        return {}
+    if isinstance(camera, str):
+        return {"description": camera.strip()} if camera.strip() else {}
     if not isinstance(camera, dict):
-        raise EngineError("camera must be an object")
+        raise EngineError("camera must be an object or descriptive string")
     normalized = dict(camera)
     normalized_keys = []
     for keyframe in camera.get("keyframes") or []:
@@ -836,8 +846,8 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     layers = scene.get("background_layers") or []
     if not isinstance(layers, list):
         raise EngineError("background_layers must be a list")
-    camera = scene.get("camera") or {}
-    camera_state = _camera_state(_normalize_camera(camera), seconds)
+    camera = _normalize_camera(scene.get("camera"))
+    camera_state = _camera_state(camera, seconds)
     drift = _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
     for layer_spec in layers:
         if not isinstance(layer_spec, dict) or not layer_spec.get("asset"):
