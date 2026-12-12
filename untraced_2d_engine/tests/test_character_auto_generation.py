@@ -100,6 +100,32 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         self.assertIn("LOCKED CANON", prompt)
         self.assertIn("hero", prompt)
 
+    def test_pipeline_retries_workers_ai_moderation_with_safe_neutral_prompt(self):
+        prompts = []
+        moderation_rejected = False
+
+        def generator(*, prompt, reference_image):
+            nonlocal moderation_rejected
+            prompts.append(prompt)
+            if reference_image is None:
+                return self.png(transparent=False)
+            if "Component: head" in prompt and not moderation_rejected:
+                moderation_rejected = True
+                raise RuntimeError("Private Workers AI generation failed: 3030 output flagged")
+            return self.png(transparent=True)
+
+        with tempfile.TemporaryDirectory() as temp:
+            result = generate_character_asset_pack(
+                self.profile(), temp, image_generator=generator, qc_supervisor=self.qc_pass
+            )
+            self.assertTrue(result["qc"]["complete"])
+            self.assertEqual(result["generation_calls"], 18)
+            self.assertTrue(moderation_rejected)
+            safe_retry = next(p for p in prompts if "Isolated component: head" in p)
+            self.assertIn("harmless", safe_retry)
+            self.assertIn("fictional educational animation", safe_retry)
+            self.assertLessEqual(len(safe_retry), 2048)
+
     def test_pipeline_generates_reference_then_sixteen_parts_and_manifest(self):
         calls = []
         def generator(*, prompt, reference_image):
