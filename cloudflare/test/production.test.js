@@ -349,10 +349,10 @@ test("dialogue text extractor preserves ordinary parenthetical spoken wording", 
 
 
 test("narration TTS removes narrator labels and all bracketed production directions", () => {
-  const source = "निवेदक: ही खरी गोष्ट आहे.\\n[गंभीर संगीत सुरू]\\n(हळू आवाजात) तो दरवाजा उघडतो.\\nNarrator: Nobody was there.\\n{pause 2 seconds} पण अचानक आवाज आला.";
+  const source = "निवेदक: ही खरी गोष्ट आहे.\n[गंभीर संगीत सुरू]\n(हळू आवाजात) तो दरवाजा उघडतो.\nNarrator: Nobody was there.\n{pause 2 seconds} पण अचानक आवाज आला.";
   const clean = cleanSpeakableNarration(source);
-  assert.equal(clean, "ही खरी गोष्ट आहे.\\nतो दरवाजा उघडतो.\\nNobody was there.\\nपण अचानक आवाज आला.");
-  assert.doesNotMatch(clean, /निवेदक|Narrator|गंभीर संगीत|हळू आवाजात|pause|\\[|\\(|\\{/i);
+  assert.equal(clean, "ही खरी गोष्ट आहे.\nतो दरवाजा उघडतो.\nNobody was there.\nपण अचानक आवाज आला.");
+  assert.doesNotMatch(clean, /निवेदक|Narrator|गंभीर संगीत|हळू आवाजात|pause|\[|\(|\{/i);
 });
 
 test("narration TTS preserves spoken words and punctuation when no production cues exist", () => {
