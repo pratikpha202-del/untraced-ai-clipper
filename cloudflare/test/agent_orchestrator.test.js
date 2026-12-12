@@ -148,7 +148,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.ok(stepNames.indexOf("agent-dialogue") > stepNames.indexOf("agent-voice"));
   assert.ok(stepNames.indexOf("agent-flow") > stepNames.indexOf("agent-dialogue"));
   assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
-  assert.equal(statuses.length, 16);
+  assert.equal(statuses.length, 18);
 });
 
 test("pending image checkpoints hold QC/render agents until a later durable resume", async () => {
@@ -225,7 +225,9 @@ test("a failed specialist stops downstream agents and preserves completed checkp
     return task.task_id;
   }]));
   await assert.rejects(runProductionAgentPlan({ plan, step, handlers }), /manifest failure/);
-  assert.deepEqual(called, ["character", "character_references", "scene", "voice", "flow"]);
+  assert.deepEqual(new Set(called), new Set(["character", "voice", "character_references", "scene", "dialogue", "flow"]));
+  assert.ok(called.indexOf("dialogue") > called.indexOf("scene"));
+  assert.ok(called.indexOf("flow") > called.indexOf("dialogue"));
 });
 
 test("agent plan rejects missing handlers and invalid dependency order", async () => {
