@@ -76,10 +76,10 @@ export async function listDepartmentCheckpoints(db, input) {
   const scriptVersion = required(input?.scriptVersion, "scriptVersion");
   const department = required(input?.department, "department").toLowerCase();
   if (!VALID_DEPARTMENTS.has(department)) throw new Error("Unknown production department: " + department);
-  const result = await db.prepare(\`SELECT task_key, status, checkpoint_json, attempt, updated_at
+  const result = await db.prepare(`SELECT task_key, status, checkpoint_json, attempt, updated_at
     FROM production_department_checkpoints
     WHERE project_id = ? AND script_version = ? AND department = ?
-    ORDER BY task_key ASC\`)
+    ORDER BY task_key ASC`)
     .bind(projectId, scriptVersion, department).all();
   return (result?.results || []).map((row) => {
     let payload;
