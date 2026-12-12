@@ -23,6 +23,42 @@ async function fingerprint(character, bible) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 function validRecord(record) { return Boolean(record?.drive_file_id && /^[a-f0-9]{64}$/i.test(String(record.sha256 || ""))); }
+function roleClass(character) {
+  const value = norm([character?.role, character?.story_role, character?.archetype].filter(Boolean).join(" "));
+  const groups = [
+    ["student", ["student", "pupil", "learner", "shishya", "vidyarthi", "विद्यार्थी", "शिष्य"]],
+    ["mentor", ["guru", "gurudev", "mentor", "teacher", "acharya", "आचार्य", "गुरु", "शिक्षक"]],
+    ["royal", ["king", "queen", "prince", "princess", "राजा", "राणी", "राजकुमार"]],
+    ["guard", ["guard", "soldier", "warrior", "sentry", "रक्षक", "सैनिक", "योद्धा"]],
+    ["merchant", ["merchant", "trader", "shopkeeper", "व्यापारी"]],
+    ["child", ["child", "kid", "बालक", "मूल"]],
+    ["elder", ["elder", "old man", "old woman", "वृद्ध", "वयोवृद्ध"]]
+  ];
+  for (const [group, words] of groups) if (words.some((word) => value.includes(norm(word)))) return group;
+  return "";
+}
+function ageClass(character) {
+  const value = norm(character?.age_range || character?.age || character?.life_stage);
+  if (!value) return "";
+  if (/child|kid|बाल|मूल/.test(value)) return "child";
+  if (/teen|adolescent|किशोर/.test(value)) return "teen";
+  if (/elder|old|senior|वृद्ध/.test(value)) return "elder";
+  if (/young|adult|प्रौढ|तरुण/.test(value)) return "adult";
+  const years = value.match(/\d{1,3}/);
+  if (years) { const n = Number(years[0]); return n < 13 ? "child" : n < 20 ? "teen" : n >= 60 ? "elder" : "adult"; }
+  return "";
+}
+function compatibleCharacter(target, source) {
+  const targetRole = roleClass(target), sourceRole = roleClass(source);
+  if (!targetRole || targetRole !== sourceRole) return false;
+  const targetAge = ageClass(target), sourceAge = ageClass(source);
+  if (targetAge && sourceAge && targetAge !== sourceAge) return false;
+  const targetGender = norm(target?.gender || target?.sex);
+  const sourceGender = norm(source?.gender || source?.sex);
+  if (targetGender && sourceGender && targetGender !== sourceGender) return false;
+  return true;
+}
+
 function completeRig(pack) {
   return pack?.status === "ready" && validRecord(pack.reference) && validRecord(pack.manifest)
     && REQUIRED_CHARACTER_RIG_PARTS.every((part) => validRecord(pack.rig_parts?.[part]));
@@ -109,15 +145,22 @@ export async function handleCharacterLibraryResolve(request, env) {
         } catch { continue; }
         if (!sourceBible || !sourceAssets) continue;
         for (const sourceCharacter of (Array.isArray(sourceBible.characters) ? sourceBible.characters : [])) {
-          if (await fingerprint(sourceCharacter, sourceBible) !== targetKey) continue;
+          const exactIdentity = Boolean(targetKey) && await fingerprint(sourceCharacter, sourceBible) === targetKey;
+          if (!exactIdentity && !compatibleCharacter(target, sourceCharacter)) continue;
           const sourceId = String(sourceCharacter.character_id || sourceCharacter.id || "");
           const pack = sourceAssets[sourceId];
           if (!pack || !driveRecordMatches(pack.reference, String(row.project_id), sourceId, "reference", "character_reference")) continue;
           const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) =>
             driveRecordMatches(pack.rig_parts?.[part], String(row.project_id), sourceId, "rig_part", part)).length;
           const manifestPresent = driveRecordMatches(pack.manifest, String(row.project_id), sourceId, "manifest", "character_asset_manifest");
-          const score = count + (manifestPresent ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
-          if (score > bestScore) { bestScore = score; best = { sourceProjectId: String(row.project_id), sourceId, pack }; }
+          const fullRig = count === REQUIRED_CHARACTER_RIG_PARTS.length && manifestPresent
+            && driveCompleteRig(pack, String(row.project_id), sourceId);
+          if (!exactIdentity && !fullRig) continue;
+          const score = (exactIdentity ? 1000 : 100) + count + (manifestPresent ? 1 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            best = { sourceProjectId: String(row.project_id), sourceId, pack, sourceCharacter, exactIdentity };
+          }
         }
       }
       if (!best) continue;
@@ -130,7 +173,18 @@ export async function handleCharacterLibraryResolve(request, env) {
         manifest: sourcePack.manifest || current.manifest || null
       };
       merged.reused_from_project_id = best.sourceProjectId;
+      merged.reused_from_character_id = best.sourceId;
       merged.identity_fingerprint = targetKey;
+      merged.reuse_match = best.exactIdentity ? "exact_identity" : "compatible_complete_rig";
+      if (!best.exactIdentity) {
+        for (const key of ["face_and_hair", "face", "hair", "body_and_posture", "fixed_costume",
+          "outfit", "distinctive_details", "identity_anchors", "palette", "visual_design_instruction"]) {
+          if (best.sourceCharacter?.[key] != null) target[key] = best.sourceCharacter[key];
+        }
+        target.asset_character_replaced = true;
+        target.asset_source_project_id = best.sourceProjectId;
+        target.asset_source_character_id = best.sourceId;
+      }
       merged.reused_at = new Date().toISOString();
       merged.status = canSkip ? "ready" : "in_progress";
       merged.reused_rig_parts = REQUIRED_CHARACTER_RIG_PARTS.filter((part) => validRecord(merged.rig_parts?.[part])).length;
@@ -138,7 +192,7 @@ export async function handleCharacterLibraryResolve(request, env) {
       reusedCharacters++; reusedReferences++;
       if (canSkip) reusedCompleteRigs++;
     }
-    project.production = { ...(project.production || {}), character_assets: assets };
+    project.production = { ...(project.production || {}), character_bible: bible, character_assets: assets };
     project.production.character_library = {
       status: "checked", reused_characters: reusedCharacters,
       reused_references: reusedReferences, reused_complete_rigs: reusedCompleteRigs,
