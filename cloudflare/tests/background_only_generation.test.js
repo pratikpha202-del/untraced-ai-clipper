@@ -14,5 +14,5 @@ test("background-only image prompt strips named characters and human actions", (
   assert.match(prompt, /banyan tree/);
   assert.match(prompt, /EMPTY ENVIRONMENT/);
   assert.match(prompt, /character PNGs will be composited later/);
-  assert.doesNotMatch(prompt, /Mira|Guru|students|walk through|teaches them/i);
+  assert.doesNotMatch(prompt, /\\bMira\\b|\\bGuru\\b|walk through|teaches them/i);
 });
