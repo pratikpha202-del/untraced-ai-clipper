@@ -38,6 +38,27 @@ class AudioMuxTests(unittest.TestCase):
             self.assertIn("-stream_loop", command)
             self.assertIn("[aout]", graph)
 
+
+    def test_encode_video_uses_bounded_ffmpeg_environment(self):
+        import os
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            frames = root / "frames"
+            frames.mkdir()
+            output = root / "final.mp4"
+
+            def fake_ffmpeg(command, **kwargs):
+                output.write_bytes(b"mp4")
+                return None
+
+            with patch.dict("os.environ", {"UNTRACED_HUGE_PROJECT_PAYLOAD": "x" * 200000}):
+                with patch("untraced_2d_engine.engine.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    encode_video(frames, output)
+            child_env = run.call_args.kwargs["env"]
+            self.assertNotIn("UNTRACED_HUGE_PROJECT_PAYLOAD", child_env)
+            self.assertEqual(child_env.get("PATH"), os.environ.get("PATH"))
+            self.assertLess(sum(len(k) + len(v) + 2 for k, v in child_env.items()), 32768)
+
     def test_encode_video_rejects_missing_audio_files(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
