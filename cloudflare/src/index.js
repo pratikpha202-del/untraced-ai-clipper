@@ -514,7 +514,8 @@ export default {
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
       const update = { auto_render_event: {
         project_id: projectId, user_id: userId, event: eventType, event_id: eventId,
-        error: String(body?.error || "").slice(0, 500), stage, stage_status: stageStatus, aspect
+        error: String(body?.error || "").slice(0, 500), stage, stage_status: stageStatus, aspect,
+        run_id: String(body?.run_id || eventId).slice(0, 80)
       } };
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: "render-event-" + projectId + "-" + eventId, params: { update } });
