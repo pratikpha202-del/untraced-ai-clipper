@@ -203,6 +203,17 @@ test("requeues only missing or structurally unvalidated image checkpoints", () =
   assert.deepEqual(selectNextImageBatch(scenes, 3).map((scene) => scene.scene), [1, 4]);
 });
 
+test("does not regenerate saved deferred-QC background plates; selects the next missing scene", () => {
+  const scenes = [
+    { scene: 1, drive_file_id: "background-1", qc: { status: "deferred", review_mode: "structural_only" }, image_role: "background_only" },
+    { scene: 2, drive_file_id: "background-2", qc: { status: "deferred", review_mode: "structural_only" }, image_role: "background_only" },
+    { scene: 3 },
+    { scene: 4 }
+  ];
+  assert.deepEqual(selectNextImageBatch(scenes, 1).map((scene) => scene.scene), [3]);
+  assert.deepEqual(selectNextImageBatch(scenes, 2).map((scene) => scene.scene), [3, 4]);
+});
+
 
 test("image QC workflow IDs are checkpoint-scoped and distinct from original image-generation IDs", () => {
   const projectId = "20261205T075421Z-5-friend-12th-class-8a356529";
