@@ -8,6 +8,7 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 
 from poll_d1_render_queue import (
     build_render_payload_project,
+    can_auto_author_owned_animation,
     has_owned_rig_assets,
     is_background_only_qc_eligible,
     is_render_queue_status_eligible,
@@ -82,11 +83,53 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertEqual(payload_project["production"]["animation_assets"], animation_assets)
         self.assertEqual(payload_project["production"]["animation_drive_assets"], animation_drive_assets)
         self.assertEqual(payload_project["production"]["character_assets"], character_assets)
-        self.assertEqual(payload_project["production"]["scenes"], [
-            {"scene": 1, "drive_file_id": "scene-drive", "image_file_id": "legacy-image"}
-        ])
-        self.assertEqual(source["production"]["scenes"][0]["qc"]["status"], "passed")
+        self.assertEqual(payload_project["production"]["scenes"], source["production"]["scenes"])
+        self.assertEqual(payload_project["production"]["scenes"][0]["qc"]["status"], "passed")
 
+    def test_automatic_authoring_inputs_survive_queue_handoff(self):
+        source_scene = {
+            "scene": 1, "drive_file_id": "background-drive", "image_role": "background_only",
+            "image_prompt": "Ancient gurukul courtyard", "narration_beat": "The lesson begins",
+            "duration_seconds": 12, "qc": {"status": "deferred"},
+        }
+        source = {
+            "project_id": "project-auto", "owner_user_id": "12345", "topic": "Gurukul",
+            "voice": {"file_id": "voice-file", "duration_seconds": 600},
+            "production": {
+                "scenes": [source_scene],
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": True},
+                "character_bible": {"characters": [{"id": "student", "description": "Student"}]},
+                "character_asset_generation": {"status": "ready"},
+                "character_assets": {"student": {"manifest": {"drive_file_id": "manifest"}}},
+                "animation_scene_authoring": {"scenes": [{"scene": 1}]},
+            },
+        }
+        payload = build_render_payload_project(source)
+        self.assertEqual(payload["production"]["scenes"][0], source_scene)
+        self.assertEqual(payload["production"]["animation_auto_authoring"], {"enabled": True})
+        self.assertEqual(payload["production"]["character_bible"], source["production"]["character_bible"])
+        self.assertEqual(payload["production"]["character_assets"], source["production"]["character_assets"])
+        self.assertEqual(payload["production"]["animation_scene_authoring"], source["production"]["animation_scene_authoring"])
+
+    def test_ready_character_packs_can_be_auto_authored_without_prebuilt_animation_map(self):
+        production = {
+            "animation_auto_authoring": {"enabled": True},
+            "character_asset_generation": {"status": "ready"},
+            "character_bible": {"characters": [{"id": "student"}]},
+            "character_assets": {"student": {"manifest": {"drive_file_id": "manifest"}}},
+        }
+        self.assertTrue(can_auto_author_owned_animation(production))
+        self.assertFalse(can_auto_author_owned_animation({**production, "animation_auto_authoring": {"enabled": False}}))
+
+    def test_quota_free_procedural_authoring_requires_character_bible(self):
+        production = {
+            "animation_auto_authoring": {"enabled": True},
+            "render_engine_mode": "quota_free_procedural",
+            "character_bible": {"characters": [{"id": "student"}]},
+        }
+        self.assertTrue(can_auto_author_owned_animation(production))
+        self.assertFalse(can_auto_author_owned_animation({**production, "character_bible": {"characters": []}}))
     def test_legacy_project_does_not_gain_a_fake_animation_manifest(self):
         payload_project = build_render_payload_project({
             "project_id": "project-2",
