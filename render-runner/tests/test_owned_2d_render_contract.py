@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 
 from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
-from app import _telegram_file
+from telegram_media import telegram_file as _telegram_file
 
 
 
@@ -67,8 +67,8 @@ class Owned2DRenderContractTests(unittest.TestCase):
                 Response({"ok": True, "result": {"file_path": "voice/file_1.ogg"}}),
                 Response(content=b"voice-data"),
             ]
-            with patch("app.requests.get", side_effect=responses) as get:
-                with patch("app.time.sleep"):
+            with patch("telegram_media.requests.get", side_effect=responses) as get:
+                with patch("telegram_media.time.sleep"):
                     result = _telegram_file("test-token", "file-id", destination)
             self.assertEqual(result.read_bytes(), b"voice-data")
             self.assertEqual(get.call_count, 3)
