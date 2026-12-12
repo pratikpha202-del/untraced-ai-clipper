@@ -645,6 +645,12 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 }
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
+        if scene.get("subtitle") and scene.get("dialogue") and not scene.get("subtitle_style"):
+            scene["subtitle_style"] = {
+                "font_path": "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                "font_size": 34,
+                "margin_bottom": 86,
+            }
         if "camera" not in scene:
             # Cycle through restrained shot grammar; authored camera directions win.
             shot = index % 4
