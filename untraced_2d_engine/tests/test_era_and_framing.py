@@ -47,7 +47,10 @@ class EraAndFramingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             generated = build_image_less_project(source, Path(directory))
             sprite = generated["scenes"][0]["sprites"][0]
-            torso = next(part for part in generated["characters"]["lead"]["rig"] if part["id"] == "torso")
+            rig = generated["characters"]["lead"]["rig"]
+            torso = next(part for part in rig if part["id"] == "torso")
+            mouth = next(part for part in rig if part["id"] == "mouth")
+            self.assertEqual(set(mouth["states"]), {"closed", "half", "open"})
             with Image.open(Path(directory) / torso["asset"]) as image:
                 self.assertIn((207, 190, 151, 255), image.convert("RGBA").getdata())
             self.assertEqual(sprite["x"], 540)
