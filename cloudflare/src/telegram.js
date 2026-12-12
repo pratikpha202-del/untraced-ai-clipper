@@ -6,6 +6,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
+import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
@@ -474,23 +475,67 @@ async function generateScript(env, topic, language, minutes, durationLabel = Str
   }
   return { script, usage: { ...generated.usage, provider: generated.provider } };
 }
+const projectSnapshotByObject = new WeakMap();
+function cloneProjectState(value) {
+  return JSON.parse(JSON.stringify(value));
+}
 async function getProject(env, projectId) {
   const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(projectId).first();
-  return row?.project_json ? JSON.parse(row.project_json) : null;
+  if (!row?.project_json) return null;
+  const project = JSON.parse(row.project_json);
+  projectSnapshotByObject.set(project, cloneProjectState(project));
+  return project;
 }
 async function saveProject(env, project) {
-  const existing = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?").bind(String(project.project_id)).first();
-  if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
-  if (existing?.status === "cancelled") throw new Error("This project was cancelled by the user; its workflow cannot write new checkpoints.");
   const now = new Date().toISOString();
   project.updated_at = now;
+  const snapshot = projectSnapshotByObject.get(project);
+  if (snapshot) {
+    // Apply only fields changed by this department. SQLite performs the JSON
+    // path updates atomically, so concurrent departments cannot overwrite
+    // unrelated checkpoints from a stale in-memory project snapshot.
+    const mutations = buildProjectJsonMutations(snapshot, project);
+    const assignments = [];
+    const bindings = [
+      String(project.owner_user_id), String(project.topic || ""), String(project.status || ""),
+      now
+    ];
+    let expression = "project_json";
+    for (const mutation of mutations) {
+      if (mutation.op === "remove") {
+        expression = `json_remove(${expression}, ?)`;
+        bindings.push(mutation.path);
+      } else {
+        expression = `json_set(${expression}, ?, json(?))`;
+        bindings.push(mutation.path, JSON.stringify(mutation.value));
+      }
+    }
+    await env.DB.prepare(`UPDATE projects SET user_id = ?, topic = ?, status = ?, updated_at = ?,
+      project_json = ${expression}
+      WHERE project_id = ? AND status NOT IN ('cleanup_cancelled', 'cancelled')`)
+      .bind(...bindings, String(project.project_id)).run();
+    const saved = await env.DB.prepare("SELECT status FROM projects WHERE project_id = ?")
+      .bind(String(project.project_id)).first();
+    if (!saved) throw new Error("Project disappeared while saving its department checkpoint.");
+    if (saved.status === "cleanup_cancelled" || saved.status === "cancelled") {
+      throw new Error("This project was cancelled or safely cleared; the workflow cannot write new checkpoints.");
+    }
+    projectSnapshotByObject.set(project, cloneProjectState(project));
+    return;
+  }
+
+  const existing = await env.DB.prepare("SELECT status FROM projects WHERE project_id = ?")
+    .bind(String(project.project_id)).first();
+  if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
+  if (existing?.status === "cancelled") throw new Error("This project was cancelled by the user; its workflow cannot write new checkpoints.");
   await env.DB.prepare(`INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id) DO UPDATE SET user_id=excluded.user_id, topic=excluded.topic,
       status=excluded.status, updated_at=excluded.updated_at, project_json=excluded.project_json
-    WHERE projects.status != 'cleanup_cancelled'`)
+    WHERE projects.status NOT IN ('cleanup_cancelled', 'cancelled')`)
     .bind(project.project_id, String(project.owner_user_id), project.topic, project.status,
       project.created_at || now, now, JSON.stringify(project)).run();
+  projectSnapshotByObject.set(project, cloneProjectState(project));
 }
 function projectVisualQcPassed(project) {
   const scenes = project.production?.scenes || [];
