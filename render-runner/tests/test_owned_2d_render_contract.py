@@ -2,6 +2,8 @@ import hashlib
 import json
 import sys
 import unittest
+from unittest.mock import patch
+import requests
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,6 +13,7 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 
 from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
 from untraced_2d_engine.character_asset_pipeline import REQUIRED_CHARACTER_ASSET_PARTS
+from app import _telegram_file
 
 
 
@@ -40,6 +43,36 @@ class FakeDownloadSession:
 
 
 class Owned2DRenderContractTests(unittest.TestCase):
+    def test_telegram_media_download_retries_transient_connection_reset(self):
+        class Response:
+            status_code = 200
+
+            def __init__(self, payload=None, content=b""):
+                self.payload = payload
+                self.content = content
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self.payload
+
+            def iter_content(self, chunk_size):
+                yield self.content
+
+        with TemporaryDirectory() as directory:
+            destination = Path(directory) / "narration.wav"
+            responses = [
+                requests.ConnectionError("connection reset"),
+                Response({"ok": True, "result": {"file_path": "voice/file_1.ogg"}}),
+                Response(content=b"voice-data"),
+            ]
+            with patch("app.requests.get", side_effect=responses) as get:
+                with patch("app.time.sleep"):
+                    result = _telegram_file("test-token", "file-id", destination)
+            self.assertEqual(result.read_bytes(), b"voice-data")
+            self.assertEqual(get.call_count, 3)
+
     def test_narration_mux_ffmpeg_uses_bounded_child_environment(self):
         source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
         self.assertIn("from untraced_2d_engine.engine import encode_video, render_project, _ffmpeg_subprocess_env", source)
