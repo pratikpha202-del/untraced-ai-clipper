@@ -22,7 +22,22 @@ function makeProject(id, char, packs = {}) {
 }
 function makeEnv(current, source, owner = USER_ID) {
   let saved = "";
+  const driveFiles = [];
+  for (const [characterId, pack] of Object.entries(source.production.character_assets || {})) {
+    const add = (record, assetType, assetName) => {
+      if (!record?.drive_file_id) return;
+      driveFiles.push({ id: record.drive_file_id, appProperties: {
+        untraced_project_id: SOURCE_ID, untraced_character_id: characterId,
+        untraced_asset_type: assetType, untraced_asset_name: assetName,
+        untraced_sha256: record.sha256
+      }});
+    };
+    add(pack.reference, "reference", "reference");
+    add(pack.manifest, "manifest", "manifest");
+    for (const [part, record] of Object.entries(pack.rig_parts || {})) add(record, "rig_part", part);
+  }
   return {
+    __TEST_DRIVE_ASSET_INVENTORY: driveFiles,
     GOOGLE_OAUTH_CLIENT_SECRET: "test-private-oauth-secret",
     DB: {
       prepare(sql) {
