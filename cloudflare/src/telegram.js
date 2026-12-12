@@ -2149,6 +2149,10 @@ export async function dispatchApprovedRender(env, update) {
     }
     if (characterStatus === "ready") {
       const authoringQueuedAt = new Date().toISOString();
+      if (project.production?.image_generation_mode === "background_only"
+          && !hasStructurallyReadyCharacterPacks(project)) {
+        project.production.render_engine_mode = "quota_free_procedural";
+      }
       project.production.animation_auto_authoring = {
         enabled: true,
         status: "queued",
