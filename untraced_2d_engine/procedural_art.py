@@ -44,6 +44,21 @@ def _is_ancient_india_scene(description: str) -> bool:
     )
     return any(marker in text for marker in markers)
 
+def _detect_world_theme(description: str) -> str:
+    """Select a deterministic visual world without changing approved story content."""
+    text = str(description or "").casefold()
+    if _is_ancient_india_scene(text):
+        return "historical_ancient"
+    horror_markers = (
+        "horror", "haunted", "ghost", "paranormal", "cemetery", "graveyard",
+        "dark mystery", "भयकथा", "भूत", "भुताटकी", "भय", "स्मशान", "कब्रिस्तान",
+        "हवेली", "रहस्यमय", "डरावना",
+    )
+    if any(marker in text for marker in horror_markers):
+        return "dark_horror"
+    return "modern_urban"
+
+
 
 def _draw_ancient_india_background(description: str, image: Image.Image, night: bool) -> None:
     """Draw a period-safe ancient Indian environment without modern transport or skyline."""
@@ -157,8 +172,11 @@ def _draw_ancient_india_background(description: str, image: Image.Image, night: 
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
     path.parent.mkdir(parents=True, exist_ok=True)
+    world_theme = _detect_world_theme(text)
     night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार", "रात"))
-    ancient_india = _is_ancient_india_scene(text)
+    if world_theme == "dark_horror":
+        night = True
+    ancient_india = world_theme == "historical_ancient"
     if ancient_india:
         ancient = Image.new("RGBA", SIZE, (0, 0, 0, 255))
         _draw_ancient_india_background(text, ancient, night)
@@ -204,7 +222,7 @@ def _background(description: str, path: Path, scene_id: str) -> None:
         forest = any(word in text for word in (
             "forest", "woods", "jungle", "tree line", "वन", "जंगल"
         ))
-        village = any(word in text for word in (
+        village = world_theme == "dark_horror" or any(word in text for word in (
             "village", "abandoned house", "haunted house", "mansion", "bungalow",
             "घर", "वाडा", "गाव", "गांव", "मकान", "हवेली"
         ))
@@ -530,7 +548,9 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             raise ValueError(f"scene {index} must be an object.")
         scene = dict(source)
         scene_id = str(scene.get("id") or f"scene_{index:03d}")
-        description = " ".join(str(scene.get(key, "")) for key in ("visual_description", "narration", "dialogue", "action", "background_description", "era", "story_title"))
+        description = " ".join(str(project.get(key, "")) for key in ("title", "story_title", "era", "world_theme")) + " " + " ".join(str(scene.get(key, "")) for key in ("visual_description", "narration", "dialogue", "action", "background_description", "era", "story_title", "world_theme"))
+        world_theme = _detect_world_theme(description)
+        scene["world_theme"] = world_theme
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
