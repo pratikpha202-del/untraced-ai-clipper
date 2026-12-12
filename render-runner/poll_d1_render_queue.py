@@ -88,6 +88,27 @@ def is_background_only_qc_eligible(project: dict) -> bool:
     )
 
 
+def can_auto_author_owned_animation(production: dict) -> bool:
+    """Allow the render runner to build the manifest from approved source checkpoints."""
+    if not isinstance(production, dict):
+        return False
+    config = production.get("animation_auto_authoring") or {}
+    if not isinstance(config, dict) or config.get("enabled") is not True:
+        return False
+    if str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural":
+        bible = production.get("character_bible")
+        return isinstance(bible, dict) and bool(bible.get("characters"))
+    generation = production.get("character_asset_generation") or {}
+    return (
+        isinstance(generation, dict)
+        and str(generation.get("status") or "").lower() == "ready"
+        and isinstance(production.get("character_assets"), dict)
+        and bool(production["character_assets"])
+        and isinstance(production.get("character_bible"), dict)
+        and bool((production.get("character_bible") or {}).get("characters"))
+    )
+
+
 def is_render_queue_status_eligible(status: str, render_status: str) -> bool:
     """Only reclaim awaiting-approval projects whose render is still queued."""
     return status in ("images_ready", "video_rejected") or (
@@ -96,10 +117,11 @@ def is_render_queue_status_eligible(status: str, render_status: str) -> bool:
 
 
 def build_render_payload_project(project: dict) -> dict:
-    """Preserve the owned-animation manifest and private rig checkpoints for the renderer.
+    """Preserve every approved source checkpoint required by automatic 2D authoring.
 
-    The queue must not silently reduce a ready 2D project to scene-image metadata:
-    github_actions_render needs the authored animation project plus its asset maps.
+    In particular, keep the Character Bible, canonical rig descriptors, authoring
+    switch, scene prompts/timing/image roles and animation scene plan. The renderer
+    compiles these into its manifest; the queue must not strip them to image IDs.
     """
     if not isinstance(project, dict):
         raise ValueError("Render queue project must be an object.")
@@ -109,25 +131,19 @@ def build_render_payload_project(project: dict) -> dict:
     scenes = production.get("scenes") or []
     if not isinstance(scenes, list):
         raise ValueError("Production scenes must be a list.")
-    production_payload = {
-        "scenes": [
-            {
-                "scene": scene.get("scene"),
-                "drive_file_id": scene.get("drive_file_id"),
-                "image_file_id": scene.get("image_file_id"),
-            }
-            for scene in scenes if isinstance(scene, dict)
-        ]
-    }
-    # These fields are the hand-off contract consumed by github_actions_render.py.
-    for key in ("animation_project", "animation_assets", "animation_drive_assets", "character_assets"):
-        if key in production:
-            production_payload[key] = production[key]
+    # Preserve the full production contract. This is a private runner hand-off,
+    # not a user-facing export; keeping the source objects avoids losing fields
+    # needed to author scenes and restore the owner's approved rig assets.
+    production_payload = dict(production)
+    production_payload["scenes"] = [dict(scene) for scene in scenes if isinstance(scene, dict)]
+    voice = project.get("voice") or {}
     return {
         "project_id": project.get("project_id"),
         "owner_user_id": project.get("owner_user_id"),
         "topic": project.get("topic"),
-        "voice": {"file_id": (project.get("voice") or {}).get("file_id")},
+        "title": project.get("title"),
+        "story_title": project.get("story_title"),
+        "voice": {"file_id": voice.get("file_id")},
         "production": production_payload,
     }
 
