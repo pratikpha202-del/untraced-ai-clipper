@@ -86,8 +86,8 @@ export async function handleCharacterLibraryResolve(request, env) {
     };
     const driveCompleteRig = (pack, sourceProjectId, sourceId) =>
       pack?.status === "ready"
-      && driveRecordMatches(pack.reference, sourceProjectId, sourceId, "reference", "reference")
-      && driveRecordMatches(pack.manifest, sourceProjectId, sourceId, "manifest", "manifest")
+      && driveRecordMatches(pack.reference, sourceProjectId, sourceId, "reference", "character_reference")
+      && driveRecordMatches(pack.manifest, sourceProjectId, sourceId, "manifest", "character_asset_manifest")
       && REQUIRED_CHARACTER_RIG_PARTS.every((part) =>
         driveRecordMatches(pack.rig_parts?.[part], sourceProjectId, sourceId, "rig_part", part));
     const assets = { ...(project.production?.character_assets || {}) };
@@ -112,10 +112,10 @@ export async function handleCharacterLibraryResolve(request, env) {
           if (await fingerprint(sourceCharacter, sourceBible) !== targetKey) continue;
           const sourceId = String(sourceCharacter.character_id || sourceCharacter.id || "");
           const pack = sourceAssets[sourceId];
-          if (!pack || !driveRecordMatches(pack.reference, String(row.project_id), sourceId, "reference", "reference")) continue;
+          if (!pack || !driveRecordMatches(pack.reference, String(row.project_id), sourceId, "reference", "character_reference")) continue;
           const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) =>
             driveRecordMatches(pack.rig_parts?.[part], String(row.project_id), sourceId, "rig_part", part)).length;
-          const manifestPresent = driveRecordMatches(pack.manifest, String(row.project_id), sourceId, "manifest", "manifest");
+          const manifestPresent = driveRecordMatches(pack.manifest, String(row.project_id), sourceId, "manifest", "character_asset_manifest");
           const score = count + (manifestPresent ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
           if (score > bestScore) { bestScore = score; best = { sourceProjectId: String(row.project_id), sourceId, pack }; }
         }
