@@ -1,5 +1,11 @@
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from untraced_2d_engine.lipsync import audio_file_to_mouth_timeline
 from untraced_2d_engine.engine import (
     EngineError,
     _scene_timeline_offsets,
@@ -8,6 +14,19 @@ from untraced_2d_engine.engine import (
 
 
 class EngineLipSyncTimelineTests(unittest.TestCase):
+    def test_ffmpeg_lipsync_uses_small_environment_when_project_payload_is_large(self):
+        with tempfile.TemporaryDirectory() as directory:
+            audio = Path(directory) / "narration.wav"
+            audio.write_bytes(b"fake-audio")
+            completed = SimpleNamespace(stdout=b"\\x00\\x00" * 2000, stderr=b"")
+            with patch.dict(os.environ, {"UNTRACED_RENDER_PAYLOAD": "x" * 200000}, clear=False):
+                with patch("untraced_2d_engine.lipsync.subprocess.run", return_value=completed) as run:
+                    timeline = audio_file_to_mouth_timeline(audio, fps=24)
+            child_env = run.call_args.kwargs["env"]
+            self.assertNotIn("UNTRACED_RENDER_PAYLOAD", child_env)
+            self.assertIn("PATH", child_env)
+            self.assertTrue(timeline)
+
     def test_scene_offsets_follow_final_crossfaded_timeline(self):
         offsets = _scene_timeline_offsets(
             scene_frame_counts=[72, 72, 72],
