@@ -4,7 +4,7 @@ import { deriveRenderUploadToken } from "./youtube_publishing.js";
 const noStore = { "cache-control": "no-store" };
 
 async function authorized(request, env) {
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!supplied) return false;
   const expected = await deriveRenderUploadToken(env);
   return Boolean(expected && supplied.length === expected.length && supplied === expected);
@@ -21,7 +21,7 @@ export async function handleAnimationCheckpoint(request, env) {
   const scriptVersion = String(body?.script_version || "");
   const animationProject = body?.animation_project;
   const animationDriveAssets = body?.animation_drive_assets ?? {};
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\\d{0,19}$/.test(userId)
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
       || !/^[a-f0-9]{64}$/.test(scriptVersion) || !animationProject || typeof animationProject !== "object"
       || !Array.isArray(animationProject.scenes) || !animationProject.scenes.length
       || !animationDriveAssets || typeof animationDriveAssets !== "object" || Array.isArray(animationDriveAssets)) {
