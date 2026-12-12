@@ -168,7 +168,13 @@ test("image worker does not misclassify unrelated provider errors as free Neuron
     AI: { run: async () => { throw new Error("temporary provider outage"); } }
   });
   assert.equal(response.status, 502);
-  assert.deepEqual(await response.json(), { error: "image_generation_failed" });
+  assert.deepEqual(await response.json(), {
+    error: "image_generation_failed",
+    provider: "Cloudflare Workers AI FLUX.1 schnell",
+    provider_error: "temporary provider outage",
+    provider_code: null,
+    retryable: true
+  });
 });
 
 test("character rig visual QC uses the free Workers AI Moondream vision model", async () => {
@@ -371,4 +377,29 @@ test("character rig visual QC stops after three empty answers with a retryable e
   assert.equal(response.status, 502);
   assert.equal(calls, 3);
   assert.deepEqual(await response.json(), { error: "empty_character_qc_answer", retryable: true });
+});
+
+
+test("image worker exposes bounded safe provider diagnostics for character reference failures", async () => {
+  const response = await handleImageWorkerRequest(jsonRequest("/generate-reference", referenceBody()), {
+    AI: { run: async () => { throw Object.assign(new Error("Model rejected multipart input: invalid image tensor"), { code: "AI_BAD_INPUT" }); } }
+  });
+  assert.equal(response.status, 502);
+  assert.deepEqual(await response.json(), {
+    error: "image_generation_failed",
+    provider: "Cloudflare Workers AI FLUX.2 Klein 4B",
+    provider_error: "Model rejected multipart input: invalid image tensor",
+    provider_code: "AI_BAD_INPUT",
+    retryable: true
+  });
+});
+
+test("image worker redacts credentials and long tokens from provider diagnostics", async () => {
+  const response = await handleImageWorkerRequest(jsonRequest("/generate", { prompt: "A scene" }), {
+    AI: { run: async () => { throw new Error("Bearer abcdefghijklmnopqrstuvwxyz0123456789; api_key=supersecretvalue"); } }
+  });
+  const body = await response.json();
+  assert.equal(response.status, 502);
+  assert.equal(body.provider_error.includes("supersecretvalue"), false);
+  assert.equal(body.provider_error.includes("abcdefghijklmnopqrstuvwxyz0123456789"), false);
 });
