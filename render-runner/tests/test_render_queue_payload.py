@@ -12,6 +12,7 @@ from poll_d1_render_queue import (
     has_owned_rig_assets,
     is_background_only_qc_eligible,
     is_render_queue_status_eligible,
+    is_quota_free_background_recovery_eligible,
 )
 
 
@@ -128,6 +129,65 @@ class RenderQueuePayloadTests(unittest.TestCase):
         }
         self.assertTrue(can_auto_author_owned_animation(production))
         self.assertFalse(can_auto_author_owned_animation({**production, "animation_auto_authoring": {"enabled": False}}))
+
+    def test_stale_daily_quota_paused_background_only_project_qualifies_for_quota_free_recovery(self):
+        project = {
+            "status": "images_generating",
+            "script": {"status": "approved"},
+            "voice": {"file_id": "voice-file"},
+            "images": {"status": "paused_daily_neuron_limit", "qc": {"status": "pending"}},
+            "render": {},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": True},
+                "character_bible": {"characters": [{"id": "lead"}]},
+                "scenes": [{"scene": 1, "image_prompt": "Keep this approved prompt"}],
+            },
+        }
+        self.assertTrue(is_quota_free_background_recovery_eligible(project))
+        payload = build_render_payload_project({
+            **project,
+            "project_id": "quota-paused-project",
+            "owner_user_id": "12345",
+        })
+        self.assertEqual(payload["production"]["render_engine_mode"], "quota_free_procedural")
+        self.assertEqual(payload["production"]["scenes"][0]["image_prompt"], "Keep this approved prompt")
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+
+    def test_quota_free_recovery_fails_closed_for_non_background_or_unapproved_inputs(self):
+        base = {
+            "status": "images_generating",
+            "script": {"status": "approved"},
+            "voice": {"file_id": "voice-file"},
+            "images": {"status": "paused_daily_neuron_limit"},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": True},
+                "character_bible": {"characters": [{"id": "lead"}]},
+                "scenes": [{"scene": 1}],
+            },
+        }
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "production": {**base["production"], "image_generation_mode": "full_scene"}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "production": {**base["production"], "animation_auto_authoring": {"enabled": False}}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "production": {**base["production"], "character_bible": {"characters": []}}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "script": {"status": "rejected"}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "render": {"status": "rendering"}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "images": {"status": "generating"}
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "status": "images_ready"
+        }))
 
     def test_quota_free_procedural_authoring_requires_character_bible(self):
         production = {
