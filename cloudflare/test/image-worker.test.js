@@ -41,10 +41,11 @@ test("image worker preserves the existing FLUX Schnell scene-image route", async
   assert.deepEqual(await response.json(), { image: "base64-image" });
 });
 
-test("background-only generation uses portrait FLUX.2 Klein with no character reference inputs", async () => {
+test("background-only generation can use a reusable background reference without character inputs", async () => {
   let model, options;
   const response = await handleImageWorkerRequest(jsonRequest("/generate-background", {
-    prompt: "Empty ancient university courtyard, no people"
+    prompt: "Empty ancient university courtyard, no people",
+    background_reference: { image_base64: REFERENCE_PNG, mime_type: "image/png" }
   }), { AI: { run: async (...args) => { [model, options] = args; return { image: "portrait-background" }; } } });
   assert.equal(response.status, 200);
   assert.equal(model, "@cf/black-forest-labs/flux-2-klein-4b");
@@ -54,7 +55,9 @@ test("background-only generation uses portrait FLUX.2 Klein with no character re
   assert.equal(form.get("prompt"), "Empty ancient university courtyard, no people");
   assert.equal(form.get("width"), "576");
   assert.equal(form.get("height"), "1024");
-  assert.equal(form.has("input_image_0"), false);
+  const reference = form.get("input_image_0");
+  assert.equal(reference.type, "image/png");
+  assert.equal(btoa(String.fromCharCode(...new Uint8Array(await reference.arrayBuffer()))), REFERENCE_PNG);
   assert.deepEqual(await response.json(), { image: "portrait-background" });
 });
 
