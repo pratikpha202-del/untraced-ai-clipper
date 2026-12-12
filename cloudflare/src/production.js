@@ -838,8 +838,8 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
     const binary = atob(part.inlineData.data);
     const bytes = new Uint8Array(binary.length);
     for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
-    completedTurns += 1;
-    progressQueue = progressQueue.then(() => onProgress("Character dialogue audio completed " + completedTurns + "/" + turns.length + "…"));
+    const done = ++completedTurns;
+    progressQueue = progressQueue.then(() => onProgress("Character dialogue audio completed " + done + "/" + turns.length + "…"));
     await progressQueue;
     return bytes;
   });
