@@ -43,7 +43,7 @@ test("updates one aspect and stage without replacing other render department che
   const next = updateRenderPipelineStages(original, event, "t3");
   assert.deepEqual(next["9:16"], {
     animation_render: { status: "completed", updated_at: "t1" },
-    compositing: { status: "completed", updated_at: "t3" }
+    compositing: { status: "completed", run_id: "", updated_at: "t3" }
   });
   assert.deepEqual(next["16:9"], original["16:9"]);
   assert.deepEqual(original["9:16"], { animation_render: { status: "completed", updated_at: "t1" } });
