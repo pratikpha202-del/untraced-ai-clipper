@@ -1,4 +1,5 @@
 import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+import { createScriptVersion, saveDepartmentCheckpoint } from "./department_checkpoints.js";
 
 export const REQUIRED_CHARACTER_RIG_PARTS = [
   "head", "torso",
@@ -10,6 +11,28 @@ export const REQUIRED_CHARACTER_RIG_PARTS = [
 ];
 
 const noStore = { "cache-control": "no-store" };
+
+async function persistCharacterAssetCheckpoint(env, project, characterId, status, payload) {
+  try {
+    const approvedScript = String(project.script?.script || project.script?.content || "");
+    if (!approvedScript.trim()) return false;
+    const scriptVersion = await createScriptVersion(approvedScript);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id,
+      scriptVersion,
+      department: "character",
+      taskKey: "character-" + String(characterId),
+      status,
+      payload
+    });
+    return true;
+  } catch (error) {
+    // The aggregate project snapshot remains the compatibility source of truth
+    // until all readers have migrated; checkpoint failure must not reject uploads.
+    console.warn("Character asset checkpoint persistence failed", String(error?.message || error).slice(0, 240));
+    return false;
+  }
+}
 
 async function authorized(request, env) {
   const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -280,6 +303,10 @@ export async function handleCharacterAssetUpload(request, env) {
     project.production.status = allCharacters ? "character_assets_ready" : "character_assets_generating";
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.status || row.status, record.saved_at, JSON.stringify(project), projectId).run();
+    await persistCharacterAssetCheckpoint(env, project, characterId, updated.status, {
+      character_asset: updated,
+      generation: project.production.character_asset_generation
+    });
     return Response.json({
       ok: true, reused: false, project_id: projectId, character_id: characterId,
       asset_type: assetType, asset_name: expectedName, status: updated.status,
@@ -550,6 +577,12 @@ export async function handleCharacterAssetStageEvent(request, env) {
   project.updated_at = now;
   await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
     .bind(now, JSON.stringify(project), projectId).run();
+  await persistCharacterAssetCheckpoint(env, project, "generation-state", generation.status, {
+    generation,
+    character_id: String(body.character_id || body.qc_report?.character_id || ""),
+    qc_report: body.qc_report && typeof body.qc_report === "object" ? body.qc_report : null,
+    event
+  });
 
   const chatId = Number(project.telegram_status?.chat_id || userId);
   const messageId = Number(project.telegram_status?.message_id || 0);
