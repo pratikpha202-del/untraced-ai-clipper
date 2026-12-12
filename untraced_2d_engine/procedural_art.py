@@ -651,13 +651,15 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 "font_size": 34,
                 "margin_bottom": 86,
             }
-        if "camera" not in scene:
-            # Cycle through restrained shot grammar; authored camera directions win.
+        if not isinstance(scene.get("camera"), dict):
+            # Convert prose camera directions into real numeric keyframes; the engine
+            # cannot animate a descriptive string by itself.
             shot = index % 4
+            camera_note = str(scene.get("camera") or "").lower()
             close_up = any(word in description.lower() for word in ("close-up", "close up", "face", "चेहरा", "चेहऱ्या"))
             wide = any(word in description.lower() for word in ("wide shot", "establishing", "landscape", "panorama", "विस्तीर्ण"))
-            end_zoom = 1.10 if close_up else (1.025 if wide else (1.065 if shot in (0, 2) else 1.045))
-            end_x = -18.0 if shot == 1 else (18.0 if shot == 3 else 0.0)
+            end_zoom = 0.965 if any(word in camera_note for word in ("pull out", "zoom out", "दूर")) else (1.10 if close_up else (1.025 if wide else (1.065 if shot in (0, 2) else 1.045)))
+            end_x = -18.0 if ("pan left" in camera_note or shot == 1) else (18.0 if ("pan right" in camera_note or shot == 3) else 0.0)
             end_y = -8.0 if shot == 2 else 0.0
             scene["camera"] = {"parallax_pixels": 12, "keyframes": [
                 {"time": 0, "x": 0, "y": 0, "zoom": 1.0},
