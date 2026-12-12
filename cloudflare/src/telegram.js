@@ -1222,7 +1222,25 @@ export async function generateApprovedVoiceStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) return { skipped: true, status: project.status, reason: "saved narration reused" };
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedVoice = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio"
+  });
+  if (project.voice?.status !== "ready" && savedVoice?.status === "ready" &&
+      savedVoice.payload?.voice?.status === "ready") {
+    project.voice = savedVoice.payload.voice;
+    if (["script_approved", "voice_generating", "voice_failed"].includes(project.status)) project.status = "voice_ready";
+    await saveProject(env, project);
+  }
+  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) {
+    if (!savedVoice || savedVoice.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
+        status: "ready", payload: { voice: project.voice }
+      });
+    }
+    return { skipped: true, status: project.status, reason: "saved narration reused" };
+  }
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
@@ -1262,6 +1280,10 @@ export async function generateApprovedVoiceStage(env, update) {
     }
   }
   await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
+    status: "ready", payload: { voice: project.voice }
+  });
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
