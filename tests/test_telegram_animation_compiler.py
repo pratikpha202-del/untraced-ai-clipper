@@ -55,6 +55,36 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(result["source_timing"][0]["source_duration_seconds"], None)
         self.assertFalse(result["render_prerequisites"]["slideshow_fallback"])
 
+    def test_multilingual_action_emotion_and_theme_mapping(self):
+        project = saved_project()
+        project["title"] = "प्राचीन भारतातील गुरुकुल"
+        project["production"]["scenes"] = [{
+            "scene": 1,
+            "visual_description": "आर्यमन उत्तरापथावरून चालत जातो",
+            "narration_beat": "तो मागे वळून पाहतो. त्याला भीती वाटते.",
+        }]
+        plan = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        scene = plan["scenes"][0]
+        self.assertEqual(plan["world_theme"], "historical_ancient")
+        self.assertEqual(scene["world_theme"], "historical_ancient")
+        self.assertEqual(scene["action"], "walk")
+        self.assertEqual(scene["emotion"], "fear")
+
+    def test_horror_and_modern_projects_get_distinct_world_themes(self):
+        project = saved_project()
+        project["title"] = "Room 309 Horror"
+        horror = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        self.assertEqual(horror["world_theme"], "dark_horror")
+        project["title"] = "College Love Story"
+        modern = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        self.assertEqual(modern["world_theme"], "modern_urban")
+
     def test_requires_canonical_reference_for_every_character(self):
         with self.assertRaisesRegex(TelegramAnimationCompileError, "reference image paths"):
             compile_telegram_project_animation_plan(saved_project(), character_reference_paths={})
