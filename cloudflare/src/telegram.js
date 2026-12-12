@@ -5,6 +5,7 @@ import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
@@ -743,7 +744,45 @@ export async function generateApprovedCharacterStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const approvedScript = project.files?.["scripts/narration.txt"];
+  const scriptVersion = await createScriptVersion(approvedScript);
+  const savedCharacter = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible"
+  });
+  if (!project.production?.character_bible?.characters?.length && savedCharacter?.status === "ready" &&
+      Array.isArray(savedCharacter.payload?.character_bible?.characters) && savedCharacter.payload.character_bible.characters.length) {
+    const restoredBible = savedCharacter.payload.character_bible;
+    const restoredExtraction = savedCharacter.payload.scene_extraction || {
+      status: "ready", source: "approved_script",
+      scenes: extractScriptScenes(approvedScript, estimateSceneCount(approvedScript, 7, 135, project.voice?.duration_seconds))
+        .map((scene, index) => ({ scene: index + 1, heading: String(scene.heading || ("Scene " + (index + 1))), text: String(scene.text || ""), extraction_method: String(scene.extraction_method || "deterministic_narration_beats") }))
+    };
+    project.production = {
+      ...(project.production || {}),
+      character_bible: restoredBible,
+      scene_extraction: restoredExtraction,
+      story_blueprint: savedCharacter.payload.story_blueprint || buildStoryProductionBlueprint({
+        topic: project.topic, script: approvedScript, sceneExtraction: restoredExtraction, characterBible: restoredBible
+      }),
+      target_scene_count: Number(savedCharacter.payload.target_scene_count || restoredExtraction.scenes?.length || 0),
+      character_status: "ready"
+    };
+    project.status = "character_ready";
+    await saveProject(env, project);
+  }
   if (project.production?.character_bible?.characters?.length) {
+    if (!savedCharacter || savedCharacter.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible",
+        status: "ready",
+        payload: {
+          character_bible: project.production.character_bible,
+          story_blueprint: project.production.story_blueprint || null,
+          scene_extraction: project.production.scene_extraction || null,
+          target_scene_count: project.production.target_scene_count || null
+        }
+      });
+    }
     // Reuse the saved Character Bible, but make sure the explicit story-first
     // blueprint checkpoint exists before references/rigs or scene prompts proceed.
     if (project.production?.story_blueprint?.status !== "ready") {
@@ -783,6 +822,16 @@ export async function generateApprovedCharacterStage(env, update) {
   await updateProductionProgress(env, update, "🧑‍🎨 Character Agent: locking character identities and visual style…");
   const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🧑‍🎨 " + message), { stage: "character" });
   await saveProject(env, updated);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: updated.project_id, scriptVersion, department: "character", taskKey: "character-bible",
+    status: "ready",
+    payload: {
+      character_bible: updated.production?.character_bible,
+      story_blueprint: updated.production?.story_blueprint || null,
+      scene_extraction: updated.production?.scene_extraction || null,
+      target_scene_count: updated.production?.target_scene_count || null
+    }
+  });
   return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
 }
 
@@ -930,7 +979,33 @@ export async function generateApprovedSceneStage(env, update, step) {
     throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
   }
   const script = project.files?.["scripts/narration.txt"];
+  const scriptVersion = await createScriptVersion(script);
   const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
+  const departmentScenes = await listDepartmentCheckpoints(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "scene"
+  });
+  if (departmentScenes.length) {
+    const mergedScenes = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+    for (const checkpoint of departmentScenes) {
+      const scene = checkpoint.payload?.scene;
+      const sceneNo = Number(scene?.scene);
+      if (checkpoint.status === "ready" && Number.isInteger(sceneNo) && sceneNo >= 1 &&
+          sceneNo <= target && scene?.image_prompt) {
+        mergedScenes.set(sceneNo, scene);
+      }
+    }
+    if (mergedScenes.size !== (project.production?.scenes || []).length) {
+      project.production = {
+        ...(project.production || {}),
+        scenes: [...mergedScenes.values()].sort((a, b) => Number(a.scene) - Number(b.scene)),
+        scene_count: mergedScenes.size,
+        target_scene_count: target,
+        scene_status: "generating",
+        status: "generating"
+      };
+      await saveProject(env, project);
+    }
+  }
   if (project.production?.scene_status === "ready" && project.production?.scenes?.length >= target && target > 0) {
     return { skipped: true, scenes: project.production.scenes.length, reason: "saved scene prompts reused" };
   }
@@ -997,6 +1072,12 @@ export async function generateApprovedSceneStage(env, update, step) {
                 );
                 const scene = (updated.production?.scenes || []).find((item) => Number(item.scene) === sceneNo && item.image_prompt);
                 if (!scene) throw new Error("Scene Agent returned without a durable scene prompt for scene " + sceneNo + ".");
+                await saveDepartmentCheckpoint(env.DB, {
+                  projectId: project.project_id, scriptVersion, department: "scene",
+                  taskKey: "scene-" + String(sceneNo).padStart(4, "0"),
+                  status: "ready", attempt,
+                  payload: { scene }
+                });
                 return { saved: true, scene, claimToken };
               } catch (error) {
                 if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
