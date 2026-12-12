@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 from automatic_scene_authoring import (
     _apply_visual_revision_plan,
     _make_vertical_variant,
+    _use_saved_background_checkpoint,
     prepare_automatic_owned_animation,
 )
 from untraced_2d_engine.rig_assembler import build_character_rig_layout
@@ -59,6 +60,11 @@ class FakeSession:
 
 
 class AutomaticSceneAuthoringTests(unittest.TestCase):
+    def test_historical_theme_uses_local_period_safe_plate_without_mutating_drive_checkpoint(self):
+        self.assertFalse(_use_saved_background_checkpoint("historical_ancient", "background_only"))
+        self.assertTrue(_use_saved_background_checkpoint("modern_urban", "background_only"))
+        self.assertFalse(_use_saved_background_checkpoint("dark_horror", "procedural"))
+
     def test_vertical_expression_variant_preserves_canvas_and_alpha(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
