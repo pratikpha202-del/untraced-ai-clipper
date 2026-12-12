@@ -4,7 +4,7 @@ import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
@@ -1442,14 +1442,22 @@ export async function deliverApprovedFlowManifest(env, update) {
   }
   await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
   const manifest = buildFlowManifest(project);
-  project.flow = { status: "manifest_prepared", scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
+  const animatic = buildAnimaticTimeline(manifest);
+  project.flow = {
+    status: "manifest_prepared",
+    scene_count: manifest.scenes.length,
+    animatic_status: "ready",
+    animatic,
+    updated_at: new Date().toISOString()
+  };
   project.status = "flow_assets_pending"; await saveProject(env, project);
   await saveDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
-    status: "ready", payload: { flow: project.flow, scene_count: manifest.scenes.length }
+    status: "ready", payload: { flow: project.flow, scene_count: manifest.scenes.length, animatic }
   });
-  await updateProductionProgress(env, update, "✅ Script, narration and scene timing are ready. 🎨 Starting automatic free image generation…");
-  return { status: project.status, scenes: manifest.scenes.length };
+  await updateProductionProgress(env, update,
+    "✅ Animatic timeline prepared: " + animatic.scene_count + " scenes, " + animatic.runtime_seconds + "s, 24fps timing plan. This is the editable timing/storyboard plan; rendered preview comes after keyframes.");
+  return { status: project.status, scenes: manifest.scenes.length, animatic_status: animatic.status };
 }
 
 async function deferImageQcProviderFailure(env, update, project, scene, error, generated, total, sourceBytes = null, checkpoint = null, reportProgress = null, onDeferred = null, candidateIsNew = false) {
