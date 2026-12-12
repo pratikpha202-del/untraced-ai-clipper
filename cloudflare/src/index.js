@@ -12,6 +12,7 @@ import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, 
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
 import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
+import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 export { TelegramUpdateWorkflow };
 
@@ -393,6 +394,7 @@ export default {
       if (driveResponse) return driveResponse;
       return handleYoutubeOAuthCallback(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/internal/animation-checkpoint") return handleAnimationCheckpoint(request, env);
     if (request.method === "POST" && url.pathname === "/internal/generate-character-asset") return handleCharacterAssetGenerationRequest(request, env);
     if (request.method === "POST" && url.pathname === "/internal/inspect-character-rig") return handleCharacterRigVisualQcRequest(request, env);
     if (url.pathname === "/internal/character-library/resolve") return handleCharacterLibraryResolve(request, env);
