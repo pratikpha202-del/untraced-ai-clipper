@@ -2409,6 +2409,7 @@ export async function dispatchApprovedRender(env, update) {
         drive_file_id: scene.drive_file_id || null,
         image_file_id: scene.image_file_id || null,
         qc: { status: scene.qc?.status || "pending" },
+        image_role: scene.image_role || "",
         visual_description: String(scene.visual_description || scene.image_prompt || "").slice(0, 1000),
         narration_beat: scene.narration_beat || scene.narration_text || "",
         action: scene.action || "",
