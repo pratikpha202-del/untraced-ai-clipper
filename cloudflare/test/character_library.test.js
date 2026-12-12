@@ -32,8 +32,8 @@ function makeEnv(current, source, owner = USER_ID) {
         untraced_sha256: record.sha256
       }});
     };
-    add(pack.reference, "reference", "reference");
-    add(pack.manifest, "manifest", "manifest");
+    add(pack.reference, "reference", "character_reference");
+    add(pack.manifest, "manifest", "character_asset_manifest");
     for (const [part, record] of Object.entries(pack.rig_parts || {})) add(record, "rig_part", part);
   }
   return {
