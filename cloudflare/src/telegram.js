@@ -796,20 +796,24 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const characters = Array.isArray(bible?.characters) ? bible.characters : [];
   if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
   if (project.production?.image_generation_mode !== "full_scene") {
-    project.production.image_generation_mode = "background_only";
+    const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
+    if (!flowImportOnly) project.production.image_generation_mode = "background_only";
     project.production.character_references = {
       ...(project.production.character_references || {}),
       status: "ready",
-      mode: "not_required_background_only",
+      mode: flowImportOnly ? "not_required_flow_import" : "not_required_background_only",
       skipped: true,
       character_count: characters.length,
       completed_at: new Date().toISOString(),
-      reason: "Characters and rigs are reused during owned 2D rendering; Image Agent generates environment backgrounds only."
+      reason: flowImportOnly
+        ? "Google Flow supplies the scene images; no character references are sent to the image model."
+        : "Image Agent generates environment backgrounds only; verified private rig packs are reused at render."
     };
     await saveProject(env, project);
-    await updateProductionProgress(env, update,
-      "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
-    return { status: "ready", skipped: true, mode: "background_only", character_count: characters.length };
+    await updateProductionProgress(env, update, flowImportOnly
+      ? "✅ Character Reference Agent skipped: Google Flow import mode does not need generated character references."
+      : "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
+    return { status: "ready", skipped: true, mode: flowImportOnly ? "flow_import_only" : "background_only", character_count: characters.length };
   }
   if (project.production?.story_blueprint?.status !== "ready") {
     throw new Error("Character references and 2D rigs are blocked until the approved-script Story Blueprint checkpoint is ready.");
