@@ -55,6 +55,7 @@ class EraAndFramingTests(unittest.TestCase):
             with Image.open(Path(directory) / torso["asset"]) as image:
                 self.assertIn((207, 190, 151, 255), image.convert("RGBA").getdata())
             self.assertEqual(sprite["x"], 540)
+            self.assertIn("ground_shadow", sprite)
             self.assertAlmostEqual(sprite["y"], 1920 * 0.82)
             self.assertEqual(generated["scenes"][0]["transition_in"], "crossfade")
             self.assertGreater(generated["scenes"][0]["camera"]["keyframes"][-1]["zoom"], 1.0)
