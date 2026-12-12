@@ -1982,6 +1982,21 @@ export function shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets = f
   return backgroundOnly && !hasRigAssets && !hasStructurallyReadyCharacterPacks(project);
 }
 
+export function reuseStructurallyReadyCharacterPacksWithoutVisualQc(project) {
+  if (!hasStructurallyReadyCharacterPacks(project)) return false;
+  const generation = project.production.character_asset_generation || {};
+  project.production.character_asset_generation = {
+    ...generation,
+    status: "ready",
+    visual_qc_status: "deferred",
+    visual_qc_deferred_reason: "user_requested_qc_skip",
+    reused_existing_assets: true,
+    preview_first_override_at: new Date().toISOString()
+  };
+  project.production.status = "character_assets_ready_preview";
+  return true;
+}
+
 export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
@@ -2021,6 +2036,12 @@ export async function dispatchApprovedRender(env, update) {
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
     const bible = project.production?.character_bible;
     let characterStatus = project.production?.character_asset_generation?.status || "not_started";
+    if (reuseStructurallyReadyCharacterPacksWithoutVisualQc(project)) {
+      characterStatus = "ready";
+      await saveProject(env, project);
+      await updateProductionProgress(env, update,
+        "♻️ Existing complete private Drive character rigs reused. Visual QC skipped as requested; no new character PNGs or rigs generated.");
+    }
     if (!Array.isArray(bible?.characters) || !bible.characters.length) {
       project.render = {
         ...(project.render || {}),
