@@ -2,10 +2,20 @@
 from __future__ import annotations
 
 import math
+import os
 import struct
 import subprocess
 from pathlib import Path
 from typing import Sequence
+
+
+def _ffmpeg_subprocess_env() -> dict[str, str]:
+    """Exclude large project payloads from FFmpeg's exec environment."""
+    allowed = {
+        "PATH", "HOME", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL",
+        "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "SYSTEMROOT", "WINDIR", "PATHEXT",
+    }
+    return {key: value for key, value in os.environ.items() if key in allowed}
 
 
 def rms_to_mouth_timeline(
@@ -75,7 +85,7 @@ def audio_file_to_mouth_timeline(
     result = subprocess.run(
         [ffmpeg, "-v", "error", "-i", str(source), "-vn", "-ac", "1", "-ar", "16000",
          "-f", "s16le", "pipe:1"],
-        check=True, capture_output=True,
+        check=True, capture_output=True, env=_ffmpeg_subprocess_env(),
     )
     usable = len(result.stdout) - (len(result.stdout) % 2)
     samples = [item[0] for item in struct.iter_unpack("<h", result.stdout[:usable])]
