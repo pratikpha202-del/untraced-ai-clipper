@@ -1512,7 +1512,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
             if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
             scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
             paths: list[Path] = []
-            camera = scene.get("camera") or {}
+            camera = _normalize_camera(scene.get("camera"))
             dynamic_background = bool(
                 scene.get("effects")
                 or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
