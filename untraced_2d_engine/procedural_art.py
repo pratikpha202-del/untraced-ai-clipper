@@ -59,7 +59,55 @@ def _draw_ancient_india_background(description: str, image: Image.Image, night: 
     forest = any(word in text for word in ("forest", "jungle", "woods", "gurukul", "gurukula", "ashram", "वन", "जंगल", "गुरुकुल", "आश्रम"))
     river = any(word in text for word in ("river", "snan", "bathing", "ghat", "नदी", "स्नान", "घाट"))
     university = any(word in text for word in ("takshashila", "taxila", "university", "gate", "तक्षशिला", "विद्यापीठ", "द्वार"))
-    if river:
+    caravan = any(word in text for word in ("caravan", "campfire", "bullock cart", "कारवां", "बैलगाड़ी", "शिबिर"))
+    mountain = any(word in text for word in ("mountain pass", "rocky pass", "gandhara hills", "पर्वतीय", "पहाड़ी दर्रा", "डोंगरघाट"))
+    archery = any(word in text for word in ("archery", "bow practice", "धनुर्विद्या", "तीरंदाजी"))
+    courtyard = any(word in text for word in ("courtyard", "assembly", "amphitheater", "सभा", "प्रांगण", "शिष्य"))
+    gate = any(word in text for word in ("lion gate", "stone gate", "torana", "प्रवेशद्वार", "सिंहद्वार"))
+    yajna = any(word in text for word in ("yajna", "sacred fire", "यज्ञ", "अग्निहोत्र"))
+    if caravan:
+        d.rectangle((0, 600, 540, 960), fill=(65, 49, 39, 255))
+        d.ellipse((190, 650, 350, 810), fill=(255, 122, 42, 105))
+        d.polygon([(215, 800), (270, 635), (325, 800)], fill=(255, 157, 56, 225))
+        for x in (85, 375):
+            d.rectangle((x, 570, x+95, 735), fill=(105, 75, 48, 255), outline=(53, 43, 34, 255), width=5)
+            d.ellipse((x+8, 705, x+48, 745), outline=(35, 30, 25, 255), width=8)
+            d.ellipse((x+52, 705, x+92, 745), outline=(35, 30, 25, 255), width=8)
+        for i in range(18):
+            x = (i * 67 + 31) % w
+            y = 430 + (i * 37) % 300
+            d.ellipse((x, y, x+5, y+5), fill=(255, 190, 106, 150))
+    elif mountain:
+        d.polygon([(0, 720), (80, 300), (175, 620), (290, 230), (420, 650), (510, 340), (540, 720), (540, 960), (0, 960)], fill=(91, 92, 83, 255))
+        d.polygon([(0, 790), (180, 620), (300, 770), (430, 600), (540, 760), (540, 960), (0, 960)], fill=(116, 91, 65, 255))
+        d.polygon([(205, 960), (250, 720), (300, 720), (385, 960)], fill=(145, 111, 73, 255))
+        for x, y in ((65, 820), (455, 850), (125, 690), (390, 700)):
+            d.ellipse((x, y, x+45, y+26), fill=(74, 73, 66, 255))
+    elif archery:
+        d.rectangle((0, 650, 540, 960), fill=(143, 111, 72, 255))
+        for x in (55, 185, 355, 485):
+            d.rectangle((x, 350, x+14, 680), fill=(158, 132, 99, 255))
+        for x in (145, 395):
+            d.ellipse((x-42, 530, x+42, 700), fill=(176, 126, 69, 255), outline=(79, 56, 39, 255), width=7)
+            d.ellipse((x-22, 550, x+22, 680), outline=(224, 193, 133, 255), width=5)
+    elif gate:
+        d.rectangle((0, 560, 540, 960), fill=(116, 91, 62, 255))
+        d.rectangle((35, 300, 505, 770), fill=(151, 126, 91, 255), outline=(76, 63, 48, 255), width=10)
+        d.rectangle((165, 415, 375, 770), fill=(24, 29, 31, 255))
+        d.arc((155, 315, 385, 560), 180, 360, fill=(219, 184, 123, 255), width=18)
+        for x in (75, 440):
+            d.ellipse((x-24, 410, x+24, 460), fill=(255, 163, 67, 180))
+            d.rectangle((x-8, 450, x+8, 535), fill=(88, 61, 39, 255))
+    elif courtyard:
+        d.rectangle((0, 600, 540, 960), fill=(139, 113, 78, 255))
+        for y in (570, 640, 710):
+            d.line((35, y, 505, y), fill=(190, 163, 119, 255), width=12)
+        for x in (65, 165, 375, 475):
+            d.rectangle((x, 330, x+18, 690), fill=(170, 143, 105, 255))
+            d.ellipse((x-8, 315, x+28, 350), fill=(191, 161, 119, 255))
+        for x in (210, 260, 310):
+            d.ellipse((x, 745, x+22, 765), fill=(45, 39, 32, 255))
+    elif river:
         d.polygon([(0, 590), (540, 555), (540, 960), (0, 960)], fill=(57, 105, 121, 255))
         d.polygon([(0, 550), (540, 515), (540, 610), (0, 650)], fill=(112, 139, 113, 255))
         for y in (660, 715, 780, 850):
