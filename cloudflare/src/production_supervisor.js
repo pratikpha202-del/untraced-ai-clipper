@@ -29,3 +29,28 @@ export function canAutoRepairStage(stage, diagnosis) {
     diagnosis?.recoverable === true &&
     ["transient_provider", "invalid_provider_output", "rate_limited", "worker_subrequest_limit"].includes(diagnosis.category);
 }
+
+
+// An image handoff is not complete merely because the stage returned. The
+// supervisor must distinguish a fully saved image set from a queued continuation
+// and from a failed/unavailable continuation before it can dispatch rendering.
+export function classifyImageStageResult(result) {
+  if (!result || typeof result !== "object") {
+    return { state: "blocked", reason: "Image Agent returned no checkpoint result." };
+  }
+  if (result.status === "images_ready" || result.project_status === "images_ready" ||
+      (result.status === "ready" && result.skipped === true)) {
+    return { state: "ready" };
+  }
+  if (result.status === "images_generating" && result.queued === true) {
+    return { state: "queued" };
+  }
+  const generated = Number(result.generated || 0);
+  const total = Number(result.total || 0);
+  const reason = result.queued === false
+    ? "Image continuation could not be queued."
+    : result.status === "awaiting_flow_images"
+      ? "Image Agent is waiting for external Flow image files."
+      : "Image Agent has not completed all scene-image checkpoints.";
+  return { state: "blocked", reason, generated, total, status: String(result.status || "unknown") };
+}

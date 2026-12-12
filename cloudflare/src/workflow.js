@@ -1,6 +1,6 @@
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import { isCurrentProjectForOwner } from "./project_activity.js";
-import { classifyProductionError, canAutoRepairStage } from "./production_supervisor.js";
+import { classifyProductionError, canAutoRepairStage, classifyImageStageResult } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
 import { processTelegramUpdate, advanceApprovedSeriesPart, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
@@ -181,17 +181,30 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
             timeout: "10 minutes"
           }, async () => deliverApprovedFlowManifest(this.env, update));
           currentStage = "AI scene image generation (after repair)";
-          await step.do("supervisor-after-repair-scene-images", {
+          const imageResult = await step.do("supervisor-after-repair-scene-images", {
             retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
             timeout: "1 hour"
           }, async () => generateApprovedImagesStage(this.env, update));
+          const imageState = classifyImageStageResult(imageResult);
+          if (imageState.state === "queued") {
+            await updateTelegramProductionProgress(this.env, update,
+              "🟡 AI Supervisor repaired the preparation error. Scene-image continuation is queued ("
+              + Number(imageResult.generated || 0) + "/" + Number(imageResult.total || 0)
+              + "). Rendering is correctly held until all scene images are saved.");
+            return { processed: true, recovered: true, waiting_for_images: true, diagnosis };
+          }
+          if (imageState.state !== "ready") {
+            throw new Error("AI Supervisor image stage incomplete: " + imageState.reason
+              + " Generated " + imageState.generated + "/" + imageState.total
+              + "; status=" + imageState.status + ". Render was not started.");
+          }
           currentStage = "Cloud video rendering (after repair)";
           await step.do("supervisor-after-repair-cloud-render", {
             retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
             timeout: "1 hour"
           }, async () => dispatchApprovedRender(this.env, update));
           await updateTelegramProductionProgress(this.env, update,
-            "✅ AI Supervisor repaired the scene-production error, verified the saved production pack, and resumed the next stages.");
+            "✅ AI Supervisor repaired the preparation error. All scene images are checkpointed and cloud rendering has been dispatched.");
           return { processed: true, recovered: true, diagnosis };
         } catch (repairError) {
           finalError = repairError;

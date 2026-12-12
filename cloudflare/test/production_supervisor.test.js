@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyProductionError, canAutoRepairStage } from "../src/production_supervisor.js";
+import { classifyProductionError, canAutoRepairStage, classifyImageStageResult } from "../src/production_supervisor.js";
 
 test("classifies temporary provider failures as recoverable", () => {
   const result = classifyProductionError(new Error("Gemini HTTP 503 service unavailable"));
@@ -68,4 +68,35 @@ test("classifies Groq failed_generation JSON rejection as a safe Scene Agent rep
   assert.equal(result.category, "invalid_provider_output");
   assert.equal(result.recoverable, true);
   assert.equal(canAutoRepairStage("Scene prompt generation (Scene Agent)", result), true);
+});
+
+
+test("image supervisor accepts only a completed image checkpoint as render-ready", () => {
+  assert.deepEqual(classifyImageStageResult({
+    status: "images_ready", generated: 31, total: 31
+  }), { state: "ready" });
+  assert.deepEqual(classifyImageStageResult({
+    status: "ready", skipped: true, project_status: "images_ready"
+  }), { state: "ready" });
+});
+
+test("image supervisor treats a queued continuation as waiting, not render-ready", () => {
+  assert.deepEqual(classifyImageStageResult({
+    status: "images_generating", generated: 1, total: 31, queued: true
+  }), { state: "queued" });
+});
+
+test("image supervisor blocks rendering when the next image workflow was not queued", () => {
+  assert.deepEqual(classifyImageStageResult({
+    status: "images_generating", generated: 0, total: 31, queued: false
+  }), {
+    state: "blocked", reason: "Image continuation could not be queued.",
+    generated: 0, total: 31, status: "images_generating"
+  });
+});
+
+test("image supervisor blocks rendering while external Flow images are missing", () => {
+  assert.equal(classifyImageStageResult({
+    status: "awaiting_flow_images", generated: 0, total: 31
+  }).state, "blocked");
 });
