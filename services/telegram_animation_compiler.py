@@ -174,7 +174,7 @@ def compile_telegram_project_animation_plan(
         else:
             camera = {
                 "wide": "slow pull-out with gentle parallax, establishing shot",
-                "medium": "gentle pan with subtle parallax, medium shot",
+                "medium": "slow pan " + ("left" if (index // 3) % 2 == 0 else "right") + " with subtle parallax, medium shot",
                 "close_up": "slow push-in with gentle parallax, expressive close-up",
             }[shot_type]
         ids = _scene_character_ids(source, characters, prompt_text)
