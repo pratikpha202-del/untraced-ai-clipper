@@ -161,19 +161,27 @@ def _render_owned_2d(
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
     report_stage("animation_render", "running")
-    result = render_project(project_path, frames, aspect=aspect)
-    silent_video = root / "animation_silent.mp4"
-    encode_video(frames, silent_video, fps=int(result["fps"]))
+    try:
+        result = render_project(project_path, frames, aspect=aspect)
+        silent_video = root / "animation_silent.mp4"
+        encode_video(frames, silent_video, fps=int(result["fps"]))
+    except Exception:
+        report_stage("animation_render", "failed")
+        raise
     report_stage("animation_render", "completed")
     final_video = root / "animation_final.mp4"
     report_stage("compositing", "running")
-    subprocess.run([
-        "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video), "-i", str(narration),
-        "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
-        "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final_video),
-    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
-    if not final_video.is_file() or final_video.stat().st_size == 0:
-        raise RuntimeError("2D animation render did not produce a valid narrated MP4.")
+    try:
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video), "-i", str(narration),
+            "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
+            "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final_video),
+        ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
+        if not final_video.is_file() or final_video.stat().st_size == 0:
+            raise RuntimeError("2D animation render did not produce a valid narrated MP4.")
+    except Exception:
+        report_stage("compositing", "failed")
+        raise
     report_stage("compositing", "completed")
     return final_video
 
