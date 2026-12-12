@@ -22,6 +22,15 @@ test("rejects missing identities, unknown departments and non-object payloads", 
   }), /payload must be a JSON object/);
 });
 
+test("registers separate Animation, Compositing and final render QC departments", () => {
+  for (const department of ["animation", "compositing", "render_qc"]) {
+    assert.equal(normalizeDepartmentCheckpoint({
+      projectId: "project-123", scriptVersion: "script-v1",
+      department, taskKey: "stage-9x16", status: "generating"
+    }).department, department);
+  }
+});
+
 test("script version is part of the checkpoint identity so old script outputs cannot be reused", () => {
   const oldVersion = normalizeDepartmentCheckpoint({
     projectId: "p", scriptVersion: "v1", department: "scene", taskKey: "scene-1"
