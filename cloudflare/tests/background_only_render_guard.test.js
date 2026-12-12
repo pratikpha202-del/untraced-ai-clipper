@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { shouldBlockBackgroundOnlyRigGeneration, reuseStructurallyReadyCharacterPacksWithoutVisualQc } from "../src/telegram.js";
 
-test("background-only project without linked rig packs blocks rig generation", () => {
+test("background-only project without linked rig packs allows missing-asset generation", () => {
   const project = { production: { image_generation_mode: "background_only", character_bible: { characters: [{ id: "student", name: "Student" }] }, character_assets: {} } };
   assert.equal(shouldBlockBackgroundOnlyRigGeneration(project, false), false);
 });
