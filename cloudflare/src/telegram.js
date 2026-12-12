@@ -1301,7 +1301,10 @@ export async function generateApprovedProductionStage(env, update) {
   return { character, scene, scenes: scene.scenes || 0, status: scene.status || character.status };
 }
 
-export async function generateApprovedVoiceStage(env, update) {
+export async function generateApprovedVoiceStage(env, update, options = {}) {
+  const narrationOnly = options.narrationOnly === true;
+  const dialogueOnly = options.dialogueOnly === true;
+  if (narrationOnly && dialogueOnly) throw new Error("Voice Agent cannot run narration-only and dialogue-only modes together.");
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
@@ -1326,17 +1329,23 @@ export async function generateApprovedVoiceStage(env, update) {
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
-  if (narratorReady && (!hasSceneDialogue || dialogueReady)) {
+  if (narratorReady && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
     if (!savedVoice || savedVoice.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
         status: "ready", payload: { voice: project.voice }
       });
     }
-    return { skipped: true, status: project.status, reason: "saved narration and scene dialogue reused" };
+    return { skipped: true, status: project.status, reason: narrationOnly ? "saved narrator track reused" : "saved narration and scene dialogue reused" };
+  }
+  if (dialogueOnly && !hasSceneDialogue) {
+    return { skipped: true, status: project.status, reason: "no scene-specific dialogue is required" };
+  }
+  if (dialogueOnly && !narratorReady) {
+    throw new Error("Dialogue Audio Agent requires the Narration Agent checkpoint first.");
   }
 
-  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
     throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   }
   project.status = "voice_generating";
@@ -1347,7 +1356,7 @@ export async function generateApprovedVoiceStage(env, update) {
     : env;
 
   let narrator = project.voice;
-  if (!narratorReady) {
+  if (!narratorReady && !dialogueOnly) {
     const result = await generateNarrationAudio(voiceEnv, project, (message) =>
       updateProductionProgress(env, update, "🎙️ " + message)
     );
@@ -1361,7 +1370,7 @@ export async function generateApprovedVoiceStage(env, update) {
     };
   }
 
-  const dialogueResult = hasSceneDialogue
+  const dialogueResult = hasSceneDialogue && !narrationOnly
     ? await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message))
     : null;
   let dialogueAudio = project.voice?.character_dialogue || null;
@@ -1390,8 +1399,14 @@ export async function generateApprovedVoiceStage(env, update) {
   await saveProject(env, project);
   await saveDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
-    status: "ready", payload: { voice: project.voice }
+    status: "ready", payload: { voice: { ...project.voice, character_dialogue: null } }
   });
+  if (dialogueResult && dialogueAudio?.status === "preview_ready") {
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "audio", taskKey: "character-dialogue",
+      status: "ready", payload: { character_dialogue: dialogueAudio }
+    });
+  }
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narration is ready and scene-specific character dialogue has been generated with distinct voice profiles. Final interleaving, soundscape mix and lip-sync remain render-stage requirements.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
