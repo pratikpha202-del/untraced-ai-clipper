@@ -112,19 +112,10 @@ def _remove_edge_connected_neutral_background(image: Image.Image, *, threshold: 
             "opaque rig output has no stable uniform background; refusing unsafe cutout"
         )
 
-    # The requested wide margin means the full outer border should be background.
-    # This guard prevents a foreground shape touching an edge from being erased.
-    border = (
-        [rgb.getpixel((x, 0)) for x in range(width)]
-        + [rgb.getpixel((x, height - 1)) for x in range(width)]
-        + [rgb.getpixel((0, y)) for y in range(1, height - 1)]
-        + [rgb.getpixel((width - 1, y)) for y in range(1, height - 1)]
-    )
-    if any(not matches_background(color) for color in border):
-        raise CharacterAssetPipelineError(
-            "opaque rig output outer border is not consistently background; refusing unsafe cutout"
-        )
-
+    # Do not require every border pixel to be background: image models can add
+    # isolated edge artifacts or let a tiny component touch an edge. Flood-fill
+    # only background-coloured pixels connected to the agreeing corners below.
+    # Any non-matching edge pixel is preserved as foreground, never erased.
     candidate = Image.new("L", (width, height), 255)
     candidate_pixels = candidate.load()
     for y in range(height):
