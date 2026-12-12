@@ -32,6 +32,23 @@ test("project JSON diff supports deletes, null values, arrays and escaped keys",
   ]);
 });
 
+
+test("project JSON diff patches one scene record without replacing sibling scenes", () => {
+  const mutations = buildProjectJsonMutations(
+    { production: { scenes: [
+      { scene: 1, image_prompt: "first", drive_file_id: null },
+      { scene: 2, image_prompt: "second", drive_file_id: null }
+    ] } },
+    { production: { scenes: [
+      { scene: 1, image_prompt: "first", drive_file_id: "drive-scene-1" },
+      { scene: 2, image_prompt: "second", drive_file_id: null }
+    ] } }
+  );
+  assert.deepEqual(mutations, [
+    { op: "set", path: '$."production"."scenes"[0]."drive_file_id"', value: "drive-scene-1" }
+  ]);
+});
+
 test("SQLite update expression applies only supplied JSON paths atomically", () => {
   const built = buildProjectJsonUpdateExpression([
     { op: "set", path: '$."voice"', value: { status: "ready" } },
