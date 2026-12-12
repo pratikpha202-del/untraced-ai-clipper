@@ -108,6 +108,24 @@ async function showStage(env, chatId, userId, state) {
   await render(env, chatId, state, view.text, view.keyboard);
   await stateSet(env, userId, state);
 }
+export async function beginStoryWizard(env, chatId, userId, topic) {
+  const cleanTopic = String(topic || "").trim().slice(0, 300);
+  if (cleanTopic.length < 3) {
+    await send(env, chatId, "Please send /story followed by a topic (at least 3 characters).\nExample: /story पुण्यातील रहस्यमय वाडा");
+    return false;
+  }
+  const state = { step: "language", topic: cleanTopic, chat_id: Number(chatId), message_id: null };
+  const message = await send(env, chatId, "UNTRACED STORY SETUP\\nTopic: " + cleanTopic + "\\n\\nChoose your story language:", {
+    inline_keyboard: [[
+      { text: "मराठी", callback_data: "wiz:language:Marathi" },
+      { text: "हिन्दी", callback_data: "wiz:language:Hindi" },
+      { text: "English", callback_data: "wiz:language:English" }
+    ]]
+  });
+  state.message_id = message?.message_id || null;
+  await stateSet(env, userId, state);
+  return true;
+}
 export async function beginWizard(env, chatId, userId) {
   const state = { step: "topic", chat_id: Number(chatId), message_id: null };
   const message = await send(env, chatId,
