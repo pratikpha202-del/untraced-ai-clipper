@@ -6,6 +6,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
+import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
@@ -474,23 +475,67 @@ async function generateScript(env, topic, language, minutes, durationLabel = Str
   }
   return { script, usage: { ...generated.usage, provider: generated.provider } };
 }
+const projectSnapshotByObject = new WeakMap();
+function cloneProjectState(value) {
+  return JSON.parse(JSON.stringify(value));
+}
 async function getProject(env, projectId) {
   const row = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(projectId).first();
-  return row?.project_json ? JSON.parse(row.project_json) : null;
+  if (!row?.project_json) return null;
+  const project = JSON.parse(row.project_json);
+  projectSnapshotByObject.set(project, cloneProjectState(project));
+  return project;
 }
 async function saveProject(env, project) {
-  const existing = await env.DB.prepare("SELECT status, project_json FROM projects WHERE project_id = ?").bind(String(project.project_id)).first();
-  if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
-  if (existing?.status === "cancelled") throw new Error("This project was cancelled by the user; its workflow cannot write new checkpoints.");
   const now = new Date().toISOString();
   project.updated_at = now;
+  const snapshot = projectSnapshotByObject.get(project);
+  if (snapshot) {
+    // Apply only fields changed by this department. SQLite performs the JSON
+    // path updates atomically, so concurrent departments cannot overwrite
+    // unrelated checkpoints from a stale in-memory project snapshot.
+    const mutations = buildProjectJsonMutations(snapshot, project);
+    const assignments = [];
+    const bindings = [
+      String(project.owner_user_id), String(project.topic || ""), String(project.status || ""),
+      now
+    ];
+    let expression = "project_json";
+    for (const mutation of mutations) {
+      if (mutation.op === "remove") {
+        expression = `json_remove(${expression}, ?)`;
+        bindings.push(mutation.path);
+      } else {
+        expression = `json_set(${expression}, ?, json(?))`;
+        bindings.push(mutation.path, JSON.stringify(mutation.value));
+      }
+    }
+    await env.DB.prepare(`UPDATE projects SET user_id = ?, topic = ?, status = ?, updated_at = ?,
+      project_json = ${expression}
+      WHERE project_id = ? AND status NOT IN ('cleanup_cancelled', 'cancelled')`)
+      .bind(...bindings, String(project.project_id)).run();
+    const saved = await env.DB.prepare("SELECT status FROM projects WHERE project_id = ?")
+      .bind(String(project.project_id)).first();
+    if (!saved) throw new Error("Project disappeared while saving its department checkpoint.");
+    if (saved.status === "cleanup_cancelled" || saved.status === "cancelled") {
+      throw new Error("This project was cancelled or safely cleared; the workflow cannot write new checkpoints.");
+    }
+    projectSnapshotByObject.set(project, cloneProjectState(project));
+    return;
+  }
+
+  const existing = await env.DB.prepare("SELECT status FROM projects WHERE project_id = ?")
+    .bind(String(project.project_id)).first();
+  if (existing?.status === "cleanup_cancelled") throw new Error("This project was safely cleared by Admin; the cancelled workflow cannot recreate its temporary data.");
+  if (existing?.status === "cancelled") throw new Error("This project was cancelled by the user; its workflow cannot write new checkpoints.");
   await env.DB.prepare(`INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id) DO UPDATE SET user_id=excluded.user_id, topic=excluded.topic,
       status=excluded.status, updated_at=excluded.updated_at, project_json=excluded.project_json
-    WHERE projects.status != 'cleanup_cancelled'`)
+    WHERE projects.status NOT IN ('cleanup_cancelled', 'cancelled')`)
     .bind(project.project_id, String(project.owner_user_id), project.topic, project.status,
       project.created_at || now, now, JSON.stringify(project)).run();
+  projectSnapshotByObject.set(project, cloneProjectState(project));
 }
 function projectVisualQcPassed(project) {
   const scenes = project.production?.scenes || [];
@@ -1256,7 +1301,10 @@ export async function generateApprovedProductionStage(env, update) {
   return { character, scene, scenes: scene.scenes || 0, status: scene.status || character.status };
 }
 
-export async function generateApprovedVoiceStage(env, update) {
+export async function generateApprovedVoiceStage(env, update, options = {}) {
+  const narrationOnly = options.narrationOnly === true;
+  const dialogueOnly = options.dialogueOnly === true;
+  if (narrationOnly && dialogueOnly) throw new Error("Voice Agent cannot run narration-only and dialogue-only modes together.");
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
@@ -1281,17 +1329,23 @@ export async function generateApprovedVoiceStage(env, update) {
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
-  if (narratorReady && (!hasSceneDialogue || dialogueReady)) {
+  if (narratorReady && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
     if (!savedVoice || savedVoice.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
         status: "ready", payload: { voice: project.voice }
       });
     }
-    return { skipped: true, status: project.status, reason: "saved narration and scene dialogue reused" };
+    return { skipped: true, status: project.status, reason: narrationOnly ? "saved narrator track reused" : "saved narration and scene dialogue reused" };
+  }
+  if (dialogueOnly && !hasSceneDialogue) {
+    return { skipped: true, status: project.status, reason: "no scene-specific dialogue is required" };
+  }
+  if (dialogueOnly && !narratorReady) {
+    throw new Error("Dialogue Audio Agent requires the Narration Agent checkpoint first.");
   }
 
-  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
+  if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready"].includes(project.status)) {
     throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   }
   project.status = "voice_generating";
@@ -1302,7 +1356,7 @@ export async function generateApprovedVoiceStage(env, update) {
     : env;
 
   let narrator = project.voice;
-  if (!narratorReady) {
+  if (!narratorReady && !dialogueOnly) {
     const result = await generateNarrationAudio(voiceEnv, project, (message) =>
       updateProductionProgress(env, update, "🎙️ " + message)
     );
@@ -1316,7 +1370,7 @@ export async function generateApprovedVoiceStage(env, update) {
     };
   }
 
-  const dialogueResult = hasSceneDialogue
+  const dialogueResult = hasSceneDialogue && !narrationOnly
     ? await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message))
     : null;
   let dialogueAudio = project.voice?.character_dialogue || null;
@@ -1345,8 +1399,14 @@ export async function generateApprovedVoiceStage(env, update) {
   await saveProject(env, project);
   await saveDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
-    status: "ready", payload: { voice: project.voice }
+    status: "ready", payload: { voice: { ...project.voice, character_dialogue: null } }
   });
+  if (dialogueResult && dialogueAudio?.status === "preview_ready") {
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "audio", taskKey: "character-dialogue",
+      status: "ready", payload: { character_dialogue: dialogueAudio }
+    });
+  }
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narration is ready and scene-specific character dialogue has been generated with distinct voice profiles. Final interleaving, soundscape mix and lip-sync remain render-stage requirements.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");

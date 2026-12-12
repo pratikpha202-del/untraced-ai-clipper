@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildProjectJsonMutations, buildProjectJsonUpdateExpression } from "../src/project_json_patch.js";
+
+test("project JSON diff isolates independent department fields", () => {
+  const before = {
+    status: "production_pack_generating",
+    production: { character_bible: { characters: [] }, scenes: [{ scene: 1, image_prompt: "old" }] },
+    voice: null
+  };
+  const after = structuredClone(before);
+  after.production.character_bible.characters.push({ id: "hero" });
+  after.voice = { status: "ready", file_id: "voice-file" };
+  const mutations = buildProjectJsonMutations(before, after);
+  assert.deepEqual(mutations, [
+    { op: "set", path: '$."production"."character_bible"."characters"', value: [{ id: "hero" }] },
+    { op: "set", path: '$."voice"', value: { status: "ready", file_id: "voice-file" } }
+  ]);
+});
+
+test("project JSON diff supports deletes, null values, arrays and escaped keys", () => {
+  const mutations = buildProjectJsonMutations(
+    { keep: 1, removeMe: true, nested: { old: "x" }, list: [1], "odd.key": 1 },
+    { keep: 1, nested: { old: null }, list: [2, 3], "odd.key": 2 }
+  );
+  assert.deepEqual(mutations, [
+    { op: "remove", path: '$."removeMe"' },
+    { op: "set", path: '$."nested"."old"', value: null },
+    { op: "set", path: '$."list"', value: [2, 3] },
+    { op: "set", path: '$."odd.key"', value: 2 }
+  ]);
+});
+
+test("SQLite update expression applies only supplied JSON paths atomically", () => {
+  const built = buildProjectJsonUpdateExpression([
+    { op: "set", path: '$."voice"', value: { status: "ready" } },
+    { op: "remove", path: '$."temporary"' }
+  ]);
+  assert.equal(built.expression, 'json_remove(json_set(project_json, ?, json(?)), ?)');
+  assert.deepEqual(built.bindings, [
+    '$."voice"', '{"status":"ready"}', '$."temporary"'
+  ]);
+});
