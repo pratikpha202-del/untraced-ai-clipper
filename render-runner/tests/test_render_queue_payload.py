@@ -130,6 +130,27 @@ class RenderQueuePayloadTests(unittest.TestCase):
         }
         self.assertTrue(can_auto_author_owned_animation(production))
         self.assertFalse(can_auto_author_owned_animation({**production, "character_bible": {"characters": []}}))
+
+    def test_legacy_background_only_auto_authoring_recovers_procedural_mode(self):
+        source = {
+            "project_id": "project-background-only",
+            "owner_user_id": "12345",
+            "voice": {"file_id": "voice-file"},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": True},
+                "character_bible": {"characters": [{"id": "student"}]},
+                "character_asset_generation": {"status": "ready"},
+                "scenes": [
+                    {"scene": 1, "drive_file_id": "saved-background", "image_role": "background_only",
+                     "qc": {"status": "deferred"}}
+                ],
+            },
+        }
+        payload = build_render_payload_project(source)
+        self.assertEqual(payload["production"]["render_engine_mode"], "quota_free_procedural")
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+        self.assertEqual(payload["production"]["scenes"][0]["drive_file_id"], "saved-background")
     def test_legacy_project_does_not_gain_a_fake_animation_manifest(self):
         payload_project = build_render_payload_project({
             "project_id": "project-2",
