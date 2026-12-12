@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeDepartmentCheckpoint, createScriptVersion, listDepartmentCheckpoints } from "../src/department_checkpoints.js";
+import { normalizeDepartmentCheckpoint, createScriptVersion, listDepartmentCheckpoints, saveDepartmentCheckpoint } from "../src/department_checkpoints.js";
 
 test("normalizes independent department checkpoint identity and payload", () => {
   assert.deepEqual(normalizeDepartmentCheckpoint({
@@ -82,4 +82,49 @@ test("rejects malformed saved department checkpoint payloads", async () => {
     listDepartmentCheckpoints(db, { projectId: "p-1", scriptVersion: "v1", department: "scene" }),
     /payload is invalid/
   );
+});
+
+
+test("image, Flow and QC checkpoint departments are accepted", () => {
+  for (const department of ["image", "flow", "image_qc"]) {
+    assert.equal(normalizeDepartmentCheckpoint({
+      projectId: "p", scriptVersion: "v1", department, taskKey: "task-1"
+    }).department, department);
+  }
+});
+
+test("concurrent department writes use isolated upsert keys and never replace project_json", async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      assert.match(sql, /INSERT INTO production_department_checkpoints/);
+      assert.match(sql, /ON CONFLICT\\(project_id, script_version, department, task_key\\)/);
+      assert.doesNotMatch(sql, /UPDATE projects|project_json/i);
+      return {
+        bind(...values) {
+          return { async run() { writes.push(values); return { success: true }; } };
+        }
+      };
+    }
+  };
+  await Promise.all([
+    saveDepartmentCheckpoint(db, {
+      projectId: "p", scriptVersion: "v1", department: "flow", taskKey: "manifest",
+      status: "ready", payload: { manifest: "flow.json" }
+    }),
+    saveDepartmentCheckpoint(db, {
+      projectId: "p", scriptVersion: "v1", department: "image", taskKey: "scene-0001",
+      status: "ready", payload: { scene: 1, drive_file_id: "drive-1" }
+    }),
+    saveDepartmentCheckpoint(db, {
+      projectId: "p", scriptVersion: "v1", department: "image_qc", taskKey: "qc",
+      status: "ready", payload: { approved: 1 }
+    })
+  ]);
+  assert.equal(writes.length, 3);
+  assert.deepEqual(writes.map((row) => row.slice(0, 4)), [
+    ["p", "v1", "flow", "manifest"],
+    ["p", "v1", "image", "scene-0001"],
+    ["p", "v1", "image_qc", "qc"]
+  ]);
 });
