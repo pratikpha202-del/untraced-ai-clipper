@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import traceback
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
@@ -573,6 +574,12 @@ def main() -> None:
                 ],
             )
     except Exception as exc:
+        # Keep the full failing call site in Actions logs; Telegram's short error
+        # string alone cannot distinguish malformed nested project fields.
+        traceback_text = traceback.format_exc()
+        print("UNTRACED_RENDER_TRACEBACK_START", flush=True)
+        print(traceback_text, flush=True)
+        print("UNTRACED_RENDER_TRACEBACK_END", flush=True)
         failed_at = datetime.now(timezone.utc).isoformat()
         if repair_only:
             d1_query(
@@ -607,7 +614,7 @@ def main() -> None:
             f"https://api.telegram.org/bot{telegram_token}/sendMessage",
             data=json.dumps({
                 "chat_id": chat_id,
-                "text": f"UNTRACED RENDER FAILED\\nProject: {row['project_id']}\\n{str(exc)[:350]}",
+                "text": f"UNTRACED RENDER FAILED\\nProject: {row['project_id']}\\n{str(exc)[:350]}\\nTrace: {traceback_text[-1800:]}",
             }).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
