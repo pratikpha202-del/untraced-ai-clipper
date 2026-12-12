@@ -40,6 +40,11 @@ class FakeDownloadSession:
 
 
 class Owned2DRenderContractTests(unittest.TestCase):
+    def test_narration_mux_ffmpeg_uses_bounded_child_environment(self):
+        source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
+        self.assertIn("from untraced_2d_engine.engine import encode_video, render_project, _ffmpeg_subprocess_env", source)
+        self.assertIn("check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env()", source)
+
     def test_asset_paths_are_kept_inside_project_root(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
