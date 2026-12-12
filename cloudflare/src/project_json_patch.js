@@ -1,7 +1,7 @@
 /**
  * Build leaf-level JSON mutations between a loaded project snapshot and the
- * current in-memory project. Arrays are atomic values; plain objects are
- * diffed recursively so independent departments can update separate fields.
+ * current in-memory project. Objects and array elements are diffed recursively;
+ * append-only scene arrays use JSON1's atomic append path to preserve parallel work.
  */
 export function buildProjectJsonMutations(before, after) {
   const mutations = [];
