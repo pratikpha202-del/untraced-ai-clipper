@@ -707,6 +707,33 @@ def _apply_gait_to_rig(
 
 
 
+def _apply_ground_shadow(canvas: Image.Image, sprite: dict[str, Any], root_state: dict[str, float]) -> Image.Image:
+    """Composite a soft oval shadow beneath a rigged character's foot anchor."""
+    spec = sprite.get("ground_shadow")
+    if spec is None:
+        return canvas
+    if not isinstance(spec, dict):
+        raise EngineError("ground_shadow must be an object")
+    from PIL import ImageDraw, ImageFilter
+    width = _num(spec.get("width", 170), "ground shadow width", 1)
+    height = _num(spec.get("height", 26), "ground shadow height", 1)
+    offset_y = _num(spec.get("offset_y", 78), "ground shadow offset")
+    opacity = _num(spec.get("opacity", 0.24), "ground shadow opacity", 0)
+    blur = _num(spec.get("blur", 10), "ground shadow blur", 0)
+    if width > canvas.width * 0.8 or height > canvas.height * 0.2 or opacity > 1 or blur > 40:
+        raise EngineError("ground shadow exceeds safe rendering bounds")
+    overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    cx = _num(root_state.get("x", 0), "ground shadow x")
+    cy = _num(root_state.get("y", 0), "ground shadow y") + offset_y
+    draw.ellipse((round(cx-width/2), round(cy-height/2), round(cx+width/2), round(cy+height/2)),
+                 fill=(8, 9, 12, round(150 * opacity)))
+    if blur:
+        overlay = overlay.filter(ImageFilter.GaussianBlur(blur))
+    canvas.alpha_composite(overlay)
+    return canvas
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -718,6 +745,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
     # Scenes animate named parts only; they cannot silently swap the identity assets.
     rig = character.get("rig") if character_id else None
     if rig is not None:
+        canvas = _apply_ground_shadow(canvas, sprite, root_state)
         if not isinstance(rig, list) or not rig:
             raise EngineError(f"character {character_id} rig must be a non-empty list")
         motions = sprite.get("part_motion") or {}
