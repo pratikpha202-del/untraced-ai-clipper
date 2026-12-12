@@ -1,8 +1,10 @@
 name: UNTRACED Free D1 Render Queue
-# Manual recovery queue only. Normal production rendering is started immediately by the Master Agent via workflow_dispatch; no scheduled five-minute polling.
-
+# Free recovery queue: normal rendering is event-driven; this poll only reclaims
+# stale queued projects after interrupted/missed dispatches. It never resets projects.
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "*/15 * * * *"
 
 permissions:
   contents: read
