@@ -734,7 +734,12 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
 
 const CHARACTER_TTS_VOICES = ["Puck", "Charon", "Fenrir", "Aoede", "Leda", "Orus", "Zephyr", "Kore"];
 
-export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
+export function extractSpokenDialogueText(line, speakerName = "") {
+  let text = String(line?.text || "").trim();
+  if (!text) return "";
+  const speaker = String(line?.speaker_name || speakerName || "").trim();
+  if (speaker) {
+    const escaped = speaker.replace(/[.*+?^${}()|[\]\\]/g, "\\export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   const characters = Array.isArray(project?.production?.character_bible?.characters)
     ? project.production.character_bible.characters : [];
   const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
@@ -767,6 +772,62 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
         speaker_id: speakerId,
         speaker_name: String(line.speaker_name || character.name || speakerId),
         text: String(line.text || "").trim(),
+        voice_name: voiceName,
+        emotion,
+        delivery,
+        style: [profile.pitch && profile.pitch + " pitch", profile.timbre, profile.accent, emotion + " emotion", delivery].filter(Boolean).join(", ").slice(0, 500),
+        lip_sync_required: line.lip_sync_required !== false
+      });
+    }
+  }
+  return turns;
+}");
+    text = text.replace(new RegExp("^\\s*" + escaped + "\\s*[:：-]\\s*", "iu"), "");
+  }
+  // Bracketed production directions belong to the sound/acting metadata, not speech.
+  text = text.replace(/\\[[^\\]]*\\]/gu, " ");
+  // Remove only clearly marked parenthetical acting cues; ordinary spoken
+  // parenthetical wording is retained.
+  text = text.replace(/\\((?:whispers?|shouts?|yells?|angrily|sadly|softly|laughs?|sighs?|cries?|gasps?|[a-z -]{1,28}pause)[^)]*\\)/giu, " ");
+  return text.replace(/\\s+/gu, " ").trim();
+}
+
+export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
+  const characters = Array.isArray(project?.production?.character_bible?.characters)
+    ? project.production.character_bible.characters : [];
+  const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
+  if (!scenes.length) return [];
+  const byId = new Map(characters.map((character) => [
+    String(character.id || character.character_id || "").trim(),
+    character
+  ]));
+  const usedVoices = new Set([String(narratorVoice || "Kore")]);
+  const turns = [];
+  for (const scene of [...scenes].sort((a, b) => Number(a.scene) - Number(b.scene))) {
+    for (const [index, line] of (Array.isArray(scene.dialogues) ? scene.dialogues : []).entries()) {
+      const speakerId = String(line?.speaker_id || "").trim();
+      const character = byId.get(speakerId);
+      if (!speakerId || !character) {
+        throw new Error("Dialogue in scene " + String(scene.scene) + " references an unknown character speaker_id: " + speakerId);
+      }
+      const speakerName = String(line.speaker_name || character.name || speakerId);
+      const spokenText = extractSpokenDialogueText(line, speakerName);
+      if (!spokenText) continue;
+      const profile = character.voice_profile || {};
+      const requested = String(profile.gemini_voice_name || "").trim();
+      const voiceName = requested && !usedVoices.has(requested)
+        ? requested
+        : CHARACTER_TTS_VOICES.find((voice) => !usedVoices.has(voice));
+      if (!voiceName) throw new Error("No distinct prebuilt voice is available for character " + speakerId + ".");
+      usedVoices.add(voiceName);
+      const emotion = String(line.emotion || "neutral").trim();
+      const delivery = String(line.delivery || profile.speaking_style || "natural conversational delivery").trim();
+      turns.push({
+        scene: Number(scene.scene) || 0,
+        line: index + 1,
+        speaker_id: speakerId,
+        speaker_name: speakerName,
+        text: spokenText,
         voice_name: voiceName,
         emotion,
         delivery,
