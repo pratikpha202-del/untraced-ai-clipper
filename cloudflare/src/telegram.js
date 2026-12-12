@@ -2181,9 +2181,6 @@ export async function validateApprovedImagesQualityStage(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   const project = context.project;
   const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
-  const savedQc = await getDepartmentCheckpoint(env.DB, {
-    projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc"
-  });
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
