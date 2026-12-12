@@ -127,3 +127,28 @@ test("confirm passes the chosen duration and shared reels count to generation", 
     assert.equal(m.rows.has("456"), false);
   } finally { m.restore(); }
 });
+
+test("story command topic starts by asking language instead of auto-generating", async () => {
+  const m = mockEnv();
+  try {
+    const { beginStoryWizard } = await import("../src/telegram_wizard.js");
+    await beginStoryWizard(m.env, 123, 456, "Punyatil rahasyamay wada");
+    const state = JSON.parse(m.rows.get("456"));
+    assert.equal(state.step, "language");
+    assert.equal(state.topic, "Punyatil rahasyamay wada");
+    const sent = m.calls.find(x => x.method === "sendMessage");
+    assert.match(sent.body.text, /Choose your story language/);
+    assert.deepEqual(sent.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
+      ["wiz:language:Marathi", "wiz:language:Hindi", "wiz:language:English"]);
+  } finally { m.restore(); }
+});
+test("story command without topic asks for a topic and does not start generation", async () => {
+  const m = mockEnv();
+  try {
+    const { beginStoryWizard } = await import("../src/telegram_wizard.js");
+    const result = await beginStoryWizard(m.env, 123, 456, "");
+    assert.equal(result, false);
+    assert.equal(m.rows.has("456"), false);
+    assert.match(m.calls[0].body.text, /followed by a topic/i);
+  } finally { m.restore(); }
+});
