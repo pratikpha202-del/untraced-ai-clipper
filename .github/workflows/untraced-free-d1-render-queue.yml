@@ -3,6 +3,13 @@ name: UNTRACED Free D1 Render Queue
 # stale queued projects after interrupted/missed dispatches. It never resets projects.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/untraced-free-d1-render-queue.yml"
+      - "render-runner/poll_d1_render_queue.py"
+      - "render-runner/automatic_scene_authoring.py"
+      - "render-runner/**"
   schedule:
     - cron: "*/15 * * * *"
 
