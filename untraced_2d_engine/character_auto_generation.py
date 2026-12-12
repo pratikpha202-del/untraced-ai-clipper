@@ -296,7 +296,11 @@ def generate_character_asset_pack(
     )
     negatives = _profile_text(profile, "negative_constraints")
     for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
-        prompt = (
+        # Workers AI enforces a strict 2048-character prompt ceiling. Character
+        # Bible descriptions can be much longer than the reference-sheet prompt,
+        # so reserve space for the complete rig instructions and trim only
+        # optional identity/negative detail before sending the request.
+        prefix = (
             "Create ONE isolated 2D anime rig component as a clean production cutout. "
             "The entire canvas background MUST be a single perfectly flat opaque solid RGB "
             "(245,245,245), hex #F5F5F5, identical in all four corners and every border pixel. "
@@ -305,15 +309,26 @@ def generate_character_asset_pack(
             "texture, noise, floor, horizon, cast shadows, glow, border, frame, or scenery. "
             "Keep the component separated from all canvas edges by a wide clean margin. "
             "Use the attached canonical character reference as the only visual source of truth. "
-            f"Character ID: {character_id}. Locked identity: {identity}. "
-            f"Component: {part_id}. {_PART_GUIDANCE[part_id]}. Match face, hair, skin, "
+            f"Character ID: {character_id}. Locked identity: "
+        )
+        suffix = (
+            f". Component: {part_id}. {_PART_GUIDANCE[part_id]}. Match face, hair, skin, "
             "costume, proportions, line art and palette exactly. Keep the entire component "
             "inside the canvas; scale small components (eyes, mouth, hands) up so they remain "
             "clearly visible. Include joint overlap padding where needed. "
             "No text, labels, watermark, extra body parts, or background objects."
         )
+        negative_reserve = min(len(negatives), 220) + (len(" Forbidden changes: .") if negatives else 0)
+        identity_budget = max(0, 2048 - len(prefix) - len(suffix) - negative_reserve)
+        identity_text = _fit_prompt_section(identity, identity_budget)
+        prompt = prefix + identity_text + suffix
         if negatives:
-            prompt += f" Forbidden changes: {negatives}."
+            negative_budget = max(0, 2048 - len(prompt) - len(" Forbidden changes: ."))
+            if negative_budget:
+                prompt += f" Forbidden changes: {_fit_prompt_section(negatives, negative_budget)}."
+        # Keep the provider contract explicit even if future part guidance grows.
+        if len(prompt) > 2048:
+            prompt = _fit_prompt_section(prompt, 2048)
         part_prompts[part_id] = prompt
         destination = root / f"{part_id}.png"
         info = restore_or_generate("rig_part", part_id, destination, prompt, require_alpha=True)
