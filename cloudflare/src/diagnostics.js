@@ -38,7 +38,7 @@ export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = 
     "Telegram configuration: " + (env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS ? "✅ present" : "🔴 missing"),
     "GitHub workflow dispatch: " + (env.GITHUB_ACTIONS_TOKEN ? "✅ token configured" : "🟠 token missing"),
     "AI providers: " + ([env.GOOGLE_API_KEY, env.GROQ_API_KEY, env.OPENROUTER_API_KEY, env.SAMBANOVA_API_KEY].filter(Boolean).length) + "/4 configured",
-    "Render runner: " + (env.RENDER_RUNNER_URL && env.RENDER_RUNNER_TOKEN ? "✅ configured" : "🟠 incomplete")
+    "Render runner: " + (env.GITHUB_ACTIONS_TOKEN ? "✅ GitHub Actions event-driven runner" : "🟠 dispatch token missing")
   ];
   if (!project) {
     lines.push("", "Project: " + (dbOk ? "No saved project found for this Telegram account." : "Not checked because D1 is unavailable."));
@@ -49,7 +49,7 @@ export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = 
   const scenes = Array.isArray(production.scenes) ? production.scenes : [];
   const target = Number(production.target_scene_count || scenes.length || 0);
   const prompts = scenes.filter((scene) => Boolean(scene?.image_prompt)).length;
-  const images = scenes.filter((scene) => Boolean(scene?.drive_file_id) && scene?.qc?.status === "passed").length;
+  const images = scenes.filter((scene) => Boolean(scene?.drive_file_id) && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))).length;
   const updated = Date.parse(String(saved.updated_at || ""));
   const ageMinutes = Number.isFinite(updated) ? Math.max(0, Math.floor((now - updated) / 60000)) : null;
   lines.push(
@@ -57,7 +57,7 @@ export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = 
     "Project: " + String(project.topic || project.project_id),
     "Project stage: " + String(project.status || "unknown"),
     "Scene prompts: " + prompts + "/" + target,
-    "QC-passed Drive images: " + images + "/" + target,
+    "QC-ready Drive images (passed/deferred): " + images + "/" + target,
     "Render: " + String(project.render?.status || "not queued"),
     "Last heartbeat: " + (ageMinutes === null ? "not recorded" : ageMinutes + " minutes ago")
   );
