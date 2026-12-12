@@ -76,8 +76,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         });
         const handlers = {
           voice: async () => {
-            currentStage = "Narration audio generation (Voice Agent)";
-            return generateApprovedVoiceStage(this.env, update);
+            currentStage = "Narration audio generation (Narration Agent)";
+            return generateApprovedVoiceStage(this.env, update, { narrationOnly: true });
+          },
+          dialogue: async () => {
+            currentStage = "Scene-specific character dialogue (Dialogue Audio Agent)";
+            return generateApprovedVoiceStage(this.env, update, { dialogueOnly: true });
           },
           character: async () => {
             currentStage = "Character Bible generation (Character Agent)";
@@ -129,6 +133,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           plan,
           step,
           handlers,
+          maxConcurrency: 2,
           onAgentStatus: async ({ status, agent, result }) => {
             if (status === "waiting") {
               const reason = result?.blocked ? "blocked" : result?.paused ? "paused" : "waiting for the next durable checkpoint";
