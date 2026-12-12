@@ -168,10 +168,15 @@ def compile_telegram_project_animation_plan(
                 emotion = "neutral"
         duration = _duration(source)
         camera_source = _text(source.get("camera"))
+        shot_type = ("wide", "medium", "close_up")[(index - 1) % 3]
         if camera_source:
             camera = camera_source
         else:
-            camera = "slow cinematic push-in with gentle parallax"
+            camera = {
+                "wide": "slow pull-out with gentle parallax, establishing shot",
+                "medium": "gentle pan with subtle parallax, medium shot",
+                "close_up": "slow push-in with gentle parallax, expressive close-up",
+            }[shot_type]
         ids = _scene_character_ids(source, characters, prompt_text)
         scenes.append({
             "id": scene_id,
@@ -182,6 +187,7 @@ def compile_telegram_project_animation_plan(
             "visual_description": visual,
             "background_description": " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)),
             "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
+            "shot_type": shot_type,
             "action": action,
             "emotion": emotion,
             "camera": camera,
