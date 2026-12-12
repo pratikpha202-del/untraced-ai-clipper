@@ -312,7 +312,7 @@ async function scanDriveLibraryImages(env, userId, folderId, eligibility) {
   let foldersRead = 0;
   while (queue.length && foldersRead < 1000 && assets.length < 20000) {
     const current = queue.shift();
-    if (!current || visited.has(current.id) || current.depth > 5) continue;
+    if (!current || visited.has(current.id) || current.depth > 10) continue;
     visited.add(current.id);
     foldersRead += 1;
     let pageToken = "";
