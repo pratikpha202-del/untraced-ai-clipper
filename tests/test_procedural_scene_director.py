@@ -69,6 +69,22 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertIn("keyframes", result["scenes"][0]["camera"])
 
 
+    def test_shot_grammar_changes_character_framing_scale(self):
+        source = plan()
+        source["scenes"] = []
+        for index, shot in enumerate(("wide", "medium", "close_up"), start=1):
+            scene = dict(plan()["scenes"][0])
+            scene["id"] = f"scene_{index:03d}"
+            scene["shot_type"] = shot
+            source["scenes"].append(scene)
+        result = compile_owned_scene_project(
+            source,
+            scene_backgrounds={f"scene_{i:03d}": f"backgrounds/{i}.png" for i in range(1, 4)},
+            character_rigs=rig(),
+        )
+        scales = [scene["sprites"][0]["scale"] for scene in result["scenes"]]
+        self.assertEqual(scales, [0.84, 1.0, 1.12])
+
     def test_complete_head_layer_can_supply_hair_and_ik_chains_are_preserved(self):
         prepared = rig()
         prepared["hero"]["rig"] = [
