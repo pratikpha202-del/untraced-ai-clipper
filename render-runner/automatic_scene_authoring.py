@@ -414,15 +414,24 @@ def prepare_automatic_owned_animation(
                         background_bytes[str(state_path)] = state_file.read_bytes()
         for scene in plan.get("scenes", []):
             scene_id = str(scene.get("id") or "")
+            world_theme = str(scene.get("world_theme") or plan.get("world_theme") or "modern_urban")
             description = " ".join(
-                str(scene.get(key) or "")
-                for key in ("visual_description", "action", "emotion", "camera")
+                str(value or "") for value in (
+                    project.get("title"), project.get("story_title"), project.get("era"),
+                    world_theme, scene.get("background_description"),
+                    scene.get("visual_description"), scene.get("action"),
+                    scene.get("emotion"), scene.get("camera"),
+                )
             ).strip()
             relative = "backgrounds/" + scene_id + ".png"
             destination = safe_asset_destination(root, relative)
             source_scene = source_scenes.get(scene_id) or {}
             try:
-                if source_scene.get("image_role") == "background_only":
+                # Historical era lock: preserve the original Drive checkpoint, but
+                # do not feed a possibly modern-looking saved plate into this render.
+                if world_theme == "historical_ancient":
+                    build_procedural_background_plate(description, destination, scene_id)
+                elif source_scene.get("image_role") == "background_only":
                     _download_background_only_scene(
                         source_scene, project, worker_url=worker_url, token=token,
                         session=session, destination=destination,
