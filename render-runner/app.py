@@ -7,7 +7,7 @@ import os
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import requests
 from fastapi import FastAPI, Header, HTTPException
@@ -62,8 +62,16 @@ def _render_owned_2d(
     project_id: str = "", user_id: str = "",
     generated_backgrounds: dict[str, bytes] | None = None,
     voice_config: dict[str, Any] | None = None,
+    progress_callback: Callable[[str, str], None] | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
+    def report_stage(stage: str, status: str) -> None:
+        if callable(progress_callback):
+            try:
+                progress_callback(stage, status)
+            except Exception as exc:
+                # Progress reporting must never invalidate a valid local render.
+                print("Render stage callback unavailable: " + str(exc)[:180], flush=True)
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
         raise ValueError("animation_project must contain structured 2D scenes.")
     render_project_data = animation_project
@@ -152,10 +160,13 @@ def _render_owned_2d(
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
+    report_stage("animation_render", "running")
     result = render_project(project_path, frames, aspect=aspect)
     silent_video = root / "animation_silent.mp4"
     encode_video(frames, silent_video, fps=int(result["fps"]))
+    report_stage("animation_render", "completed")
     final_video = root / "animation_final.mp4"
+    report_stage("compositing", "running")
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video), "-i", str(narration),
         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
@@ -163,6 +174,7 @@ def _render_owned_2d(
     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     if not final_video.is_file() or final_video.stat().st_size == 0:
         raise RuntimeError("2D animation render did not produce a valid narrated MP4.")
+    report_stage("compositing", "completed")
     return final_video
 
 
