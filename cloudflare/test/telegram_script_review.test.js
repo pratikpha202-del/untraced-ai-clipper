@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canReviewScript, resetDerivedProductionForScript } from "../src/telegram.js";
+import { canReviewScript, cancelProjectForScriptRejection, resetDerivedProductionForScript } from "../src/telegram.js";
 
 test("script rejection eligibility is limited to the current pending script", () => {
   assert.equal(canReviewScript({ status: "script_awaiting_approval", script: { status: "awaiting_approval" } }), true);
@@ -27,4 +27,23 @@ test("regenerating a script replaces narration and invalidates every downstream 
   assert.deepEqual(project.images, {});
   assert.equal(project.render, null);
   assert.equal(project.metadata, null);
+});
+
+test("rejecting a pending script immediately cancels its project and prevents production", () => {
+  const project = {
+    status: "script_awaiting_approval",
+    script: { status: "awaiting_approval" },
+    production: { status: "generating" },
+    series: { enabled: true, status: "part_1_script_ready" },
+    trend_radar: { production_queued: true }
+  };
+  cancelProjectForScriptRejection(project, "123", "2026-12-12T18:00:00.000Z");
+  assert.equal(project.status, "cancelled");
+  assert.equal(project.script.status, "rejected");
+  assert.equal(project.cancelled_by, "123");
+  assert.equal(project.cancellation_reason, "script_rejected");
+  assert.equal(project.production.status, "cancelled");
+  assert.equal(project.series.status, "cancelled");
+  assert.equal(project.trend_radar.production_queued, false);
+  assert.equal(canReviewScript(project), false);
 });
