@@ -2297,7 +2297,19 @@ export async function dispatchApprovedRender(env, update) {
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
   const characterRecovery = await restoreCharacterAssetCheckpoints(env, project);
-  if (characterRecovery.restored > 0) {
+  const scriptVersion = characterRecovery.scriptVersion || await createScriptVersion(
+    project.files?.["scripts/narration.txt"] || project.script?.script || project.script?.content || ""
+  );
+  const savedAnimation = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "animation", taskKey: "owned-animation-manifest"
+  });
+  if (savedAnimation?.status === "ready" && savedAnimation.payload?.animation_project?.scenes?.length) {
+    project.production = { ...(project.production || {}),
+      animation_project: savedAnimation.payload.animation_project,
+      animation_drive_assets: savedAnimation.payload.animation_drive_assets || project.production?.animation_drive_assets || {}
+    };
+  }
+  if (characterRecovery.restored > 0 || savedAnimation?.status === "ready") {
     await saveProject(env, project);
   }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
@@ -2686,6 +2698,7 @@ export async function dispatchApprovedRender(env, update) {
   const compactProject = {
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
+    script_version: scriptVersion,
     topic: project.topic,
     voice: { file_id: project.voice?.file_id },
     render: {
