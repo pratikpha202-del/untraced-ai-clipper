@@ -29,13 +29,13 @@ export function buildBackgroundOnlyImagePrompt(scene, bible = {}) {
     .filter(Boolean).map((value) => String(value).trim()).filter(Boolean);
   let context = [scene?.location, scene?.background_description, scene?.environment_description, scene?.image_prompt]
     .filter(Boolean).join(". ");
-  for (const name of names) context = context.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\const imageCheckpointReady = (scene) => Boolean(
-  scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
-);"), "gi"), " ");
+  for (const name of names) {
+    context = context.split(name).join(" ").split(name.toLowerCase()).join(" ").split(name.toUpperCase()).join(" ");
+  }
   context = context
-    .replace(/\b(?:people|person|persons|human|humans|character|characters|student|students|scholar|scholars|boy|boys|girl|girls|man|men|woman|women|teacher|teachers|guru|gurus|crowd|crowds|face|faces|portrait|portraits|figure|figures|silhouette|silhouettes)\b/gi, " ")
-    .replace(/\b(?:walks?|walking|stands?|standing|sits?|sitting|runs?|running|looks?|looking|speaks?|speaking|holds?|holding|gestures?|gesturing|teaches?|teaching|studies|studying)\b/gi, " ")
-    .replace(/\s+/g, " ").replace(/\s+([,.])/g, "$1").trim();
+    .replace(/\\b(?:people|person|persons|human|humans|character|characters|student|students|scholar|scholars|boy|boys|girl|girls|man|men|woman|women|teacher|teachers|guru|gurus|crowd|crowds|face|faces|portrait|portraits|figure|figures|silhouette|silhouettes)\\b/gi, " ")
+    .replace(/\\b(?:walks?|walking|stands?|standing|sits?|sitting|runs?|running|looks?|looking|speaks?|speaking|holds?|holding|gestures?|gesturing|teaches?|teaching|studies|studying)\\b/gi, " ")
+    .replace(/\\s+/g, " ").replace(/\\s+([,.])/g, "$1").trim();
   return [
     "Create ONLY a clean, cinematic environment background plate for a premium hand-drawn 2D anime film.",
     "EMPTY ENVIRONMENT: absolutely no people, humans, students, teachers, gurus, characters, faces, bodies, silhouettes, statues shaped like people, portraits, crowds, or human reflections.",
