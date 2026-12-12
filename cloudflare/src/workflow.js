@@ -98,24 +98,23 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           images: async ({ step: imageStep }) => {
             currentStage = "AI scene image generation (Image Agent)";
             const parentWorkflowId = event.instanceId || event.id || update.production_lock_owner || update.update_id;
-            // Keep every bounded image batch inside this durable parent Workflow.
-            // This prevents the parent from entering a terminal "waiting" state
-            // while a child continuation is lost or blocked by a stale project lock.
-            for (let batch = 0; batch < 64; batch += 1) {
-              if (productionLock) {
-                const alive = await heartbeatProductionWorkflowLock(
-                  this.env.DB, productionLock.projectId, productionLock.ownerId, "image_batch_" + batch
-                );
-                if (!alive) throw new Error("Production workflow lock was lost before image batch " + batch + ".");
-              }
-              const result = await imageStep.do(
-                "image-generation-batch-" + batch,
-                { retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" },
-                async () => generateApprovedImagesStage(this.env, update, parentWorkflowId, { continueInline: true })
+            // One scene batch per durable Workflow instance. Keeping dozens of
+            // step.do() calls in a single WorkflowEntrypoint invocation exhausts
+            // Cloudflare's per-invocation subrequest budget before long episodes
+            // finish. generateApprovedImagesStage checkpoints one scene and queues
+            // the next Workflow instance; the project lock is released when this
+            // parent returns, and the child acquires it before continuing.
+            if (productionLock) {
+              const alive = await heartbeatProductionWorkflowLock(
+                this.env.DB, productionLock.projectId, productionLock.ownerId, "image_batch_0"
               );
-              if (!result?.continue_inline) return result;
+              if (!alive) throw new Error("Production workflow lock was lost before image batch 0.");
             }
-            throw new Error("Image Agent exceeded the safe 64-batch continuation limit; all saved scene checkpoints are preserved.");
+            return await imageStep.do(
+              "image-generation-batch-0",
+              { retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" },
+              async () => generateApprovedImagesStage(this.env, update, parentWorkflowId)
+            );
           },
           image_qc: async () => {
             currentStage = "Scene image inspection and correction (Image Quality Supervisor)";
