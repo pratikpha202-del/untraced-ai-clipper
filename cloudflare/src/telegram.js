@@ -1552,11 +1552,24 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       await saveProject(env, project);
     }
   }
-  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
+  const partialSceneMode = options.partialSceneMode === true;
+  const requestedSceneNumbers = partialSceneMode
+    ? [...new Set((Array.isArray(options.sceneNumbers) ? options.sceneNumbers : []).map(Number).filter((value) => Number.isInteger(value) && value > 0))]
+    : [];
+  if (partialSceneMode && !requestedSceneNumbers.length) {
+    throw new Error("Per-scene Image handoff requires at least one valid scene number.");
+  }
+  if (!partialSceneMode && (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared")) {
     throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
+  const selectedScenes = partialSceneMode
+    ? scenes.filter((scene) => requestedSceneNumbers.includes(Number(scene.scene)) && scene.image_prompt)
+    : scenes;
+  if (partialSceneMode && selectedScenes.length !== requestedSceneNumbers.length) {
+    throw new Error("Per-scene Image handoff is waiting for a saved prompt for every requested scene.");
+  }
   const flowImportOnly = project.production?.image_generation_mode === "flow_import_only" && env.UNTRACED_FORCE_FLOW_IMPORT_ONLY === "true";
   if (project.production?.image_generation_mode === "flow_import_only" && !flowImportOnly) {
     project.production.image_generation_mode = "background_only";
@@ -1577,7 +1590,8 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   } else if (!env.IMAGE_WORKER?.fetch) {
     throw new Error("Dedicated Image Worker service binding is missing. Deploy untraced-image-engine before the Telegram Worker.");
   }
-  if (scenes.every((scene) => imageCheckpointReady(scene))) {
+  if (selectedScenes.every((scene) => imageCheckpointReady(scene))) {
+    if (partialSceneMode) return { skipped: true, images: selectedScenes.length, status: "ready", scene_numbers: requestedSceneNumbers };
     project.status = "images_ready";
     const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
     project.images = {
@@ -1599,8 +1613,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   // D1 json_set, so concurrent writes cannot overwrite sibling scene results.
   // The former unbounded batch exhausted Cloudflare's subrequest budget.
   const imageConcurrency = 1;
-  const batch = selectNextImageBatch(scenes, imageConcurrency);
-  project.status = "images_generating";
+  const batch = selectNextImageBatch(selectedScenes, imageConcurrency);
+  if (!batch.length) return { skipped: true, status: "ready", scene_numbers: requestedSceneNumbers };
+  if (!partialSceneMode) project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
   project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : (backgroundOnly ? "Cloudflare Workers AI FLUX.2 Klein 4B (background-only, portrait 576x1024)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)"), ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
   if (priorNeuronQuota?.status === "exhausted") {
@@ -1666,12 +1681,17 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const sceneCheckpoint = async (scene) => {
     const checkpoint = buildSceneCheckpointUpdate(project, scene);
     const now = new Date().toISOString();
-    const result = await env.DB.prepare(`UPDATE projects
-      SET status = ?, updated_at = ?,
-          project_json = json_set(project_json, ?, json(?), '$.status', ?, '$.images', json(?), '$.updated_at', ?)
-      WHERE project_id = ?`)
-      .bind(checkpoint.status, now, checkpoint.scene_path, checkpoint.scene_json,
-        checkpoint.status, checkpoint.images_json, now, project.project_id).run();
+    const result = partialSceneMode
+      ? await env.DB.prepare(`UPDATE projects
+          SET updated_at = ?, project_json = json_set(project_json, ?, json(?), '$.updated_at', ?)
+          WHERE project_id = ?`)
+          .bind(now, checkpoint.scene_path, checkpoint.scene_json, now, project.project_id).run()
+      : await env.DB.prepare(`UPDATE projects
+          SET status = ?, updated_at = ?,
+              project_json = json_set(project_json, ?, json(?), '$.status', ?, '$.images', json(?), '$.updated_at', ?)
+          WHERE project_id = ?`)
+          .bind(checkpoint.status, now, checkpoint.scene_path, checkpoint.scene_json,
+            checkpoint.status, checkpoint.images_json, now, project.project_id).run();
     if (result?.meta?.changes === 0) throw new Error("Scene checkpoint project row disappeared: " + project.project_id);
     await saveDepartmentCheckpoint(env.DB, {
       projectId: project.project_id, scriptVersion, department: "image",
@@ -2158,7 +2178,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     project.images.total = scenes.length;
     project.images.batch_concurrency = imageConcurrency;
     if (batchPause) {
-      project.status = "images_generating";
+      if (!partialSceneMode) project.status = "images_generating";
       project.images.status = batchPause.status === "paused_daily_neuron_limit"
         ? "paused_daily_neuron_limit"
         : batchPause.status === "paused_daily_free_limit"
@@ -2188,6 +2208,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   project.images.generated = generated;
   project.images.total = scenes.length;
   project.images.batch_concurrency = imageConcurrency;
+  if (deferredResult && partialSceneMode) {
+    return { ...deferredResult, generated, total: scenes.length, scene_numbers: requestedSceneNumbers };
+  }
   if (deferredResult) {
     project.status = "images_generating";
     project.images.status = deferredResult.status === "paused_daily_neuron_limit"
@@ -2205,6 +2228,21 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     await saveProject(env, project);
     return { ...deferredResult, generated, total: scenes.length };
   }
+  if (partialSceneMode) {
+    const latestProject = await getProject(env, project.project_id);
+    const latestScenes = latestProject?.production?.scenes || [];
+    const readyScenes = requestedSceneNumbers.filter((sceneNo) =>
+      imageCheckpointReady(latestScenes.find((scene) => Number(scene.scene) === sceneNo))
+    );
+    return {
+      status: readyScenes.length === requestedSceneNumbers.length ? "scene_image_ready" : "scene_image_pending",
+      scene_numbers: requestedSceneNumbers,
+      ready_scenes: readyScenes,
+      generated: latestScenes.filter((scene) => imageCheckpointReady(scene)).length,
+      total: Number(latestProject?.production?.target_scene_count || latestScenes.length)
+    };
+  }
+
   project.images.status = "generating";
   await saveProject(env, project);
 
