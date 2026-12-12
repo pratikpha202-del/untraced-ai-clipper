@@ -29,7 +29,15 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     palette = palette or resolve_character_palette(description)
     is_naziya = character_id.lower() == "naziya"
     is_ayan = character_id.lower() == "ayan"
+    era_text = str(description or "").lower()
+    is_ancient_india = any(marker in era_text for marker in (
+        "ancient india", "ancient indian", "takshashila", "taxila", "gurukul",
+        "gurukula", "ashram", "vedic", "500 bce", "प्राचीन भारत", "तक्षशिला",
+        "गुरुकुल", "आश्रम", "वैदिक", "आचार्य", "शिष्य",
+    ))
     coat = (*palette["outfit"], 255)
+    ancient_cloth = (207, 190, 151, 255)
+    ancient_sash = (157, 91, 54, 255)
     coat_trim = (*palette["outfit_trim"], 255)
     scarf = (*palette.get("scarf", (190, 104, 125)), 255)
     skin = (*palette["skin"], 255)
@@ -46,7 +54,19 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     # Character-specific garment silhouettes: Ayan's open overshirt and
     # Naziya's longer A-line kurti with a rose dupatta over the shoulder.
     def draw_torso(d):
-        if is_naziya:
+        if is_ancient_india:
+            # Period-neutral cotton dhoti/uttariya silhouette; no modern shirt or jacket.
+            d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
+                       (184, 55), (174, 145), (164, 266), (26, 266),
+                       (16, 145), (6, 55)], fill=ancient_cloth, outline=(91, 72, 51, 255))
+            d.polygon([(68, 5), (95, 35), (122, 5), (111, 72), (95, 88),
+                       (79, 72)], fill=skin)
+            d.polygon([(120, 10), (151, 16), (133, 78), (112, 124),
+                       (150, 260), (121, 266), (91, 128), (104, 70)],
+                      fill=ancient_sash, outline=(105, 68, 45, 255))
+            d.line((125, 32, 110, 106, 137, 240), fill=(225, 190, 142, 210), width=4)
+            d.line((42, 135, 55, 252), fill=(171, 149, 113, 190), width=3)
+        elif is_naziya:
             d.polygon([(38, 8), (68, 0), (95, 18), (122, 0), (152, 8),
                        (184, 55), (174, 145), (164, 266), (26, 266),
                        (16, 145), (6, 55)], fill=coat, outline=(28, 48, 52, 255))
@@ -123,9 +143,15 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     shin = lambda color: lambda d: (
         d.polygon([(17, 4), (53, 4), (61, 32), (53, 132),
                    (45, 153), (25, 153), (16, 132), (9, 32)], fill=color))
-    foot = lambda d: (
-        d.rounded_rectangle((5, 13, 92, 44), radius=15, fill=(218, 225, 230, 255)),
-        d.ellipse((8, 8, 38, 45), fill=(218, 225, 230, 255)))
+    if is_ancient_india:
+        foot = lambda d: (
+            d.polygon([(8, 22), (30, 12), (66, 12), (91, 24), (88, 39),
+                       (58, 43), (20, 39)], fill=skin),
+            d.ellipse((70, 18, 91, 34), fill=skin_shadow))
+    else:
+        foot = lambda d: (
+            d.rounded_rectangle((5, 13, 92, 44), radius=15, fill=(218, 225, 230, 255)),
+            d.ellipse((8, 8, 38, 45), fill=(218, 225, 230, 255)))
     eye = asset("eyes_open", (110, 42), lambda d: (
         d.ellipse((7, 7, 47, 36), fill=(250, 247, 237, 255)),
         d.ellipse((63, 7, 103, 36), fill=(250, 247, 237, 255)),
@@ -176,13 +202,13 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
     for side, sign in (("left", -1), ("right", 1)):
         rig.extend([
             {"id": f"{side}_upper_arm", "parent": "torso",
-             "asset": asset(f"{side}_upper_arm", (80, 145), upper_arm(coat)),
+             "asset": asset(f"{side}_upper_arm", (80, 145), upper_arm(skin if is_ancient_india else coat)),
              "x": sign * 75, "y": -185, "pivot": [40, 15]},
             {"id": f"{side}_forearm", "parent": f"{side}_upper_arm",
              "asset": asset(f"{side}_forearm", (80, 125), forearm),
              "x": 0, "y": 112, "pivot": [40, 12]},
             {"id": f"{side}_thigh", "parent": "torso",
-             "asset": asset(f"{side}_thigh", (72, 180), thigh(coat)),
+             "asset": asset(f"{side}_thigh", (72, 180), thigh(ancient_cloth if is_ancient_india else coat)),
              "x": sign * 42, "y": 0, "pivot": [36, 12]},
             {"id": f"{side}_shin", "parent": f"{side}_thigh",
              "asset": asset(f"{side}_shin", (72, 160), shin(coat)),
