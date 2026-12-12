@@ -800,10 +800,14 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
   if (!turns.length) return null;
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured; character dialogue TTS cannot run.");
   const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
-  const pcmParts = [];
-  for (let index = 0; index < turns.length; index += 1) {
-    const turn = turns[index];
-    await onProgress("Generating " + turn.speaker_name + " dialogue audio " + (index + 1) + "/" + turns.length + "…");
+  // TTS requests are independent, but their audio must be reassembled in script order.
+  // Keep concurrency deliberately low to avoid provider rate limits and memory spikes.
+  const requestedConcurrency = Math.floor(Number(env.GEMINI_TTS_CONCURRENCY) || 2);
+  const concurrency = Math.max(1, Math.min(3, requestedConcurrency));
+  await onProgress("Generating " + turns.length + " character dialogue turns (parallel workers: " + concurrency + ")…");
+  let completedTurns = 0;
+  let progressQueue = Promise.resolve();
+  const audioByTurn = await mapWithConcurrency(turns, concurrency, async (turn) => {
     const requestId = crypto.randomUUID();
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: "POST",
@@ -834,9 +838,16 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
     const binary = atob(part.inlineData.data);
     const bytes = new Uint8Array(binary.length);
     for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
-    pcmParts.push(bytes);
+    completedTurns += 1;
+    progressQueue = progressQueue.then(() => onProgress("Character dialogue audio completed " + completedTurns + "/" + turns.length + "…"));
+    await progressQueue;
+    return bytes;
+  });
+  const pcmParts = [];
+  for (let index = 0; index < turns.length; index += 1) {
+    pcmParts.push(audioByTurn[index]);
     if (index < turns.length - 1) {
-      const pauseSeconds = getDialoguePauseSeconds(turn, turns[index + 1]);
+      const pauseSeconds = getDialoguePauseSeconds(turns[index], turns[index + 1]);
       if (pauseSeconds > 0) pcmParts.push(new Uint8Array(Math.round(24000 * 2 * pauseSeconds)));
     }
   }
