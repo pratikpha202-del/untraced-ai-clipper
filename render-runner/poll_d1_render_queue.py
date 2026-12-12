@@ -136,6 +136,20 @@ def build_render_payload_project(project: dict) -> dict:
     # needed to author scenes and restore the owner's approved rig assets.
     production_payload = dict(production)
     production_payload["scenes"] = [dict(scene) for scene in scenes if isinstance(scene, dict)]
+    # Older background-only projects may have queued automatic authoring before
+    # the explicit render mode was persisted. Recover them safely from the
+    # existing Character Bible without generating or overwriting scene images.
+    bible = production_payload.get("character_bible") or {}
+    auto_authoring = production_payload.get("animation_auto_authoring") or {}
+    if (
+        production_payload.get("image_generation_mode") == "background_only"
+        and isinstance(auto_authoring, dict)
+        and auto_authoring.get("enabled") is True
+        and isinstance(bible, dict)
+        and bool(bible.get("characters"))
+        and not has_owned_rig_assets(production_payload)
+    ):
+        production_payload["render_engine_mode"] = "quota_free_procedural"
     voice = project.get("voice") or {}
     return {
         "project_id": project.get("project_id"),
