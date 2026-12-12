@@ -77,54 +77,88 @@ export function buildProductionAgentPlan(mode = "full", options = {}) {
  * its own checkpoint name and retry boundary. A failed agent stops downstream
  * work while preserving prior successful durable steps.
  */
-export async function runProductionAgentPlan({ plan, step, handlers, onAgentStatus = async () => {} }) {
+export async function runProductionAgentPlan({
+  plan, step, handlers, onAgentStatus = async () => {}, maxConcurrency = 1
+}) {
   if (!Array.isArray(plan) || !plan.length) throw new Error("A non-empty agent plan is required.");
   if (!step || typeof step.do !== "function") throw new Error("A Durable Workflow step runner is required.");
+  const concurrency = Math.max(1, Math.min(8, Math.floor(Number(maxConcurrency) || 1)));
   const completed = new Set();
   const results = {};
   const known = new Set(plan.map((item) => item.task_id));
+  const positions = new Map(plan.map((item, index) => [item.task_id, index]));
 
   for (const item of plan) {
     if (!item?.task_id || !item.agent?.id || !known.has(item.task_id)) {
       throw new Error("Invalid production agent task definition.");
     }
-    if (!Array.isArray(item.depends_on) || item.depends_on.some((dependency) => !completed.has(dependency))) {
+    if (!Array.isArray(item.depends_on) ||
+        item.depends_on.some((dependency) => !known.has(dependency) ||
+          positions.get(dependency) >= positions.get(item.task_id))) {
       throw new Error("Agent " + item.agent.id + " has an unmet or out-of-order dependency.");
     }
-    const handler = handlers?.[item.task_id];
-    if (typeof handler !== "function") throw new Error("No handler registered for agent task: " + item.task_id);
-    await onAgentStatus({ status: "running", task_id: item.task_id, agent: item.agent });
-    const value = item.handler_owns_steps
-      ? await handler({ task_id: item.task_id, agent: item.agent, step })
-      : await step.do(
-          "agent-" + item.task_id,
-          { retries: item.retries, timeout: item.timeout },
-          async () => handler({ task_id: item.task_id, agent: item.agent })
-        );
-    results[item.task_id] = value;
-
-    // A durable batch can finish while its overall stage is still pending.
-    // Do not mark it complete or delegate QC/render until the handler is ready.
-    const resultStatus = String(value?.status || "").toLowerCase();
-    // A skipped stage means its durable output already exists. Its enclosing project
-    // may still carry an older in-progress status (for example images_generating); that
-    // stale project status must never make the Master Agent stop at the reused stage.
-    // A queued continuation is only a handoff, not a completed stage. Keep the
-    // parent workflow waiting while its durable output is still pending so that
-    // downstream agents (especially Render) cannot run against partial assets.
-    const deferred = value?.paused === true || value?.blocked === true || (
-      value?.skipped !== true && [
-        "pending", "waiting", "paused", "images_generating", "pending_stylization_retry",
-        "pending_visual_qc_retry", "paused_daily_free_limit", "paused_daily_neuron_limit"
-      ].includes(resultStatus)
-    );
-    if (deferred) {
-      await onAgentStatus({ status: "waiting", task_id: item.task_id, agent: item.agent, result: value });
-      return { status: "waiting", waiting_on: item.task_id, completed: [...completed], results };
+    if (typeof handlers?.[item.task_id] !== "function") {
+      throw new Error("No handler registered for agent task: " + item.task_id);
     }
-
-    completed.add(item.task_id);
-    await onAgentStatus({ status: "completed", task_id: item.task_id, agent: item.agent });
   }
-  return { status: "completed", completed: [...completed], results };
+
+  const pending = new Set(plan.map((item) => item.task_id));
+  while (pending.size) {
+    const ready = plan.filter((item) => pending.has(item.task_id) &&
+      item.depends_on.every((dependency) => completed.has(dependency))).slice(0, concurrency);
+    if (!ready.length) throw new Error("Production agent plan contains an unresolved dependency cycle.");
+
+    const settled = await Promise.allSettled(ready.map(async (item) => {
+      const handler = handlers[item.task_id];
+      await onAgentStatus({ status: "running", task_id: item.task_id, agent: item.agent });
+      const value = item.handler_owns_steps
+        ? await handler({ task_id: item.task_id, agent: item.agent, step })
+        : await step.do(
+            "agent-" + item.task_id,
+            { retries: item.retries, timeout: item.timeout },
+            async () => handler({ task_id: item.task_id, agent: item.agent })
+          );
+
+      const resultStatus = String(value?.status || "").toLowerCase();
+      const deferred = value?.paused === true || value?.blocked === true || (
+        value?.skipped !== true && [
+          "pending", "waiting", "paused", "images_generating", "pending_stylization_retry",
+          "pending_visual_qc_retry", "paused_daily_free_limit", "paused_daily_neuron_limit"
+        ].includes(resultStatus)
+      );
+      if (deferred) {
+        await onAgentStatus({ status: "waiting", task_id: item.task_id, agent: item.agent, result: value });
+        return { item, value, deferred: true };
+      }
+      await onAgentStatus({ status: "completed", task_id: item.task_id, agent: item.agent });
+      return { item, value, deferred: false };
+    }));
+
+    const failure = settled.find((item) => item.status === "rejected");
+    for (const outcome of settled) {
+      if (outcome.status !== "fulfilled") continue;
+      const { item, value, deferred } = outcome.value;
+      results[item.task_id] = value;
+      if (!deferred) {
+        completed.add(item.task_id);
+        pending.delete(item.task_id);
+      }
+    }
+    if (failure) throw failure.reason;
+
+    const waiting = settled.find((item) => item.status === "fulfilled" && item.value.deferred);
+    if (waiting) {
+      return {
+        status: "waiting",
+        waiting_on: waiting.value.item.task_id,
+        completed: plan.filter((item) => completed.has(item.task_id)).map((item) => item.task_id),
+        results
+      };
+    }
+  }
+  return {
+    status: "completed",
+    completed: plan.filter((item) => completed.has(item.task_id)).map((item) => item.task_id),
+    results
+  };
 }

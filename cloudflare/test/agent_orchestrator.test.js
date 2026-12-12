@@ -243,3 +243,46 @@ test("image continuation IDs require and include the parent workflow identity", 
   );
   assert.throws(() => createImageResumeWorkflowId("project-123", 3), /valid project ID, scene number, and parent workflow ID/);
 });
+
+
+test("Master Agent schedules independent ready departments in bounded waves and gates dependents", async () => {
+  const plan = [
+    { task_id: "alpha", agent: { id: "alpha" }, depends_on: [], retries: {}, timeout: "1 minute" },
+    { task_id: "beta", agent: { id: "beta" }, depends_on: [], retries: {}, timeout: "1 minute" },
+    { task_id: "final", agent: { id: "final" }, depends_on: ["alpha", "beta"], retries: {}, timeout: "1 minute" }
+  ];
+  const events = [];
+  let active = 0;
+  let peak = 0;
+  const handlers = {
+    alpha: async () => {
+      active += 1; peak = Math.max(peak, active);
+      events.push("start:alpha");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1; events.push("done:alpha");
+      return "A";
+    },
+    beta: async () => {
+      active += 1; peak = Math.max(peak, active);
+      events.push("start:beta");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      active -= 1; events.push("done:beta");
+      return "B";
+    },
+    final: async () => {
+      events.push("start:final");
+      assert.ok(events.includes("done:alpha"));
+      assert.ok(events.includes("done:beta"));
+      return "C";
+    }
+  };
+  const result = await runProductionAgentPlan({
+    plan, step: { async do(_name, _options, handler) { return handler(); } },
+    handlers, maxConcurrency: 2
+  });
+  assert.equal(peak, 2);
+  assert.ok(events.indexOf("start:final") > events.indexOf("done:alpha"));
+  assert.ok(events.indexOf("start:final") > events.indexOf("done:beta"));
+  assert.deepEqual(result.completed, ["alpha", "beta", "final"]);
+  assert.deepEqual(result.results, { alpha: "A", beta: "B", final: "C" });
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -322,4 +322,27 @@ test("TTS prompts require a slower, clear and natural pace for narration and cha
   assert.match(dialogue, /articulate every word clearly/);
   assert.match(dialogue, /Keep the character voice identity stable/);
   assert.match(dialogue, /कौन है वहाँ\?/);
+});
+
+
+test("dialogue TTS speaks only dialogue text, excluding speaker labels and stage directions", () => {
+  const project = {
+    production: {
+      character_bible: { characters: [{ id: "CHAR_01", name: "Asha" }] },
+      scenes: [{ scene: 1, dialogues: [
+        { speaker_id: "CHAR_01", speaker_name: "Asha", text: "Asha: [whispers] The door is open.", emotion: "fear", delivery: "whispering" },
+        { speaker_id: "CHAR_01", text: "[gasps] (angrily) Run now!" },
+        { speaker_id: "CHAR_01", text: "[looks around] (pause) " }
+      ] }]
+    }
+  };
+  const turns = buildCharacterDialogueTurns(project, "Kore");
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0].text, "The door is open.");
+  assert.equal(turns[1].text, "Run now!");
+  assert.doesNotMatch(turns.map((turn) => turn.text).join(" "), /Asha:|whispers|gasps|angrily|looks around|pause/);
+});
+
+test("dialogue text extractor preserves ordinary parenthetical spoken wording", () => {
+  assert.equal(extractSpokenDialogueText({ text: "I thought (for a moment) this was safe." }), "I thought (for a moment) this was safe.");
 });

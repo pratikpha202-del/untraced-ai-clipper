@@ -5,6 +5,7 @@ import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
@@ -620,6 +621,38 @@ async function getLatestProject(env, userId) {
   return selected;
 }
 
+export function canReviewScript(project) {
+  return project?.status === "script_awaiting_approval" && project?.script?.status === "awaiting_approval";
+}
+
+export function resetDerivedProductionForScript(project, script) {
+  project.files = { "scripts/narration.txt": String(script || "") };
+  project.production = {};
+  project.voice = null;
+  project.flow = null;
+  project.images = {};
+  project.render = null;
+  project.metadata = null;
+  return project;
+}
+
+export function cancelProjectForScriptRejection(project, userId, at = new Date().toISOString()) {
+  project.script = { ...(project.script || {}), status: "rejected", rejected_at: at };
+  project.status = "cancelled";
+  project.cancelled_at = at;
+  project.cancelled_by = String(userId);
+  project.cancellation_reason = "script_rejected";
+  if (project.series?.enabled) project.series.status = "cancelled";
+  if (project.production) project.production.status = "cancelled";
+  if (project.trend_radar) {
+    project.trend_radar.script_status = "rejected";
+    project.trend_radar.editorial_status = "rejected";
+    project.trend_radar.production_queued = false;
+    project.trend_radar.reviewed_at = at;
+  }
+  return project;
+}
+
 async function createOrUpdateScript(env, chatId, userId, requestText, existingProject = null, distribution = null, trendMetadata = null) {
   if (!existingProject && env.DB) {
     const activeRow = await env.DB.prepare("SELECT project_id, topic, status, project_json FROM projects WHERE user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1")
@@ -668,28 +701,33 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     throw error;
   }
   const script = generated.script;
+  const previousScriptVersion = String(existingProject?.script?.version || "");
+  const scriptVersion = await createScriptVersion(script);
   project.script = {
     file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
     request_brief: brief, request_interpreted_automatically: autoInterpreted,
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
-    usage: generated.usage, generation_request_id: requestId
+    usage: generated.usage, generation_request_id: requestId, version: scriptVersion,
+    revision: Math.max(1, Number(existingProject?.script?.revision || 0) + 1),
+    replaced_version: previousScriptVersion || null, generated_at: new Date().toISOString()
   };
+  if (existingProject) {
+    // A new script is a new source-of-truth version. Never reuse scene, voice,
+    // image, animation, QC or render outputs generated from the previous text.
+    resetDerivedProductionForScript(project, script);
+    project.distribution_plan = existingProject.distribution_plan || project.distribution_plan || null;
+  }
   if (existingProject?.series?.enabled) {
     project.series = JSON.parse(JSON.stringify(existingProject.series));
     const partIndex = currentSeriesPart - 1;
     if (project.series.parts?.[partIndex]) {
-      project.series.parts[partIndex] = { ...project.series.parts[partIndex], status: "in_progress", script_status: "awaiting_approval" };
+      project.series.parts[partIndex] = {
+        ...project.series.parts[partIndex], status: "in_progress",
+        script_status: "awaiting_approval", script_version: scriptVersion,
+        regenerated_at: new Date().toISOString()
+      };
     }
-    const retainedProduction = {};
-    for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
-      if (existingProject.production?.[key]) retainedProduction[key] = existingProject.production[key];
-    }
-    project.production = retainedProduction;
-    project.voice = null;
-    project.flow = null;
-    project.images = null;
-    project.render = null;
-  } else {
+  } else if (!existingProject) {
     project.series = seriesRequested ? {
       enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
       status: "part_1_script_ready", continuity_required: true,
@@ -743,7 +781,45 @@ export async function generateApprovedCharacterStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const approvedScript = project.files?.["scripts/narration.txt"];
+  const scriptVersion = await createScriptVersion(approvedScript);
+  const savedCharacter = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible"
+  });
+  if (!project.production?.character_bible?.characters?.length && savedCharacter?.status === "ready" &&
+      Array.isArray(savedCharacter.payload?.character_bible?.characters) && savedCharacter.payload.character_bible.characters.length) {
+    const restoredBible = savedCharacter.payload.character_bible;
+    const restoredExtraction = savedCharacter.payload.scene_extraction || {
+      status: "ready", source: "approved_script",
+      scenes: extractScriptScenes(approvedScript, estimateSceneCount(approvedScript, 7, 135, project.voice?.duration_seconds))
+        .map((scene, index) => ({ scene: index + 1, heading: String(scene.heading || ("Scene " + (index + 1))), text: String(scene.text || ""), extraction_method: String(scene.extraction_method || "deterministic_narration_beats") }))
+    };
+    project.production = {
+      ...(project.production || {}),
+      character_bible: restoredBible,
+      scene_extraction: restoredExtraction,
+      story_blueprint: savedCharacter.payload.story_blueprint || buildStoryProductionBlueprint({
+        topic: project.topic, script: approvedScript, sceneExtraction: restoredExtraction, characterBible: restoredBible
+      }),
+      target_scene_count: Number(savedCharacter.payload.target_scene_count || restoredExtraction.scenes?.length || 0),
+      character_status: "ready"
+    };
+    project.status = "character_ready";
+    await saveProject(env, project);
+  }
   if (project.production?.character_bible?.characters?.length) {
+    if (!savedCharacter || savedCharacter.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible",
+        status: "ready",
+        payload: {
+          character_bible: project.production.character_bible,
+          story_blueprint: project.production.story_blueprint || null,
+          scene_extraction: project.production.scene_extraction || null,
+          target_scene_count: project.production.target_scene_count || null
+        }
+      });
+    }
     // Reuse the saved Character Bible, but make sure the explicit story-first
     // blueprint checkpoint exists before references/rigs or scene prompts proceed.
     if (project.production?.story_blueprint?.status !== "ready") {
@@ -783,6 +859,16 @@ export async function generateApprovedCharacterStage(env, update) {
   await updateProductionProgress(env, update, "🧑‍🎨 Character Agent: locking character identities and visual style…");
   const updated = await generateProductionPack(env, project, (message) => updateProductionProgress(env, update, "🧑‍🎨 " + message), { stage: "character" });
   await saveProject(env, updated);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: updated.project_id, scriptVersion, department: "character", taskKey: "character-bible",
+    status: "ready",
+    payload: {
+      character_bible: updated.production?.character_bible,
+      story_blueprint: updated.production?.story_blueprint || null,
+      scene_extraction: updated.production?.scene_extraction || null,
+      target_scene_count: updated.production?.target_scene_count || null
+    }
+  });
   return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
 }
 
@@ -793,6 +879,20 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedReferences = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references"
+  });
+  const projectReferencesReady = project.production?.character_references?.status === "ready";
+  if (savedReferences && ["queued", "generating", "ready", "paused_daily_neuron_limit"].includes(savedReferences.status) &&
+      savedReferences.payload?.character_references && (!projectReferencesReady || savedReferences.status === "ready")) {
+    project.production = {
+      ...(project.production || {}),
+      character_references: savedReferences.payload.character_references,
+      character_assets: savedReferences.payload.character_assets || project.production?.character_assets || {}
+    };
+    await saveProject(env, project);
+  }
   const bible = project.production?.character_bible;
   const characters = Array.isArray(bible?.characters) ? bible.characters : [];
   if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
@@ -811,6 +911,14 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
         : "Image Agent generates environment backgrounds only; verified private rig packs are reused at render."
     };
     await saveProject(env, project);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+      status: "ready",
+      payload: {
+        character_references: project.production.character_references,
+        character_assets: project.production.character_assets || {}
+      }
+    });
     await updateProductionProgress(env, update, flowImportOnly
       ? "✅ Character Reference Agent skipped: Google Flow import mode does not need generated character references."
       : "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
@@ -820,6 +928,16 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     throw new Error("Character references and 2D rigs are blocked until the approved-script Story Blueprint checkpoint is ready.");
   }
   if (project.production?.character_references?.status === "ready") {
+    if (!savedReferences || savedReferences.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+        status: "ready",
+        payload: {
+          character_references: project.production.character_references,
+          character_assets: project.production.character_assets || {}
+        }
+      });
+    }
     return { skipped: true, status: "ready", character_count: characters.length };
   }
   if (!env.DB) throw new Error("Project database is required for reference-stage checkpoint polling.");
@@ -863,6 +981,14 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       paid_services_allowed: false
     };
     await saveProject(env, project);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+      status: "queued",
+      payload: {
+        character_references: project.production.character_references,
+        character_assets: project.production.character_assets || {}
+      }
+    });
     const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-references.yml/dispatches", {
       method: "POST",
       headers: {
@@ -902,6 +1028,17 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
       };
     });
     if (state.status === "ready" && state.count === characters.length) {
+      const latestRow = await env.DB.prepare("SELECT project_json FROM projects WHERE project_id = ?").bind(project.project_id).first();
+      if (!latestRow?.project_json) throw new Error("Project disappeared after canonical references were checkpointed.");
+      const latestProject = JSON.parse(latestRow.project_json);
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+        status: "ready",
+        payload: {
+          character_references: latestProject.production?.character_references || { status: "ready", character_count: state.count },
+          character_assets: latestProject.production?.character_assets || {}
+        }
+      });
       await updateProductionProgress(env, update, "✅ Canonical character references saved and verified in private Drive (" + state.count + "/" + characters.length + "). Scene Agent can start.");
       return { status: "ready", character_count: state.count };
     }
@@ -930,7 +1067,36 @@ export async function generateApprovedSceneStage(env, update, step) {
     throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
   }
   const script = project.files?.["scripts/narration.txt"];
+  const scriptVersion = await createScriptVersion(script);
   const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
+  const departmentScenes = await listDepartmentCheckpoints(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "scene"
+  });
+  if (departmentScenes.length) {
+    const mergedScenes = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+    let recoveredChanged = false;
+    for (const checkpoint of departmentScenes) {
+      const scene = checkpoint.payload?.scene;
+      const sceneNo = Number(scene?.scene);
+      if (checkpoint.status === "ready" && Number.isInteger(sceneNo) && sceneNo >= 1 &&
+          sceneNo <= target && scene?.image_prompt) {
+        const existing = mergedScenes.get(sceneNo);
+        if (!existing?.image_prompt || existing.image_prompt !== scene.image_prompt) recoveredChanged = true;
+        mergedScenes.set(sceneNo, scene);
+      }
+    }
+    if (recoveredChanged) {
+      project.production = {
+        ...(project.production || {}),
+        scenes: [...mergedScenes.values()].sort((a, b) => Number(a.scene) - Number(b.scene)),
+        scene_count: mergedScenes.size,
+        target_scene_count: target,
+        scene_status: "generating",
+        status: "generating"
+      };
+      await saveProject(env, project);
+    }
+  }
   if (project.production?.scene_status === "ready" && project.production?.scenes?.length >= target && target > 0) {
     return { skipped: true, scenes: project.production.scenes.length, reason: "saved scene prompts reused" };
   }
@@ -997,7 +1163,7 @@ export async function generateApprovedSceneStage(env, update, step) {
                 );
                 const scene = (updated.production?.scenes || []).find((item) => Number(item.scene) === sceneNo && item.image_prompt);
                 if (!scene) throw new Error("Scene Agent returned without a durable scene prompt for scene " + sceneNo + ".");
-                return { saved: true, scene, claimToken };
+                return { saved: true, scene, claimToken, attempt };
               } catch (error) {
                 if (error?.code === "SCENE_VALIDATION" || /^SCENE_VALIDATION:/.test(String(error?.message || error))) {
                   return { saved: false, validation_error: String(error?.message || error).slice(0, 700) };
@@ -1012,7 +1178,17 @@ export async function generateApprovedSceneStage(env, update, step) {
             );
             if (!lockAlive) throw new Error("Production workflow lock was lost during parallel scene generation.");
           }
-          if (attemptResult?.saved) return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
+          if (attemptResult?.saved) {
+            if (attemptResult.scene?.image_prompt) {
+              await saveDepartmentCheckpoint(env.DB, {
+                projectId: project.project_id, scriptVersion, department: "scene",
+                taskKey: "scene-" + String(sceneNo).padStart(4, "0"),
+                status: "ready", attempt: attemptResult.attempt || attempt,
+                payload: { scene: attemptResult.scene }
+              });
+            }
+            return { sceneNo, scene: attemptResult.scene, claimToken: attemptResult.claimToken || claimToken };
+          }
           if (attemptResult?.claimed === false) {
             const latest = await approvedProjectContext(env, update);
             const existing = (latest?.project.production?.scenes || [])
@@ -1083,7 +1259,25 @@ export async function generateApprovedVoiceStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
-  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) return { skipped: true, status: project.status, reason: "saved narration reused" };
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedVoice = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio"
+  });
+  if (project.voice?.status !== "ready" && savedVoice?.status === "ready" &&
+      savedVoice.payload?.voice?.status === "ready") {
+    project.voice = savedVoice.payload.voice;
+    if (["script_approved", "voice_generating", "voice_failed"].includes(project.status)) project.status = "voice_ready";
+    await saveProject(env, project);
+  }
+  if (project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0) {
+    if (!savedVoice || savedVoice.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
+        status: "ready", payload: { voice: project.voice }
+      });
+    }
+    return { skipped: true, status: project.status, reason: "saved narration reused" };
+  }
   if (!["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "voice_generating", "voice_failed"].includes(project.status)) throw new Error("Voice stage requires an approved narration script. Current status: " + project.status);
   project.status = "voice_generating"; await saveProject(env, project);
   await updateProductionProgress(env, update, "🎙️ Audio preparation started…");
@@ -1123,6 +1317,10 @@ export async function generateApprovedVoiceStage(env, update) {
     }
   }
   await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
+    status: "ready", payload: { voice: project.voice }
+  });
   await updateProductionProgress(env, update, dialogueAudio
     ? "✅ Narrator audio and separate character-voice dialogue preview are ready. Dialogue is speaker-specific with emotion/delivery direction; final scene-level interleaving and lip-sync mix remain a downstream render requirement.\n🧩 Preparing scene timing and Google Flow handoff…"
     : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
@@ -1133,15 +1331,37 @@ export async function deliverApprovedFlowManifest(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedFlow = await getDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest"
+  });
+  if (savedFlow?.status === "ready" && savedFlow.payload?.flow?.status === "manifest_prepared" &&
+      project.flow?.status !== "manifest_prepared") {
+    project.flow = savedFlow.payload.flow;
+    if (project.status === "voice_ready" || project.status === "production_pack_ready") project.status = "flow_assets_pending";
+    await saveProject(env, project);
+  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Flow Agent is blocked until every numbered scene prompt is saved and Scene Agent marks 100% complete.");
   }
   if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
-  if (project.flow?.status === "manifest_prepared") return { skipped: true, status: project.flow.status };
+  if (project.flow?.status === "manifest_prepared") {
+    if (!savedFlow || savedFlow.status !== "ready") {
+      await saveDepartmentCheckpoint(env.DB, {
+        projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
+        status: "ready", payload: { flow: project.flow, scene_count: project.production?.scenes?.length || 0 }
+      });
+    }
+    return { skipped: true, status: project.flow.status };
+  }
   await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
   const manifest = buildFlowManifest(project);
   project.flow = { status: "manifest_prepared", scene_count: manifest.scenes.length, updated_at: new Date().toISOString() };
   project.status = "flow_assets_pending"; await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
+    status: "ready", payload: { flow: project.flow, scene_count: manifest.scenes.length }
+  });
   await updateProductionProgress(env, update, "✅ Script, narration and scene timing are ready. 🎨 Starting automatic free image generation…");
   return { status: project.status, scenes: manifest.scenes.length };
 }
@@ -1217,6 +1437,27 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   if (!context) return { skipped: true, reason: "approved project not found" };
   let project = context.project;
   const { chatId } = context;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  const savedImageScenes = await listDepartmentCheckpoints(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "image"
+  });
+  if (savedImageScenes.length) {
+    const recovered = new Map((project.production?.scenes || []).map((scene) => [Number(scene.scene), scene]));
+    let changed = false;
+    for (const item of savedImageScenes) {
+      const scene = item.payload?.scene;
+      const sceneNo = Number(scene?.scene);
+      if (item.status === "ready" && Number.isInteger(sceneNo) && sceneNo > 0 && imageCheckpointReady(scene)) {
+        const existing = recovered.get(sceneNo);
+        if (!imageCheckpointReady(existing)) changed = true;
+        recovered.set(sceneNo, scene);
+      }
+    }
+    if (changed) {
+      project.production.scenes = [...recovered.values()].sort((a, b) => Number(a.scene) - Number(b.scene));
+      await saveProject(env, project);
+    }
+  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready" || project.flow?.status !== "manifest_prepared") {
     throw new Error("Image Agent is blocked until all scene prompts are complete and the Flow manifest is prepared.");
   }
@@ -1338,6 +1579,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       .bind(checkpoint.status, now, checkpoint.scene_path, checkpoint.scene_json,
         checkpoint.status, checkpoint.images_json, now, project.project_id).run();
     if (result?.meta?.changes === 0) throw new Error("Scene checkpoint project row disappeared: " + project.project_id);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "image",
+      taskKey: "scene-" + String(scene.scene).padStart(4, "0"),
+      status: imageCheckpointReady(scene) ? "ready" : "generating",
+      payload: { scene }
+    });
     project.updated_at = now;
   };
   let progressQueue = Promise.resolve();
@@ -1955,6 +2202,23 @@ export async function handleRenderEvent(env, update) {
   if (eventType === "completed") project.status = "awaiting_video_approval";
   else project.status = "images_ready";
   await saveProject(env, project);
+  try {
+    const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "render",
+      taskKey: "final-render-r" + String(project.render?.revision || 1),
+      status: eventType === "completed" ? "ready" : "failed",
+      payload: {
+        render: project.render,
+        project_status: project.status,
+        event_id: eventId,
+        event_type: eventType
+      }
+    });
+  } catch (checkpointError) {
+    console.warn("Render event department checkpoint could not be saved; aggregate project event remains persisted.",
+      String(checkpointError?.message || checkpointError).slice(0, 240));
+  }
   const chatId = Number(event.user_id);
   const statusUpdate = {
     callback_query: { from: { id: chatId }, message: { chat: { id: chatId } } }
@@ -1969,14 +2233,20 @@ export async function handleRenderEvent(env, update) {
 export async function validateApprovedImagesQualityStage(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
-  if (!hasCompleteScenePrompts(context.project) || context.project.production?.scene_status !== "ready") {
+  const project = context.project;
+  const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
+  if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Image QC is blocked until Scene Agent completes every scene prompt.");
   }
-  const scenes = context.project.production?.scenes || [];
+  const scenes = project.production?.scenes || [];
   const pending = scenes.filter((scene) => !imageCheckpointReady(scene));
   if (pending.length) {
     await updateProductionProgress(env, update,
       "🟠 Scene image checkpoints are incomplete: " + (scenes.length - pending.length) + "/" + scenes.length + " files are structurally saved. Visual QC is deferred in preview-first mode.");
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc",
+      status: "pending", payload: { approved: scenes.length - pending.length, total: scenes.length }
+    });
     return { status: "pending", approved: scenes.length - pending.length, total: scenes.length };
   }
   const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
@@ -1986,7 +2256,17 @@ export async function validateApprovedImagesQualityStage(env, update) {
       ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
       total: scenes.length, completed_at: new Date().toISOString() }
   };
-  await saveProject(env, context.project);
+  await saveProject(env, project);
+  await saveDepartmentCheckpoint(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "image_qc", taskKey: "scene-image-qc",
+    status: "ready",
+    payload: {
+      qc: project.images.qc,
+      image_status: project.images.status,
+      completed: scenes.length,
+      approved: visualQcPending ? 0 : scenes.length
+    }
+  });
   return { status: visualQcPending ? "deferred" : "passed", approved: visualQcPending ? 0 : scenes.length, completed: scenes.length, total: scenes.length };
 }
 
@@ -3978,28 +4258,47 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "approve" || action === "reject") {
-    const status = action === "approve" ? "approved" : "rejected";
-    project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (!canReviewScript(project)) {
+      await answerCallback(env, callbackId, "This script review is no longer active. Open the latest script message.");
+      return;
+    }
+    if (action === "reject") {
+      const cancelledAt = new Date().toISOString();
+      cancelProjectForScriptRejection(project, userId, cancelledAt);
+      await saveProject(env, project);
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+      await answerCallback(env, callbackId, "Script rejected — project cancelled.");
+      await sendText(env, chatId, "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
+      return;
+    }
+    project.script = { ...project.script, status: "approved", approved_at: new Date().toISOString() };
+    project.status = "script_approved";
     if (project.series?.enabled) {
       const partIndex = Number(project.series.current_part || 1) - 1;
       if (project.series.parts?.[partIndex]) {
         project.series.parts[partIndex] = {
           ...project.series.parts[partIndex],
-          script_status: status,
-          status: status === "approved" ? "in_progress" : "script_rejected"
+          script_status: "approved", status: "in_progress"
         };
       }
     }
-    if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
+    if (project.trend_radar) {
+      project.trend_radar.script_status = "approved";
+      project.trend_radar.editorial_status = "approved";
+      project.trend_radar.production_queued = true;
+      project.trend_radar.reviewed_at = new Date().toISOString();
+    }
     await saveProject(env, project);
-    const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
-    await answerCallback(env, callbackId, reply);
-    if (action === "approve") await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
-    else await sendText(env, chatId, `${reply}\nProject: ${projectId}`);
+    await answerCallback(env, callbackId, "Script approved. Automatic production is starting now.");
+    await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
     return;
   }
   if (action === "regen") {
-    await answerCallback(env, callbackId, "Regenerating script...");
+    if (project.status !== "script_awaiting_approval" || project.script?.status !== "awaiting_approval") {
+      await answerCallback(env, callbackId, "Only the current pending script can be regenerated. This project is already cancelled or approved.");
+      return;
+    }
+    await answerCallback(env, callbackId, "Regenerating and replacing the current script...");
     const language = project.script?.language || "English";
     const duration = project.script?.target_duration || String(project.script?.target_minutes || 8);
     await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${duration}`, project);
