@@ -108,6 +108,7 @@ def _draw_ancient_india_background(description: str, image: Image.Image, night: 
 
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
+    path.parent.mkdir(parents=True, exist_ok=True)
     night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार", "रात"))
     ancient_india = _is_ancient_india_scene(text)
     if ancient_india:
