@@ -16,6 +16,7 @@ import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
+import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
@@ -2295,6 +2296,10 @@ export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   const { project, chatId } = context;
+  const characterRecovery = await restoreCharacterAssetCheckpoints(env, project);
+  if (characterRecovery.restored > 0) {
+    await saveProject(env, project);
+  }
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Final render is blocked until every saved scene prompt is complete.");
   }
