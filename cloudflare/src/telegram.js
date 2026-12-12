@@ -1979,8 +1979,9 @@ export async function validateApprovedImagesQualityStage(env, update) {
 }
 
 export function shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets = false) {
-  const backgroundOnly = project?.production?.image_generation_mode === "background_only";
-  return backgroundOnly && !hasRigAssets && !hasStructurallyReadyCharacterPacks(project);
+  // background_only constrains scene-image prompts, not the separate character
+  // asset stage. Search/reuse existing assets first; generate only missing rigs.
+  return false;
 }
 
 export function reuseStructurallyReadyCharacterPacksWithoutVisualQc(project) {
