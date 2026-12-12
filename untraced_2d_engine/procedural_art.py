@@ -169,6 +169,49 @@ def _draw_ancient_india_background(description: str, image: Image.Image, night: 
         d.ellipse((x, y, x+3, y+3), fill=(238, 216, 166, 105))
 
 
+def _write_parallax_layers(description: str, root: Path, scene_id: str, world_theme: str) -> list[dict[str, Any]]:
+    """Create lightweight transparent depth overlays consumed by engine._scene_background."""
+    w, h = SIZE
+    layers: list[dict[str, Any]] = []
+    far = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(far, "RGBA")
+    if world_theme == "historical_ancient":
+        fd.ellipse((-120, 90, 660, 430), fill=(255, 203, 128, 18))
+        fd.polygon([(0, 470), (120, 390), (250, 465), (390, 370), (540, 455), (540, 570), (0, 570)], fill=(205, 188, 150, 22))
+    elif world_theme == "dark_horror":
+        fd.ellipse((90, 120, 470, 500), fill=(111, 133, 158, 22))
+        fd.rectangle((0, 0, w, 260), fill=(10, 13, 27, 18))
+    else:
+        fd.ellipse((-80, 110, 620, 430), fill=(255, 228, 181, 18))
+    far_name = f"image_less/{scene_id}_parallax_far.png"
+    far_path = root / far_name
+    far_path.parent.mkdir(parents=True, exist_ok=True)
+    far.save(far_path)
+    layers.append({"asset": far_name, "depth": 0.15, "scale": 2.0, "opacity": 1.0})
+
+    near = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    nd = ImageDraw.Draw(near, "RGBA")
+    if world_theme in {"historical_ancient", "dark_horror"}:
+        color = (28, 39, 31, 190) if world_theme == "historical_ancient" else (12, 18, 25, 205)
+        for side in (-1, 1):
+            base_x = 0 if side < 0 else w
+            end_x = 145 if side < 0 else w - 145
+            nd.line((base_x, 500, end_x, 780), fill=color, width=17)
+            for branch_y in (600, 690, 770):
+                branch_x = int(base_x + (end_x - base_x) * ((branch_y - 500) / 280))
+                nd.ellipse((branch_x - 48, branch_y - 35, branch_x + 55, branch_y + 35), fill=color)
+        nd.polygon([(0, 960), (0, 865), (80, 890), (150, 960)], fill=color)
+        nd.polygon([(w, 960), (w, 865), (w-80, 890), (w-150, 960)], fill=color)
+    else:
+        nd.polygon([(0, 960), (0, 900), (130, 925), (220, 960)], fill=(30, 38, 48, 85))
+        nd.polygon([(w, 960), (w, 900), (w-130, 925), (w-220, 960)], fill=(30, 38, 48, 85))
+    near_name = f"image_less/{scene_id}_parallax_near.png"
+    near_path = root / near_name
+    near.save(near_path)
+    layers.append({"asset": near_name, "depth": 0.95, "scale": 2.0, "opacity": 1.0})
+    return layers
+
+
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -554,6 +597,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        scene["background_layers"] = _write_parallax_layers(description, root, scene_id, world_theme)
         environment = derive_environment(description, float(scene.get("duration") or scene.get("duration_seconds") or 6))
         scene["environment"] = environment
         scene["weather_effects"] = weather_effects(environment)
