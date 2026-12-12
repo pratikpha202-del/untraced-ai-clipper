@@ -14,6 +14,8 @@ from typing import Any
 
 from PIL import Image, ImageChops, ImageStat
 
+from untraced_2d_engine.engine import _ffmpeg_subprocess_env
+
 
 class FinalVideoQCError(RuntimeError):
     """A rendered MP4 failed a required technical quality check."""
@@ -23,7 +25,7 @@ _EXPECTED_ASPECTS = {"9:16": 9 / 16, "16:9": 16 / 9, "4:5": 4 / 5}
 
 
 def _run_json(command: list[str]) -> dict[str, Any]:
-    result = subprocess.run(command, check=True, capture_output=True, text=True)
+    result = subprocess.run(command, check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     try:
         value = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
@@ -196,7 +198,7 @@ def run_final_video_qc(
                 f"{timestamp:.3f}", "-i", str(path), "-frames:v", "1",
                 "-f", "image2pipe", "-vcodec", "png", "pipe:1",
             ],
-            check=True, capture_output=True,
+            check=True, capture_output=True, env=_ffmpeg_subprocess_env(),
         )
         samples.append(inspect_frame_bytes(result.stdout, timestamp))
         frame_bytes.append(result.stdout)
