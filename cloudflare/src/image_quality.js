@@ -28,7 +28,7 @@ export function buildImageQualityPrompt(scene, characterDescriptions = []) {
       "Return ONLY JSON with keys: pass (boolean), issues (array of short strings), correction_prompt (string; empty when pass=true), confidence (number 0..1).",
       "Scene " + String(scene?.scene ?? "") + ": " + String(scene?.background_description || scene?.environment_description || scene?.image_prompt || scene?.prompt || ""),
       "Location: " + String(scene?.location || "")
-    ].join("\\n").slice(0, 7000);
+    ].join("\n").slice(0, 7000);
   }
   return [
     "Act as the dedicated UNTRACED Image Quality Control Supervisor.",
