@@ -218,8 +218,8 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                 "status": "paused_daily_neuron_limit"
             }
             quota_scene = quota_project["production"]["scenes"][0]
-            quota_scene.pop("drive_file_id")
-            quota_scene["image_role"] = "procedural"
+            # A QC-checkpointed background-only image remains reusable even
+            # though the scene image provider is paused by quota.
             quota_result = prepare_automatic_owned_animation(
                 quota_project, worker_url="https://worker.example", token="test-token",
                 session=FakeSession(assets),
@@ -230,10 +230,12 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
                 "reused_private_drive_rigs",
             )
             self.assertTrue(quota_animation["automatic_scene_authoring"]["quota_free_scene_backgrounds"])
+            self.assertEqual(quota_animation["automatic_scene_authoring"]["background_provider"], "private_drive_background_only")
+            self.assertEqual(quota_animation["automatic_scene_authoring"]["background_drive_scene_count"], 1)
             self.assertEqual(quota_result["character_count"], 1)
             self.assertEqual(len(quota_result["animation_drive_assets"]), 18)
             self.assertEqual(quota_animation["scenes"][0]["sprites"][0]["character_id"], "hero")
-            self.assertEqual(quota_scene["image_role"], "procedural")
+            self.assertEqual(quota_scene["image_role"], "background_only")
             self.assertEqual(project["production"]["scenes"][0]["image_role"], "background_only")
 
 
