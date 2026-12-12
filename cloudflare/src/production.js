@@ -644,28 +644,28 @@ Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${
 }
 
 export function cleanSpeakableNarration(value) {
-  let text = String(value || "").replace(/\\r/g, "").normalize("NFC");
+  let text = String(value || "").replace(/\r/g, "").normalize("NFC");
   // Remove parenthesized, square-bracketed and brace-enclosed production cues,
   // including nested cues, before narration is sent to TTS.
   for (let pass = 0; pass < 4; pass += 1) {
     const previous = text;
     text = text
-      .replace(/\\[[^\\[\\]]*\\]/gu, " ")
-      .replace(/\\([^()]*\\)/gu, " ")
-      .replace(/\\{[^{}]*\\}/gu, " ");
+      .replace(/\[[^\[\]]*\]/gu, " ")
+      .replace(/\([^()]*\)/gu, " ")
+      .replace(/\{[^{}]*\}/gu, " ");
     if (text === previous) break;
   }
   // Remove narrator/speaker labels when they appear as standalone line prefixes.
-  text = text.replace(/^\\s*(?:narrator|narration|voice[- ]?over|vo|speaker|निवेदक|निवेदन|सूत्रधार|कथन|वाचक|नरेशन|नॅरेटर)\\s*[:：-]\\s*/gimu, "");
+  text = text.replace(/^\s*(?:narrator|narration|voice[- ]?over|vo|speaker|निवेदक|निवेदन|सूत्रधार|कथन|वाचक|नरेशन|नॅरेटर)\s*[:：-]\s*/gimu, "");
   // Production headings are not spoken content.
-  text = text.replace(/^\\s*(?:narration|voice[- ]?over|script|audio|दृश्य|सीन|भाग|प्रस्तावना|समारोप)\\s*#?\\s*\\d*\\s*[:：-]?\\s*$/gimu, "");
+  text = text.replace(/^\s*(?:narration|voice[- ]?over|script|audio|दृश्य|सीन|भाग|प्रस्तावना|समारोप)\s*#?\s*\d*\s*[:：-]?\s*$/gimu, "");
   return text
-    .split("\\n")
-    .map((line) => line.replace(/^\\s+|\\s+$/gu, ""))
+    .split("\n")
+    .map((line) => line.replace(/^\s+|\s+$/gu, ""))
     .filter(Boolean)
-    .join("\\n")
-    .replace(/[ \\t]{2,}/gu, " ")
-    .replace(/\\n{3,}/gu, "\\n\\n")
+    .join("\n")
+    .replace(/[ \t]{2,}/gu, " ")
+    .replace(/\n{3,}/gu, "\n\n")
     .trim();
 }
 
