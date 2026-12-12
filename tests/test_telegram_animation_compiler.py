@@ -48,9 +48,56 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(plan["characters"]["char_01"]["reference_images"], ["refs/aarav.png"])
         self.assertEqual(plan["scenes"][0]["character_ids"], ["char_01"])
         self.assertEqual(plan["scenes"][0]["duration_seconds"], 8)
+        self.assertEqual(plan["scenes"][0]["narration"], "He hears a sound behind him.")
+        self.assertIsInstance(plan["scenes"][0]["camera"], str)
+        self.assertIn("camera", plan["scenes"][0])
         self.assertEqual(plan["scenes"][1]["character_ids"], [])
         self.assertEqual(result["source_timing"][0]["source_duration_seconds"], None)
         self.assertFalse(result["render_prerequisites"]["slideshow_fallback"])
+
+    def test_multilingual_action_emotion_and_theme_mapping(self):
+        project = saved_project()
+        project["title"] = "प्राचीन भारतातील गुरुकुल"
+        project["production"]["scenes"] = [{
+            "scene": 1,
+            "visual_description": "आर्यमन उत्तरापथावरून चालत जातो",
+            "narration_beat": "तो मागे वळून पाहतो. त्याला भीती वाटते.",
+        }]
+        plan = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        scene = plan["scenes"][0]
+        self.assertEqual(plan["world_theme"], "historical_ancient")
+        self.assertEqual(scene["world_theme"], "historical_ancient")
+        self.assertEqual(scene["action"], "walk")
+        self.assertEqual(scene["emotion"], "fear")
+
+    def test_scene_shot_grammar_rotates_wide_medium_closeup(self):
+        project = saved_project()
+        project["production"]["scenes"] = [
+            {"scene": i, "image_prompt": "Aarav in a college courtyard", "narration_beat": "He looks around."}
+            for i in range(1, 4)
+        ]
+        scenes = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]["scenes"]
+        self.assertEqual([scene["shot_type"] for scene in scenes], ["wide", "medium", "close_up"])
+        self.assertIn("pull", scenes[0]["camera"])
+        self.assertIn("pan", scenes[1]["camera"])
+        self.assertIn("push", scenes[2]["camera"])
+
+    def test_horror_and_modern_projects_get_distinct_world_themes(self):
+        project = saved_project()
+        project["title"] = "Room 309 Horror"
+        horror = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        self.assertEqual(horror["world_theme"], "dark_horror")
+        project["title"] = "College Love Story"
+        modern = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        self.assertEqual(modern["world_theme"], "modern_urban")
 
     def test_requires_canonical_reference_for_every_character(self):
         with self.assertRaisesRegex(TelegramAnimationCompileError, "reference image paths"):

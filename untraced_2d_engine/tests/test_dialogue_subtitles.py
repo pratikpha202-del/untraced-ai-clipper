@@ -1,7 +1,7 @@
 import unittest
 from PIL import Image, ImageChops
 
-from untraced_2d_engine.engine import _draw_dialogue_subtitle
+from untraced_2d_engine.engine import _draw_dialogue_subtitle, _draw_title_hook_overlay
 
 
 class DialogueSubtitleTests(unittest.TestCase):
@@ -24,6 +24,20 @@ class DialogueSubtitleTests(unittest.TestCase):
         })
         self.assertEqual(ImageChops.difference(frame.convert("RGB"), disabled.convert("RGB")).getbbox(), None)
         self.assertEqual(ImageChops.difference(frame.convert("RGB"), empty.convert("RGB")).getbbox(), None)
+
+    def test_narration_is_rendered_when_dialogue_field_is_absent(self):
+        frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
+        result = _draw_dialogue_subtitle(frame, {
+            "narration": "२५०० वर्ष पूर्व तक्षशिला की ओर आर्यमन की यात्रा",
+        })
+        self.assertIsNotNone(ImageChops.difference(frame.convert("RGB"), result.convert("RGB")).getbbox())
+
+    def test_opening_title_hook_is_visible_only_in_first_five_seconds(self):
+        frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
+        visible = _draw_title_hook_overlay(frame, {"story_title": "तक्षशिला • २५०० वर्ष पूर्व"}, {}, 0, 2.0)
+        hidden = _draw_title_hook_overlay(frame, {"story_title": "तक्षशिला • २५०० वर्ष पूर्व"}, {}, 0, 7.0)
+        self.assertIsNotNone(ImageChops.difference(frame.convert("RGB"), visible.convert("RGB")).getbbox())
+        self.assertIsNone(ImageChops.difference(frame.convert("RGB"), hidden.convert("RGB")).getbbox())
 
     def test_required_devanagari_font_path_fails_clearly_when_missing(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))

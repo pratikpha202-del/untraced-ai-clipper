@@ -103,11 +103,20 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
             "transition_in": transition_in,
             "transition_duration_seconds": transition_duration,
             "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
+            "dialogue": str(scene.get("dialogue", "")).strip(),
+            "subtitle": bool(scene.get("subtitle", False)),
+            "speaker": str(scene.get("speaker", "")).strip(),
+            "world_theme": str(scene.get("world_theme", "")).strip(),
+            "background_description": str(scene.get("background_description", "")).strip(),
+            "shot_type": str(scene.get("shot_type", "")).strip(),
         })
     return {
         "title": title, "aspect_ratio": aspect,
         "duration_policy": str(project.get("duration_policy", "provider_clip")),
         "style_guide": str(project.get("style_guide", "")).strip(),
+        "story_title": str(project.get("story_title", "")).strip(),
+        "era": str(project.get("era", "")).strip(),
+        "world_theme": str(project.get("world_theme", "")).strip(),
         "characters": normalized_characters, "scenes": normalized_scenes,
     }
 

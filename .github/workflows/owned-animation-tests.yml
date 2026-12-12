@@ -71,7 +71,7 @@ jobs:
         run: node --test src/production-dialogue.test.js
       - name: Test UNTRACED brand end-card layouts
         working-directory: render-runner
-        run: python -m unittest discover -s tests -p "test_brand_end_card.py" -v
+        run: PYTHONPATH=.. python -m unittest discover -s tests -p "test_brand_end_card.py" -v
       - name: Test script-to-rig animation compilation
         run: python -m unittest discover -s tests -p "test_procedural_scene_director.py" -v
       - name: Test script animation plan validation

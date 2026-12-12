@@ -34,6 +34,11 @@ class AutomaticSceneAuthoringError(ValueError):
     """Saved Telegram checkpoints cannot safely become a complete 2D project."""
 
 
+def _use_saved_background_checkpoint(world_theme: str, image_role: str) -> bool:
+    """Historical era locks prefer a fresh local period-safe plate over an old saved plate."""
+    return str(world_theme or "").strip() != "historical_ancient" and str(image_role or "") == "background_only"
+
+
 def _character_ids(project: dict[str, Any]) -> list[str]:
     bible = (project.get("production") or {}).get("character_bible") or {}
     values = bible.get("characters") if isinstance(bible, dict) else None
@@ -414,15 +419,24 @@ def prepare_automatic_owned_animation(
                         background_bytes[str(state_path)] = state_file.read_bytes()
         for scene in plan.get("scenes", []):
             scene_id = str(scene.get("id") or "")
+            world_theme = str(scene.get("world_theme") or plan.get("world_theme") or "modern_urban")
             description = " ".join(
-                str(scene.get(key) or "")
-                for key in ("visual_description", "action", "emotion", "camera")
+                str(value or "") for value in (
+                    project.get("title"), project.get("story_title"), project.get("era"),
+                    world_theme, scene.get("background_description"),
+                    scene.get("visual_description"), scene.get("action"),
+                    scene.get("emotion"), scene.get("camera"),
+                )
             ).strip()
             relative = "backgrounds/" + scene_id + ".png"
             destination = safe_asset_destination(root, relative)
             source_scene = source_scenes.get(scene_id) or {}
             try:
-                if source_scene.get("image_role") == "background_only":
+                # Historical era lock: preserve the original Drive checkpoint, but
+                # do not feed a possibly modern-looking saved plate into this render.
+                if world_theme == "historical_ancient":
+                    build_procedural_background_plate(description, destination, scene_id)
+                elif _use_saved_background_checkpoint(world_theme, str(source_scene.get("image_role") or "")):
                     _download_background_only_scene(
                         source_scene, project, worker_url=worker_url, token=token,
                         session=session, destination=destination,

@@ -707,6 +707,33 @@ def _apply_gait_to_rig(
 
 
 
+def _apply_ground_shadow(canvas: Image.Image, sprite: dict[str, Any], root_state: dict[str, float]) -> Image.Image:
+    """Composite a soft oval shadow beneath a rigged character's foot anchor."""
+    spec = sprite.get("ground_shadow")
+    if spec is None:
+        return canvas
+    if not isinstance(spec, dict):
+        raise EngineError("ground_shadow must be an object")
+    from PIL import ImageDraw, ImageFilter
+    width = _num(spec.get("width", 170), "ground shadow width", 1)
+    height = _num(spec.get("height", 26), "ground shadow height", 1)
+    offset_y = _num(spec.get("offset_y", 78), "ground shadow offset")
+    opacity = _num(spec.get("opacity", 0.24), "ground shadow opacity", 0)
+    blur = _num(spec.get("blur", 10), "ground shadow blur", 0)
+    if width > canvas.width * 0.8 or height > canvas.height * 0.2 or opacity > 1 or blur > 40:
+        raise EngineError("ground shadow exceeds safe rendering bounds")
+    overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    cx = _num(root_state.get("x", 0), "ground shadow x")
+    cy = _num(root_state.get("y", 0), "ground shadow y") + offset_y
+    draw.ellipse((round(cx-width/2), round(cy-height/2), round(cx+width/2), round(cy+height/2)),
+                 fill=(8, 9, 12, round(150 * opacity)))
+    if blur:
+        overlay = overlay.filter(ImageFilter.GaussianBlur(blur))
+    canvas.alpha_composite(overlay)
+    return canvas
+
+
 def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: float,
           characters: dict[str, Any] | None = None,
           asset_cache: dict[tuple[str, float], Image.Image] | None = None) -> None:
@@ -718,6 +745,7 @@ def _draw(canvas: Image.Image, root: Path, sprite: dict[str, Any], seconds: floa
     # Scenes animate named parts only; they cannot silently swap the identity assets.
     rig = character.get("rig") if character_id else None
     if rig is not None:
+        canvas = _apply_ground_shadow(canvas, sprite, root_state)
         if not isinstance(rig, list) or not rig:
             raise EngineError(f"character {character_id} rig must be a non-empty list")
         motions = sprite.get("part_motion") or {}
@@ -993,16 +1021,55 @@ def _scene_background(scene: dict[str, Any], root: Path, size: tuple[int, int], 
     return _apply_scene_light_sources(canvas, scene.get("lighting"))
 
 
+def _draw_title_hook_overlay(
+    frame: Image.Image, project: dict[str, Any], scene: dict[str, Any],
+    scene_index: int, seconds: float,
+) -> Image.Image:
+    """Burn a restrained episode hook into the opening five seconds."""
+    title = str(scene.get("title_card") or project.get("story_title") or project.get("title") or "").strip()
+    if not title or (scene_index != 0 and not scene.get("title_card")) or seconds < 0 or seconds > 5.0:
+        return frame
+    from PIL import ImageDraw, ImageFont
+    result = frame.copy().convert("RGBA")
+    width, height = result.size
+    fade_in = min(1.0, seconds / 0.55)
+    fade_out = min(1.0, max(0.0, (5.0 - seconds) / 0.65))
+    alpha = round(226 * min(fade_in, fade_out))
+    if alpha <= 0:
+        return frame
+    draw = ImageDraw.Draw(result, "RGBA")
+    margin = round(width * 0.075)
+    top = round(height * (0.115 if height > width else 0.075))
+    box = (margin, top, width - margin, top + round(height * 0.105))
+    draw.rounded_rectangle(box, radius=max(12, round(width * 0.018)), fill=(12, 13, 18, alpha), outline=(218, 170, 82, min(220, alpha)), width=max(2, width // 540))
+    candidates = [
+        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf")),
+        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf")),
+        "DejaVuSans.ttf",
+    ]
+    font = None
+    for candidate in candidates:
+        try:
+            font = ImageFont.truetype(candidate, max(22, round(width * 0.038)), layout_engine=ImageFont.Layout.RAQM)
+            break
+        except (OSError, AttributeError):
+            continue
+    if font is not None:
+        draw.text((margin + 22, top + round(height * 0.018)), title[:90], font=font, fill=(255, 226, 166, alpha))
+    return result.convert(frame.mode)
+
+
 def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None) -> Image.Image:
-    """Render authored speaker/dialogue as a readable screen-space subtitle."""
-    if not scene.get("subtitle", False) or not str(scene.get("dialogue", "")).strip():
+    """Render narration/dialogue as a readable screen-space subtitle."""
+    dialogue_value = scene.get("dialogue") or scene.get("narration") or ""
+    if scene.get("subtitle") is False or not str(dialogue_value).strip():
         return frame
     from PIL import ImageDraw, ImageFont
     result = frame.copy()
     draw = ImageDraw.Draw(result, "RGBA")
     width, height = result.size
     speaker = str(scene.get("speaker", "")).strip()
-    dialogue = str(scene.get("dialogue", "")).strip()
+    dialogue = str(scene.get("dialogue") or scene.get("narration") or "").strip()
     margin = max(28, round(width * 0.07))
     box_width = width - margin * 2
     font_size = max(18, round(width * 0.027))
@@ -1027,7 +1094,11 @@ def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_r
         bundled_font = Path(project_root) / "assets" / "fonts" / "NotoSansDevanagari-Bold.ttf"
         if bundled_font.is_file():
             candidates.append(str(bundled_font))
-    candidates.extend(["DejaVuSans.ttf"])
+    candidates.extend([
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "DejaVuSans.ttf",
+    ])
     body_font = speaker_font = None
     for candidate in candidates:
         try:
@@ -1548,6 +1619,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
                 frame = _draw_dialogue_subtitle(frame, scene, root)
+                frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path, compress_level=1); paths.append(frame_path)

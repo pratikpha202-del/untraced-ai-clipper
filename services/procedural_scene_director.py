@@ -297,11 +297,13 @@ def compile_owned_scene_project(
             definition = character_rigs[character_id]
             part_motion, part_states = _character_motion(definition["rig"], scene)
             placement = definition.get("placement") or {}
+            shot_scale = {"wide": 0.84, "medium": 1.0, "close_up": 1.12}.get(scene.get("shot_type"), 1.0)
+            authored_scale = float(placement.get("scale", 1.0))
             sprites.append({
                 "character_id": character_id,
                 "x": float(placement.get("x", 540)),
                 "y": float(placement.get("y", 1080)),
-                "scale": float(placement.get("scale", 1.0)),
+                "scale": authored_scale * shot_scale,
                 "part_motion": part_motion,
                 "part_states": part_states,
             })
@@ -319,6 +321,8 @@ def compile_owned_scene_project(
             "background": scene_backgrounds[scene["id"]], "sprites": sprites,
             "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
             "effects": effects,
+            "world_theme": scene.get("world_theme", checked.get("world_theme", "modern_urban")),
+            "shot_type": scene.get("shot_type", ""),
             "transition_in": scene["transition_in"],
         }
         if scene.get("transition_duration_seconds") is not None:
@@ -330,6 +334,10 @@ def compile_owned_scene_project(
 
     return {
         "title": checked["title"], "fps": int(fps),
-        "aspect_ratio": checked["aspect_ratio"], "characters": characters,
+        "aspect_ratio": checked["aspect_ratio"],
+        "story_title": checked.get("story_title", ""),
+        "era": checked.get("era", ""),
+        "world_theme": checked.get("world_theme", "modern_urban"),
+        "characters": characters,
         "scenes": scenes_out, "transition": {"type": "crossfade", "duration": 0.18},
     }

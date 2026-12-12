@@ -31,9 +31,201 @@ def _palette(seed: str) -> tuple[tuple[int, int, int], tuple[int, int, int], tup
     return hair, coat, skin
 
 
+
+def _is_ancient_india_scene(description: str) -> bool:
+    """Recognize historical South-Asian settings before modern scene heuristics."""
+    text = str(description or "").lower()
+    markers = (
+        "ancient india", "ancient indian", "500 bce", "2500 years ago",
+        "takshashila", "taxila", "gurukul", "gurukula", "ashram",
+        "vedic", "maurya", "uttarapatha", "ancient university",
+        "प्राचीन भारत", "तक्षशिला", "गुरुकुल", "आश्रम", "आचार्य",
+        "शिष्य", "उत्तरापथ", "वैदिक", "प्राचीन काळ",
+    )
+    return any(marker in text for marker in markers)
+
+def _detect_world_theme(description: str) -> str:
+    """Select a deterministic visual world without changing approved story content."""
+    text = str(description or "").casefold()
+    if _is_ancient_india_scene(text):
+        return "historical_ancient"
+    horror_markers = (
+        "horror", "haunted", "ghost", "paranormal", "cemetery", "graveyard",
+        "dark mystery", "mystery", "mysterious", "creepy", "spooky", "dark_horror",
+        "भयकथा", "भूत", "भुताटकी", "भय", "भीती", "डर", "भयानक", "भितीदायक",
+        "स्मशान", "कब्रिस्तान", "हवेली", "रहस्यमय", "डरावना",
+    )
+    if any(marker in text for marker in horror_markers):
+        return "dark_horror"
+    return "modern_urban"
+
+
+
+def _draw_ancient_india_background(description: str, image: Image.Image, night: bool) -> None:
+    """Draw a period-safe ancient Indian environment without modern transport or skyline."""
+    text = str(description or "").lower()
+    w, h = SIZE
+    sky = (20, 31, 48, 255) if night else (125, 157, 170, 255)
+    ground = (55, 48, 36, 255) if night else (139, 112, 75, 255)
+    image = image.convert("RGBA")
+    d = ImageDraw.Draw(image, "RGBA")
+    d.rectangle((0, 0, w, h), fill=sky)
+    d.ellipse((390, 105, 470, 185), fill=(238, 220, 170, 180) if night else (255, 222, 157, 220))
+    d.polygon([(0, 470), (90, 360), (180, 455), (290, 335), (410, 455), (540, 350), (540, 740), (0, 740)], fill=(48, 68, 61, 255))
+    forest = any(word in text for word in ("forest", "jungle", "woods", "gurukul", "gurukula", "ashram", "वन", "जंगल", "गुरुकुल", "आश्रम"))
+    river = any(word in text for word in ("river", "snan", "bathing", "ghat", "नदी", "स्नान", "घाट"))
+    university = any(word in text for word in ("takshashila", "taxila", "university", "gate", "तक्षशिला", "विद्यापीठ", "द्वार"))
+    caravan = any(word in text for word in ("caravan", "campfire", "bullock cart", "कारवां", "बैलगाड़ी", "शिबिर"))
+    mountain = any(word in text for word in ("mountain pass", "rocky pass", "gandhara hills", "पर्वतीय", "पहाड़ी दर्रा", "डोंगरघाट"))
+    archery = any(word in text for word in ("archery", "bow practice", "धनुर्विद्या", "तीरंदाजी"))
+    courtyard = any(word in text for word in ("courtyard", "assembly", "amphitheater", "सभा", "प्रांगण", "शिष्य"))
+    gate = any(word in text for word in ("lion gate", "stone gate", "torana", "प्रवेशद्वार", "सिंहद्वार"))
+    yajna = any(word in text for word in ("yajna", "sacred fire", "यज्ञ", "अग्निहोत्र"))
+    if caravan:
+        d.rectangle((0, 600, 540, 960), fill=(65, 49, 39, 255))
+        d.ellipse((190, 650, 350, 810), fill=(255, 122, 42, 105))
+        d.polygon([(215, 800), (270, 635), (325, 800)], fill=(255, 157, 56, 225))
+        for x in (85, 375):
+            d.rectangle((x, 570, x+95, 735), fill=(105, 75, 48, 255), outline=(53, 43, 34, 255), width=5)
+            d.ellipse((x+8, 705, x+48, 745), outline=(35, 30, 25, 255), width=8)
+            d.ellipse((x+52, 705, x+92, 745), outline=(35, 30, 25, 255), width=8)
+        for i in range(18):
+            x = (i * 67 + 31) % w
+            y = 430 + (i * 37) % 300
+            d.ellipse((x, y, x+5, y+5), fill=(255, 190, 106, 150))
+    elif mountain:
+        d.polygon([(0, 720), (80, 300), (175, 620), (290, 230), (420, 650), (510, 340), (540, 720), (540, 960), (0, 960)], fill=(91, 92, 83, 255))
+        d.polygon([(0, 790), (180, 620), (300, 770), (430, 600), (540, 760), (540, 960), (0, 960)], fill=(116, 91, 65, 255))
+        d.polygon([(205, 960), (250, 720), (300, 720), (385, 960)], fill=(145, 111, 73, 255))
+        for x, y in ((65, 820), (455, 850), (125, 690), (390, 700)):
+            d.ellipse((x, y, x+45, y+26), fill=(74, 73, 66, 255))
+    elif archery:
+        d.rectangle((0, 650, 540, 960), fill=(143, 111, 72, 255))
+        for x in (55, 185, 355, 485):
+            d.rectangle((x, 350, x+14, 680), fill=(158, 132, 99, 255))
+        for x in (145, 395):
+            d.ellipse((x-42, 530, x+42, 700), fill=(176, 126, 69, 255), outline=(79, 56, 39, 255), width=7)
+            d.ellipse((x-22, 550, x+22, 680), outline=(224, 193, 133, 255), width=5)
+    elif gate:
+        d.rectangle((0, 560, 540, 960), fill=(116, 91, 62, 255))
+        d.rectangle((35, 300, 505, 770), fill=(151, 126, 91, 255), outline=(76, 63, 48, 255), width=10)
+        d.rectangle((165, 415, 375, 770), fill=(24, 29, 31, 255))
+        d.arc((155, 315, 385, 560), 180, 360, fill=(219, 184, 123, 255), width=18)
+        for x in (75, 440):
+            d.ellipse((x-24, 410, x+24, 460), fill=(255, 163, 67, 180))
+            d.rectangle((x-8, 450, x+8, 535), fill=(88, 61, 39, 255))
+    elif courtyard:
+        d.rectangle((0, 600, 540, 960), fill=(139, 113, 78, 255))
+        for y in (570, 640, 710):
+            d.line((35, y, 505, y), fill=(190, 163, 119, 255), width=12)
+        for x in (65, 165, 375, 475):
+            d.rectangle((x, 330, x+18, 690), fill=(170, 143, 105, 255))
+            d.ellipse((x-8, 315, x+28, 350), fill=(191, 161, 119, 255))
+        for x in (210, 260, 310):
+            d.ellipse((x, 745, x+22, 765), fill=(45, 39, 32, 255))
+    elif river:
+        d.polygon([(0, 590), (540, 555), (540, 960), (0, 960)], fill=(57, 105, 121, 255))
+        d.polygon([(0, 550), (540, 515), (540, 610), (0, 650)], fill=(112, 139, 113, 255))
+        for y in (660, 715, 780, 850):
+            d.line((30, y, 510, y-18), fill=(183, 165, 128, 220), width=7)
+        for x in (70, 455):
+            d.line((x, 310, x+8, 640), fill=(66, 49, 35, 255), width=18)
+            d.ellipse((x-65, 245, x+75, 365), fill=(35, 67, 48, 255))
+    elif university:
+        d.rectangle((0, 560, 540, 960), fill=ground)
+        d.rectangle((35, 330, 505, 700), fill=(137, 113, 82, 255), outline=(77, 66, 52, 255), width=8)
+        d.rectangle((155, 390, 385, 700), fill=(36, 38, 38, 255))
+        d.rectangle((185, 430, 355, 700), fill=(15, 23, 27, 255))
+        for x in (70, 125, 415, 470):
+            d.rectangle((x, 390, x+22, 680), fill=(170, 143, 105, 255))
+            d.ellipse((x-8, 375, x+30, 405), fill=(190, 160, 118, 255))
+        d.polygon([(25, 345), (270, 235), (515, 345)], fill=(105, 83, 61, 255))
+        for x, y in ((18, 515), (405, 490)):
+            d.rectangle((x, y, x+115, y+170), fill=(117, 92, 66, 255))
+            d.polygon([(x-8, y+8), (x+57, y-48), (x+123, y+8)], fill=(86, 69, 52, 255))
+        d.polygon([(0, 820), (170, 735), (340, 760), (540, 700), (540, 960), (0, 960)], fill=(108, 82, 53, 255))
+    else:
+        d.rectangle((0, 610, 540, 960), fill=ground)
+        for x, y, scale in ((35, 500, 0.82), (350, 455, 1.0)):
+            bw, bh = int(145*scale), int(118*scale)
+            d.rectangle((x, y, x+bw, y+bh), fill=(126, 91, 57, 255), outline=(71, 54, 39, 255), width=4)
+            d.polygon([(x-18, y+8), (x+bw//2, y-70*scale), (x+bw+18, y+8)], fill=(105, 78, 48, 255), outline=(61, 48, 35, 255))
+            d.rectangle((x+bw//2-18, y+bh-65, x+bw//2+18, y+bh), fill=(29, 27, 24, 255))
+        d.polygon([(205, 960), (245, 675), (295, 675), (365, 960)], fill=(105, 78, 49, 255))
+        for index in range(11):
+            x = (index * 83 + 17) % w
+            trunk_h = 250 + (index * 43) % 240
+            d.rectangle((x, 420, x+13, 420+trunk_h), fill=(65, 48, 34, 255))
+            d.ellipse((x-54, 340-(index % 3)*25, x+74, 480), fill=(34, 70+(index % 4)*5, 43, 235))
+        for y in (730, 780):
+            d.line((0, y, 150, y-8), fill=(91, 66, 43, 255), width=7)
+        for x in range(15, 155, 34):
+            d.line((x, 700, x, 820), fill=(79, 57, 39, 255), width=6)
+    if night:
+        for x, y in ((115, 680), (430, 690)):
+            d.ellipse((x-15, y-15, x+15, y+15), fill=(255, 177, 83, 120))
+    for i in range(28):
+        x = (i * 97 + 31) % w
+        y = 250 + (i * 61) % 520
+        d.ellipse((x, y, x+3, y+3), fill=(238, 216, 166, 105))
+
+
+def _write_parallax_layers(description: str, root: Path, scene_id: str, world_theme: str) -> list[dict[str, Any]]:
+    """Create lightweight transparent depth overlays consumed by engine._scene_background."""
+    w, h = SIZE
+    layers: list[dict[str, Any]] = []
+    far = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    fd = ImageDraw.Draw(far, "RGBA")
+    if world_theme == "historical_ancient":
+        fd.ellipse((-120, 90, 660, 430), fill=(255, 203, 128, 18))
+        fd.polygon([(0, 470), (120, 390), (250, 465), (390, 370), (540, 455), (540, 570), (0, 570)], fill=(205, 188, 150, 22))
+    elif world_theme == "dark_horror":
+        fd.ellipse((90, 120, 470, 500), fill=(111, 133, 158, 22))
+        fd.rectangle((0, 0, w, 260), fill=(10, 13, 27, 18))
+    else:
+        fd.ellipse((-80, 110, 620, 430), fill=(255, 228, 181, 18))
+    far_name = f"image_less/{scene_id}_parallax_far.png"
+    far_path = root / far_name
+    far_path.parent.mkdir(parents=True, exist_ok=True)
+    far.save(far_path)
+    layers.append({"asset": far_name, "depth": 0.15, "scale": 2.0, "opacity": 1.0})
+
+    near = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    nd = ImageDraw.Draw(near, "RGBA")
+    if world_theme in {"historical_ancient", "dark_horror"}:
+        color = (28, 39, 31, 190) if world_theme == "historical_ancient" else (12, 18, 25, 205)
+        for side in (-1, 1):
+            base_x = 0 if side < 0 else w
+            end_x = 145 if side < 0 else w - 145
+            nd.line((base_x, 500, end_x, 780), fill=color, width=17)
+            for branch_y in (600, 690, 770):
+                branch_x = int(base_x + (end_x - base_x) * ((branch_y - 500) / 280))
+                nd.ellipse((branch_x - 48, branch_y - 35, branch_x + 55, branch_y + 35), fill=color)
+        nd.polygon([(0, 960), (0, 865), (80, 890), (150, 960)], fill=color)
+        nd.polygon([(w, 960), (w, 865), (w-80, 890), (w-150, 960)], fill=color)
+    else:
+        nd.polygon([(0, 960), (0, 900), (130, 925), (220, 960)], fill=(30, 38, 48, 85))
+        nd.polygon([(w, 960), (w, 900), (w-130, 925), (w-220, 960)], fill=(30, 38, 48, 85))
+    near_name = f"image_less/{scene_id}_parallax_near.png"
+    near_path = root / near_name
+    near.save(near_path)
+    layers.append({"asset": near_name, "depth": 0.95, "scale": 2.0, "opacity": 1.0})
+    return layers
+
+
 def _background(description: str, path: Path, scene_id: str) -> None:
     text = description.lower()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    world_theme = _detect_world_theme(text)
     night = any(word in text for word in ("night", "dark", "midnight", "रात्र", "अंधार", "रात"))
+    if world_theme == "dark_horror":
+        night = True
+    ancient_india = world_theme == "historical_ancient"
+    if ancient_india:
+        ancient = Image.new("RGBA", SIZE, (0, 0, 0, 255))
+        _draw_ancient_india_background(text, ancient, night)
+        ancient.convert("RGB").save(path, quality=94)
+        return
     rain = any(word in text for word in ("rain", "rainy", "storm", "पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"))
     train = any(word in text for word in ("train", "rail", "station", "platform", "रेल्वे", "स्टेशन", "ट्रेन", "रेल"))
     fog = any(word in text for word in ("fog", "mist", "धुक", "कोहरा", "धुंध"))
@@ -74,7 +266,7 @@ def _background(description: str, path: Path, scene_id: str) -> None:
         forest = any(word in text for word in (
             "forest", "woods", "jungle", "tree line", "वन", "जंगल"
         ))
-        village = any(word in text for word in (
+        village = world_theme == "dark_horror" or any(word in text for word in (
             "village", "abandoned house", "haunted house", "mansion", "bungalow",
             "घर", "वाडा", "गाव", "गांव", "मकान", "हवेली"
         ))
@@ -400,10 +592,13 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             raise ValueError(f"scene {index} must be an object.")
         scene = dict(source)
         scene_id = str(scene.get("id") or f"scene_{index:03d}")
-        description = " ".join(str(scene.get(key, "")) for key in ("visual_description", "action", "background_description"))
+        description = " ".join(str(project.get(key, "")) for key in ("title", "story_title", "era", "world_theme")) + " " + " ".join(str(scene.get(key, "")) for key in ("visual_description", "narration", "dialogue", "action", "background_description", "era", "story_title", "world_theme"))
+        world_theme = _detect_world_theme(description)
+        scene["world_theme"] = world_theme
         background_name = f"image_less/{scene_id}_background.png"
         _background(description, root / background_name, scene_id)
         scene["background"] = background_name
+        scene["background_layers"] = _write_parallax_layers(description, root, scene_id, world_theme)
         environment = derive_environment(description, float(scene.get("duration") or scene.get("duration_seconds") or 6))
         scene["environment"] = environment
         scene["weather_effects"] = weather_effects(environment)
@@ -424,22 +619,30 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 definition["color_palette"] = resolve_character_palette(char_description, description)
             if not definition.get("rig"):
                 definition["rig"] = build_anatomical_rig(
-                    root, str(character_id), char_description,
+                    root, str(character_id), char_description + " " + description,
                     palette=definition["color_palette"]
                 )
             characters[character_id] = definition
-            x = 270 + (character_index - (len(character_ids) - 1) / 2) * 180
+            aspect = str(result.get("aspect_ratio") or "9:16")
+            canvas_sizes = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
+            if aspect not in canvas_sizes:
+                raise ValueError("aspect_ratio must be 9:16, 16:9 or 4:5")
+            canvas_width, canvas_height = canvas_sizes[aspect]
+            spacing = min(canvas_width * 0.22, 240.0)
+            x = canvas_width / 2 + (character_index - (len(character_ids) - 1) / 2) * spacing
+            ground_anchor_y = canvas_height * 0.82
             duration = float(scene.get("duration") or scene.get("duration_seconds") or 6)
             action = str(scene.get("action", "")).lower()
             emotion = str(scene.get("emotion") or "neutral")
             is_locomotion = any(word in action for word in ("walk", "run", "sprint", "चल", "धाव"))
-            keyframes = (biomechanical_walk_keyframes(x, 700, duration, action)
+            keyframes = (biomechanical_walk_keyframes(x, ground_anchor_y, duration, action)
                          if is_locomotion else
-                         [{"time": 0, "x": x, "y": 700, "scale": 1.0},
-                          {"time": duration, "x": x, "y": 700, "scale": 1.0}])
+                         [{"time": 0, "x": x, "y": ground_anchor_y, "scale": 1.0},
+                          {"time": duration, "x": x, "y": ground_anchor_y, "scale": 1.0}])
             sprite = {
                 "id": str(character_id), "character_id": str(character_id),
-                "x": x, "y": 700, "scale": 1.0, "keyframes": keyframes,
+                "x": x, "y": ground_anchor_y, "scale": 1.0, "keyframes": keyframes,
+                "ground_shadow": {"offset_y": 78, "width": 170, "height": 26, "opacity": 0.24, "blur": 10},
                 "part_motion": physiology_part_motion(duration, action, emotion,
                                                        int(project.get("fps") or 12)),
                 "motion_model": "anatomical_physiology_gait" if is_locomotion else "anatomical_physiology_idle",
@@ -447,13 +650,13 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
             if any(word in description.lower() for word in ("phone", "texting", "text message", "typing", "मेसेज", "फोन")):
                 # Cool light from the phone softly reaches the face and hands.
                 sprite["character_lights"] = [
-                    {"position": [max(0.02, min(0.98, x / 540)), 0.43],
+                    {"position": [max(0.02, min(0.98, x / canvas_width)), 0.43],
                      "color": [115, 174, 238], "radius": 0.13, "intensity": 0.28},
-                    {"position": [max(0.02, min(0.98, x / 540)), 0.58],
+                    {"position": [max(0.02, min(0.98, x / canvas_width)), 0.58],
                      "color": [104, 163, 226], "radius": 0.10, "intensity": 0.20},
                 ]
             sprites.append(sprite)
-        vehicle_kind = detect_vehicle_type(description)
+        vehicle_kind = None if _is_ancient_india_scene(description) else detect_vehicle_type(description)
         if vehicle_kind:
             vehicle_id = f"vehicle_{scene_id}"
             vehicle_key = f"__{vehicle_id}"
@@ -507,7 +710,27 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 }
         scene["duration"] = float(scene.get("duration") or scene.get("duration_seconds") or 6)
         scene["sprites"] = sprites
-        scene.setdefault("camera", {"zoom": 1.0, "keyframes": [{"time": 0, "zoom": 1.0}, {"time": scene["duration"], "zoom": 1.05}]})
+        if scene.get("subtitle") and scene.get("dialogue") and not scene.get("subtitle_style"):
+            scene["subtitle_style"] = {
+                "font_path": "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
+                "font_size": 34,
+                "margin_bottom": 86,
+            }
+        if not isinstance(scene.get("camera"), dict):
+            # Convert prose camera directions into real numeric keyframes; the engine
+            # cannot animate a descriptive string by itself.
+            shot = index % 4
+            camera_note = str(scene.get("camera") or "").lower()
+            close_up = any(word in description.lower() for word in ("close-up", "close up", "face", "चेहरा", "चेहऱ्या"))
+            wide = any(word in description.lower() for word in ("wide shot", "establishing", "landscape", "panorama", "विस्तीर्ण"))
+            end_zoom = 0.965 if any(word in camera_note for word in ("pull out", "zoom out", "दूर")) else (1.10 if close_up else (1.025 if wide else (1.065 if shot in (0, 2) else 1.045)))
+            end_x = -18.0 if ("pan left" in camera_note or shot == 1) else (18.0 if ("pan right" in camera_note or shot == 3) else 0.0)
+            end_y = -8.0 if shot == 2 else 0.0
+            scene["camera"] = {"parallax_pixels": 12, "keyframes": [
+                {"time": 0, "x": 0, "y": 0, "zoom": 1.0},
+                {"time": scene["duration"], "x": end_x, "y": end_y, "zoom": end_zoom},
+            ]}
+        scene.setdefault("transition_in", "crossfade")
         weather = scene["weather_effects"]
         effects = scene.setdefault("effects", {})
         if environment["rain_intensity"] > 0:
@@ -529,6 +752,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
         compiled_scenes.append(scene)
     result["characters"] = characters
     result["scenes"] = compiled_scenes
+    result.setdefault("transition", {"type": "crossfade", "duration": 0.24})
     result["image_less_generated"] = True
     result["image_generation_provider"] = "none"
     return result

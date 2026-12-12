@@ -132,26 +132,67 @@ def compile_telegram_project_animation_plan(
             raise TelegramAnimationCompileError(f"{scene_id} has no approved visual prompt.")
         if not narration:
             narration = visual
-        action = _text(source.get("action")) or (
-            "Animate the physical actions explicitly described in the approved visual prompt; "
-            "do not add new story actions."
-        )
-        emotion = _text(source.get("emotion")) or "Use the emotion explicitly conveyed by the approved narration and visual prompt."
-        camera = _text(source.get("camera")) or (
-            "Preserve the approved image-prompt composition; use restrained cinematic camera movement only."
-        )
         prompt_text = " ".join((visual, narration))
+        action = _text(source.get("action"))
+        if not action:
+            lowered = prompt_text.casefold()
+            # Infer only actions explicitly signalled by the approved scene text.
+            if any(token in lowered for token in ("walk", "walking", "journey on foot", "step forward", "चालत", "चालतो", "चालते", "निघाला", "निघाली", "प्रवास", "यात्रा", "पायी", "पैदल", "प्रस्थान", "चलता")):
+                action = "walk"
+            elif any(token in lowered for token in ("run", "running", "दौड़", "धावत", "पळत", "भागता")):
+                action = "run"
+            elif any(token in lowered for token in ("speaks", "speaking", "says", "said", "dialogue", "बोलतो", "बोलते", "बोलला", "बोलली", "संवाद", "कहा", "बोला", "म्हणाला")):
+                action = "speak"
+            elif any(token in lowered for token in ("sits", "sitting", "बसतो", "बसते", "बसला", "बसली", "बैठा", "बैठता")):
+                action = "sit"
+            elif any(token in lowered for token in ("meditates", "meditation", "ध्यान", "तपस्या", "समाधी")):
+                action = "meditate"
+            elif any(token in lowered for token in ("looks", "looking", "पाहतो", "पाहते", "बघतो", "बघते", "देखता", "नजर")):
+                action = "look"
+            else:
+                action = "idle"
+        emotion = _text(source.get("emotion"))
+        if not emotion:
+            lowered = prompt_text.casefold()
+            if any(token in lowered for token in ("afraid", "fear", "scared", "घाबर", "भय", "भीती", "डर")):
+                emotion = "fear"
+            elif any(token in lowered for token in ("sad", "cry", "दुःख", "रड", "आंसू", "अश्रू")):
+                emotion = "sad"
+            elif any(token in lowered for token in ("happy", "joy", "smile", "हस", "आनंद", "खुश", "मुस्कुर")):
+                emotion = "happy"
+            elif any(token in lowered for token in ("angry", "anger", "राग", "क्रोध", "गुस्सा")):
+                emotion = "angry"
+            elif any(token in lowered for token in ("surprised", "shock", "आश्चर्य", "चकित", "हैरान")):
+                emotion = "surprised"
+            else:
+                emotion = "neutral"
+        duration = _duration(source)
+        camera_source = _text(source.get("camera"))
+        shot_type = ("wide", "medium", "close_up")[(index - 1) % 3]
+        if camera_source:
+            camera = camera_source
+        else:
+            camera = {
+                "wide": "slow pull-out with gentle parallax, establishing shot",
+                "medium": "slow pan " + ("left" if (index // 3) % 2 == 0 else "right") + " with subtle parallax, medium shot",
+                "close_up": "slow push-in with gentle parallax, expressive close-up",
+            }[shot_type]
         ids = _scene_character_ids(source, characters, prompt_text)
         scenes.append({
             "id": scene_id,
-            "duration_seconds": _duration(source),
+            "duration_seconds": duration,
             "narration": narration,
+            "dialogue": narration,
+            "subtitle": True,
             "visual_description": visual,
+            "background_description": " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)),
+            "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
+            "shot_type": shot_type,
             "action": action,
             "emotion": emotion,
             "camera": camera,
             "character_ids": ids,
-            "transition_in": _text(source.get("transition_in")) or "match_action",
+            "transition_in": _text(source.get("transition_in")) or "crossfade",
             "continuity_notes": _text(source.get("continuity_notes")),
         })
         source_timing.append({
@@ -165,6 +206,10 @@ def compile_telegram_project_animation_plan(
     style = _text(bible.get("visual_style")) if isinstance(bible, dict) else ""
     plan = {
         "title": _text(project.get("title")) or _text(project.get("story_title")) or "UNTRACED episode",
+        "story_title": _text(project.get("story_title")) or _text(project.get("title")),
+        "era": "ancient_india" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else "contemporary",
+        "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
+        "transition": {"type": "crossfade", "duration": 0.30},
         "aspect_ratio": aspect_ratio,
         "style_guide": style or "Consistent cinematic 2D anime; preserve the approved Character Bible.",
         "characters": characters,
