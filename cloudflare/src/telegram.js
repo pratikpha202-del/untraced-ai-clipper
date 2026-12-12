@@ -1285,24 +1285,29 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   // private bytes across users or workflow runs. Failed downloads are evicted so
   // a later retry can make a fresh request.
   let driveLibraryAssets = [];
-  let driveLibraryStatus = backgroundOnly ? "skipped_background_only" : "unavailable";
-  if (backgroundOnly) {
+  let driveLibraryStatus = "unavailable";
+  try {
+    // Always search the reusable image library, including background-only runs.
+    // Character PNGs/rig parts remain excluded from the background-only prompt.
+    const library = await listDriveLibraryReferenceImages(env, String(project.owner_user_id));
+    driveLibraryAssets = library.assets;
+    driveLibraryStatus = library.truncated ? "scan_incomplete"
+      : (driveLibraryAssets.length ? "connected_with_reference_assets" : "connected_no_reference_assets");
     project.images.asset_library = {
-      status: "skipped_background_only",
-      reason: "Background-only generation does not scan or re-send character/rig assets to the image model.",
+      status: driveLibraryStatus,
+      reference_images_found: driveLibraryAssets.length,
+      production_approved_images_found: driveLibraryAssets.filter((asset) => asset.production_approved).length,
+      folders_scanned: library.folders_read, scan_truncated: library.truncated,
+      folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"),
       updated_at: new Date().toISOString()
     };
-  } else {
-    try {
-      const library = await listDriveLibraryReferenceImages(env, String(project.owner_user_id));
-      driveLibraryAssets = library.assets;
-      driveLibraryStatus = driveLibraryAssets.length ? "connected_with_reference_assets" : "connected_no_reference_assets";
-      project.images.asset_library = { status: driveLibraryStatus, reference_images_found: driveLibraryAssets.length, production_approved_images_found: driveLibraryAssets.filter((asset) => asset.production_approved).length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
-    } catch (error) {
-      driveLibraryStatus = "access_unavailable";
-      project.images.asset_library = { status: driveLibraryStatus, approved_images_found: 0, reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString() };
-      console.warn("UNTRACED master asset library is not accessible; continuing without unverified assets.", String(error?.message || error).slice(0, 240));
-    }
+  } catch (error) {
+    driveLibraryStatus = "access_unavailable";
+    project.images.asset_library = {
+      status: driveLibraryStatus, approved_images_found: 0,
+      reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString()
+    };
+    console.warn("UNTRACED master asset library lookup failed; generation will pause rather than duplicate an unsearched asset.", String(error?.message || error).slice(0, 240));
   }
   const usedLibraryAssetIds = new Set();
   await saveProject(env, project);
@@ -1407,7 +1412,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       });
     }
     let backgroundReferenceInput = null;
-    const libraryAsset = backgroundOnly ? null : selectDriveLibraryImageForScene(driveLibraryAssets, scene, usedLibraryAssetIds);
+    const libraryAsset = selectDriveLibraryImageForScene(driveLibraryAssets, scene, usedLibraryAssetIds);
     if (libraryAsset) {
       try {
         const bytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), libraryAsset.id);
@@ -1421,7 +1426,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         scene.asset_library = { status: "download_failed", file_id: libraryAsset.id, reason: String(error?.message || error).slice(0, 180) };
         console.warn("UNTRACED library reference image could not be downloaded; generating without it.", String(error?.message || error).slice(0, 180));
       }
-    } else scene.asset_library = { status: driveLibraryStatus === "connected_with_reference_assets" ? "no_scene_match" : driveLibraryStatus };
+    } else {
+      scene.asset_library = { status: driveLibraryStatus === "connected_with_reference_assets" ? "no_scene_match" : driveLibraryStatus };
+      if (["access_unavailable", "scan_incomplete"].includes(driveLibraryStatus)) {
+        throw new Error("Reusable asset search is not complete (" + driveLibraryStatus + "); pausing before creating a duplicate background.");
+      }
+    }
 
     const basePrompt = backgroundOnly
       ? buildBackgroundOnlyImagePrompt(scene, bible)
@@ -1662,9 +1672,11 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(useReferenceGeneration
-            ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })), ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
-            : { prompt })
+          body: JSON.stringify(backgroundOnly
+            ? { prompt, ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
+            : (useReferenceGeneration
+              ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })), ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
+              : { prompt }))
         }
       );
       // Master-library images can be larger than FLUX.2's strict reference-size
@@ -1979,8 +1991,9 @@ export async function validateApprovedImagesQualityStage(env, update) {
 }
 
 export function shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets = false) {
-  const backgroundOnly = project?.production?.image_generation_mode === "background_only";
-  return backgroundOnly && !hasRigAssets && !hasStructurallyReadyCharacterPacks(project);
+  // background_only constrains scene-image prompts, not the separate character
+  // asset stage. Search/reuse existing assets first; generate only missing rigs.
+  return false;
 }
 
 export function reuseStructurallyReadyCharacterPacksWithoutVisualQc(project) {

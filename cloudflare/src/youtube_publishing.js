@@ -310,30 +310,30 @@ async function scanDriveLibraryImages(env, userId, folderId, eligibility) {
   const visited = new Set();
   const assets = [];
   let foldersRead = 0;
-  while (queue.length && foldersRead < 12 && assets.length < 500) {
+  while (queue.length && foldersRead < 1000 && assets.length < 20000) {
     const current = queue.shift();
-    if (!current || visited.has(current.id) || current.depth > 5) continue;
+    if (!current || visited.has(current.id) || current.depth > 10) continue;
     visited.add(current.id);
     foldersRead += 1;
     let pageToken = "";
     do {
-      const params = new URLSearchParams({ q: "'" + current.id + "' in parents and trashed = false", pageSize: "100", fields: "nextPageToken,files(id,name,mimeType,size,description,appProperties)" });
+      const params = new URLSearchParams({ q: "'" + current.id + "' in parents and trashed = false", pageSize: "1000", fields: "nextPageToken,files(id,name,mimeType,size,description,appProperties)" });
       if (pageToken) params.set("pageToken", pageToken);
       const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error("Master asset library lookup failed (HTTP " + response.status + "): " + String(body.error?.message || "Drive permission or folder access is missing."));
       for (const file of body.files || []) {
         if (file.mimeType === "application/vnd.google-apps.folder") {
-          if (queue.length + visited.size < 12) queue.push({ id: String(file.id), depth: current.depth + 1 });
+          if (queue.length + visited.size < 1000) queue.push({ id: String(file.id), depth: current.depth + 1 });
         } else if (eligibility(file)) {
           assets.push(libraryAssetRecord(file));
-          if (assets.length >= 500) break;
+          if (assets.length >= 20000) break;
         }
       }
-      pageToken = assets.length >= 500 ? "" : String(body.nextPageToken || "");
+      pageToken = assets.length >= 20000 ? "" : String(body.nextPageToken || "");
     } while (pageToken);
   }
-  return { assets, folders_read: foldersRead, truncated: queue.length > 0 || assets.length >= 500 };
+  return { assets, folders_read: foldersRead, truncated: queue.length > 0 || assets.length >= 20000 };
 }
 export async function listApprovedDriveLibraryImages(env, userId, folderId = "") {
   return scanDriveLibraryImages(env, userId, folderId, isProductionApprovedLibraryImage);
@@ -482,6 +482,29 @@ async function findOrCreatePrivateFolder(env, userId) {
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
+// Inventory all app-owned assets in this user's private storage folder.
+// Includes character references, manifests and transparent rig body parts.
+export async function listPrivateDriveCharacterAssetInventory(env, userId) {
+  const folderId = await findOrCreatePrivateFolder(env, userId);
+  const files = [];
+  let pageToken = "";
+  do {
+    const params = new URLSearchParams({
+      q: "'" + folderId + "' in parents and trashed = false",
+      spaces: "drive", pageSize: "1000",
+      fields: "nextPageToken,files(id,name,size,mimeType,appProperties)"
+    });
+    if (pageToken) params.set("pageToken", pageToken);
+    const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error("Private Drive asset inventory failed (HTTP " + response.status + "): " + String(body.error?.message || "Drive lookup failed."));
+    files.push(...(body.files || []));
+    if (files.length > 20000) throw new Error("Private Drive asset inventory exceeded the safe 20,000-file scan limit; refusing a partial asset match.");
+    pageToken = String(body.nextPageToken || "");
+  } while (pageToken);
+  return files;
+}
+
 export function isApprovedYoutubeAutoPublishReady(project) {
   const variants = project?.render?.variants || {};
   const metadata = project?.metadata?.platforms || {};

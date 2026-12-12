@@ -1,4 +1,4 @@
-import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, listPrivateDriveCharacterAssetInventory } from "./youtube_publishing.js";
 import { REQUIRED_CHARACTER_RIG_PARTS } from "./character_asset_storage.js";
 const noStore = { "cache-control": "no-store" };
 
@@ -50,15 +50,46 @@ export async function handleCharacterLibraryResolve(request, env) {
 
     // Fetch only the small Character Bible and asset-checkpoint JSON columns, not
     // complete historical project manifests and their scene lists.
-    const rows = await env.DB.prepare(
-      "SELECT project_id, json_extract(project_json, '$.owner_user_id') AS owner_user_id, " +
-      "json_extract(project_json, '$.production.character_bible') AS character_bible, " +
-      "json_extract(project_json, '$.production.character_assets') AS character_assets " +
-      "FROM projects WHERE user_id = ? AND project_id != ? " +
-      "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
-      "ORDER BY updated_at DESC LIMIT 100"
-    ).bind(userId, projectId).all();
+    const rows = { results: [] };
+    let offset = 0;
+    while (true) {
+      const page = await env.DB.prepare(
+        "SELECT project_id, json_extract(project_json, '$.owner_user_id') AS owner_user_id, " +
+        "json_extract(project_json, '$.production.character_bible') AS character_bible, " +
+        "json_extract(project_json, '$.production.character_assets') AS character_assets " +
+        "FROM projects WHERE user_id = ? AND project_id != ? " +
+        "AND json_extract(project_json, '$.production.character_assets') IS NOT NULL " +
+        "ORDER BY updated_at DESC LIMIT 500 OFFSET " + offset
+      ).bind(userId, projectId).all();
+      const pageRows = page.results || [];
+      rows.results.push(...pageRows);
+      if (pageRows.length < 500) break;
+      offset += 500;
+      if (offset >= 50000) throw new Error("Character Library history exceeds the safe 50,000-project scan limit; refusing a partial match.");
+    }
 
+    // D1 identifies candidate project/character packs. A full private Drive
+    // inventory verifies that every referenced file still exists for this owner.
+    const driveFiles = Array.isArray(env.__TEST_DRIVE_ASSET_INVENTORY)
+      ? env.__TEST_DRIVE_ASSET_INVENTORY
+      : await listPrivateDriveCharacterAssetInventory(env, userId);
+    const driveById = new Map(driveFiles.map((file) => [String(file.id), file]));
+    const driveRecordMatches = (record, sourceProjectId, sourceId, assetType, assetName) => {
+      if (!validRecord(record)) return false;
+      const file = driveById.get(String(record.drive_file_id));
+      const props = file?.appProperties || {};
+      return Boolean(file && String(props.untraced_project_id || "") === sourceProjectId
+        && String(props.untraced_character_id || "") === sourceId
+        && String(props.untraced_asset_type || "") === assetType
+        && String(props.untraced_asset_name || "") === assetName
+        && String(props.untraced_sha256 || "").toLowerCase() === String(record.sha256 || "").toLowerCase());
+    };
+    const driveCompleteRig = (pack, sourceProjectId, sourceId) =>
+      pack?.status === "ready"
+      && driveRecordMatches(pack.reference, sourceProjectId, sourceId, "reference", "character_reference")
+      && driveRecordMatches(pack.manifest, sourceProjectId, sourceId, "manifest", "character_asset_manifest")
+      && REQUIRED_CHARACTER_RIG_PARTS.every((part) =>
+        driveRecordMatches(pack.rig_parts?.[part], sourceProjectId, sourceId, "rig_part", part));
     const assets = { ...(project.production?.character_assets || {}) };
     let reusedCharacters = 0, reusedCompleteRigs = 0, reusedReferences = 0;
     for (const target of characters) {
@@ -67,7 +98,7 @@ export async function handleCharacterLibraryResolve(request, env) {
       const targetKey = await fingerprint(target, bible);
       if (!targetKey) continue;
       const current = assets[targetId] || {};
-      if (completeRig(current)) continue;
+      if (driveCompleteRig(current, projectId, targetId)) continue;
       let best = null, bestScore = -1;
       for (const row of rows.results || []) {
         if (String(row.owner_user_id || "") !== userId) continue;
@@ -81,16 +112,17 @@ export async function handleCharacterLibraryResolve(request, env) {
           if (await fingerprint(sourceCharacter, sourceBible) !== targetKey) continue;
           const sourceId = String(sourceCharacter.character_id || sourceCharacter.id || "");
           const pack = sourceAssets[sourceId];
-          if (!pack || !validRecord(pack.reference)) continue;
-          const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) => validRecord(pack.rig_parts?.[part])).length;
-          const score = count + (validRecord(pack.reference_preview) ? 2 : 0)
-            + (validRecord(pack.manifest) ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
+          if (!pack || !driveRecordMatches(pack.reference, String(row.project_id), sourceId, "reference", "character_reference")) continue;
+          const count = REQUIRED_CHARACTER_RIG_PARTS.filter((part) =>
+            driveRecordMatches(pack.rig_parts?.[part], String(row.project_id), sourceId, "rig_part", part)).length;
+          const manifestPresent = driveRecordMatches(pack.manifest, String(row.project_id), sourceId, "manifest", "character_asset_manifest");
+          const score = count + (manifestPresent ? 1 : 0) + (pack.status === "ready" ? 2 : 0);
           if (score > bestScore) { bestScore = score; best = { sourceProjectId: String(row.project_id), sourceId, pack }; }
         }
       }
       if (!best) continue;
       const sourcePack = best.pack;
-      const canSkip = completeRig(sourcePack) && best.sourceId === targetId;
+      const canSkip = driveCompleteRig(sourcePack, best.sourceProjectId, best.sourceId);
       const merged = canSkip ? { ...sourcePack } : {
         ...sourcePack, ...current, reference: sourcePack.reference,
         reference_preview: sourcePack.reference_preview || current.reference_preview || null,
