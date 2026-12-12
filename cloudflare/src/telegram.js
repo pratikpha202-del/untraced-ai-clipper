@@ -23,6 +23,29 @@ const TELEGRAM_API = "https://api.telegram.org";
 const imageCheckpointReady = (scene) => Boolean(
   scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
 );
+
+export function buildBackgroundOnlyImagePrompt(scene, bible = {}) {
+  const names = (bible.characters || []).flatMap((item) => [item?.name, item?.id, item?.character_id])
+    .filter(Boolean).map((value) => String(value).trim()).filter(Boolean);
+  let context = [scene?.location, scene?.background_description, scene?.environment_description, scene?.image_prompt]
+    .filter(Boolean).join(". ");
+  for (const name of names) context = context.replace(new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, "\\const imageCheckpointReady = (scene) => Boolean(
+  scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
+);"), "gi"), " ");
+  context = context
+    .replace(/\b(?:people|person|persons|human|humans|character|characters|student|students|scholar|scholars|boy|boys|girl|girls|man|men|woman|women|teacher|teachers|guru|gurus|crowd|crowds|face|faces|portrait|portraits|figure|figures|silhouette|silhouettes)\b/gi, " ")
+    .replace(/\b(?:walks?|walking|stands?|standing|sits?|sitting|runs?|running|looks?|looking|speaks?|speaking|holds?|holding|gestures?|gesturing|teaches?|teaching|studies|studying)\b/gi, " ")
+    .replace(/\s+/g, " ").replace(/\s+([,.])/g, "$1").trim();
+  return [
+    "Create ONLY a clean, cinematic environment background plate for a premium hand-drawn 2D anime film.",
+    "EMPTY ENVIRONMENT: absolutely no people, humans, students, teachers, gurus, characters, faces, bodies, silhouettes, statues shaped like people, portraits, crowds, or human reflections.",
+    "No foreground character, no character artwork, no text, no lettering, no logos, no watermark.",
+    bible.visual_style || "premium hand-painted 2D anime environment art, detailed painterly background, cinematic light and atmospheric depth",
+    context,
+    "Compose clear foreground environment, midground architecture or landscape, and detailed distant background. Leave clean visual space where animated character PNGs will be composited later.",
+    "Vertical 9:16 cinematic background, coherent perspective, rich environmental detail, professional illustrated lighting."
+  ].filter(Boolean).join(" ").slice(0, 2048);
+}
 function hasStructurallyReadyCharacterPacks(project) {
   const characters = project.production?.character_bible?.characters || [];
   const packs = project.production?.character_assets || {};
@@ -769,6 +792,22 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   const bible = project.production?.character_bible;
   const characters = Array.isArray(bible?.characters) ? bible.characters : [];
   if (!characters.length) throw new Error("Canonical references require a saved non-empty Character Bible.");
+  if (project.production?.image_generation_mode !== "full_scene") {
+    project.production.image_generation_mode = "background_only";
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "ready",
+      mode: "not_required_background_only",
+      skipped: true,
+      character_count: characters.length,
+      completed_at: new Date().toISOString(),
+      reason: "Characters and rigs are reused during owned 2D rendering; Image Agent generates environment backgrounds only."
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update,
+      "✅ Character Reference Agent skipped: ready character PNGs/rigs are reserved for compositing. Image Agent will generate backgrounds only.");
+    return { status: "ready", skipped: true, mode: "background_only", character_count: characters.length };
+  }
   if (project.production?.story_blueprint?.status !== "ready") {
     throw new Error("Character references and 2D rigs are blocked until the approved-script Story Blueprint checkpoint is ready.");
   }
@@ -1177,9 +1216,11 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
   const flowImportOnly = project.production?.image_generation_mode === "flow_import_only" && env.UNTRACED_FORCE_FLOW_IMPORT_ONLY === "true";
   if (project.production?.image_generation_mode === "flow_import_only" && !flowImportOnly) {
-    project.production.image_generation_mode = "cloudflare_auto";
+    project.production.image_generation_mode = "background_only";
     project.production.image_generation_mode_migrated_at = new Date().toISOString();
   }
+  const backgroundOnly = !flowImportOnly && project.production?.image_generation_mode !== "full_scene";
+  if (backgroundOnly) project.production.image_generation_mode = "background_only";
   if (flowImportOnly) {
     const missingFlowSources = scenes.filter((scene) => !scene.drive_file_id && !scene.image_file_id);
     if (missingFlowSources.length) {
@@ -1205,9 +1246,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     await saveProject(env, project);
     return { skipped: true, images: scenes.length, status: "ready", project_status: project.status };
   }
-  if ((project.production?.character_bible?.characters || []).length
+  if (!backgroundOnly && (project.production?.character_bible?.characters || []).length
       && project.production?.character_references?.status !== "ready") {
-    throw new Error("Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
+    throw new Error("Full-scene Image Agent is blocked until every canonical character reference is checkpointed in private Drive.");
   }
 
   // Process at most two independent scenes inside this one project-locked
@@ -1225,7 +1266,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   await saveProject(env, project);
   await updateProductionProgress(env, update, flowImportOnly
     ? "📥 Google Flow source import started (maximum 2 scenes in parallel). Existing Flow images will be structurally validated and checkpointed to private Drive; visual QC is deferred. No image-generation API or paid fallback."
-    : "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback.");
+    : (backgroundOnly
+      ? "🎨 Background-only generation started. Ready character PNGs and rigs are not sent to Image Agent; only environment plates are generated. No paid fallback."
+      : "🎨 Free 2D anime scene generation started (maximum 2 scenes in parallel). Canonical character references use FLUX.2 Klein; text-only scenes use FLUX.1 schnell. No paid fallback."));
   const usageDate = new Date().toISOString().slice(0, 10);
   let generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
 
@@ -1234,16 +1277,24 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   // private bytes across users or workflow runs. Failed downloads are evicted so
   // a later retry can make a fresh request.
   let driveLibraryAssets = [];
-  let driveLibraryStatus = "unavailable";
-  try {
-    const library = await listDriveLibraryReferenceImages(env, String(project.owner_user_id));
-    driveLibraryAssets = library.assets;
-    driveLibraryStatus = driveLibraryAssets.length ? "connected_with_reference_assets" : "connected_no_reference_assets";
-    project.images.asset_library = { status: driveLibraryStatus, reference_images_found: driveLibraryAssets.length, production_approved_images_found: driveLibraryAssets.filter((asset) => asset.production_approved).length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
-  } catch (error) {
-    driveLibraryStatus = "access_unavailable";
-    project.images.asset_library = { status: driveLibraryStatus, approved_images_found: 0, reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString() };
-    console.warn("UNTRACED master asset library is not accessible; continuing without unverified assets.", String(error?.message || error).slice(0, 240));
+  let driveLibraryStatus = backgroundOnly ? "skipped_background_only" : "unavailable";
+  if (backgroundOnly) {
+    project.images.asset_library = {
+      status: "skipped_background_only",
+      reason: "Background-only generation does not scan or re-send character/rig assets to the image model.",
+      updated_at: new Date().toISOString()
+    };
+  } else {
+    try {
+      const library = await listDriveLibraryReferenceImages(env, String(project.owner_user_id));
+      driveLibraryAssets = library.assets;
+      driveLibraryStatus = driveLibraryAssets.length ? "connected_with_reference_assets" : "connected_no_reference_assets";
+      project.images.asset_library = { status: driveLibraryStatus, reference_images_found: driveLibraryAssets.length, production_approved_images_found: driveLibraryAssets.filter((asset) => asset.production_approved).length, folders_scanned: library.folders_read, scan_truncated: library.truncated, folder_id: String(env.UNTRACED_MASTER_ASSET_FOLDER_ID || "1_JKA9aEvuON20yb0WVH3-OimS1nL3xP_"), updated_at: new Date().toISOString() };
+    } catch (error) {
+      driveLibraryStatus = "access_unavailable";
+      project.images.asset_library = { status: driveLibraryStatus, approved_images_found: 0, reason: String(error?.message || error).slice(0, 240), updated_at: new Date().toISOString() };
+      console.warn("UNTRACED master asset library is not accessible; continuing without unverified assets.", String(error?.message || error).slice(0, 240));
+    }
   }
   const usedLibraryAssetIds = new Set();
   await saveProject(env, project);
@@ -1321,7 +1372,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
     );
     const characterReferenceInputs = [];
-    for (const character of sceneCharacterRecords) {
+    if (!backgroundOnly) for (const character of sceneCharacterRecords) {
       const characterId = String(character.character_id || character.id || "");
       const reference = project.production?.character_assets?.[characterId]?.reference_preview;
       if (!reference?.drive_file_id) {
@@ -1348,7 +1399,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       });
     }
     let backgroundReferenceInput = null;
-    const libraryAsset = selectDriveLibraryImageForScene(driveLibraryAssets, scene, usedLibraryAssetIds);
+    const libraryAsset = backgroundOnly ? null : selectDriveLibraryImageForScene(driveLibraryAssets, scene, usedLibraryAssetIds);
     if (libraryAsset) {
       try {
         const bytes = await downloadPrivateDriveImage(env, String(project.owner_user_id), libraryAsset.id);
@@ -1364,18 +1415,20 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       }
     } else scene.asset_library = { status: driveLibraryStatus === "connected_with_reference_assets" ? "no_scene_match" : driveLibraryStatus };
 
-    const basePrompt = [
-      "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
-      bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
-      characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
-      characterReferenceInputs.length ? "CANONICAL REFERENCE SHEETS: use every attached reference image as the authoritative design for its corresponding character. Preserve facial identity, hair silhouette, skin tone, proportions, costume, accessories and palette; do not invent alternate designs." : "",
-      backgroundReferenceInput ? "MASTER ASSET LIBRARY BACKGROUND REFERENCE: the final attached image is a background/environment reference only. Adapt its environment, architecture, landscape, lighting and palette to this scene; do not copy unrelated characters, text, logos or watermarks from it. Preserve all canonical character designs from the character references." : "",
-      "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
-      scene.location || "",
-      scene.image_prompt || "",
-      (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
-      "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
-    ].filter(Boolean).join(" ").slice(0, 2048);
+    const basePrompt = backgroundOnly
+      ? buildBackgroundOnlyImagePrompt(scene, bible)
+      : [
+        "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
+        bible.visual_style || "consistent premium 2D anime film art direction with hand-drawn characters and painterly backgrounds",
+        characters.length ? "LOCKED CHARACTER MODEL — reproduce exactly, do not redesign: " + characters.join("; ") : "",
+        characterReferenceInputs.length ? "CANONICAL REFERENCE SHEETS: use every attached reference image as the authoritative design for its corresponding character. Preserve facial identity, hair silhouette, skin tone, proportions, costume, accessories and palette; do not invent alternate designs." : "",
+        backgroundReferenceInput ? "MASTER ASSET LIBRARY BACKGROUND REFERENCE: the final attached image is a background/environment reference only. Adapt its environment, architecture, landscape, lighting and palette to this scene; do not copy unrelated characters, text, logos or watermarks from it. Preserve all canonical character designs from the character references." : "",
+        "COMPOSITION: clear foreground, active midground and detailed background; natural perspective; readable silhouette; motivated light and cast shadows; face and hands anatomically coherent; one specific action frozen at its most expressive instant.",
+        scene.location || "",
+        scene.image_prompt || "",
+        (scene.negative_prompt || bible.global_negative_prompt) ? "STRICT NEGATIVE GUIDANCE: " + [scene.negative_prompt, bible.global_negative_prompt].filter(Boolean).join(", ") : "",
+        "One coherent cinematic frame. No flat vector shapes, no geometric cutout puppet, no sticker-like outlines, no clip-art, no collage, no duplicated people, no broken anatomy, no floating limbs, no empty flat color backdrop, no captions, no lettering, no watermark."
+      ].filter(Boolean).join(" ").slice(0, 2048);
 
     let acceptedBytes = null;
     let acceptedReview = null;
@@ -1590,14 +1643,15 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         return deferred;
       }
 
-      const hasCharacterReferences = characterReferenceInputs.length > 0;
+      const hasCharacterReferences = !backgroundOnly && characterReferenceInputs.length > 0;
+      const useReferenceGeneration = !backgroundOnly && (hasCharacterReferences || backgroundReferenceInput);
       const generationStartedAt = Date.now();
       let imageResponse = await env.IMAGE_WORKER.fetch(
-        (hasCharacterReferences || backgroundReferenceInput) ? "https://image-worker/generate-references" : "https://image-worker/generate",
+        useReferenceGeneration ? "https://image-worker/generate-references" : "https://image-worker/generate",
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify((hasCharacterReferences || backgroundReferenceInput)
+          body: JSON.stringify(useReferenceGeneration
             ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })), ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
             : { prompt })
         }
@@ -1693,13 +1747,14 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       private_drive_upload_ms: driveUploadMs,
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
-      model: (characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell",
+      model: backgroundOnly ? "FLUX.1 schnell (background-only)" : ((characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell"),
       batch_concurrency: imageConcurrency,
       qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
     };
     scene.drive_file_id = stored.drive_file_id;
     scene.drive_file_name = stored.drive_file_name;
+    scene.image_role = backgroundOnly ? "background_only" : "full_scene";
     scene.image_status = "generated";
     scene.qc = {
       status: acceptedReview.review_mode === "structural_only" ? "deferred" : "passed",
