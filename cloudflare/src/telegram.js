@@ -1214,7 +1214,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   // Workflow invocation. Each scene checkpoints only its own JSON path through
   // D1 json_set, so concurrent writes cannot overwrite sibling scene results.
   // The former unbounded batch exhausted Cloudflare's subrequest budget.
-  const imageConcurrency = 2;
+  const imageConcurrency = 1;
   const batch = selectNextImageBatch(scenes, imageConcurrency);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
