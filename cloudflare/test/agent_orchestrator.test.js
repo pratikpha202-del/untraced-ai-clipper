@@ -6,7 +6,7 @@ import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
   const agents = listProductionAgents();
-  assert.equal(agents.length, 13);
+  assert.equal(agents.length, 14);
   assert.ok(agents.some((agent) => agent.id === "script"));
   assert.ok(agents.some((agent) => agent.id === "character"));
   assert.ok(agents.some((agent) => agent.id === "character_references"));
@@ -33,11 +33,12 @@ test("full production plan is generic and preserves specialist dependency order"
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
   assert.equal(plan[4].agent.id, "audio");
   assert.deepEqual(plan[5].depends_on, ["scene", "dialogue"]);
+  assert.equal(plan[5].agent.id, "flow");
   assert.deepEqual(plan[6].depends_on, ["flow"]);
-  assert.equal(plan[5].handler_owns_steps, true);
-  assert.deepEqual(plan[6].depends_on, ["images"]);
-  assert.equal(plan[6].agent.id, "image_qc");
-  assert.deepEqual(plan[7].depends_on, ["image_qc"]);
+  assert.equal(plan[6].handler_owns_steps, true);
+  assert.deepEqual(plan[7].depends_on, ["images"]);
+  assert.equal(plan[7].agent.id, "image_qc");
+  assert.deepEqual(plan[8].depends_on, ["image_qc"]);
 });
 
 test("resume plans omit completed upstream agents without breaking dependencies", () => {
@@ -63,6 +64,9 @@ test("resume plans omit completed upstream agents without breaking dependencies"
   assert.deepEqual(sceneResume[4].depends_on, ["scene", "voice"]);
   assert.equal(sceneResume[4].agent.id, "audio");
   assert.deepEqual(sceneResume[5].depends_on, ["scene", "dialogue"]);
+  assert.deepEqual(sceneResume[6].depends_on, ["flow"]);
+  assert.deepEqual(sceneResume[7].depends_on, ["images"]);
+  assert.deepEqual(sceneResume[8].depends_on, ["image_qc"]);
   assert.throws(() => buildProductionAgentPlan("unknown"), /Unknown production plan mode/);
 });
 
@@ -135,7 +139,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
   assert.deepEqual(result.completed, ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.equal(result.results.render, "render-result");
   assert.deepEqual(events.filter((event) => event[0] === "step").map((event) => event[1]),
-    ["agent-character", "scene-prompt-1", "agent-voice", "agent-flow", "agent-image_qc", "agent-render"]);
+    ["agent-character", "scene-prompt-1", "agent-voice", "agent-dialogue", "agent-flow", "agent-image_qc", "agent-render"]);
   assert.equal(events.some((event) => event[0] === "scene-checkpoint"), true);
   assert.equal(statuses.length, 16);
 });
