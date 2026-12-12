@@ -20,7 +20,7 @@ function imageFailure(error, provider = "Cloudflare Workers AI") {
   // Preserve actionable provider diagnostics without returning credentials, long tokens,
   // request payloads, image bytes, or other potentially sensitive values to callers.
   const safeMessage = rawMessage
-    .replace(/Bearer\\s+[^\\s,;]+/gi, "Bearer [redacted]")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
     .replace(/(api[_-]?key|token|secret)\\s*[:=]\\s*[^\\s,;]+/gi, "$1=[redacted]")
     .replace(/[A-Za-z0-9_-]{48,}/g, "[redacted]")
     .slice(0, 240);
