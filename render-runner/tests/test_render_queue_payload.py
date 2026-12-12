@@ -48,6 +48,12 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertTrue(is_render_queue_status_eligible("awaiting_video_approval", "queued"))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "delivered_for_approval"))
+
+    def test_failed_images_ready_project_can_be_retried_without_reopening_active_or_delivered_jobs(self):
+        self.assertTrue(is_render_queue_status_eligible("images_ready", "failed"))
+        self.assertTrue(is_render_queue_status_eligible("images_ready", "queued"))
+        self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "failed"))
+        self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
     def test_private_drive_rig_assets_count_as_owned_rig_assets(self):
         self.assertTrue(has_owned_rig_assets({"animation_drive_assets": {"characters/lead/head.png": {"sha256": "a" * 64}}}))
 
