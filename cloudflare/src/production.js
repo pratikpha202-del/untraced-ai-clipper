@@ -987,15 +987,20 @@ export function buildAnimaticTimeline(manifest) {
   const narration = [];
   const dialogue = [];
   const sound = [];
+  let estimatedCursor = 0;
   for (const scene of manifest.scenes) {
     const sceneNo = Number(scene.scene);
-    const start = Number(scene.start_seconds);
-    const end = Number(scene.end_seconds);
-    const duration = Number(scene.duration_seconds);
-    if (!Number.isInteger(sceneNo) || sceneNo < 1 ||
-        !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
-      throw new Error("Animatic scene " + String(scene.scene) + " has invalid timing.");
+    const suppliedStart = Number(scene.start_seconds);
+    const suppliedEnd = Number(scene.end_seconds);
+    const suppliedDuration = Number(scene.duration_seconds);
+    const hasValidTiming = Number.isFinite(suppliedStart) && Number.isFinite(suppliedEnd) && suppliedEnd > suppliedStart;
+    const start = hasValidTiming ? suppliedStart : estimatedCursor;
+    const duration = suppliedDuration > 0 ? suppliedDuration : 7;
+    const end = hasValidTiming ? suppliedEnd : start + duration;
+    if (!Number.isInteger(sceneNo) || sceneNo < 1) {
+      throw new Error("Animatic scene " + String(scene.scene) + " has invalid scene identity.");
     }
+    estimatedCursor = end;
     visual.push({
       scene: sceneNo,
       start_seconds: start,
