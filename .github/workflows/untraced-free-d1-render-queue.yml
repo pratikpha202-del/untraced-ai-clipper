@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: untraced-free-d1-render-queue
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   render-next:
