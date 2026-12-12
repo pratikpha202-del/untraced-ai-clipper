@@ -17,7 +17,7 @@ from services.video_renderer import render_slideshow
 from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
 from brand_end_card import append_brand_end_card
 from final_video_qc import run_final_video_qc
-from untraced_2d_engine.engine import encode_video, render_project
+from untraced_2d_engine.engine import encode_video, render_project, _ffmpeg_subprocess_env
 from untraced_2d_engine.procedural_art import build_image_less_project
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
@@ -158,7 +158,7 @@ def _render_owned_2d(
         "ffmpeg", "-hide_banner", "-y", "-i", str(silent_video), "-i", str(narration),
         "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac",
         "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(final_video),
-    ], check=True, capture_output=True, text=True)
+    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     if not final_video.is_file() or final_video.stat().st_size == 0:
         raise RuntimeError("2D animation render did not produce a valid narrated MP4.")
     return final_video
