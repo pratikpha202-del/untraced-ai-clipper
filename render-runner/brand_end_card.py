@@ -233,7 +233,15 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     width, height = SIZES[aspect]
     workdir.mkdir(parents=True, exist_ok=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    card = create_brand_end_card(workdir / ("untraced_end_card_" + aspect.replace(":", "x") + ".png"), aspect)
+    # Persist the three deterministic PNG masters in the workspace cache.
+    # GitHub Actions restores this directory between render jobs, so the card is
+    # generated only on a cache miss and reused for every later video.
+    cache_dir = Path(__file__).resolve().parent / "assets" / "end_cards"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    card = create_brand_end_card(
+        cache_dir / ("untraced_end_card_" + aspect.replace(":", "x") + ".png"),
+        aspect,
+    )
     outro = workdir / ("untraced_outro_" + aspect.replace(":", "x") + ".mp4")
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", "-loop", "1", "-i", str(card),
