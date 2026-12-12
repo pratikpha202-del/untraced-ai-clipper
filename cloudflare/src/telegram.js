@@ -1977,6 +1977,11 @@ export async function validateApprovedImagesQualityStage(env, update) {
   return { status: visualQcPending ? "deferred" : "passed", approved: visualQcPending ? 0 : scenes.length, completed: scenes.length, total: scenes.length };
 }
 
+export function shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets = false) {
+  const backgroundOnly = project?.production?.image_generation_mode === "background_only";
+  return backgroundOnly && !hasRigAssets && !hasStructurallyReadyCharacterPacks(project);
+}
+
 export async function dispatchApprovedRender(env, update) {
   const context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
@@ -2000,6 +2005,19 @@ export async function dispatchApprovedRender(env, update) {
   const hasAnimationScenes = Array.isArray(animationProject?.scenes) && animationProject.scenes.length > 0;
   const hasRigAssets = animationAssets && typeof animationAssets === "object" && Object.keys(animationAssets).length > 0;
   const hasImageLessAnimation = hasAnimationScenes && animationProject.image_less_mode === true && !hasRigAssets;
+  if (shouldBlockBackgroundOnlyRigGeneration(project, hasRigAssets)) {
+    project.render = {
+      ...(project.render || {}),
+      status: "blocked",
+      runner: "owned-2d-animation",
+      queue_reason: "Background-only mode is active. Automatic character reference/rig generation is disabled; verified reusable character rig packs must be linked from the private Drive asset library before animation can continue.",
+      blocked_at: new Date().toISOString()
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update,
+      "🟠 Background images सुरक्षित आहेत. Background-only mode मुळे नवीन character PNG/rig generation थांबवले आहे. पुढे जाण्यासाठी Private Drive मधील existing verified rig packs project ला link करणे आवश्यक आहे; कोणतेही जुने assets पुन्हा generate किंवा overwrite केलेले नाहीत.");
+    return { status: project.status, blocked: true, reason: "background_only_existing_rig_packs_required" };
+  }
   if (!hasAnimationScenes || (!hasRigAssets && !hasImageLessAnimation)) {
     const bible = project.production?.character_bible;
     let characterStatus = project.production?.character_asset_generation?.status || "not_started";
