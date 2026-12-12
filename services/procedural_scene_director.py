@@ -297,11 +297,13 @@ def compile_owned_scene_project(
             definition = character_rigs[character_id]
             part_motion, part_states = _character_motion(definition["rig"], scene)
             placement = definition.get("placement") or {}
+            shot_scale = {"wide": 0.84, "medium": 1.0, "close_up": 1.12}.get(scene.get("shot_type"), 1.0)
+            authored_scale = float(placement.get("scale", 1.0))
             sprites.append({
                 "character_id": character_id,
                 "x": float(placement.get("x", 540)),
                 "y": float(placement.get("y", 1080)),
-                "scale": float(placement.get("scale", 1.0)),
+                "scale": authored_scale * shot_scale,
                 "part_motion": part_motion,
                 "part_states": part_states,
             })
