@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -127,6 +127,51 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
   assert.equal(manifest.audio_duration_seconds, 20);
   assert.equal(manifest.scenes[0].start_seconds, 0);
   assert.equal(manifest.scenes[1].end_seconds, 20);
+});
+
+
+test("builds a studio animatic timeline with separate visual, narration, dialogue and sound tracks", () => {
+  const manifest = buildFlowManifest({
+    project_id: "animatic-001",
+    topic: "A lost letter",
+    voice: { duration_seconds: 18 },
+    production: {
+      character_bible: {
+        visual_style: "2D anime",
+        global_negative_prompt: "blur",
+        characters: [{ id: "HERO", name: "Hero" }]
+      },
+      scenes: [
+        {
+          scene: 1, image_prompt: "Hero finds a letter.",
+          narration_beat: "A letter lies under the door.",
+          shot_type: "close-up", camera_movement: "slow push-in",
+          character_action: "Hero reaches down.",
+          location: "old hallway", transition: "cut",
+          dialogues: [{ speaker_id: "HERO", speaker_name: "Hero", text: "What is this?", emotion: "curious" }],
+          soundscape: { ambience: "rain", sound_effects: [{ cue: "paper rustle", timing: "mid-scene", intensity: "subtle" }], music_mood: "mystery" }
+        },
+        { scene: 2, image_prompt: "Hero opens the letter.", narration_beat: "He opens it." }
+      ]
+    }
+  });
+  const animatic = buildAnimaticTimeline(manifest);
+  assert.equal(animatic.status, "ready");
+  assert.equal(animatic.rendered_preview, false);
+  assert.equal(animatic.scene_count, 2);
+  assert.equal(animatic.tracks.visual[0].shot_type, "close-up");
+  assert.equal(animatic.tracks.visual[0].camera_movement, "slow push-in");
+  assert.equal(animatic.tracks.narration.length, 2);
+  assert.equal(animatic.tracks.dialogue[0].speaker_id, "HERO");
+  assert.equal(animatic.tracks.dialogue[0].timing_source, "scene_interval_estimate_pending_phoneme_alignment");
+  assert.equal(animatic.tracks.sound[0].sound_effects[0].cue, "paper rustle");
+  assert.equal(animatic.runtime_seconds, 18);
+});
+
+test("rejects animatic timelines with invalid scene timing", () => {
+  assert.throws(() => buildAnimaticTimeline({
+    scenes: [{ scene: 1, start_seconds: 2, end_seconds: 1, duration_seconds: 0 }]
+  }), /invalid timing/);
 });
 
 
