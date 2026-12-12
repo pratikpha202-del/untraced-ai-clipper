@@ -244,9 +244,6 @@ export default {
           decision = "deferred_active_or_unknown_workflow";
           reason = lockState.reason;
           queueStatus = "blocked_by_lock";
-        } else if (quotaPaused && new Date(row.checkpoint_updated_at).toISOString().slice(0, 10) >= checkedAt.slice(0, 10)) {
-          decision = "waiting_for_daily_quota_reset";
-          reason = "quota_reset_not_reached";
         } else {
           const userId = String(row.user_id);
           const update = {
