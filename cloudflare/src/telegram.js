@@ -270,10 +270,13 @@ function calculateProductionProgress(project) {
   const characters = Array.isArray(production.character_bible?.characters) ? production.character_bible.characters : [];
   const characterBibleDone = characters.length > 0;
   const characterAssets = production.character_assets || {};
-  const characterRefsDone = characterBibleDone && characters.every((character) => {
-    const id = String(character.character_id || character.id || "");
-    return Boolean(id && characterAssets[id]?.reference?.drive_file_id);
-  });
+  const characterRefsDone = characterBibleDone && (
+    production.image_generation_mode === "background_only"
+    || characters.every((character) => {
+      const id = String(character.character_id || character.id || "");
+      return Boolean(id && characterAssets[id]?.reference?.drive_file_id);
+    })
+  );
   const narrationDone = Boolean(project?.files?.["scripts/narration.txt"] && project?.voice?.file_id && Number(project?.voice?.duration_seconds) > 0);
   const promptsRatio = target > 0 ? Math.min(1, promptCount / target) : (production.scene_status === "ready" ? 1 : 0);
   const imagesRatio = target > 0 ? Math.min(1, imageCount / target) : 0;
@@ -298,7 +301,7 @@ function calculateProductionProgress(project) {
   const lines = [
     mark(scriptDone) + " Script approval",
     mark(characterBibleDone) + " Character design",
-    mark(characterRefsDone) + " Character references",
+    mark(characterRefsDone) + (production.image_generation_mode === "background_only" ? " Character PNG/rig reuse" : " Character references"),
     mark(narrationDone) + " Narration",
     (promptsRatio >= 1 ? "✅" : promptsRatio > 0 ? "🔄" : "⏳") + " Scene prompts — " + promptCount + (target ? "/" + target : ""),
     (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images structurally saved — " + imageCount + (target ? "/" + target : ""),
@@ -1259,7 +1262,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   const batch = selectNextImageBatch(scenes, imageConcurrency);
   project.status = "images_generating";
   const priorNeuronQuota = project.images?.neuron_quota;
-  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)", ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
+  project.images = { ...(project.images || {}), provider: flowImportOnly ? "Google Flow (manual source import; no AI image API)" : (backgroundOnly ? "Cloudflare Workers AI FLUX.1 Schnell (background-only; no character references)" : "Cloudflare Workers AI FLUX.2 Klein 4B (reference-guided) / FLUX.1 schnell (text-only)"), ...(flowImportOnly ? {} : { daily_free_limit: 100 }), status: "generating", batch_concurrency: imageConcurrency };
   if (priorNeuronQuota?.status === "exhausted") {
     project.images.neuron_quota = { ...priorNeuronQuota, status: "retrying_after_reset", last_retry_at: new Date().toISOString() };
   }
@@ -1707,8 +1710,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
       const qcStartedAt = Date.now();
       let review;
+      if (backgroundOnly) scene.image_role = "background_only";
       try {
-        review = await reviewGeneratedImage(env, imageBytes, scene, characters);
+        review = await reviewGeneratedImage(env, imageBytes, scene, backgroundOnly ? [] : characters);
       } catch (error) {
         const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
         if (deferred) return deferred;
