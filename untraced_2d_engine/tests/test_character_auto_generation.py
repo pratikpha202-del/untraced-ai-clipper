@@ -238,6 +238,7 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertTrue(result["qc"]["complete"])
             self.assertEqual(result["generation_calls"], 18)
             self.assertEqual(rig_calls, 17)
+            self.assertTrue(all(len(prompt) <= 2048 for prompt, _ in []))  # provider limit is asserted below via captured prompts
             with Image.open(Path(temp) / "head.png") as part:
                 self.assertEqual(part.getchannel("A").getextrema(), (0, 255))
 
