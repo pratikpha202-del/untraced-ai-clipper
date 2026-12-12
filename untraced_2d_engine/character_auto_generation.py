@@ -265,15 +265,22 @@ def generate_character_asset_pack(
             # corrective prompt; never weaken the cutout checks or checkpoint a bad PNG.
             if not require_alpha or "background" not in str(exc).lower():
                 raise
-            retry_prompt = (
-                prompt
-                + " CRITICAL CORRECTION: the previous image had an unusable background. "
-                "Regenerate the SAME isolated component and locked character identity, "
-                "but make every empty canvas pixel exactly uniform solid RGB(245,245,245) "
-                "(#F5F5F5), including all four corners and the complete outer border. "
-                "No gradient, shadow, vignette, texture, glow, scenery, or color variation. "
-                "Do not return the previous image."
+            correction = (
+                " CRITICAL CORRECTION: regenerate the SAME isolated component and locked "
+                "identity. Fit the complete component fully inside the canvas with a wide "
+                "clean margin. Every empty pixel, all four corners and the full outer border "
+                "must be one flat solid RGB(245,245,245) (#F5F5F5). No gradient, shadow, "
+                "vignette, texture, glow, scenery or color variation. Do not crop the part."
             )
+            # Keep the beginning (character identity) and ending (component-specific
+            # instructions), trimming only the middle optional detail. The retry itself
+            # must obey the same strict Workers AI 2048-character limit as the first call.
+            available = 2048 - len(correction)
+            tail_length = min(700, len(prompt) // 2, available // 2)
+            head_length = available - tail_length
+            retry_prompt = prompt[:head_length] + prompt[-tail_length:] + correction
+            if len(retry_prompt) > 2048:
+                raise CharacterAssetPipelineError("corrective image prompt exceeded the 2048-character provider limit")
             data = image_generator(prompt=retry_prompt, reference_image=reference)
             generation_calls += 1
             info = _write_png(data, destination, require_alpha=require_alpha)
