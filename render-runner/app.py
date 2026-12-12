@@ -104,7 +104,9 @@ def _render_owned_2d(
     if animation_project.get("image_less_mode") is True:
         if asset_file_ids or private_drive_assets:
             raise ValueError("Image-less mode must not receive image-provider assets.")
-        render_project_data = build_image_less_project(animation_project, root)
+        aspect_project = dict(animation_project)
+        aspect_project["aspect_ratio"] = aspect
+        render_project_data = build_image_less_project(aspect_project, root)
     else:
         telegram_assets = asset_file_ids if isinstance(asset_file_ids, dict) else {}
         drive_assets = private_drive_assets if isinstance(private_drive_assets, dict) else {}
