@@ -669,28 +669,39 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     throw error;
   }
   const script = generated.script;
+  const previousScriptVersion = String(existingProject?.script?.version || "");
+  const scriptVersion = await createScriptVersion(script);
   project.script = {
     file: "scripts/narration.txt", language, target_minutes: minutes, target_duration: durationLabel,
     request_brief: brief, request_interpreted_automatically: autoInterpreted,
     word_count: script.split(/\s+/).filter(Boolean).length, status: "awaiting_approval",
-    usage: generated.usage, generation_request_id: requestId
+    usage: generated.usage, generation_request_id: requestId, version: scriptVersion,
+    revision: Math.max(1, Number(existingProject?.script?.revision || 0) + 1),
+    replaced_version: previousScriptVersion || null, generated_at: new Date().toISOString()
   };
+  if (existingProject) {
+    // A new script is a new source-of-truth version. Never reuse scene, voice,
+    // image, animation, QC or render outputs generated from the previous text.
+    project.production = {};
+    project.voice = null;
+    project.flow = null;
+    project.images = {};
+    project.render = null;
+    project.metadata = null;
+    project.files = { "scripts/narration.txt": script };
+    project.distribution_plan = existingProject.distribution_plan || project.distribution_plan || null;
+  }
   if (existingProject?.series?.enabled) {
     project.series = JSON.parse(JSON.stringify(existingProject.series));
     const partIndex = currentSeriesPart - 1;
     if (project.series.parts?.[partIndex]) {
-      project.series.parts[partIndex] = { ...project.series.parts[partIndex], status: "in_progress", script_status: "awaiting_approval" };
+      project.series.parts[partIndex] = {
+        ...project.series.parts[partIndex], status: "in_progress",
+        script_status: "awaiting_approval", script_version: scriptVersion,
+        regenerated_at: new Date().toISOString()
+      };
     }
-    const retainedProduction = {};
-    for (const key of ["character_bible", "character_references", "animation_assets", "character_asset_generation"]) {
-      if (existingProject.production?.[key]) retainedProduction[key] = existingProject.production[key];
-    }
-    project.production = retainedProduction;
-    project.voice = null;
-    project.flow = null;
-    project.images = null;
-    project.render = null;
-  } else {
+  } else if (!existingProject) {
     project.series = seriesRequested ? {
       enabled: true, series_id: project.project_id, total_parts: partCount, current_part: 1,
       status: "part_1_script_ready", continuity_required: true,
@@ -4221,28 +4232,59 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "approve" || action === "reject") {
-    const status = action === "approve" ? "approved" : "rejected";
-    project.script = { ...project.script, status }; project.status = `script_${status}`;
+    if (project.status !== "script_awaiting_approval" || project.script?.status !== "awaiting_approval") {
+      await answerCallback(env, callbackId, "This script review is no longer active. Open the latest script message.");
+      return;
+    }
+    if (action === "reject") {
+      const cancelledAt = new Date().toISOString();
+      project.script = { ...project.script, status: "rejected", rejected_at: cancelledAt };
+      project.status = "cancelled";
+      project.cancelled_at = cancelledAt;
+      project.cancelled_by = String(userId);
+      project.cancellation_reason = "script_rejected";
+      if (project.series?.enabled) project.series.status = "cancelled";
+      if (project.production) project.production.status = "cancelled";
+      if (project.trend_radar) {
+        project.trend_radar.script_status = "rejected";
+        project.trend_radar.editorial_status = "rejected";
+        project.trend_radar.production_queued = false;
+        project.trend_radar.reviewed_at = cancelledAt;
+      }
+      await saveProject(env, project);
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+      await answerCallback(env, callbackId, "Script rejected — project cancelled.");
+      await sendText(env, chatId, "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
+      return;
+    }
+    project.script = { ...project.script, status: "approved", approved_at: new Date().toISOString() };
+    project.status = "script_approved";
     if (project.series?.enabled) {
       const partIndex = Number(project.series.current_part || 1) - 1;
       if (project.series.parts?.[partIndex]) {
         project.series.parts[partIndex] = {
           ...project.series.parts[partIndex],
-          script_status: status,
-          status: status === "approved" ? "in_progress" : "script_rejected"
+          script_status: "approved", status: "in_progress"
         };
       }
     }
-    if (project.trend_radar) { project.trend_radar.script_status = status; project.trend_radar.editorial_status = status; project.trend_radar.production_queued = status === "approved"; project.trend_radar.reviewed_at = new Date().toISOString(); }
+    if (project.trend_radar) {
+      project.trend_radar.script_status = "approved";
+      project.trend_radar.editorial_status = "approved";
+      project.trend_radar.production_queued = true;
+      project.trend_radar.reviewed_at = new Date().toISOString();
+    }
     await saveProject(env, project);
-    const reply = action === "approve" ? "Script approved. Automatic production is starting now." : "Script rejected. Send /story with updated instructions for a new version.";
-    await answerCallback(env, callbackId, reply);
-    if (action === "approve") await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
-    else await sendText(env, chatId, `${reply}\nProject: ${projectId}`);
+    await answerCallback(env, callbackId, "Script approved. Automatic production is starting now.");
+    await updateProductionProgress(env, { callback_query: callback }, "⏳ Script approved — starting automatic production…");
     return;
   }
   if (action === "regen") {
-    await answerCallback(env, callbackId, "Regenerating script...");
+    if (project.status !== "script_awaiting_approval" || project.script?.status !== "awaiting_approval") {
+      await answerCallback(env, callbackId, "Only the current pending script can be regenerated. This project is already cancelled or approved.");
+      return;
+    }
+    await answerCallback(env, callbackId, "Regenerating and replacing the current script...");
     const language = project.script?.language || "English";
     const duration = project.script?.target_duration || String(project.script?.target_minutes || 8);
     await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${duration}`, project);
