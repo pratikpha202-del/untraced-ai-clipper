@@ -13,7 +13,7 @@ test("project JSON diff isolates independent department fields", () => {
   after.voice = { status: "ready", file_id: "voice-file" };
   const mutations = buildProjectJsonMutations(before, after);
   assert.deepEqual(mutations, [
-    { op: "set", path: '$."production"."character_bible"."characters"', value: [{ id: "hero" }] },
+    { op: "append", path: '$."production"."character_bible"."characters"[#]', value: { id: "hero" } },
     { op: "set", path: '$."voice"', value: { status: "ready", file_id: "voice-file" } }
   ]);
 });
@@ -26,18 +26,37 @@ test("project JSON diff supports deletes, null values, arrays and escaped keys",
   assert.deepEqual(mutations, [
     { op: "remove", path: '$."removeMe"' },
     { op: "set", path: '$."nested"."old"', value: null },
-    { op: "set", path: '$."list"', value: [2, 3] },
+    { op: "set", path: '$."list"[0]', value: 2 },
+    { op: "append", path: '$."list"[#]', value: 3 },
     { op: "set", path: '$."odd.key"', value: 2 }
+  ]);
+});
+
+
+test("project JSON diff patches one scene record without replacing sibling scenes", () => {
+  const mutations = buildProjectJsonMutations(
+    { production: { scenes: [
+      { scene: 1, image_prompt: "first", drive_file_id: null },
+      { scene: 2, image_prompt: "second", drive_file_id: null }
+    ] } },
+    { production: { scenes: [
+      { scene: 1, image_prompt: "first", drive_file_id: "drive-scene-1" },
+      { scene: 2, image_prompt: "second", drive_file_id: null }
+    ] } }
+  );
+  assert.deepEqual(mutations, [
+    { op: "set", path: '$."production"."scenes"[0]."drive_file_id"', value: "drive-scene-1" }
   ]);
 });
 
 test("SQLite update expression applies only supplied JSON paths atomically", () => {
   const built = buildProjectJsonUpdateExpression([
     { op: "set", path: '$."voice"', value: { status: "ready" } },
+    { op: "append", path: '$."production"."scenes"[#]', value: { scene: 2 } },
     { op: "remove", path: '$."temporary"' }
   ]);
-  assert.equal(built.expression, 'json_remove(json_set(project_json, ?, json(?)), ?)');
+  assert.equal(built.expression, 'json_remove(json_insert(json_set(project_json, ?, json(?)), ?, json(?)), ?)');
   assert.deepEqual(built.bindings, [
-    '$."voice"', '{"status":"ready"}', '$."temporary"'
+    '$."voice"', '{"status":"ready"}', '$."production"."scenes"[#]', '{"scene":2}', '$."temporary"'
   ]);
 });

@@ -928,6 +928,13 @@ export function buildFlowManifest(project) {
       characters: Array.isArray(scene.characters) ? scene.characters : [],
       narration_beat: String(scene.narration_beat || ""),
       narration_required: scene.narration_required !== false,
+      heading: String(scene.heading || ""),
+      shot_type: String(scene.shot_type || scene.shot || ""),
+      camera_angle: String(scene.camera_angle || ""),
+      camera_movement: String(scene.camera_movement || scene.camera || ""),
+      character_action: String(scene.character_action || scene.visual_action || scene.action || ""),
+      location: String(scene.location || ""),
+      transition: String(scene.transition || ""),
       dialogues: Array.isArray(scene.dialogues) ? scene.dialogues : [],
       soundscape: scene.soundscape || { ambience: "natural scene ambience", sound_effects: [], music_mood: "none", silence_beats: [] },
       status: "pending",
@@ -963,6 +970,100 @@ export function buildFlowManifest(project) {
       character_identity_lock: true,
       audio_dialogue_lip_sync: "phoneme_or_viseme_timed_when_dialogue_is_present"
     }
+  };
+}
+
+
+/**
+ * Compile the timed Flow manifest into a studio-style animatic timeline.
+ * This is a timing/storyboard plan, not a rendered video preview.
+ */
+export function buildAnimaticTimeline(manifest) {
+  if (!manifest || !Array.isArray(manifest.scenes) || !manifest.scenes.length) {
+    throw new Error("Animatic requires a non-empty timed scene manifest.");
+  }
+  const clean = (value, max = 300) => String(value || "").trim().slice(0, max);
+  const visual = [];
+  const narration = [];
+  const dialogue = [];
+  const sound = [];
+  let estimatedCursor = 0;
+  for (const scene of manifest.scenes) {
+    const sceneNo = Number(scene.scene);
+    const suppliedStart = Number(scene.start_seconds);
+    const suppliedEnd = Number(scene.end_seconds);
+    const suppliedDuration = Number(scene.duration_seconds);
+    const hasValidTiming = Number.isFinite(suppliedStart) && Number.isFinite(suppliedEnd) && suppliedEnd > suppliedStart;
+    const hasAnyTiming = scene.start_seconds != null || scene.end_seconds != null;
+    if (!Number.isInteger(sceneNo) || sceneNo < 1) {
+      throw new Error("Animatic scene " + String(scene.scene) + " has invalid scene identity.");
+    }
+    if (hasAnyTiming && !hasValidTiming) {
+      throw new Error("Animatic scene " + String(scene.scene) + " has invalid timing.");
+    }
+    const start = hasValidTiming ? suppliedStart : estimatedCursor;
+    const duration = hasValidTiming ? suppliedEnd - suppliedStart : (suppliedDuration > 0 ? suppliedDuration : 7);
+    const end = hasValidTiming ? suppliedEnd : start + duration;
+    estimatedCursor = end;
+    visual.push({
+      scene: sceneNo,
+      start_seconds: start,
+      end_seconds: end,
+      duration_seconds: Number((duration > 0 ? duration : end - start).toFixed(3)),
+      shot_type: clean(scene.shot_type, 80),
+      camera_angle: clean(scene.camera_angle, 100),
+      camera_movement: clean(scene.camera_movement || scene.camera, 160),
+      action: clean(scene.character_action || scene.visual_action || scene.action, 240),
+      location: clean(scene.location, 180),
+      image_prompt: clean(scene.prompt, 900),
+      keyframe_status: "pending",
+      animation_status: "pending",
+      transition: clean(scene.transition, 120)
+    });
+    if (scene.narration_required !== false && clean(scene.narration_beat, 1200)) {
+      narration.push({
+        scene: sceneNo, start_seconds: start, end_seconds: end,
+        text: clean(scene.narration_beat, 1200), timing_source: scene.timing_source || manifest.audio_timing_source
+      });
+    }
+    for (const line of Array.isArray(scene.dialogues) ? scene.dialogues : []) {
+      dialogue.push({
+        scene: sceneNo, start_seconds: start, end_seconds: end,
+        speaker_id: clean(line.speaker_id, 80),
+        speaker_name: clean(line.speaker_name, 100),
+        text: clean(line.text, 700),
+        emotion: clean(line.emotion, 40),
+        lip_sync_required: line.lip_sync_required !== false,
+        timing_source: "scene_interval_estimate_pending_phoneme_alignment"
+      });
+    }
+    sound.push({
+      scene: sceneNo, start_seconds: start, end_seconds: end,
+      ambience: clean(scene.soundscape?.ambience, 180),
+      sound_effects: (Array.isArray(scene.soundscape?.sound_effects) ? scene.soundscape.sound_effects : [])
+        .slice(0, 8).map((cue) => ({
+          cue: clean(cue.cue, 160), timing: clean(cue.timing, 80), intensity: clean(cue.intensity, 20)
+        })),
+      music_mood: clean(scene.soundscape?.music_mood, 100),
+      silence_beats: (Array.isArray(scene.soundscape?.silence_beats) ? scene.soundscape.silence_beats : [])
+        .slice(0, 6).map((beat) => clean(beat, 80))
+    });
+  }
+  return {
+    schema_version: 1,
+    status: "ready",
+    preview_mode: "timing_and_storyboard_plan",
+    rendered_preview: false,
+    project_id: manifest.project_id,
+    topic: manifest.topic,
+    runtime_seconds: Number(manifest.audio_duration_seconds || visual[visual.length - 1].end_seconds),
+    frame_rate: 24,
+    timing_source: manifest.audio_timing_source && manifest.audio_timing_source !== "not_available"
+      ? manifest.audio_timing_source
+      : "estimated_scene_pacing_7s",
+    scene_count: visual.length,
+    tracks: { visual, narration, dialogue, sound },
+    created_at: new Date().toISOString()
   };
 }
 
