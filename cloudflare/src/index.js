@@ -224,44 +224,84 @@ export default {
     // Recover interrupted image generation quickly when the immediate checkpoint continuation could not be queued.
     // The one-minute stale threshold is safe because the per-project production lease blocks overlap with healthy workflows.
     const stalledImages = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref FROM projects p WHERE p.status = 'images_generating' AND ((json_extract(p.project_json, '$.images.status') = 'generating' AND julianday(p.updated_at) < julianday('now', '-1 minute')) OR (json_extract(p.project_json, '$.images.status') IN ('paused_daily_free_limit','paused_daily_neuron_limit') AND date(p.updated_at) < date('now'))) ORDER BY p.updated_at ASC LIMIT 10"
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, json_extract(p.project_json, '$.images.status') AS image_status, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, (SELECT l.owner_id FROM production_workflow_locks l WHERE l.project_id = p.project_id) AS lock_owner_id, (SELECT l.lease_expires_at FROM production_workflow_locks l WHERE l.project_id = p.project_id) AS lock_expires_at FROM projects p WHERE p.status = 'images_generating' AND julianday(p.updated_at) < julianday('now', '-1 minute') ORDER BY p.updated_at ASC LIMIT 10"
     ).all();
     for (const row of stalledImages.results || []) {
-      if (!row.ref) continue;
-      const lockState = await inspectAndReleaseTerminalWorkflowLock(env.DB, env.TELEGRAM_WORKFLOW, row.project_id);
-      if (!lockState.recover) {
-        console.warn("Stalled image recovery deferred because the project lock owner is still active or cannot be inspected",
-          row.project_id, lockState.reason, lockState.status || "", lockState.error || "");
-        continue;
-      }
-      if (lockState.reason === "terminal_owner_lock_released") {
-        console.warn("Released orphaned image-generation lock after confirming its Workflow owner is terminal",
-          row.project_id, lockState.owner_id, lockState.status);
-      }
-      const userId = String(row.user_id);
-      const update = {
-        auto_approved_project: true,
-        auto_image_resume: true,
-        callback_query: {
-          from: { id: Number(userId) },
-          message: { chat: { id: Number(userId) } },
-          data: "approve:" + row.ref
+      const checkedAt = new Date().toISOString();
+      const imageStatus = String(row.image_status || "missing");
+      const quotaPaused = ["paused_daily_free_limit", "paused_daily_neuron_limit"].includes(imageStatus);
+      const eligible = imageStatus === "generating" || quotaPaused;
+      let decision = eligible ? (quotaPaused ? "waiting_for_daily_quota_reset" : "checking_workflow_lock") :
+        imageStatus === "awaiting_flow_images" ? "waiting_for_manual_flow_assets" : "blocked_unsupported_image_state";
+      let reason = eligible ? (quotaPaused ? "daily_quota_pause" : "stale_generation_checkpoint") :
+        imageStatus === "awaiting_flow_images" ? "flow_assets_required" : "image_state_not_recoverable";
+      let lockState = { recover: false, reason: "not_checked" };
+      let workflowId = "";
+      let queueStatus = "not_attempted";
+      let recoveryError = "";
+      if (eligible && row.ref) {
+        lockState = await inspectAndReleaseTerminalWorkflowLock(env.DB, env.TELEGRAM_WORKFLOW, row.project_id);
+        if (!lockState.recover) {
+          decision = "deferred_active_or_unknown_workflow";
+          reason = lockState.reason;
+          queueStatus = "blocked_by_lock";
+        } else if (quotaPaused && new Date(row.checkpoint_updated_at).toISOString().slice(0, 10) >= checkedAt.slice(0, 10)) {
+          decision = "waiting_for_daily_quota_reset";
+          reason = "quota_reset_not_reached";
+        } else {
+          const userId = String(row.user_id);
+          const update = {
+            auto_approved_project: true,
+            auto_image_resume: true,
+            callback_query: {
+              from: { id: Number(userId) },
+              message: { chat: { id: Number(userId) } },
+              data: "approve:" + row.ref
+            }
+          };
+          const bucket = Math.floor(Date.now() / 60000);
+          workflowId = "resume-images-" + row.project_id + "-" + bucket;
+          try {
+            const queued = await createOrInspectWorkflow(env.TELEGRAM_WORKFLOW, workflowId, update);
+            queueStatus = queued.queued ? (queued.created ? "created" : "already_active") : "not_queued";
+            if (queued.queued) {
+              decision = "recovery_workflow_queued";
+              reason = "workflow_" + String(queued.status || "queued").toLowerCase();
+            } else {
+              decision = "recovery_workflow_not_queued";
+              reason = "workflow_" + String(queued.status || "unknown").toLowerCase();
+              recoveryError = String(queued.error || "");
+            }
+          } catch (error) {
+            queueStatus = "queue_error";
+            decision = "recovery_queue_failed";
+            reason = "workflow_create_failed";
+            recoveryError = String(error?.message || error).slice(0, 500);
+          }
         }
+      } else if (eligible && !row.ref) {
+        decision = "blocked_missing_callback";
+        reason = "approval_callback_reference_missing";
+      }
+      const audit = {
+        checked_at: checkedAt,
+        image_status: imageStatus,
+        project_checkpoint_updated_at: row.checkpoint_updated_at || "",
+        decision, reason,
+        lock_owner_id: lockState.owner_id || row.lock_owner_id || "",
+        lock_status: lockState.status || "",
+        lock_expires_at: row.lock_expires_at || "",
+        lock_decision: lockState.reason || "not_checked",
+        workflow_id: workflowId,
+        queue_status: queueStatus,
+        error: recoveryError
       };
-      // Use a one-minute recovery identity. If a previous instance with the
-      // same ID is terminal (failed/cancelled/complete) while D1 still says
-      // images_generating, the next cron tick must be able to create a fresh
-      // recovery instance instead of treating the stale duplicate as success.
-      const bucket = Math.floor(Date.now() / 60000);
-      const workflowId = "resume-images-" + row.project_id + "-" + bucket;
-      try {
-        const queued = await createOrInspectWorkflow(env.TELEGRAM_WORKFLOW, workflowId, update);
-        if (!queued.queued) {
-          console.error("Stalled image recovery found a terminal workflow; a fresh ID will be tried on the next cron tick",
-            row.project_id, workflowId, queued.status, queued.error || "");
-        }
-      } catch (error) {
-        console.error("Could not resume stalled image generation", row.project_id, workflowId, error);
+      await env.DB.prepare(
+        "UPDATE projects SET project_json = json_set(project_json, '$.supervisor.image_recovery', json(?)) WHERE project_id = ? AND status = 'images_generating'"
+      ).bind(JSON.stringify(audit), row.project_id).run();
+      if (decision !== "recovery_workflow_queued" && decision !== "waiting_for_manual_flow_assets" &&
+          decision !== "waiting_for_daily_quota_reset") {
+        console.warn("Image Supervisor decision", row.project_id, audit);
       }
     }
     // Resume character rig generation once the free Workers AI Neuron day has reset.
