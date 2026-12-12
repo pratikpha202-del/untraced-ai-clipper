@@ -17,6 +17,7 @@ from animation_assets import build_private_character_asset_map
 from automatic_scene_authoring import (
     AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
 )
+from untraced_2d_engine.engine import _ffmpeg_subprocess_env
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
@@ -217,7 +218,7 @@ def main() -> dict:
                 "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
                 "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
                 "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
-            ], check=True, capture_output=True, text=True)
+            ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
             # Every deliverable ends with the same UNTRACED brand identity,
             # composed safely for its own aspect ratio.
             append_brand_end_card(scaled, final, aspect, root)
