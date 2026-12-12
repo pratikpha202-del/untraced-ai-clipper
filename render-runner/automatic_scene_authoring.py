@@ -34,6 +34,11 @@ class AutomaticSceneAuthoringError(ValueError):
     """Saved Telegram checkpoints cannot safely become a complete 2D project."""
 
 
+def _use_saved_background_checkpoint(world_theme: str, image_role: str) -> bool:
+    """Historical era locks prefer a fresh local period-safe plate over an old saved plate."""
+    return str(world_theme or "").strip() != "historical_ancient" and str(image_role or "") == "background_only"
+
+
 def _character_ids(project: dict[str, Any]) -> list[str]:
     bible = (project.get("production") or {}).get("character_bible") or {}
     values = bible.get("characters") if isinstance(bible, dict) else None
@@ -431,7 +436,7 @@ def prepare_automatic_owned_animation(
                 # do not feed a possibly modern-looking saved plate into this render.
                 if world_theme == "historical_ancient":
                     build_procedural_background_plate(description, destination, scene_id)
-                elif source_scene.get("image_role") == "background_only":
+                elif _use_saved_background_checkpoint(world_theme, str(source_scene.get("image_role") or "")):
                     _download_background_only_scene(
                         source_scene, project, worker_url=worker_url, token=token,
                         session=session, destination=destination,
