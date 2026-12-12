@@ -47,6 +47,7 @@ class RenderQueuePayloadTests(unittest.TestCase):
     def test_stale_queued_approval_project_can_be_reclaimed_but_active_render_cannot(self):
         self.assertTrue(is_render_queue_status_eligible("awaiting_video_approval", "queued"))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
+        self.assertTrue(is_render_queue_status_eligible("awaiting_video_approval", "rendering", stale_render=True))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "delivered_for_approval"))
 
     def test_failed_images_ready_project_can_be_retried_without_reopening_active_or_delivered_jobs(self):
