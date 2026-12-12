@@ -1616,7 +1616,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
-  const totalSceneCount = Math.max(totalSceneCount, Number(project.production?.target_scene_count || totalSceneCount));
+  const totalSceneCount = Math.max(scenes.length, Number(project.production?.target_scene_count || scenes.length));
   const selectedScenes = partialSceneMode
     ? scenes.filter((scene) => requestedSceneNumbers.includes(Number(scene.scene)) && scene.image_prompt)
     : scenes;
