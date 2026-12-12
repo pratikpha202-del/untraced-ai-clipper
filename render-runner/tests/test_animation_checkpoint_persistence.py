@@ -8,7 +8,7 @@ from unittest.mock import patch, Mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from github_actions_render import _persist_animation_checkpoint
+from animation_checkpoint_client import persist_animation_checkpoint
 
 
 class AnimationCheckpointPersistenceTests(unittest.TestCase):
@@ -26,8 +26,8 @@ class AnimationCheckpointPersistenceTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "UNTRACED_WORKER_URL": "https://worker.example",
             "RENDER_RUNNER_TOKEN": "render-token",
-        }), patch("github_actions_render.requests.post", return_value=response) as post:
-            _persist_animation_checkpoint(project, animation, assets)
+        }), patch("animation_checkpoint_client.requests.post", return_value=response) as post:
+            persist_animation_checkpoint(project, animation, assets)
         self.assertEqual(post.call_args.args[0], "https://worker.example/internal/animation-checkpoint")
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["script_version"], "a" * 64)
