@@ -32,7 +32,7 @@ Provider-specific animation prompts are restricted to 4/6/8-second clips. The ow
 
 ## Important quality limits
 
-- Background-only scenes use their private Drive environment image as the render plate; legacy unmarked scene images are not treated as backgrounds and use the existing procedural painter. A background-only image must pass structural validation and is still subject to final visual review.
+- Background-only scenes use their private Drive environment image as the render plate; the Image Worker creates these plates in portrait 576×1024 with FLUX.2 Klein 4B. Legacy unmarked scene images are not treated as backgrounds and use the existing procedural painter. A background-only image must pass structural validation and is still subject to final visual review.
 - This automatic route does not yet run SAM/SAM2 + LaMa segmentation/inpainting against the approved scene image. The separate `scene_background_authoring` module still needs provisioned local model weights and independent QC callbacks before it can be used as an alternate background-reconstruction stage.
 - Eye and mouth variants are derived by aligned transparent-layer transforms. They provide basic blink and three-state mouth motion, not hand-drawn phoneme-accurate visemes.
 - Character packs must already be generated and independently QC-approved. This stage does not bypass the Cloudflare Workers AI daily quota or create hidden anatomy from a flattened reference.
