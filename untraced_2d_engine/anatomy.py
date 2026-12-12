@@ -181,7 +181,14 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
         d.ellipse((68, 8, 98, 34), fill=skin),
         d.line((10, 22, 44, 22), fill=(45, 35, 35, 255), width=4),
         d.line((66, 22, 100, 22), fill=(45, 35, 35, 255), width=4)))
-    mouth = asset("mouth", (34, 24), lambda d: d.arc((3, 0, 31, 22), 5, 175, fill=(100, 42, 48, 255), width=3))
+    mouth_closed = asset("mouth_closed", (34, 24), lambda d: d.arc((3, 0, 31, 22), 5, 175, fill=(100, 42, 48, 255), width=3))
+    mouth_half = asset("mouth_half", (34, 24), lambda d: (
+        d.ellipse((7, 5, 27, 19), fill=(100, 42, 48, 255)),
+        d.arc((8, 5, 26, 17), 0, 180, fill=(216, 132, 128, 255), width=2)))
+    mouth_open = asset("mouth_open", (34, 24), lambda d: (
+        d.ellipse((5, 2, 29, 22), fill=(92, 34, 43, 255)),
+        d.ellipse((10, 4, 24, 9), fill=(224, 173, 159, 255))))
+    mouth = mouth_closed
 
     rig: list[dict[str, Any]] = [
         {"id": "torso", "asset": torso, "x": 0, "y": -260, "pivot": [95, 250],
@@ -197,7 +204,9 @@ def build_anatomical_rig(root: Path, character_id: str, description: str,
          "pivot": [55, 21], "states": {
              "open": eyelids_open, "half": eyelids_half, "closed": eyelids_closed}},
         {"id": "nose", "parent": "head", "asset": nose, "x": 0, "y": -61, "pivot": [15, 19]},
-        {"id": "mouth", "parent": "head", "asset": mouth, "x": 0, "y": -43, "pivot": [17, 12]},
+        {"id": "mouth", "parent": "head", "asset": mouth, "x": 0, "y": -43, "pivot": [17, 12],
+         "states": {"closed": mouth_closed, "half": mouth_half, "open": mouth_open},
+         "transition_seconds": 0.06},
     ]
     for side, sign in (("left", -1), ("right", 1)):
         rig.extend([
