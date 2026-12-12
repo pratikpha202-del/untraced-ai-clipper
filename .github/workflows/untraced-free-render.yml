@@ -22,10 +22,15 @@ jobs:
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v7
+      - name: Set up supported Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          python --version
           python -m pip install --upgrade pip
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Drive upload authentication token
@@ -41,7 +46,6 @@ jobs:
             echo "No private Worker authentication token is available."
             exit 1
           fi
-          # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Render MP4 and send to Telegram for approval
@@ -70,9 +74,9 @@ jobs:
           if not token or not chat_id:
               raise SystemExit("Cannot send render failure notice: Telegram token or chat_id missing.")
           text = (
-              "UNTRACED RENDER FAILED\n"
-              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\n"
-              "The free cloud renderer could not create the MP4.\n"
+              "UNTRACED RENDER FAILED\\n"
+              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\\n"
+              "The free cloud renderer could not create the MP4.\\n"
               f"Technical run log: {os.environ.get('RUN_URL', '')}"
           )
           request = urllib.request.Request(
@@ -86,7 +90,6 @@ jobs:
               if not result.get("ok"):
                   raise SystemExit("Telegram rejected the render failure notification.")
 
-          # Inform the Master Agent as an event; it must not wait for a scheduled poll.
           worker = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
           import hashlib
           oauth_secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
