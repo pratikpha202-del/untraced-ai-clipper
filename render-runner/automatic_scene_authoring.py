@@ -134,6 +134,7 @@ def _download_background_only_scene(
     try:
         with Image.open(io.BytesIO(response.content)) as source:
             source.verify()
+        destination.parent.mkdir(parents=True, exist_ok=True)
         with Image.open(io.BytesIO(response.content)) as source:
             source.convert("RGBA").save(destination, format="PNG", optimize=True)
     except Exception as exc:
