@@ -20,6 +20,7 @@ export function normalizeRenderStageEvent(event) {
     stage,
     status,
     aspect,
+    runId: String(event.run_id || event.event_id || ""),
     department: STAGES[stage],
     taskKey: stage + (aspect === "all" ? "" : "-" + aspect.replace(":", "x"))
   };
@@ -32,12 +33,17 @@ export function updateRenderPipelineStages(existing, normalized, updatedAt) {
   const current = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
   const aspectStages = current[normalized.aspect] && typeof current[normalized.aspect] === "object"
     ? current[normalized.aspect] : {};
+  const previous = aspectStages[normalized.stage];
+  const sameRun = previous?.run_id && previous.run_id === normalized.runId;
+  const previousTerminal = ["completed", "failed"].includes(String(previous?.status || ""));
+  if (sameRun && previousTerminal && normalized.status === "running") return current;
   return {
     ...current,
     [normalized.aspect]: {
       ...aspectStages,
       [normalized.stage]: {
         status: normalized.status,
+        run_id: normalized.runId,
         updated_at: String(updatedAt || new Date().toISOString())
       }
     }
