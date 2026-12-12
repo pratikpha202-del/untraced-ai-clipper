@@ -83,6 +83,51 @@ test("reuses a complete same-owner rig across projects with matching locked iden
   assert.equal(result.character_assets.rutuja.reused_from_project_id, SOURCE_ID);
   assert.ok(env.DB.getSaved());
 });
+test("replaces a story character with a role-compatible complete private rig", async () => {
+  const target = {
+    ...character, id: "aryaman", name: "Aryaman", role: "Gurukul student",
+    age_range: "young adult", face_and_hair: "round face, short brown hair",
+    body_and_posture: "athletic build", fixed_costume: "blue tunic",
+    distinctive_details: "red scarf"
+  };
+  const source = {
+    ...character, id: "old_student", name: "Old Student", role: "student",
+    age_range: "young adult", face_and_hair: "oval face, long black hair",
+    body_and_posture: "slim build, upright posture", fixed_costume: "cream kurta",
+    distinctive_details: "small silver hair clip"
+  };
+  const pack = {
+    status: "ready", reference: record("reference"), manifest: record("manifest"),
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part) => [part, record(part)]))
+  };
+  const env = makeEnv(makeProject(CURRENT_ID, target), makeProject(SOURCE_ID, source, { old_student: pack }));
+  const response = await handleCharacterLibraryResolve(req(), env);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused_complete_rigs, 1);
+  assert.equal(result.character_assets.aryaman.status, "ready");
+  assert.equal(result.character_assets.aryaman.reuse_match, "compatible_complete_rig");
+  assert.equal(result.character_assets.aryaman.reused_from_character_id, "old_student");
+  const saved = JSON.parse(env.DB.getSaved());
+  assert.equal(saved.production.character_bible.characters[0].name, "Aryaman");
+  assert.equal(saved.production.character_bible.characters[0].face_and_hair, source.face_and_hair);
+  assert.equal(saved.production.character_bible.characters[0].asset_character_replaced, true);
+});
+
+test("does not substitute a complete rig with an incompatible story role", async () => {
+  const target = { ...character, id: "aryaman", role: "Gurukul student", age_range: "young adult" };
+  const source = { ...character, id: "old_guard", role: "soldier guard", age_range: "young adult" };
+  const pack = {
+    status: "ready", reference: record("reference"), manifest: record("manifest"),
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part) => [part, record(part)]))
+  };
+  const response = await handleCharacterLibraryResolve(
+    req(), makeEnv(makeProject(CURRENT_ID, target), makeProject(SOURCE_ID, source, { old_guard: pack }))
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).reused_characters, 0);
+});
+
 test("does not match by character name when identity anchors are missing", async () => {
   const current = makeProject(CURRENT_ID, { id: "rutuja", name: "Rutuja" });
   const sourcePack = {
