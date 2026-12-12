@@ -155,6 +155,7 @@ def build_render_payload_project(project: dict) -> dict:
     return {
         "project_id": project.get("project_id"),
         "owner_user_id": project.get("owner_user_id"),
+        "script_version": project.get("script_version"),
         "topic": project.get("topic"),
         "title": project.get("title"),
         "story_title": project.get("story_title"),
