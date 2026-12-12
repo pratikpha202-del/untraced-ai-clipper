@@ -12,7 +12,7 @@ export const REQUIRED_CHARACTER_RIG_PARTS = [
 
 const noStore = { "cache-control": "no-store" };
 
-async function persistCharacterAssetCheckpoint(env, project, characterId, status, payload) {
+export async function persistCharacterAssetCheckpoint(env, project, characterId, status, payload) {
   try {
     const approvedScript = String(project.script?.script || project.script?.content || "");
     if (!approvedScript.trim()) return false;
