@@ -40,7 +40,7 @@ class AnimationCheckpointPersistenceTests(unittest.TestCase):
             "RENDER_RUNNER_TOKEN": "render-token",
         }):
             with self.assertRaisesRegex(RuntimeError, "approved script version"):
-                _persist_animation_checkpoint({
+                persist_animation_checkpoint({
                     "project_id": "project_1234567890123456", "owner_user_id": "123456789"
                 }, {"scenes": [{"scene": 1}]}, {})
 
@@ -52,9 +52,9 @@ class AnimationCheckpointPersistenceTests(unittest.TestCase):
         with patch.dict(os.environ, {
             "UNTRACED_WORKER_URL": "https://worker.example",
             "RENDER_RUNNER_TOKEN": "render-token",
-        }), patch("github_actions_render.requests.post", return_value=response):
+        }), patch("animation_checkpoint_client.requests.post", return_value=response):
             with self.assertRaisesRegex(RuntimeError, "Animation checkpoint was not saved"):
-                _persist_animation_checkpoint({
+                persist_animation_checkpoint({
                     "project_id": "project_1234567890123456",
                     "owner_user_id": "123456789", "script_version": "a" * 64,
                 }, {"scenes": [{"scene": 1}]}, {})
