@@ -1616,6 +1616,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   }
   let scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   if (!scenes.length) throw new Error("No approved scene prompts are available for image generation.");
+  const totalSceneCount = Math.max(totalSceneCount, Number(project.production?.target_scene_count || totalSceneCount));
   const selectedScenes = partialSceneMode
     ? scenes.filter((scene) => requestedSceneNumbers.includes(Number(scene.scene)) && scene.image_prompt)
     : scenes;
@@ -1635,7 +1636,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     if (missingFlowSources.length) {
       if (!partialSceneMode) project.status = "images_generating";
       if (!partialSceneMode) {
-        project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: scenes.length };
+        project.images = { ...(project.images || {}), status: "awaiting_flow_images", provider: "Google Flow", generated: scenes.filter((scene) => imageCheckpointReady(scene)).length, total: totalSceneCount };
         await saveProject(env, project);
       }
       await updateProductionProgress(env, update,
@@ -1650,13 +1651,13 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     project.status = "images_ready";
     const visualQcPending = scenes.some((scene) => scene.qc?.status === "deferred");
     project.images = {
-      ...(project.images || {}), status: "ready", generated: scenes.length, total: scenes.length,
+      ...(project.images || {}), status: "ready", generated: totalSceneCount, total: totalSceneCount,
       qc: { ...(project.images?.qc || {}), status: visualQcPending ? "deferred" : "passed",
-        ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
-        total: scenes.length }
+        ...(visualQcPending ? { deferred_reason: "preview_first_production", completed: totalSceneCount } : { approved: totalSceneCount }),
+        total: totalSceneCount }
     };
     await saveProject(env, project);
-    return { skipped: true, images: scenes.length, status: "ready", project_status: project.status };
+    return { skipped: true, images: totalSceneCount, status: "ready", project_status: project.status };
   }
   if (!backgroundOnly && (project.production?.character_bible?.characters || []).length
       && project.production?.character_references?.status !== "ready") {
@@ -1902,7 +1903,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
             ? { pass: true, review_mode: "structural_only", issues: [], confidence: 1, model: "google_flow_import" }
             : await reviewGeneratedImage(env, sourceBytes, scene, characters);
         } catch (error) {
-          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, sourceBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, false);
+          const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, totalSceneCount, sourceBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, false);
           if (deferred) return deferred;
           // An unreadable/non-image source is a source defect, not a vision outage.
           // Regenerate only this scene, retaining the approved script and character lock.
@@ -1941,12 +1942,12 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           if (!stylizeReservation) {
             project.images.status = "paused_daily_free_limit";
             project.images.generated = generated;
-            project.images.total = scenes.length;
+            project.images.total = totalSceneCount;
             project.status = "images_generating";
             await sceneCheckpoint(scene);
             await reportImageProgress(
               "⏸️ Free daily image limit reached before scene-reference repair. Original scene image preserved; no paid fallback.");
-            const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true, source_preserved: true };
+            const deferred = { status: "paused_daily_free_limit", generated, total: totalSceneCount, paused: true, source_preserved: true };
             noteBatchPause(deferred);
             return deferred;
           }
@@ -1988,7 +1989,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
             } else if (stylizeResponse.status === 429 && stylizeResult?.error === "workers_ai_daily_neuron_limit") {
               project.images.status = "paused_daily_neuron_limit";
               project.images.generated = generated;
-              project.images.total = scenes.length;
+              project.images.total = totalSceneCount;
               project.images.neuron_quota = {
                 status: "exhausted", provider: "Cloudflare Workers AI",
                 limit_neurons_per_day: Number(stylizeResult?.quota?.limit_neurons_per_day) || 10000,
@@ -1999,7 +2000,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
               await sceneCheckpoint(scene);
               await reportImageProgress(
                 "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED during scene-reference repair. Original image preserved; no paid fallback. Supervisor will retry after reset.");
-              const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
+              const deferred = { status: "paused_daily_neuron_limit", generated, total: totalSceneCount, paused: true, reason: "workers_ai_daily_neuron_limit", source_preserved: true };
               noteBatchPause(deferred);
               return deferred;
             } else {
@@ -2025,7 +2026,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           try {
             stylizedReview = await reviewGeneratedImage(env, stylizedBytes, scene, characters);
           } catch (error) {
-            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, stylizedBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
+            const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, totalSceneCount, stylizedBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
             if (deferred) return deferred;
             throw error;
           }
@@ -2067,11 +2068,11 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       if (!reservation) {
         project.images.status = "paused_daily_free_limit";
         project.images.generated = generated;
-        project.images.total = scenes.length;
+        project.images.total = totalSceneCount;
         project.status = "images_generating";
         await sceneCheckpoint(scene);
-        await reportImageProgress( `⏸️ Free daily image limit reached: ${generated}/${scenes.length} structurally saved image checkpoints ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
-        const deferred = { status: "paused_daily_free_limit", generated, total: scenes.length, paused: true };
+        await reportImageProgress( `⏸️ Free daily image limit reached: ${generated}/${totalSceneCount} structurally saved image checkpoints ready. Remaining scenes will wait for the daily quota reset. No paid API was called.`);
+        const deferred = { status: "paused_daily_free_limit", generated, total: totalSceneCount, paused: true };
         noteBatchPause(deferred);
         return deferred;
       }
@@ -2120,7 +2121,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           const detectedAt = new Date().toISOString();
           project.images.status = "paused_daily_neuron_limit";
           project.images.generated = generated;
-          project.images.total = scenes.length;
+          project.images.total = totalSceneCount;
           project.images.neuron_quota = {
             status: "exhausted",
             provider: "Cloudflare Workers AI",
@@ -2131,8 +2132,8 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           project.status = "images_generating";
           await sceneCheckpoint(scene);
           await reportImageProgress(
-            "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + scenes.length + " structurally saved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
-          const deferred = { status: "paused_daily_neuron_limit", generated, total: scenes.length, paused: true, reason: "workers_ai_daily_neuron_limit" };
+            "⏸️ CLOUDFLARE FREE NEURON LIMIT REACHED. Image generation is STOPPED safely at " + generated + "/" + totalSceneCount + " structurally saved scenes. No paid fallback or further Workers AI generation will be attempted. The supervisor will retry after the next daily reset; if Cloudflare still reports the limit, it will pause again.");
+          const deferred = { status: "paused_daily_neuron_limit", generated, total: totalSceneCount, paused: true, reason: "workers_ai_daily_neuron_limit" };
           noteBatchPause(deferred);
           return deferred;
         }
@@ -2149,7 +2150,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       try {
         review = await reviewGeneratedImage(env, imageBytes, scene, backgroundOnly ? [] : characters);
       } catch (error) {
-        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, scenes.length, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
+        const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, totalSceneCount, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
         if (deferred) return deferred;
         throw error;
       }
@@ -2208,15 +2209,15 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     };
     generated += 1;
     project.images.generated = generated;
-    project.images.total = scenes.length;
+    project.images.total = totalSceneCount;
     project.images.status = "generating";
     project.images.qc = {
-      status: "in_progress", approved: generated, total: scenes.length,
+      status: "in_progress", approved: generated, total: totalSceneCount,
       review_mode: scenes.some((item) => item.qc?.review_mode === "structural_only") ? "mixed_or_structural_only" : "vision_ai"
     };
     await sceneCheckpoint(scene);
     await reportImageProgress(
-      "🟢 Scene " + scene.scene + "/" + scenes.length
+      "🟢 Scene " + scene.scene + "/" + totalSceneCount
       + " passed structural file validation and was saved privately to Google Drive. Visual QC is deferred for preview production."
       + " Timing: AI " + (imageGenerationMs / 1000).toFixed(1) + "s, QC "
       + (imageQcMs / 1000).toFixed(1) + "s, Drive " + (driveUploadMs / 1000).toFixed(1) + "s, total "
@@ -2229,7 +2230,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
     generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
     project.images.generated = generated;
-    project.images.total = scenes.length;
+    project.images.total = totalSceneCount;
     project.images.batch_concurrency = imageConcurrency;
     if (batchPause) {
       if (!partialSceneMode) project.status = "images_generating";
@@ -2246,7 +2247,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         };
       }
       await saveProject(env, project);
-      return { ...batchPause, generated, total: scenes.length };
+      return { ...batchPause, generated, total: totalSceneCount };
     }
     await saveProject(env, project);
     throw error;
@@ -2260,10 +2261,10 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   scenes = [...(project.production?.scenes || [])].sort((a, b) => Number(a.scene) - Number(b.scene));
   generated = scenes.filter((scene) => imageCheckpointReady(scene)).length;
   project.images.generated = generated;
-  project.images.total = scenes.length;
+  project.images.total = totalSceneCount;
   project.images.batch_concurrency = imageConcurrency;
   if (deferredResult && partialSceneMode) {
-    return { ...deferredResult, generated, total: scenes.length, scene_numbers: requestedSceneNumbers };
+    return { ...deferredResult, generated, total: totalSceneCount, scene_numbers: requestedSceneNumbers };
   }
   if (deferredResult) {
     project.status = "images_generating";
@@ -2280,7 +2281,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       };
     }
     await saveProject(env, project);
-    return { ...deferredResult, generated, total: scenes.length };
+    return { ...deferredResult, generated, total: totalSceneCount };
   }
   if (partialSceneMode) {
     const latestProject = await getProject(env, project.project_id);
@@ -2304,13 +2305,13 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   if (nextBatch.length) {
     project.images.status = "generating";
     project.images.generated = generated;
-    project.images.total = scenes.length;
+    project.images.total = totalSceneCount;
     await saveProject(env, project);
     const nextScene = Number(nextBatch[0].scene);
     if (options.continueInline === true) {
       return {
         status: "image_batch_checkpointed", project_id: project.project_id,
-        generated, total: scenes.length, continue_inline: true, next_scene: nextScene
+        generated, total: totalSceneCount, continue_inline: true, next_scene: nextScene
       };
     }
     const continuation = {
@@ -2333,19 +2334,19 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       console.error("Could not queue next image batch", project.project_id, nextScene, continuationId, error);
     }
     await updateProductionProgress(env, update,
-      `🎨 Image checkpoint saved: ${generated}/${scenes.length}. Next batch starts at scene ${nextScene}; ${queued ? "continuation queued automatically" : "scheduled recovery will retry automatically"}.`);
-    return { status: project.status, project_id: project.project_id, generated, total: scenes.length, queued, next_scene: nextScene };
+      `🎨 Image checkpoint saved: ${generated}/${totalSceneCount}. Next batch starts at scene ${nextScene}; ${queued ? "continuation queued automatically" : "scheduled recovery will retry automatically"}.`);
+    return { status: project.status, project_id: project.project_id, generated, total: totalSceneCount, queued, next_scene: nextScene };
   }
 
   project.images.status = "ready";
-  project.images.generated = scenes.length;
-  project.images.total = scenes.length;
+  project.images.generated = totalSceneCount;
+  project.images.total = totalSceneCount;
   project.images.completed_at = new Date().toISOString();
   const structuralOnlyCount = scenes.filter((item) => item.qc?.review_mode === "structural_only").length;
   project.images.qc = {
     status: structuralOnlyCount ? "deferred" : "passed",
-    ...(structuralOnlyCount ? { deferred_reason: "preview_first_production", completed: scenes.length } : { approved: scenes.length }),
-    total: scenes.length,
+    ...(structuralOnlyCount ? { deferred_reason: "preview_first_production", completed: totalSceneCount } : { approved: totalSceneCount }),
+    total: totalSceneCount,
     review_mode: structuralOnlyCount ? "visual_qc_deferred" : "vision_ai",
     structural_only_count: structuralOnlyCount,
     completed_at: new Date().toISOString()
@@ -2353,9 +2354,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
   project.status = "images_ready";
   await saveProject(env, project);
   await updateProductionProgress(env, update,
-    `✅ All ${scenes.length} scene images passed basic file validation and are saved privately in Google Drive. Visual AI QC is disabled.`
+    `✅ All ${totalSceneCount} scene images passed basic file validation and are saved privately in Google Drive. Visual AI QC is disabled.`
     + " Next stage: cloud MP4 rendering and final video approval.");
-  return { status: project.status, generated: scenes.length, total: scenes.length };
+  return { status: project.status, generated: totalSceneCount, total: totalSceneCount };
 }
 
 export async function handleRenderEvent(env, update) {
