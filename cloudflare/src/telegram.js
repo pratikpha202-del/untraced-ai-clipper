@@ -1472,13 +1472,25 @@ export async function deliverApprovedFlowManifest(env, update) {
   }
   if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
   if (project.flow?.status === "manifest_prepared") {
-    if (!savedFlow || savedFlow.status !== "ready") {
+    if (!project.flow.animatic || project.flow.animatic_status !== "ready") {
+      const manifest = buildFlowManifest(project);
+      const animatic = buildAnimaticTimeline(manifest);
+      project.flow = {
+        ...project.flow, animatic_status: "ready", animatic,
+        updated_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+    }
+    if (!savedFlow || savedFlow.status !== "ready" || !savedFlow.payload?.animatic) {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "flow", taskKey: "scene-manifest",
-        status: "ready", payload: { flow: project.flow, scene_count: project.production?.scenes?.length || 0 }
+        status: "ready", payload: {
+          flow: project.flow, scene_count: project.production?.scenes?.length || 0,
+          animatic: project.flow.animatic
+        }
       });
     }
-    return { skipped: true, status: project.flow.status };
+    return { skipped: true, status: project.flow.status, animatic_status: project.flow.animatic_status };
   }
   await updateProductionProgress(env, update, "🧩 Preparing scene timing for automatic image generation…");
   const manifest = buildFlowManifest(project);
