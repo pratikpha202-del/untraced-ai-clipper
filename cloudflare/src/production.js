@@ -745,7 +745,7 @@ export function extractSpokenDialogueText(line, speakerName = "") {
   // Bracketed production directions belong to acting metadata, not speech.
   text = text.replace(/\[[^\]]*\]/gu, " ");
   // Remove clearly marked parenthetical acting cues; retain ordinary spoken asides.
-  text = text.replace(/\((?:whispers?|shouts?|yells?|angrily|sadly|softly|laughs?|sighs?|cries?|gasps?|[a-z -]{1,28}pause)[^)]*\)/giu, " ");
+  text = text.replace(/\((?:whispers?|shouts?|yells?|angrily|sadly|softly|laughs?|sighs?|cries?|gasps?|pauses?|[a-z -]{1,28}pause)[^)]*\)/giu, " ");
   return text.replace(/\s+/gu, " ").trim();
 }
 
