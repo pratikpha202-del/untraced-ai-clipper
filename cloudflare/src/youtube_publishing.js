@@ -482,7 +482,7 @@ async function findOrCreatePrivateFolder(env, userId) {
   if (!create.ok || !folder.id) throw new Error("Private Google Drive folder creation failed: " + String(folder.error?.message || create.status));
   return String(folder.id);
 }
-export // Inventory all app-owned assets in this user's private storage folder.
+// Inventory all app-owned assets in this user's private storage folder.
 // Includes character references, manifests and transparent rig body parts.
 export async function listPrivateDriveCharacterAssetInventory(env, userId) {
   const folderId = await findOrCreatePrivateFolder(env, userId);
@@ -505,7 +505,7 @@ export async function listPrivateDriveCharacterAssetInventory(env, userId) {
   return files;
 }
 
-function isApprovedYoutubeAutoPublishReady(project) {
+export function isApprovedYoutubeAutoPublishReady(project) {
   const variants = project?.render?.variants || {};
   const metadata = project?.metadata?.platforms || {};
   const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
