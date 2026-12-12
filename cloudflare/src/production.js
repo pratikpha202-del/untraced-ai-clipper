@@ -967,6 +967,89 @@ export function buildFlowManifest(project) {
 }
 
 
+/**
+ * Compile the timed Flow manifest into a studio-style animatic timeline.
+ * This is a timing/storyboard plan, not a rendered video preview.
+ */
+export function buildAnimaticTimeline(manifest) {
+  if (!manifest || !Array.isArray(manifest.scenes) || !manifest.scenes.length) {
+    throw new Error("Animatic requires a non-empty timed scene manifest.");
+  }
+  const clean = (value, max = 300) => String(value || "").trim().slice(0, max);
+  const visual = [];
+  const narration = [];
+  const dialogue = [];
+  const sound = [];
+  for (const scene of manifest.scenes) {
+    const sceneNo = Number(scene.scene);
+    const start = Number(scene.start_seconds);
+    const end = Number(scene.end_seconds);
+    const duration = Number(scene.duration_seconds);
+    if (!Number.isInteger(sceneNo) || sceneNo < 1 ||
+        !Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+      throw new Error("Animatic scene " + String(scene.scene) + " has invalid timing.");
+    }
+    visual.push({
+      scene: sceneNo,
+      start_seconds: start,
+      end_seconds: end,
+      duration_seconds: Number((duration > 0 ? duration : end - start).toFixed(3)),
+      shot_type: clean(scene.shot_type, 80),
+      camera_angle: clean(scene.camera_angle, 100),
+      camera_movement: clean(scene.camera_movement || scene.camera, 160),
+      action: clean(scene.character_action || scene.visual_action || scene.action, 240),
+      location: clean(scene.location, 180),
+      image_prompt: clean(scene.prompt, 900),
+      keyframe_status: "pending",
+      animation_status: "pending",
+      transition: clean(scene.transition, 120)
+    });
+    if (scene.narration_required !== false && clean(scene.narration_beat, 1200)) {
+      narration.push({
+        scene: sceneNo, start_seconds: start, end_seconds: end,
+        text: clean(scene.narration_beat, 1200), timing_source: scene.timing_source || manifest.audio_timing_source
+      });
+    }
+    for (const line of Array.isArray(scene.dialogues) ? scene.dialogues : []) {
+      dialogue.push({
+        scene: sceneNo, start_seconds: start, end_seconds: end,
+        speaker_id: clean(line.speaker_id, 80),
+        speaker_name: clean(line.speaker_name, 100),
+        text: clean(line.text, 700),
+        emotion: clean(line.emotion, 40),
+        lip_sync_required: line.lip_sync_required !== false,
+        timing_source: "scene_interval_estimate_pending_phoneme_alignment"
+      });
+    }
+    sound.push({
+      scene: sceneNo, start_seconds: start, end_seconds: end,
+      ambience: clean(scene.soundscape?.ambience, 180),
+      sound_effects: (Array.isArray(scene.soundscape?.sound_effects) ? scene.soundscape.sound_effects : [])
+        .slice(0, 8).map((cue) => ({
+          cue: clean(cue.cue, 160), timing: clean(cue.timing, 80), intensity: clean(cue.intensity, 20)
+        })),
+      music_mood: clean(scene.soundscape?.music_mood, 100),
+      silence_beats: (Array.isArray(scene.soundscape?.silence_beats) ? scene.soundscape.silence_beats : [])
+        .slice(0, 6).map((beat) => clean(beat, 80))
+    });
+  }
+  return {
+    schema_version: 1,
+    status: "ready",
+    preview_mode: "timing_and_storyboard_plan",
+    rendered_preview: false,
+    project_id: manifest.project_id,
+    topic: manifest.topic,
+    runtime_seconds: Number(manifest.audio_duration_seconds || visual[visual.length - 1].end_seconds),
+    frame_rate: 24,
+    timing_source: manifest.audio_timing_source || "scene_estimate",
+    scene_count: visual.length,
+    tracks: { visual, narration, dialogue, sound },
+    created_at: new Date().toISOString()
+  };
+}
+
+
 function normalizeAlignedWord(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase()
     .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
