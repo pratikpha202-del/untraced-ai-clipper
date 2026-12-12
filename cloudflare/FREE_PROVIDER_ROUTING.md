@@ -6,7 +6,7 @@ Cloudflare Workers AI stays enabled on the Free plan. The account's free allocat
 
 | Task | Provider / model | Neurons? | Routing |
 | --- | --- | --- | --- |
-| Telegram scene-background generation | Cloudflare Workers AI FLUX.1 Schnell (`@cf/black-forest-labs/flux-1-schnell`) | Yes | Dedicated Image Worker; background-only prompts, no character PNGs or rigs sent to the model |
+| Telegram scene-background generation | Cloudflare Workers AI FLUX.2 Klein 4B (`@cf/black-forest-labs/flux-2-klein-4b`) | Yes | Dedicated Image Worker; text-only background route, portrait 576×1024, no character PNGs or rigs sent to the model |
 | Missing canonical character reference / rig-part artwork | Cloudflare Workers AI FLUX.2 Klein 4B (`@cf/black-forest-labs/flux-2-klein-4b`) | Yes | Only for incomplete packs after verified same-owner private rig reuse is attempted; one durable asset checkpoint at a time |
 | Independent character-rig visual QC | Cloudflare Workers AI Moondream 3.1 (`@cf/moondream/moondream3.1-9B-A2B`) | Yes | Dedicated Image Worker after structural assets are checkpointed |
 | Text fallback only | Cloudflare Workers AI Llama 3.1 8B (`@cf/meta/llama-3.1-8b-instruct`) | Yes | Last default text fallback, after Gemini, Groq and OpenRouter Free |
