@@ -67,7 +67,10 @@ def _download_private_drive_scene_image(project_id: str, user_id: str, scene_num
     target.write_bytes(response.content)
 
 
-def _notify_master_render_event(event: str, project_id: str, user_id: str, error: str = "") -> None:
+def _notify_master_render_event(
+    event: str, project_id: str, user_id: str, error: str = "",
+    *, stage: str = "", stage_status: str = "", aspect: str = "all",
+) -> None:
     worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
     token = os.environ.get("RENDER_RUNNER_TOKEN", "")
     if not worker_url or not token or not project_id or not user_id:
@@ -77,11 +80,24 @@ def _notify_master_render_event(event: str, project_id: str, user_id: str, error
         print("Master Agent callback is reserved for event-driven workflow_dispatch renders.", flush=True)
         return
     event_id = os.environ.get("GITHUB_RUN_ID") or str(int(__import__("time").time()))
+    if event == "stage":
+        stage_code = {
+            "animation_authoring": "author", "animation_render": "anim",
+            "compositing": "comp", "mastering": "master", "final_qc": "qc",
+        }.get(stage, "stage")
+        status_code = {"running": "run", "completed": "ok", "failed": "fail"}.get(stage_status, "state")
+        aspect_code = {"9:16": "916", "16:9": "169", "4:5": "45", "all": "all"}.get(aspect, "all")
+        event_id += "-s-" + stage_code + "-" + status_code + "-" + aspect_code
     try:
         response = requests.post(
             worker_url + "/internal/render-event",
             headers={"Authorization": "Bearer " + token},
-            json={"project_id": project_id, "user_id": user_id, "event": event, "event_id": event_id, "error": error[:500]},
+            json={
+                "project_id": project_id, "user_id": user_id, "event": event,
+                "event_id": event_id, "error": error[:500],
+                "stage": stage, "stage_status": stage_status, "aspect": aspect,
+                "run_id": os.environ.get("GITHUB_RUN_ID", event_id)[:80]
+            },
             timeout=(15, 30),
         )
         if not response.ok:
@@ -119,6 +135,12 @@ def main() -> dict:
     animation_assets = production.get("animation_assets")
     animation_drive_assets = production.get("animation_drive_assets")
     generated_backgrounds: dict[str, bytes] = {}
+    if ((production.get("animation_auto_authoring") or {}).get("enabled") is True
+            or animation_project is not None or production.get("animation_scene_authoring")):
+        _notify_master_render_event(
+            "stage", str(project.get("project_id") or ""), user_id,
+            stage="animation_authoring", stage_status="running", aspect="all"
+        )
     if (production.get("animation_auto_authoring") or {}).get("enabled") is True:
         try:
             prepared = prepare_automatic_owned_animation(
@@ -140,12 +162,20 @@ def main() -> dict:
                 flush=True,
             )
         except AutomaticSceneAuthoringError as exc:
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                error=str(exc), stage="animation_authoring", stage_status="failed", aspect="all"
+            )
             raise SystemExit("Automatic owned 2D scene authoring is blocked: " + str(exc)) from exc
     if animation_project is None and production.get("animation_scene_authoring"):
         try:
             animation_project = compile_telegram_production_project(project)
             production["animation_project"] = animation_project
         except TelegramProjectCompileError as exc:
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                error=str(exc), stage="animation_authoring", stage_status="failed", aspect="all"
+            )
             raise SystemExit("Saved Telegram animation authoring is incomplete: " + str(exc)) from exc
     if (animation_project and animation_project.get("image_less_mode") is not True
             and not animation_assets and animation_drive_assets is None):
@@ -165,6 +195,11 @@ def main() -> dict:
             except ValueError as exc:
                 raise SystemExit(str(exc)) from exc
     _persist_animation_checkpoint(project, animation_project, animation_drive_assets)
+    if animation_project is not None:
+        _notify_master_render_event(
+            "stage", str(project.get("project_id") or ""), user_id,
+            stage="animation_authoring", stage_status="completed", aspect="all"
+        )
     try:
         render_mode = resolve_render_mode(production)
     except ValueError as exc:
@@ -207,6 +242,10 @@ def main() -> dict:
                     voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
                     animation_drive_assets, str(project.get("project_id") or ""), user_id,
                     generated_backgrounds,
+                    progress_callback=lambda stage, status: _notify_master_render_event(
+                        "stage", str(project.get("project_id") or ""), user_id,
+                        stage=stage, stage_status=status, aspect=aspect
+                    ),
                 )
                 source = rendered
             else:
@@ -215,17 +254,47 @@ def main() -> dict:
             width = 1280 if aspect == "16:9" else 720
             height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
             scaled = root / f"scaled_{aspect.replace(':', 'x')}.mp4"
-            subprocess.run([
-                "ffmpeg", "-hide_banner", "-y", "-i", str(source),
-                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
-                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
-            ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
-            # Every deliverable ends with the same UNTRACED brand identity,
-            # composed safely for its own aspect ratio.
-            append_brand_end_card(scaled, final, aspect, root)
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                stage="mastering", stage_status="running", aspect=aspect
+            )
+            try:
+                subprocess.run([
+                    "ffmpeg", "-hide_banner", "-y", "-i", str(source),
+                    "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                    "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
+                ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
+                # Every deliverable ends with the same UNTRACED brand identity,
+                # composed safely for its own aspect ratio.
+                append_brand_end_card(scaled, final, aspect, root)
+            except Exception as exc:
+                _notify_master_render_event(
+                    "stage", str(project.get("project_id") or ""), user_id,
+                    error=str(exc), stage="mastering", stage_status="failed", aspect=aspect
+                )
+                raise
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                stage="mastering", stage_status="completed", aspect=aspect
+            )
             # Delivery is blocked until an independent technical MP4 integrity check passes.
-            technical_qc = run_final_video_qc(final, aspect=aspect)
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                stage="final_qc", stage_status="running", aspect=aspect
+            )
+            try:
+                technical_qc = run_final_video_qc(final, aspect=aspect)
+            except Exception as exc:
+                _notify_master_render_event(
+                    "stage", str(project.get("project_id") or ""), user_id,
+                    error=str(exc), stage="final_qc", stage_status="failed", aspect=aspect
+                )
+                raise
+            _notify_master_render_event(
+                "stage", str(project.get("project_id") or ""), user_id,
+                stage="final_qc", stage_status="completed", aspect=aspect
+            )
             print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:

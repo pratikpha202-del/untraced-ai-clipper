@@ -497,12 +497,26 @@ export default {
       const userId = String(body?.user_id || "");
       const eventType = String(body?.event || "");
       const eventId = String(body?.event_id || "");
-      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId) || !["completed", "failed"].includes(eventType) || !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
+      const stage = String(body?.stage || "");
+      const stageStatus = String(body?.stage_status || "");
+      const aspect = String(body?.aspect || "all");
+      const validStageEvent = eventType !== "stage" || (
+        ["animation_authoring", "animation_render", "compositing", "mastering", "final_qc"].includes(stage) &&
+        ["running", "completed", "failed"].includes(stageStatus) &&
+        ["all", "9:16", "16:9", "4:5"].includes(aspect)
+      );
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId) ||
+          !["completed", "failed", "stage"].includes(eventType) || !validStageEvent ||
+          !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
         return Response.json({ error: "invalid_render_event" }, { status: 400 });
       }
       const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(projectId).first();
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
-      const update = { auto_render_event: { project_id: projectId, user_id: userId, event: eventType, event_id: eventId, error: String(body?.error || "").slice(0, 500) } };
+      const update = { auto_render_event: {
+        project_id: projectId, user_id: userId, event: eventType, event_id: eventId,
+        error: String(body?.error || "").slice(0, 500), stage, stage_status: stageStatus, aspect,
+        run_id: String(body?.run_id || eventId).slice(0, 80)
+      } };
       try {
         await env.TELEGRAM_WORKFLOW.create({ id: "render-event-" + projectId + "-" + eventId, params: { update } });
       } catch (error) {

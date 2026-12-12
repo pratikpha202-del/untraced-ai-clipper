@@ -1,6 +1,6 @@
 const VALID_DEPARTMENTS = new Set([
   "character", "character_references", "scene", "voice", "audio",
-  "flow", "image", "image_qc", "animation", "render", "editor", "qa"
+  "flow", "image", "image_qc", "animation", "compositing", "render_qc", "render", "editor", "qa"
 ]);
 
 function required(value, label) {

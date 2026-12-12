@@ -7,6 +7,7 @@ import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectScen
 import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { buildProjectJsonMutations } from "./project_json_patch.js";
+import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_stage_events.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
@@ -2372,12 +2373,61 @@ export async function handleRenderEvent(env, update) {
   const projectId = String(event.project_id || "");
   const eventType = String(event.event || "");
   const eventId = String(event.event_id || "");
-  if (!projectId || !["completed", "failed"].includes(eventType) || !eventId) return { skipped: true, reason: "invalid render event" };
+  if (!projectId || !eventId) return { skipped: true, reason: "invalid render event" };
   const project = await getProject(env, projectId);
   if (!project || String(project.owner_user_id || "") !== String(event.user_id || "")) {
     return { skipped: true, reason: "project owner mismatch" };
   }
   const now = new Date().toISOString();
+  if (eventType === "stage") {
+    const stageEvent = normalizeRenderStageEvent(event);
+    if (!stageEvent) return { skipped: true, reason: "invalid render department stage event" };
+    project.render = {
+      ...(project.render || {}),
+      pipeline_stages: updateRenderPipelineStages(project.render?.pipeline_stages, stageEvent, now),
+      last_stage_event_id: eventId,
+      last_stage_event_at: now
+    };
+    await saveProject(env, project);
+    const scriptVersion = await createScriptVersion(
+      project.files?.["scripts/narration.txt"] || project.script?.script || project.script?.content || ""
+    );
+    const checkpointStatus = stageEvent.status === "completed" ? "ready"
+      : stageEvent.status === "failed" ? "failed" : "generating";
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion,
+      department: stageEvent.department, taskKey: stageEvent.taskKey,
+      status: checkpointStatus,
+      payload: {
+        stage: stageEvent.stage, status: stageEvent.status, aspect: stageEvent.aspect,
+        updated_at: now, event_id: eventId, error: String(event.error || "").slice(0, 500)
+      }
+    });
+    const labels = {
+      animation_authoring: "Animation Department — scene, rig, camera आणि motion plan",
+      animation_render: "Animation Department — 2D frame rendering",
+      compositing: "Compositing Department — rendered video आणि narration mux",
+      mastering: "Mastering Department — aspect ratio, brand card आणि encoding",
+      final_qc: "Final QC Department — MP4 integrity आणि delivery validation"
+    };
+    const label = labels[stageEvent.stage];
+    const aspectLabel = stageEvent.aspect === "all" ? "" : " (" + stageEvent.aspect + ")";
+    const statusText = stageEvent.status === "running" ? "सुरू आहे"
+      : stageEvent.status === "completed" ? "checkpoint पूर्ण"
+      : "failed";
+    const marker = stageEvent.status === "running" ? "🟡"
+      : stageEvent.status === "completed" ? "🟢" : "🔴";
+    const statusUpdate = {
+      callback_query: { from: { id: Number(event.user_id) }, message: { chat: { id: Number(event.user_id) } } }
+    };
+    await updateProductionProgress(env, statusUpdate,
+      marker + " " + label + aspectLabel + " — " + statusText + ".", project);
+    return {
+      processed: true, project_id: projectId, event: "stage",
+      stage: stageEvent.stage, status: stageEvent.status, aspect: stageEvent.aspect
+    };
+  }
+  if (!["completed", "failed"].includes(eventType)) return { skipped: true, reason: "invalid render event type" };
   if (project.production?.animation_auto_authoring?.enabled) {
     project.production.animation_auto_authoring = {
       ...project.production.animation_auto_authoring,
