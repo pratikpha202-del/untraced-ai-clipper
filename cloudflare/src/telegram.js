@@ -301,7 +301,7 @@ function calculateProductionProgress(project) {
   const lines = [
     mark(scriptDone) + " Script approval",
     mark(characterBibleDone) + " Character design",
-    mark(characterRefsDone) + (production.image_generation_mode === "background_only" ? " Character PNG/rig reuse" : " Character references"),
+    mark(characterRefsDone) + (production.image_generation_mode === "background_only" ? " Character reference generation skipped (background-only)" : " Character references"),
     mark(narrationDone) + " Narration",
     (promptsRatio >= 1 ? "✅" : promptsRatio > 0 ? "🔄" : "⏳") + " Scene prompts — " + promptCount + (target ? "/" + target : ""),
     (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images structurally saved — " + imageCount + (target ? "/" + target : ""),
@@ -808,7 +808,7 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     };
     await saveProject(env, project);
     await updateProductionProgress(env, update,
-      "✅ Character Reference Agent skipped: ready character PNGs/rigs are reserved for compositing. Image Agent will generate backgrounds only.");
+      "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
     return { status: "ready", skipped: true, mode: "background_only", character_count: characters.length };
   }
   if (project.production?.story_blueprint?.status !== "ready") {
