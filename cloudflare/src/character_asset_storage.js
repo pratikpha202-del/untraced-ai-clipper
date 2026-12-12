@@ -1,5 +1,5 @@
 import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
-import { createScriptVersion, saveDepartmentCheckpoint } from "./department_checkpoints.js";
+import { createScriptVersion, listDepartmentCheckpoints, saveDepartmentCheckpoint } from "./department_checkpoints.js";
 
 export const REQUIRED_CHARACTER_RIG_PARTS = [
   "head", "torso",
@@ -14,7 +14,9 @@ const noStore = { "cache-control": "no-store" };
 
 export async function persistCharacterAssetCheckpoint(env, project, characterId, status, payload) {
   try {
-    const approvedScript = String(project.script?.script || project.script?.content || "");
+    const approvedScript = String(
+      project.files?.["scripts/narration.txt"] || project.script?.script || project.script?.content || ""
+    );
     if (!approvedScript.trim()) return false;
     const scriptVersion = await createScriptVersion(approvedScript);
     await saveDepartmentCheckpoint(env.DB, {
@@ -32,6 +34,67 @@ export async function persistCharacterAssetCheckpoint(env, project, characterId,
     console.warn("Character asset checkpoint persistence failed", String(error?.message || error).slice(0, 240));
     return false;
   }
+}
+
+/**
+ * Restore durable character-asset outputs for the exact approved script version.
+ * The aggregate project snapshot remains a compatibility cache; D1 checkpoints
+ * are the recovery source when a concurrent/legacy write omitted asset fields.
+ */
+export async function restoreCharacterAssetCheckpoints(env, project) {
+  if (!env?.DB || !project?.project_id) return { restored: 0, skipped: true };
+  const approvedScript = String(
+    project.files?.["scripts/narration.txt"] || project.script?.script || project.script?.content || ""
+  );
+  if (!approvedScript.trim()) return { restored: 0, skipped: true, reason: "approved_script_missing" };
+  const scriptVersion = await createScriptVersion(approvedScript);
+  const checkpoints = await listDepartmentCheckpoints(env.DB, {
+    projectId: project.project_id, scriptVersion, department: "character"
+  });
+  project.production = { ...(project.production || {}), character_assets: { ...(project.production?.character_assets || {}) } };
+  let restored = 0;
+  for (const checkpoint of checkpoints) {
+    if (!["ready", "in_progress", "manual_review", "failed", "paused_daily_neuron_limit"].includes(checkpoint.status)) continue;
+    if (checkpoint.taskKey === "generation-state") {
+      const generation = checkpoint.payload?.generation;
+      if (generation && typeof generation === "object") {
+        const currentAt = String(project.production.character_asset_generation?.updated_at || "");
+        const savedAt = String(generation.updated_at || checkpoint.updatedAt || "");
+        if (!currentAt || savedAt >= currentAt) {
+          project.production.character_asset_generation = generation;
+          restored++;
+        }
+      }
+      continue;
+    }
+    if (!checkpoint.taskKey.startsWith("character-")) continue;
+    const characterId = checkpoint.taskKey.slice("character-".length);
+    const savedAsset = checkpoint.payload?.character_asset;
+    if (!characterId || !savedAsset || typeof savedAsset !== "object") continue;
+    const current = project.production.character_assets[characterId];
+    const currentAt = String(current?.updated_at || "");
+    const savedAt = String(savedAsset.updated_at || checkpoint.updatedAt || "");
+    if (!current || savedAt >= currentAt) {
+      project.production.character_assets[characterId] = savedAsset;
+      restored++;
+    }
+  }
+  if (restored) {
+    const characters = project.production?.character_bible?.characters || [];
+    const allReady = characters.length > 0 && characters.every((item) =>
+      project.production.character_assets[String(item.character_id || item.id || "")]?.status === "ready"
+    );
+    project.production.character_asset_generation = {
+      ...(project.production.character_asset_generation || {}),
+      status: allReady ? "ready" : project.production.character_asset_generation?.status || "in_progress",
+      character_count: characters.length,
+      completed_characters: characters.filter((item) =>
+        project.production.character_assets[String(item.character_id || item.id || "")]?.status === "ready"
+      ).length
+    };
+    project.production.status = allReady ? "character_assets_ready" : project.production.status;
+  }
+  return { restored, skipped: false, scriptVersion };
 }
 
 async function authorized(request, env) {
