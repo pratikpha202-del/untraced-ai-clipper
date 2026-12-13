@@ -152,6 +152,21 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertFalse(result["images_sent_to_telegram"])
         self.assertFalse(result["paid_services_allowed"])
 
+    def test_cpu_rigs_can_be_created_before_any_scene_images_exist(self):
+        project = approved_project()
+        project["production"]["scenes"] = []
+        project.pop("images", None)
+        session = FakeSession()
+        result = generate_character_assets_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
+        self.assertEqual(result["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
+        self.assertFalse(result["existing_scene_images_modified"])
+
     def test_visual_qc_is_skipped_and_manifest_is_checkpointed(self):
         session = FakeSession(qc_answer={"status": "manual_review", "defects": ["ignored because visual QC is disabled"]})
         result = generate_character_assets_for_project(
