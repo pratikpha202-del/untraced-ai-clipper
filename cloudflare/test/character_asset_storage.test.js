@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   handleCharacterAssetUpload,
   handleCharacterAssetDownload,
+  handleSceneImageUpload,
   handleSceneImageDownload,
   handleCharacterAssetStageEvent,
   restoreCharacterAssetCheckpoints,
@@ -609,6 +610,55 @@ test("visual QC failure is checkpointed as manual review without automatic retry
   assert.equal(persisted.production.character_asset_generation.retryable, false);
   assert.deepEqual(persisted.production.character_asset_generation.visual_qc_report, qcReport);
   assert.equal(persisted.production.status, "character_assets_manual_review");
+});
+
+test("private Flow scene upload rejects unauthenticated requests", async () => {
+  const request = new Request("https://worker/internal/scene-image", { method: "POST" });
+  const response = await handleSceneImageUpload(request, env());
+  assert.equal(response.status, 401);
+});
+
+test("private Flow scene upload rejects unsupported ratios before database access", async () => {
+  let touched = false;
+  const testEnv = {
+    GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
+    RENDER_RUNNER_TOKEN: TOKEN,
+    DB: { prepare() { touched = true; throw new Error("unexpected DB access"); } }
+  };
+  const form = new FormData();
+  form.set("project_id", PROJECT_ID);
+  form.set("user_id", USER_ID);
+  form.set("scene", "1");
+  form.set("aspect_ratio", "4:3");
+  form.set("sha256", "a".repeat(64));
+  form.set("file", new File([new Uint8Array([255, 216, 255, 0])], "scene.jpg", { type: "image/jpeg" }));
+  const request = new Request("https://worker/internal/scene-image", {
+    method: "POST", headers: { authorization: "Bearer " + TOKEN }, body: form
+  });
+  const response = await handleSceneImageUpload(request, testEnv);
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_scene_image_request");
+  assert.equal(touched, false);
+});
+
+test("private scene image download never substitutes another ratio when the requested variant is missing", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "deferred" } },
+    production: { scenes: [{
+      scene: 1, drive_file_id: "landscape-primary-file",
+      image_variants: { "16:9": { drive_file_id: "landscape-primary-file" } },
+      qc: { status: "deferred" }
+    }] }
+  };
+  const request = new Request(
+    "https://worker/render-scene-image?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&scene=1&aspect_ratio=9%3A16",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleSceneImageDownload(request, env(project));
+  assert.equal(response.status, 404);
 });
 
 test("private scene image download rejects missing authentication", async () => {
