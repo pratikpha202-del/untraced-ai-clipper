@@ -127,3 +127,51 @@ test("dialogue pauses default to half a second and grow for scene/emotional beat
   assert.equal(getDialoguePauseSeconds({ scene: 1, text: "Wait.", emotion: "neutral" }, { scene: 2 }), 0.75);
   assert.equal(getDialoguePauseSeconds({ scene: 1, text: "No!", emotion: "shocked" }, { scene: 2 }), 0.85);
 });
+
+
+test("reuses one stable voice for every dialogue line from the same character", () => {
+  const dialogueLines = Array.from({ length: 24 }, (_, index) => ({
+    speaker_id: "CHAR_01",
+    speaker_name: "Asha",
+    text: "Dialogue line " + String(index + 1)
+  }));
+  const turns = buildCharacterDialogueTurns({
+    production: {
+      character_bible: {
+        characters: [{ id: "CHAR_01", name: "Asha", voice_profile: { gemini_voice_name: "Kore" } }]
+      },
+      scenes: [
+        { scene: 1, dialogues: dialogueLines.slice(0, 12) },
+        { scene: 2, dialogues: dialogueLines.slice(12) }
+      ]
+    }
+  }, "Kore");
+  assert.equal(turns.length, 24);
+  assert.equal(new Set(turns.map((turn) => turn.voice_name)).size, 1);
+  assert.ok(turns.every((turn) => turn.voice_name === "Puck"));
+});
+
+test("assigns a distinct stable voice to each character, not each line", () => {
+  const turns = buildCharacterDialogueTurns({
+    production: {
+      character_bible: {
+        characters: [
+          { id: "CHAR_01", name: "Asha", voice_profile: { gemini_voice_name: "Kore" } },
+          { id: "CHAR_02", name: "Ravi", voice_profile: { gemini_voice_name: "Kore" } }
+        ]
+      },
+      scenes: [{
+        scene: 1,
+        dialogues: [
+          { speaker_id: "CHAR_01", text: "Asha one." },
+          { speaker_id: "CHAR_02", text: "Ravi one." },
+          { speaker_id: "CHAR_01", text: "Asha two." },
+          { speaker_id: "CHAR_02", text: "Ravi two." }
+        ]
+      }]
+    }
+  }, "Kore");
+  assert.equal(turns[0].voice_name, turns[2].voice_name);
+  assert.equal(turns[1].voice_name, turns[3].voice_name);
+  assert.notEqual(turns[0].voice_name, turns[1].voice_name);
+});
