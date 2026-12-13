@@ -92,7 +92,7 @@ def is_background_only_qc_eligible(project: dict) -> bool:
 
 def is_quota_free_background_recovery_eligible(project: dict) -> bool:
     """Safely route stale quota-paused background-only projects to the owned renderer."""
-    if not isinstance(project, dict) or project.get("status") not in ("images_generating", "images_ready"):
+    if not isinstance(project, dict) or project.get("status") not in ("images_generating", "images_ready", "awaiting_video_approval"):
         return False
     images = project.get("images") or {}
     production = project.get("production") or {}
@@ -119,7 +119,10 @@ def is_quota_free_background_recovery_eligible(project: dict) -> bool:
         and isinstance(voice, dict)
         and bool(voice.get("file_id"))
         and isinstance(render, dict)
-        and str(render.get("status") or "").lower() in ("", "failed")
+        and (
+            str(render.get("status") or "").lower() in ("", "failed")
+            or (project.get("status") == "awaiting_video_approval" and str(render.get("status") or "").lower() == "rendering")
+        )
     )
 
 
@@ -300,13 +303,22 @@ def main() -> None:
                WHERE (
                       p.status = 'images_ready'
                       OR (
-                          p.status IN ('images_generating', 'images_ready')
+                          p.status IN ('images_generating', 'images_ready', 'awaiting_video_approval')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                          AND (
+                              COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                              OR (
+                                  p.status = 'awaiting_video_approval'
+                                  AND json_extract(p.project_json, '$.render.status') = 'rendering'
+                                  AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                              )
+                          )
                       )
                       OR (p.status = 'awaiting_video_approval'
                           AND (
@@ -334,13 +346,22 @@ def main() -> None:
                       OR (json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'deferred')
                       OR (
-                          p.status IN ('images_generating', 'images_ready')
+                          p.status IN ('images_generating', 'images_ready', 'awaiting_video_approval')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                          AND (
+                              COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                              OR (
+                                  p.status = 'awaiting_video_approval'
+                                  AND json_extract(p.project_json, '$.render.status') = 'rendering'
+                                  AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                              )
+                          )
                       )
                  )
                  AND (
@@ -352,13 +373,22 @@ def main() -> None:
                                           AND COALESCE(json_extract(scene_item.value, '$.qc.status'), '') = 'deferred'))
                       )
                       OR (
-                          p.status IN ('images_generating', 'images_ready')
+                          p.status IN ('images_generating', 'images_ready', 'awaiting_video_approval')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                          AND (
+                              COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                              OR (
+                                  p.status = 'awaiting_video_approval'
+                                  AND json_extract(p.project_json, '$.render.status') = 'rendering'
+                                  AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                              )
+                          )
                       )
                  )
                  AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
@@ -366,13 +396,22 @@ def main() -> None:
                  AND (
                       json_extract(p.project_json, '$.render.status') IS NULL
                       OR (
-                          p.status IN ('images_generating', 'images_ready')
+                          p.status IN ('images_generating', 'images_ready', 'awaiting_video_approval')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                          AND COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                          AND (
+                              COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
+                              OR (
+                                  p.status = 'awaiting_video_approval'
+                                  AND json_extract(p.project_json, '$.render.status') = 'rendering'
+                                  AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                              )
+                          )
                       )
                       OR json_extract(p.project_json, '$.render.status') = 'queued'
                       OR (p.status = 'images_ready' AND json_extract(p.project_json, '$.render.status') = 'failed')
@@ -395,7 +434,7 @@ def main() -> None:
                       )
                  )
                ORDER BY CASE
-                          WHEN p.status IN ('images_generating', 'images_ready')
+                          WHEN p.status IN ('images_generating', 'images_ready', 'awaiting_video_approval')
                            AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                            AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           THEN 0 ELSE 1 END,
