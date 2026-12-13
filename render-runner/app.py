@@ -63,8 +63,10 @@ def _render_owned_2d(
     generated_backgrounds: dict[str, bytes] | None = None,
     voice_config: dict[str, Any] | None = None,
     progress_callback: Callable[[str, str], None] | None = None,
+    narration_override_path: str | Path | None = None,
 ) -> Path:
-    """Render real rigged frames, then mux the original narration; never downgrade to a slideshow."""
+    """Render real rigged frames, then mux the approved narration/dialogue mix; never downgrade to a slideshow."""
+
     def report_stage(stage: str, status: str) -> None:
         if callable(progress_callback):
             try:
@@ -127,7 +129,17 @@ def _render_owned_2d(
                 render_project_data, drive_assets, root
             )
 
-    narration = _telegram_file(token, narration_file_id, root / "narration.wav")
+    narration_target = root / "narration.wav"
+    if narration_override_path:
+        override = Path(narration_override_path).expanduser().resolve()
+        if not override.is_file() or override.stat().st_size <= 44:
+            raise ValueError("Local narration/dialogue mix is missing or empty.")
+        if override != narration_target.resolve():
+            import shutil
+            shutil.copy2(override, narration_target)
+        narration = narration_target
+    else:
+        narration = _telegram_file(token, narration_file_id, narration_target)
     try:
         apply_configured_phoneme_alignment(
             render_project_data, voice_config or {}, narration,
