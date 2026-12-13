@@ -40,6 +40,7 @@ test("D1 migration creates isolated commentary projects and status index", async
   const { readFile } = await import("node:fs/promises");
   const sql = await readFile(new URL("../migrations/0019_commentary_projects.sql", import.meta.url), "utf8");
   assert.match(sql, /CREATE TABLE IF NOT EXISTS commentary_projects/);
+  assert.match(sql, /source_notes TEXT NOT NULL DEFAULT/);
   assert.match(sql, /mode IN \('news', 'deep'\)/);
   assert.match(sql, /idx_commentary_projects_user_status/);
 });
