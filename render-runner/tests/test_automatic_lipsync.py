@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from services.automatic_lipsync import (
     AutomaticLipSyncError, apply_configured_phoneme_alignment,
+    select_amplitude_lipsync_target,
 )
 
 
@@ -31,6 +32,29 @@ def fixture_project():
 
 
 class AutomaticLipSyncTests(unittest.TestCase):
+    def test_amplitude_target_uses_only_eligible_character_when_unambiguous(self):
+        project = fixture_project()
+        self.assertEqual(
+            select_amplitude_lipsync_target(project),
+            {"character_id": "hero", "part_id": "mouth"},
+        )
+
+    def test_amplitude_target_requires_explicit_speaker_for_multiple_characters(self):
+        project = fixture_project()
+        project["characters"]["friend"] = project["characters"]["hero"]
+        self.assertIsNone(select_amplitude_lipsync_target(project))
+        self.assertEqual(
+            select_amplitude_lipsync_target(project, {"speaker_character_id": "friend"}),
+            {"character_id": "friend", "part_id": "mouth"},
+        )
+
+    def test_amplitude_target_does_not_fall_back_when_requested_speaker_has_no_mouth(self):
+        project = fixture_project()
+        project["characters"]["friend"] = {"rig": []}
+        self.assertIsNone(select_amplitude_lipsync_target(
+            project, {"speaker_character_id": "friend"}
+        ))
+
     def test_disabled_alignment_leaves_approximate_path_untouched(self):
         project = fixture_project()
         self.assertIsNone(apply_configured_phoneme_alignment(

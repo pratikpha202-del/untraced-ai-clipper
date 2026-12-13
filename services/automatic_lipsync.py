@@ -33,6 +33,40 @@ def _audio_duration(path: Path, ffprobe: str = "ffprobe") -> float:
     return duration
 
 
+def select_amplitude_lipsync_target(
+    animation_project: dict[str, Any],
+    voice: dict[str, Any] | None = None,
+) -> dict[str, str] | None:
+    """Choose a safe single speaker for narration-envelope lip-sync.
+
+    A mixed narration track has no per-speaker timing. Therefore it may drive
+    one explicitly selected speaker, or the only eligible mouth rig in the
+    project. With multiple eligible characters and no speaker selection, do
+    not animate an arbitrary first character.
+    """
+    characters = animation_project.get("characters")
+    if not isinstance(characters, dict):
+        return None
+    eligible: list[dict[str, str]] = []
+    for character_id, definition in characters.items():
+        rig = definition.get("rig") if isinstance(definition, dict) else None
+        if not isinstance(rig, list):
+            continue
+        mouth = next((
+            part for part in rig
+            if isinstance(part, dict)
+            and str(part.get("id", "")).lower() in {"mouth", "lips"}
+            and {"closed", "half", "open"}.issubset(set((part.get("states") or {}).keys()))
+        ), None)
+        if mouth is not None:
+            eligible.append({"character_id": str(character_id), "part_id": str(mouth["id"])})
+
+    requested = str((voice or {}).get("speaker_character_id") or "").strip()
+    if requested:
+        return next((item for item in eligible if item["character_id"] == requested), None)
+    return eligible[0] if len(eligible) == 1 else None
+
+
 def apply_configured_phoneme_alignment(
     animation_project: dict[str, Any],
     voice: dict[str, Any],
