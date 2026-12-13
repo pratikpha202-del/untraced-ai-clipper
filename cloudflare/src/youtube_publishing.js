@@ -208,7 +208,7 @@ export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, c
   if (!["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
   const folderId = await findOrCreatePrivateFolder(env, userId);
   const safe = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
-  const extension = assetType === "manifest" ? ".json" : ".png";
+  const extension = assetType === "manifest" ? ".json" : (mimeType === "image/jpeg" ? ".jpg" : mimeType === "image/webp" ? ".webp" : ".png");
   const filename = "UNTRACED_" + safe(projectId) + "_" + safe(characterId) + "_" +
     safe(assetType) + (assetType === "rig_part" ? "_" + safe(assetName) : "") + extension;
   const properties = {
