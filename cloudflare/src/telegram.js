@@ -22,6 +22,7 @@ import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
+import { handleReelSwapperUpdate } from "./reel_swapper.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
