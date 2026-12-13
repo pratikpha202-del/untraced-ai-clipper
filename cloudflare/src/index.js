@@ -592,7 +592,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const body = await request.json().catch(() => ({}));
       const projectId = String(body.project_id || "");
