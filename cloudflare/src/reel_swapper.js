@@ -57,7 +57,7 @@ async function dispatch(env, inputs) {
     method:"POST",
     headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,
       "x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"UNTRACED-Cloudflare-Worker"},
-    body:JSON.stringify({ref,inputs})
+    body:JSON.stringify({ref,inputs:inputs.mode==="reels"?{project_id:inputs.project_id,user_id:inputs.user_id,chat_id:inputs.chat_id,file_id:inputs.file_id,lang:inputs.lang}:inputs})
   });
   if(!response.ok) throw new Error("GitHub Actions dispatch failed ("+response.status+"): "+(await response.text()).slice(0,300));
 }
