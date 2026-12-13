@@ -194,7 +194,7 @@ def build_universal_script_plan(
             f"Use only these story characters in this scene: {', '.join(scene_character_ids) or 'as explicitly described in the scene'}. "
             "Only show the listed scene characters; never invent, substitute, duplicate or rename a story character. "
             "If the scene character list is empty, show only explicitly described non-character subjects and environments. "
-            "Use each character ID as the stable identity key and the approved canonical reference sheet as the visual source of truth. "
+            "Match each character's canonical generated reference exactly. Use each character ID as the stable identity key and the approved canonical reference sheet as the visual source of truth. "
             "Keep face geometry, eye shape, skin tone, hair, body proportions, age, signature accessories and base costume unchanged across shots; "
             "change only pose, expression, lighting and scene-appropriate temporary clothing explicitly required by the script. "
             "Do not blend traits between characters or create lookalikes in the background. "
