@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [
@@ -119,6 +119,7 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
     }
   };
   const manifest = buildFlowManifest(project);
+  assert.deepEqual(manifest.aspect_ratios, ["9:16", "16:9"]);
   assert.equal(manifest.scenes.length, 2);
   assert.equal(manifest.scenes[0].filename, "scene_001.png");
   assert.deepEqual(manifest.scenes[0].characters, ["CHAR_01"]);
@@ -405,6 +406,24 @@ test("dialogue TTS speaks only dialogue text, excluding speaker labels and stage
   assert.equal(turns[0].text, "The door is open.");
   assert.equal(turns[1].text, "Run now!");
   assert.doesNotMatch(turns.map((turn) => turn.text).join(" "), /Asha:|whispers|gasps|angrily|looks around|pause/);
+});
+
+test("queues character dialogue for free Mithi CPU synthesis without a Gemini TTS request", () => {
+  const project = {
+    script: { language: "Marathi" },
+    production: {
+      character_bible: { characters: [{ id: "CHAR_01", name: "Asha", voice_profile: { perceived_gender: "feminine" } }] },
+      scenes: [{ scene: 1, dialogues: [{ speaker_id: "CHAR_01", speaker_name: "Asha", text: "दार उघड!" }] }]
+    }
+  };
+  const checkpoint = buildPendingMithiDialogueCheckpoint(project, "Kore", "2026-12-13T00:00:00.000Z");
+  assert.equal(checkpoint.status, "pending_cpu_tts");
+  assert.equal(checkpoint.provider, "Mithi v1 Edge");
+  assert.equal(checkpoint.model_id, "Oomni/mithi-v1-edge");
+  assert.equal(checkpoint.turns, 1);
+  assert.equal(checkpoint.language, "Marathi");
+  assert.equal(checkpoint.queued_at, "2026-12-13T00:00:00.000Z");
+  assert.equal(buildPendingMithiDialogueCheckpoint({ ...project, production: { scenes: [] } }), null);
 });
 
 test("dialogue text extractor preserves ordinary parenthetical spoken wording", () => {
