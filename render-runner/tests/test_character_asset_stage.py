@@ -144,8 +144,8 @@ class CharacterAssetStageTests(unittest.TestCase):
         )
         self.assertEqual(result["character_count"], 1)
         self.assertEqual(result["status"], "ready_for_animation_authoring")
-        self.assertEqual(result["generation_calls"], 17)
-        self.assertEqual(session.generated, 17)
+        self.assertEqual(result["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
         self.assertEqual(len(session.uploaded), 18)
         self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
         self.assertEqual(result["storage"], "private_google_drive")
@@ -176,10 +176,11 @@ class CharacterAssetStageTests(unittest.TestCase):
                 project, Path(temp) / "second", session=session,
                 worker_url="https://worker.example", token="runner-token"
             )
-        self.assertEqual(first["generation_calls"], 17)
+        self.assertEqual(first["generation_calls"], 0)
         self.assertEqual(second["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
         self.assertEqual(second["character_packs"][0]["resumed_assets"], 17)
+        self.assertEqual(second["character_packs"][0]["provider_mode"], "cpu_procedural")
 
     def test_stage_skips_characters_already_visual_qc_approved_in_drive(self):
         project = approved_project()
