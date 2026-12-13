@@ -857,7 +857,7 @@ export function getDialoguePauseSeconds(previousTurn, nextTurn) {
 export function geminiTtsRetryDelayMs(status, retryAfter, retryDelay, attempt = 0) {
   if (![429, 503].includes(Number(status))) return 0;
   const parseSeconds = (value) => {
-    const match = String(value || "").trim().match(/^(\\d+(?:\\.\\d+)?)s$/i);
+    const match = String(value || "").trim().match(/^(\d+(?:\.\d+)?)s$/i);
     return match ? Math.ceil(Number(match[1]) * 1000) : 0;
   };
   const headerSeconds = Number(retryAfter);
