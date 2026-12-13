@@ -49,3 +49,20 @@ test("surfaces Browser Run 429 without an automatic second acquisition", async (
   await assert.rejects(() => getOrCreateFlowBrowserSession(env, "123"), /429/);
   assert.equal(state.acquired, 1);
 });
+
+test("does not acquire a second browser when checking a saved session is rate-limited", async () => {
+  const { env, state } = mockEnv("existing-session", true);
+  env.BROWSER.getSession = async () => { throw new Error("429 Rate limit exceeded"); };
+  await assert.rejects(() => getOrCreateFlowBrowserSession(env, "123"), /429/);
+  assert.equal(state.acquired, 0);
+  assert.equal(state.deleted, 0);
+});
+
+test("closes a newly acquired session if its ID cannot be persisted", async () => {
+  const { env, state } = mockEnv();
+  let closed = null;
+  env.DB.prepare = () => ({ bind() { return { async first() { return null; }, async run() { throw new Error("D1 write failed"); } }; } });
+  env.BROWSER.closeSession = async (id) => { closed = id; };
+  await assert.rejects(() => getOrCreateFlowBrowserSession(env, "123"), /D1 write failed/);
+  assert.equal(closed, "new-session");
+});
