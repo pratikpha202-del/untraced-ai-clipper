@@ -90,3 +90,17 @@ jobs:
             -F "video=@/tmp/untraced_reel_9x16.mp4" \
             -F "caption=UNTRACED Reel preview ready. Private Drive checkpoint saved. Review before any publishing." \
             --form-string "reply_markup=$keyboard"
+
+      - name: Release Reel lock after a confirmed runner failure
+        if: failure()
+        env:
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          PROJECT_ID: ${{ inputs.project_id }}
+          USER_ID: ${{ inputs.user_id }}
+          RENDER_RUNNER_URL: ${{ secrets.RENDER_RUNNER_URL }}
+        run: |
+          set -euo pipefail
+          base="${RENDER_RUNNER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$token"
+          curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $token" -H "content-type: application/json" -d "{\"project_id\":\"$PROJECT_ID\",\"user_id\":\"$USER_ID\",\"error\":\"GitHub Actions Reel workflow failed; inspect run logs.\"}"
