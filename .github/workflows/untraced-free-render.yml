@@ -48,7 +48,7 @@ jobs:
               for line in (scene.get("dialogues") or [])
           )
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("required=" + ("true" if required else "false") + "\\n")
+              output.write("required=" + ("true" if required else "false") + chr(10))
           print("Mithi Edge CPU dialogue required:", required)
           PY
       - name: Restore cached Mithi v1 Edge model
