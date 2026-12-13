@@ -152,18 +152,21 @@ export async function deletePrivateDriveProjectTemporaryAssets(env, userId, proj
   return { deleted, preserved };
 }
 
-export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumber, imageBytes) {
+export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumber, imageBytes, aspectRatio = "") {
+  if (aspectRatio && !["9:16", "16:9"].includes(String(aspectRatio))) throw new Error("Unsupported private Drive scene image ratio.");
   if (!(imageBytes instanceof Uint8Array) || !imageBytes.byteLength) throw new Error("Scene image bytes are empty.");
   if (imageBytes.byteLength > 15 * 1024 * 1024) throw new Error("Scene image exceeds the 15 MB private Drive limit.");
   const folderId = await findOrCreatePrivateFolder(env, userId);
   const safeProject = String(projectId).replace(/[^A-Za-z0-9_-]/g, "_");
-  const filename = "UNTRACED_" + safeProject + "_scene_" + String(sceneNumber).padStart(3, "0") + ".jpg";
+  const ratioSuffix = aspectRatio ? "_" + String(aspectRatio).replace(":", "x") : "";
+  const filename = "UNTRACED_" + safeProject + "_scene_" + String(sceneNumber).padStart(3, "0") + ratioSuffix + ".jpg";
   const digestBytes = await crypto.subtle.digest("SHA-256", imageBytes);
   const digest = [...new Uint8Array(digestBytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const properties = {
     untraced_project_id: String(projectId),
     untraced_scene: String(sceneNumber),
     untraced_asset_type: "scene_image",
+    ...(aspectRatio ? { untraced_aspect_ratio: String(aspectRatio) } : {}),
     untraced_sha256: digest
   };
   const escapeQuery = (value) => String(value).replace(/\\/g, "\\\\").replace(/'/g, "\\\\'");
