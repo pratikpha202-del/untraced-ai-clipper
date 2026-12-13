@@ -1,5 +1,43 @@
 import { isAdmin } from "./access.js";
-import { uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+import { listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+
+export function summarizeCharacterAssetInventory(files, characterId = "CHAR_PRATIK") {
+  const token = String(characterId || "").toUpperCase();
+  const owned = (Array.isArray(files) ? files : []).filter((file) => {
+    const props = file?.appProperties || {};
+    return String(props.untraced_character_id || "").toUpperCase() === token ||
+      String(file?.name || "").toUpperCase().includes("_" + token + "_");
+  });
+  const references = owned.filter((file) => {
+    const props = file.appProperties || {};
+    return ["reference", "reference_preview"].includes(String(props.untraced_asset_type || "")) ||
+      /master.*reference|reference.*char_pratik/i.test(String(file.name || ""));
+  });
+  const manifests = owned.filter((file) =>
+    String(file.appProperties?.untraced_asset_type || "") === "manifest" ||
+    /manifest/i.test(String(file.name || ""))
+  );
+  const partFiles = owned.filter((file) =>
+    String(file.appProperties?.untraced_asset_type || "") === "rig_part" ||
+    /_rig_part_/i.test(String(file.name || ""))
+  );
+  const byName = new Map();
+  for (const file of partFiles) {
+    const props = file.appProperties || {};
+    const name = String(props.untraced_asset_name || String(file.name || "").replace(/^.*_rig_part_/i, "").replace(/\\.[^.]+$/, "") || "unnamed");
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(file);
+  }
+  return {
+    referenceCount: references.length,
+    manifestCount: manifests.length,
+    rigPartFileCount: partFiles.length,
+    uniqueRigPartCount: byName.size,
+    rigParts: [...byName.entries()].map(([name, matches]) => ({ name, count: matches.length, files: matches.map((file) => String(file.name || "unnamed file")) })),
+    duplicatePartNames: [...byName.entries()].filter(([, matches]) => matches.length > 1).map(([name]) => name),
+    matchedFileCount: owned.length
+  };
+}
 
 async function reply(env, chatId, text) {
   const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
@@ -40,12 +78,31 @@ export async function handleReelSwapperUpdate(env,message,userId){
   }
   const hasImage=Boolean(message?.photo?.length||(message?.document&&String(message.document.mime_type||"").startsWith("image/")));
   const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter"||(pendingCharacterPhoto&&hasImage);
+  const rigparts=command(text)==="/rigparts";
   const setvoice=command(text)==="/setvoice";
   const swap=command(caption)==="/swap";
-  if(!setcharacter&&!setvoice&&!swap) return false;
+  if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
-  if(!chatId||!isAdmin(env,String(userId||""))||(setcharacter&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
+  if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
+    if(rigparts){
+      const files=await listPrivateDriveCharacterAssetInventory(env,String(userId));
+      const inventory=summarizeCharacterAssetInventory(files,"CHAR_PRATIK");
+      const lines=[
+        "🔎 CHAR_PRATIK — Private Drive inventory",
+        "Master/reference files: "+inventory.referenceCount,
+        "Rig part files: "+inventory.rigPartFileCount,
+        "Unique rig parts: "+inventory.uniqueRigPartCount+"/16",
+        "Manifest files: "+inventory.manifestCount,
+        "",
+        inventory.rigParts.length ? "Rig parts found:" : "Rig parts: none identified."
+      ];
+      for(const part of inventory.rigParts) lines.push("• "+part.name+(part.count>1?" (duplicate files: "+part.count+")":""));
+      if(inventory.duplicatePartNames.length) lines.push("", "⚠️ Duplicate part labels: "+inventory.duplicatePartNames.join(", "));
+      lines.push("", "ही फक्त inventory तपासणी आहे. कोणतीही file बदललेली, delete किंवा generate केलेली नाही.");
+      await reply(env,chatId,lines.join("\\n").slice(0,3900));
+      return true;
+    }
     if(setcharacter){
       const source=hasImage ? message : (message.reply_to_message||null);
       const photo=source?.photo;
