@@ -254,12 +254,12 @@ class CharacterAssetStageTests(unittest.TestCase):
             worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(first["status"], "references_ready")
-        self.assertEqual(first["generation_calls"], 1)
+        self.assertEqual(first["generation_calls"], 0)
         self.assertEqual(first["rig_parts_generated"], 16)
-        self.assertEqual(session.generated, 1)
-        self.assertEqual(len(session.uploaded), 19)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(len(session.uploaded), 18)
         self.assertIn(("mira", "reference", "character_reference"), session.uploaded)
-        self.assertIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
+        self.assertNotIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
         self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
     def test_reference_stage_resumes_private_drive_checkpoint_without_regeneration(self):
@@ -277,7 +277,7 @@ class CharacterAssetStageTests(unittest.TestCase):
             project, Path(self._tmp_dir()), session=session,
             worker_url="https://worker.example", token="runner-token"
         )
-        self.assertEqual(first["generation_calls"], 1)
+        self.assertEqual(first["generation_calls"], 0)
         self.assertEqual(second["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
         self.assertTrue(second["character_references"][0]["resumed"])
