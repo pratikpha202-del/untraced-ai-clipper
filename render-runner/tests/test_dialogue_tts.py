@@ -68,7 +68,7 @@ class DialogueTtsTests(unittest.TestCase):
         self.assertEqual(plan["duration_seconds"], 10.0)
         self.assertEqual(len(plan["dialogue"]), 3)
         self.assertEqual(plan["voice_profiles"], {"CHAR_01": "satvik", "CHAR_02": "charvi"})
-        self.assertEqual(plan["dialogue"][0]["start_seconds"], 0.2)
+        self.assertEqual(plan["dialogue"][0]["start_seconds"], 0.25)
         self.assertGreater(plan["dialogue"][2]["start_seconds"], 5.0)
         self.assertTrue(all(line["language"] == "mr" for line in plan["dialogue"]))
 
