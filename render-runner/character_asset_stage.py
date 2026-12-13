@@ -368,6 +368,16 @@ def generate_character_references_for_project(
         "rig_parts_generated": rig_parts_generated,
         "reused_existing_assets": reused_assets,
         "character_asset_packs": rig_result["character_packs"],
+        "character_references": [
+            {
+                "character_id": item["character_id"],
+                "display_name": item.get("display_name", item["character_id"]),
+                "status": "ready",
+                "resumed": bool(item.get("skipped_existing_ready") or item.get("reused_existing_assets")),
+                "generation_calls": 0,
+            }
+            for item in rig_result["character_packs"]
+        ],
         "rig_provider_mode": "private_drive_reuse_then_cpu_procedural",
         "paid_services_allowed": False,
         "images_sent_to_telegram": False,
