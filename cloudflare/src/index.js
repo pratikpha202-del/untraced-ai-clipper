@@ -3,7 +3,7 @@ import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
-import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, handleRenderDialogueAudioUpload, handleRenderDialogueAudioDownload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
+import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, handleReelAssetUpload, handleRenderDialogueAudioUpload, handleRenderDialogueAudioDownload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender, runDailyIndiaTrendScan } from "./telegram.js";
@@ -588,6 +588,7 @@ export default {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioUpload(request, env);
     if (request.method === "GET" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioDownload(request, env);
     if (request.method === "GET" && url.pathname === "/render-scene-image") {
