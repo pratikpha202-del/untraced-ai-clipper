@@ -36,10 +36,11 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     throw new Error("Admin cleanup requires the Admin account in its own private Telegram chat.");
   }
   const userId = String(adminUserId);
-  const [projects, demos, activePublishes] = await Promise.all([
+  const [projects, demos, activePublishes, commentaryProjects] = await Promise.all([
     db.prepare("SELECT project_id, project_json FROM projects WHERE user_id = ?").bind(userId).all(),
     db.prepare("SELECT COUNT(*) AS count FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).first(),
-    db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first()
+    db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first(),
+    db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first()
   ]);
   const projectRows = projects.results || [];
   const token = crypto.randomUUID();
@@ -52,6 +53,7 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     token,
     project_count: projectRows.length,
     demo_job_count: Number(demos?.count || 0),
+    commentary_project_count: Number(commentaryProjects?.count || 0),
     active_publish_count: Number(activePublishes?.count || 0),
     expires_at: expiresAt,
     protected_assets: projectRows.reduce((count, row) => {
@@ -121,11 +123,14 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   // Keep existing lock rows as fencing records until their leases expire. Lock acquisition and heartbeats reject cancelled projects, so active workflows cannot revive them.
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
+  const commentaryRows = await db.prepare("SELECT project_id FROM commentary_projects WHERE user_id = ?").bind(userId).all();
+  await db.prepare("DELETE FROM commentary_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM user_latest_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM cleanup_confirmations WHERE expires_at <= ? OR consumed_at IS NOT NULL").bind(consumedAt).run();
   return {
     confirmed: true,
     projects_cleared: (projects.results || []).length,
+    commentary_projects_cleared: (commentaryRows.results || []).length,
     reusable_character_asset_sets_preserved: preservedAssets,
     temporary_drive_files_deleted: driveFilesDeleted,
     drive_cleanup_failures: driveCleanupFailures,
