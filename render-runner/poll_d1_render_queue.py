@@ -108,7 +108,7 @@ def is_quota_free_background_recovery_eligible(project: dict) -> bool:
         str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
         and production.get("image_generation_mode") == "background_only"
         and isinstance(authoring, dict)
-        and authoring.get("enabled") is True
+        and authoring.get("enabled", True) is not False
         and isinstance(bible, dict)
         and isinstance(bible.get("characters"), list)
         and bool(bible["characters"])
