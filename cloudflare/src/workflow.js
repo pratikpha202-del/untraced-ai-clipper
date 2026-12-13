@@ -16,7 +16,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
     const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
     const callbackAction = String(update.callback_query?.data || "").split(":")[0];
     const requiresProductionLock = approvalAction || ["video_approve", "variant_approve"].includes(callbackAction) || update.auto_pack_resume || update.auto_image_resume ||
-      update.auto_scene_resume || update.auto_supervisor_resume || update.auto_video_revision;
+      update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || update.auto_video_revision;
     try {
       if (requiresProductionLock && this.env.DB) {
         const ref = String(update.callback_query?.data || "").split(":")[1] || "";
@@ -55,7 +55,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           timeout: "15 minutes"
         }, async () => advanceApprovedSeriesPart(this.env, update));
       }
-      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
+      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
       if (update.auto_video_revision) {
@@ -66,8 +66,8 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         }, async () => dispatchApprovedRender(this.env, update));
         return { processed: true, video_revision: true };
       }
-      const planMode = update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
-      if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || approvalAction) {
+      const planMode = update.auto_dialogue_resume ? "dialogue_resume" : update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
+      if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_dialogue_resume || approvalAction) {
         // Default to preview-first: skip visual QC while retaining the
         // images -> render dependency. Set PREVIEW_FIRST_QC_DEFERRED="false"
         // only after the first complete episode has been reviewed.
