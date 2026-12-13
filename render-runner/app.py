@@ -11,7 +11,6 @@ if str(_REPOSITORY_ROOT) not in sys.path:
 
 import hmac
 import json
-import os
 import subprocess
 import tempfile
 from pathlib import Path
