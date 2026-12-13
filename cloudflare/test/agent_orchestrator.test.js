@@ -71,6 +71,16 @@ test("resume plans omit completed upstream agents without breaking dependencies"
 });
 
 
+test("dialogue recovery plan resumes only dialogue and downstream saved-asset stages", () => {
+  const plan = buildProductionAgentPlan("dialogue_resume", { deferVisualQc: true });
+  assert.deepEqual(plan.map((task) => task.task_id), ["dialogue", "flow", "images", "render"]);
+  assert.deepEqual(plan[0].depends_on, []);
+  assert.deepEqual(plan[1].depends_on, ["dialogue"]);
+  assert.deepEqual(plan[2].depends_on, ["flow"]);
+  assert.deepEqual(plan[3].depends_on, ["images"]);
+  assert.equal(plan.some((task) => ["character", "character_references", "scene", "voice"].includes(task.task_id)), false);
+});
+
 test("preview-first plans skip visual QC but keep completed images as a hard render prerequisite", async () => {
   for (const mode of ["full", "pack", "images", "scene_resume"]) {
     const plan = buildProductionAgentPlan(mode, { deferVisualQc: true });
