@@ -3,7 +3,7 @@ import { isCurrentProjectForOwner } from "./project_activity.js";
 import { classifyProductionError, canAutoRepairStage, classifyImageStageResult } from "./production_supervisor.js";
 import { buildProductionAgentPlan, runProductionAgentPlan } from "./agent_orchestrator.js";
 import { acquireProductionWorkflowLockWithRetry, heartbeatProductionWorkflowLock, releaseProductionWorkflowLock } from "./production_lock.js";
-import { processTelegramUpdate, advanceApprovedSeriesPart, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
+import { processTelegramUpdate, advanceApprovedSeriesPart, sendTelegramText, updateTelegramProductionProgress, markProductionFailure, clearProductionFailure, generateApprovedProductionStage, generateApprovedCharacterStage, generateApprovedCharacterReferencesStage, generateApprovedSceneStage, generateApprovedVoiceStage, prepareApprovedDialogueStage, deliverApprovedFlowManifest, generateApprovedImagesStage, validateApprovedImagesQualityStage, dispatchApprovedRender, handleRenderEvent } from "./telegram.js";
 
 export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
   async run(event, step) {
@@ -81,7 +81,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           },
           dialogue: async () => {
             currentStage = "Scene-specific character dialogue (Dialogue Audio Agent)";
-            return generateApprovedVoiceStage(this.env, update, { dialogueOnly: true });
+            return prepareApprovedDialogueStage(this.env, update);
           },
           character: async () => {
             currentStage = "Character Bible generation (Character Agent)";
