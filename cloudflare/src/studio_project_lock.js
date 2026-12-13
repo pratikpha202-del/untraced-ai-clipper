@@ -15,7 +15,7 @@ async function lockIsTerminal(db, row) {
 }
 
 export async function claimStudioProjectLock(db, projectType, projectId, userId) {
-  if (!db?.prepare || !["story", "news"].includes(String(projectType)) ||
+  if (!db?.prepare || !["story", "news", "reels"].includes(String(projectType)) ||
       !String(projectId || "").trim() || !String(userId || "").trim()) {
     throw new Error("A D1 database, supported project type, project ID and user ID are required.");
   }
