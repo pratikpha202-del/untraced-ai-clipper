@@ -1,0 +1,3 @@
+# Optional CPU-only background remover for Flow-generated character rig PNGs.
+# U^2-Net weights and upstream implementation are Apache-2.0; rembg is MIT.
+rembg[cpu]==2.0.67
