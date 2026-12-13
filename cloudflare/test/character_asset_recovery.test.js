@@ -89,8 +89,8 @@ test("stale Character Agent recovery queues one /render for the exact old checkp
   assert.match(queries[0].sql, /user_latest_projects active/);
   assert.match(queries[0].sql, /user_latest_projects active/);
   assert.match(queries[0].sql, /google_drive_tokens/);
-  assert.ok(queries[0].sql.includes("images.qc.status') IN ('passed', 'deferred')"));
-  assert.ok(queries[0].sql.includes("qc.status'), '') NOT IN ('passed', 'deferred')"));
+  assert.ok(queries[0].sql.includes("$.images.qc.status') IN ('passed', 'deferred')"));
+  assert.ok(queries[0].sql.includes("$.qc.status'), '') NOT IN ('passed', 'deferred')"));
   assert.equal(queries[0].values[0], "2026-12-07T10:40:00.000Z");
   assert.equal(workflows.length, 1);
   assert.equal(workflows[0].params.update.message.text, "/render");
