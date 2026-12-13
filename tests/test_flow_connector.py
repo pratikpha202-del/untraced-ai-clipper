@@ -21,6 +21,26 @@ class FlowConnectorTests(unittest.TestCase):
             result = read_manifest(path)
             self.assertEqual(result["project_id"], "test-project")
 
+    def test_read_manifest_defaults_to_vertical_reels_ratio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "project.json"
+            path.write_text(json.dumps({
+                "project_id": "test-project",
+                "scenes": [{"scene": 1, "filename": "scene_001.png", "prompt": "a scene"}],
+            }), encoding="utf-8")
+            result = read_manifest(path)
+            self.assertEqual(result.get("aspect_ratio", "9:16"), "9:16")
+
+    def test_read_manifest_rejects_unsupported_ratio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "project.json"
+            path.write_text(json.dumps({
+                "project_id": "test-project", "aspect_ratio": "4:3",
+                "scenes": [{"scene": 1, "filename": "scene_001.png", "prompt": "a scene"}],
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                read_manifest(path)
+
     def test_read_manifest_rejects_path_traversal_project_id(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "project.json"
