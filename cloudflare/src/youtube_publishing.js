@@ -656,7 +656,7 @@ export async function handleRenderAssetUpload(request, env) {
 }
 export async function handleReelAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
   try {
@@ -664,7 +664,7 @@ export async function handleReelAssetUpload(request, env) {
     const projectId = String(form.get("project_id") || "");
     const userId = String(form.get("user_id") || "");
     const file = form.get("video");
-    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid Reel project, owner, or video." }, { status: 400 });
     }
     if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
