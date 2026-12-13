@@ -22,6 +22,7 @@ import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
+import { handleReelSwapperUpdate } from "./reel_swapper.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
@@ -3593,6 +3594,7 @@ async function handleMessage(env, update) {
   const photo = Array.isArray(message.photo) && message.photo.length ? message.photo[message.photo.length - 1] : null;
   const document = message.document && /^image\/(png|jpeg|webp)$/i.test(String(message.document.mime_type || "")) ? message.document : null;
   const flowImage = photo || document;
+  if (await handleReelSwapperUpdate(env, message, userId)) return;
   if (flowImage) {
     if (!isAdmin(env, userId)) { await sendText(env, chatId, "Google Flow image import is available to the studio admin only."); return; }
     const caption = String(message.caption || "");
