@@ -273,10 +273,8 @@ def generate_character_assets_for_project(
     if not project_id or not user_id:
         raise CharacterAssetStageError("Project ID and owner user ID are required.")
     store = PrivateCharacterAssetStore(worker, runner_token, session=session)
-    generator = _build_image_generator(
-        worker_url=worker, token=runner_token, project_id=project_id,
-        user_id=user_id, session=session,
-    )
+    # New rig packs are CPU-authored after the private Character Library lookup.
+    # This avoids spending Workers AI neurons on 16 separate rig-part calls per character.
     existing = production.get("character_assets") or {}
     already_ready = all(
         (existing.get(str(item.get("character_id") or item.get("id") or "")) or {}).get("status") == "ready"
@@ -301,7 +299,7 @@ def generate_character_assets_for_project(
         )
 
     result = generate_character_asset_packs_from_bible(
-        bible, root, image_generator=generator, existing_assets=existing,
+        bible, root, image_generator=None, existing_assets=existing,
         asset_loader=load_asset, on_asset=save_asset,
     )
     if any(not item.get("qc", {}).get("complete") for item in result["character_packs"]):
