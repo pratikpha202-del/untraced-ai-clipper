@@ -29,7 +29,7 @@ class DialogueTimelineMixerTests(unittest.TestCase):
 
             dialogue = [
                 {"character_id": "CHAR_01", "language": "mr", "text": f"line {i}",
-                 "start_seconds": (i % 8) * 0.05}
+                 "start_seconds": i * 0.01}
                 for i in range(120)
             ]
             result = DialogueAudioPipeline(synthesizer).render(
