@@ -165,10 +165,10 @@ def validate_telegram_preview_delivery(previews: list[dict] | None) -> None:
     aspects = [str(item.get("aspect") or "") for item in previews if isinstance(item, dict)]
     if len(aspects) != len(previews):
         raise RuntimeError("Render runner returned an invalid Telegram preview entry.")
-    if aspects.count("9:16") != 1:
-        raise RuntimeError("Render runner must deliver exactly one 9:16 Reel preview.")
     if len(aspects) != len(set(aspects)):
         raise RuntimeError("Render runner returned duplicate Telegram preview formats.")
+    if aspects.count("9:16") != 1:
+        raise RuntimeError("Render runner must deliver exactly one 9:16 Reel preview.")
     if any(aspect not in {"9:16", "16:9"} for aspect in aspects):
         raise RuntimeError("Render runner returned an unsupported Telegram preview format.")
 
