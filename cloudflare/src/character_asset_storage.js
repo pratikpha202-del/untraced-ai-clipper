@@ -515,6 +515,9 @@ export async function handleSceneImageUpload(request, env) {
       complete_scenes: dualRatioScenes,
       total_scenes: scenes.length
     };
+    if (dualRatioScenes === scenes.length && project.status === "images_generating") {
+      project.status = "images_ready";
+    }
     project.updated_at = now;
     await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(now, JSON.stringify(project), projectId).run();
@@ -554,7 +557,7 @@ export async function handleSceneImageDownload(request, env) {
   const scenes = project.production?.scenes || [];
   const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
   const selectedVariant = aspectRatio ? scene?.image_variants?.[aspectRatio] : null;
-  const driveFileId = selectedVariant?.drive_file_id || scene?.drive_file_id;
+  const driveFileId = aspectRatio ? selectedVariant?.drive_file_id : scene?.drive_file_id;
   if (!scene || !["passed", "deferred"].includes(scene.qc?.status) || !driveFileId) {
     return Response.json({ error: "scene_image_not_qc_approved_in_private_drive" }, { status: 404, headers: noStore });
   }
