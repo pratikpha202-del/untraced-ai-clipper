@@ -19,6 +19,9 @@ class DialogueSubtitleTests(unittest.TestCase):
         self.assertEqual(_caption_language_key("mr-IN"), "mr")
         self.assertEqual(_caption_language_key("hi-IN"), "hi")
         self.assertEqual(_caption_language_key("en-US"), "en")
+        self.assertEqual(_caption_language_key(None, "A title • episode"), "en")
+        with self.assertRaisesRegex(ValueError, "no subtitle font mapping"):
+            _caption_language_key("Klingon", "Hello")
 
     def test_subtitle_adds_speaker_and_dialogue_to_frame(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
