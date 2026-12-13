@@ -302,6 +302,34 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertTrue(can_auto_author_owned_animation(payload["production"]))
         self.assertIsNone(source["production"]["animation_auto_authoring"]["enabled"])
 
+    def test_character_rig_quota_pause_with_saved_background_checkpoints_uses_procedural_recovery(self):
+        project = {
+            "status": "images_ready",
+            "script": {"status": "approved"},
+            "voice": {"file_id": "voice-file"},
+            "images": {"status": "ready", "qc": {"status": "deferred"}},
+            "render": {},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": True},
+                "character_bible": {"characters": [{"id": "lead"}]},
+                "character_asset_generation": {"status": "paused_daily_neuron_limit"},
+                "scenes": [
+                    {"scene": i, "drive_file_id": f"scene-{i}", "qc": {"status": "deferred"},
+                     "image_prompt": f"Approved scene {i}"}
+                    for i in range(1, 48)
+                ],
+            },
+        }
+        self.assertTrue(is_quota_free_background_recovery_eligible(project))
+        payload = build_render_payload_project({
+            **project, "project_id": "character-quota-project", "owner_user_id": "12345"
+        })
+        self.assertEqual(payload["production"]["render_engine_mode"], "quota_free_procedural")
+        self.assertEqual(len(payload["production"]["scenes"]), 47)
+        self.assertEqual(payload["production"]["scenes"][0]["drive_file_id"], "scene-1")
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+
     def test_quota_free_procedural_authoring_requires_character_bible(self):
         production = {
             "animation_auto_authoring": {"enabled": True},
