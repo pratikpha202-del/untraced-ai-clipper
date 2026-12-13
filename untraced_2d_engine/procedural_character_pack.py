@@ -250,6 +250,8 @@ def build_cpu_procedural_character_pack(
         "assets_generated": generated,
         "generation_calls": 0,
         "reused_assets": reused,
+        "reused_existing_assets": reused,
+        "resumed_assets": reused,
         "qc": qc,
         "structural_preflight": structural,
         "provider_mode": "cpu_procedural",
