@@ -145,6 +145,9 @@ class RenderQueuePayloadTests(unittest.TestCase):
             },
         }
         self.assertTrue(is_quota_free_background_recovery_eligible(project))
+        # A failed render can leave the project at images_ready while images remain quota-paused.
+        images_ready = {**project, "status": "images_ready"}
+        self.assertTrue(is_quota_free_background_recovery_eligible(images_ready))
         payload = build_render_payload_project({
             **project,
             "project_id": "quota-paused-project",
@@ -206,8 +209,11 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertFalse(is_quota_free_background_recovery_eligible({
             **base, "images": {"status": "generating"}
         }))
-        self.assertFalse(is_quota_free_background_recovery_eligible({
+        self.assertTrue(is_quota_free_background_recovery_eligible({
             **base, "status": "images_ready"
+        }))
+        self.assertFalse(is_quota_free_background_recovery_eligible({
+            **base, "status": "cancelled"
         }))
 
     def test_quota_free_procedural_authoring_requires_character_bible(self):
