@@ -1,6 +1,13 @@
 """Self-hosted UNTRACED MP4 render service. No paid video SaaS or API is used."""
 from __future__ import annotations
 
+# GitHub Actions executes this file from render-runner/, while shared packages
+# such as services/ live at the repository root. Keep both import roots explicit.
+import sys
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPOSITORY_ROOT))
+
 import hmac
 import json
 import os
