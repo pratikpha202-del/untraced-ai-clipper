@@ -4131,7 +4131,7 @@ async function handleMessage(env, update) {
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
       await sendText(env, chatId,
-        "🔵 Targeted Dialogue Audio recovery queue झाला. Narration + approved script + 47 scene prompts reuse होतील; existing scene images overwrite/regenerate होणार नाहीत. Dialogue नंतर Flow → उरलेल्या images → QC gate → render पुढे जाईल. /status तपास.");
+        "🔵 Targeted Dialogue recovery queue झाला. Approved script, narration आणि saved scene prompts reuse होतील; existing scene images overwrite/regenerate होणार नाहीत. Gemini TTS ऐवजी free Mithi CPU voice engine वापरला जाईल. Dialogue WAV private Drive मध्ये save झाल्यावर Flow → उरलेल्या images → preview-first QC policy → render पुढे जाईल. /status तपास.");
     } catch (error) {
       await sendText(env, chatId, "Dialogue recovery queue failed: " + String(error?.message || error).slice(0, 250) + ". Existing checkpoints सुरक्षित आहेत.");
     }
