@@ -4728,7 +4728,7 @@ async function handleCallback(env, callback) {
     return handleCallback(env, { ...callback, data: "publish_youtube:" + ref, id: null });
   }
   if (action === "publish_youtube") {
-    if (!hasExplicitPublishApproval(project)) {
+    if (!hasExplicitPublishApproval(project, userId)) {
       await answerCallback(env, callbackId, "Final Publish approval is required. Nothing was uploaded.");
       await sendText(env, chatId, "All approvals are saved. Tap the separate APPROVE PUBLISH button or send /publish to review it.");
       return;
