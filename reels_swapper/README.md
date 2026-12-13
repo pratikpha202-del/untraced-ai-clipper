@@ -27,6 +27,18 @@ No media, voice samples or credentials are committed.
 - Hindi/English use XTTS-v2 CPU with the private /setvoice sample. First run
   downloads large model files and may take considerably longer than 1–2 minutes.
 
+
+## Existing UNTRACED Drive assets — migration gate
+
+The existing private Drive rig checkpoints are not modified by this PR. The last
+recorded asset inventory was incomplete (CHAR_01: 5/16 parts; CHAR_02 and CHAR_03:
+0/16; 41 background assets preserved). Do not recreate or overwrite those files.
+Before production use, copy the already-approved existing part PNGs to the matching
+private R2 character prefix, then generate/approve only the missing parts. The
+current runner deliberately fails closed unless all 16 required part PNGs are
+present in R2; automated Google Drive-to-R2 migration and missing-part generation
+are not included yet. The 41 backgrounds remain untouched in Drive.
+
 ## GitHub Actions secrets
 
 Required: `TELEGRAM_BOT_TOKEN`, `R2_ENDPOINT_URL`, `R2_BUCKET`,
