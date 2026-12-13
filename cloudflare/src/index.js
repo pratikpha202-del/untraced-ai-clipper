@@ -520,9 +520,19 @@ export default {
       const drive = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first();
       const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(projectId).first();
       if (!youtube || !drive || !refRow?.ref) return Response.json({ error: "publishing_connection_or_reference_missing" }, { status: 409 });
-      try { await env.TELEGRAM_WORKFLOW.create({ id: "auto-youtube-publish-" + projectId, params: { update: { callback_query: { from: { id: Number(userId) }, message: { chat: { id: Number(userId) } }, data: "publish_youtube:" + refRow.ref } } } }); }
-      catch (error) { if (!/already exists|duplicate|conflict/i.test(String(error?.message || error))) throw error; }
-      return Response.json({ ok: true, queued: true, project_id: projectId, platforms: ["youtube_shorts", "youtube_long"] });
+      if (!env.TELEGRAM_BOT_TOKEN) return Response.json({ error: "telegram_unavailable" }, { status: 503 });
+      const notice = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          chat_id: Number(userId),
+          text: "✅ Approved video files and metadata are ready. No upload has started. Review the final publishing details and explicitly approve publishing:",
+          reply_markup: { inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + refRow.ref }]] }
+        })
+      });
+      const noticeBody = await notice.json().catch(() => ({}));
+      if (!notice.ok || !noticeBody.ok) return Response.json({ error: "publish_approval_prompt_failed", detail: noticeBody.description || notice.status }, { status: 502 });
+      return Response.json({ ok: true, approval_required: true, project_id: projectId, platforms: ["youtube_shorts", "youtube_long"] });
     }
     if (request.method === "POST" && url.pathname === "/internal/render-event") {
       const expected = await deriveRenderUploadToken(env);
