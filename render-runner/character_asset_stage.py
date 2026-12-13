@@ -357,7 +357,7 @@ def generate_character_references_for_project(
     )
     if any(not item.get("qc", {}).get("complete") for item in rig_result["character_packs"]):
         raise CharacterAssetStageError("At least one reusable character rig failed structural validation.")
-    rig_parts_generated = sum(int(item.get("assets_generated", 0)) for item in rig_result["character_packs"])
+    rig_parts_generated = sum(int(item.get("rig_parts_generated", item.get("assets_generated", 0))) for item in rig_result["character_packs"])
     reused_assets = sum(int(item.get("reused_existing_assets", item.get("reused_assets", 0))) for item in rig_result["character_packs"])
     return {
         **rig_result,
