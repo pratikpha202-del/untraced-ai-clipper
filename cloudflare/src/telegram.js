@@ -954,6 +954,26 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
     if (!flowImportOnly) project.production.image_generation_mode = "background_only";
 
+    project.production.character_references = {
+      ...(project.production.character_references || {}),
+      status: "ready",
+      mode: flowImportOnly ? "not_required_flow_import" : "not_required_background_only",
+      skipped: true,
+      character_count: characters.length,
+      completed_at: new Date().toISOString(),
+      reason: flowImportOnly
+        ? "Google Flow supplies the scene images; no character references are sent to the image model."
+        : "Image Agent generates environment backgrounds only; verified private rig packs are reused at render."
+    };
+    await saveProject(env, project);
+    await saveDepartmentCheckpoint(env.DB, {
+      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
+      status: "ready",
+      payload: {
+        character_references: project.production.character_references,
+        character_assets: project.production.character_assets || {}
+      }
+    });
     // Character rigs are authored at Character Bible time, before scene images.
     // The asset worker first resolves same-owner private Drive packs, then uses
     // the CPU anatomy engine for missing packs; it never calls an image provider.
@@ -1030,26 +1050,6 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
           "🧩 Character Bible तयार होताच rig workflow queue केला: आधी Private Drive मधील matching rigs reuse, missing rigs आपल्या CPU 2D anatomy engine मधून तयार. Scene images सुरू होण्याची वाट पाहणार नाही; Cloudflare image quota वापरणार नाही.");
       }
     }
-    project.production.character_references = {
-      ...(project.production.character_references || {}),
-      status: "ready",
-      mode: flowImportOnly ? "not_required_flow_import" : "not_required_background_only",
-      skipped: true,
-      character_count: characters.length,
-      completed_at: new Date().toISOString(),
-      reason: flowImportOnly
-        ? "Google Flow supplies the scene images; no character references are sent to the image model."
-        : "Image Agent generates environment backgrounds only; verified private rig packs are reused at render."
-    };
-    await saveProject(env, project);
-    await saveDepartmentCheckpoint(env.DB, {
-      projectId: project.project_id, scriptVersion, department: "character_references", taskKey: "canonical-references",
-      status: "ready",
-      payload: {
-        character_references: project.production.character_references,
-        character_assets: project.production.character_assets || {}
-      }
-    });
     await updateProductionProgress(env, update, flowImportOnly
       ? "✅ Character Reference Agent skipped: Google Flow import mode does not need generated character references."
       : "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
