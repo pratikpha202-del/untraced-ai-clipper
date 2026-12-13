@@ -3,6 +3,7 @@ from __future__ import annotations
 import json, math, os, shutil, subprocess, tempfile
 from pathlib import Path
 from typing import Any
+from collections import OrderedDict
 from PIL import Image
 from .lipsync import audio_file_to_mouth_timeline, phonemes_to_rig_state_timeline
 from .rhubarb_lipsync import rhubarb_audio_to_rig_state_timeline, RhubarbLipSyncError
@@ -44,6 +45,35 @@ def _ffmpeg_encoding_options() -> list[str]:
 
 class EngineError(ValueError):
     """Invalid project data or missing local assets."""
+
+
+def _asset_cache_limit() -> int:
+    """Return the bounded number of decoded image variants retained per cache."""
+    try:
+        requested = int(os.getenv("UNTRACED_2D_ASSET_CACHE_ITEMS", "6"))
+    except (TypeError, ValueError):
+        requested = 6
+    return max(1, min(16, requested))
+
+
+class _ImageLRUCache(OrderedDict):
+    """Small LRU for immutable decoded/resized source images shared by scenes."""
+
+    def __init__(self, max_items: int):
+        super().__init__()
+        self.max_items = max(1, int(max_items))
+
+    def __getitem__(self, key):
+        value = super().__getitem__(key)
+        self.move_to_end(key)
+        return value
+
+    def __setitem__(self, key, value):
+        if key in self:
+            self.move_to_end(key)
+        super().__setitem__(key, value)
+        while len(self) > self.max_items:
+            self.popitem(last=False)
 
 def _num(value: Any, name: str, minimum: float | None = None) -> float:
     try: result = float(value)
@@ -1658,6 +1688,11 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         character_id=audio_lipsync.get("character_id") if mouth_timeline is not None else None,
     )
     scheduled_duration = 0.0
+    # Reuse decoded/resized local artwork across scene boundaries. Both caches are
+    # bounded so long stories do not retain every unique image in RAM.
+    cache_limit = _asset_cache_limit()
+    background_cache: _ImageLRUCache = _ImageLRUCache(cache_limit)
+    sprite_cache: _ImageLRUCache = _ImageLRUCache(cache_limit)
     with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
         temp_root = Path(temp)
         for scene_index, scene in enumerate(scenes):
@@ -1680,8 +1715,6 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
                 or camera.get("keyframes")
             )
-            background_cache: dict[tuple[str, int, int, float], Image.Image] = {}
-            sprite_cache: dict[tuple[str, float], Image.Image] = {}
             background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
             print(
                 f"[render] scene {scene_index + 1}/{len(scenes)}: "
