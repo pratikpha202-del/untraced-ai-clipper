@@ -28,6 +28,7 @@ from automatic_scene_authoring import (
 from telegram_media import telegram_file as _telegram_file
 from services.automatic_lipsync import (
     AutomaticLipSyncError, apply_configured_phoneme_alignment,
+    select_amplitude_lipsync_target,
 )
 
 TELEGRAM_API = "https://api.telegram.org"
@@ -149,26 +150,36 @@ def _render_owned_2d(
     # When no phoneme aligner is configured, use the CPU-only narration envelope
     # against a real closed/half/open mouth rig. Never animate a flattened sprite.
     if not render_project_data.get("audio_lipsync"):
-        for character_id, definition in (render_project_data.get("characters") or {}).items():
-            rig = definition.get("rig") if isinstance(definition, dict) else None
-            mouth = next((
-                part for part in (rig or [])
-                if isinstance(part, dict)
+        target = select_amplitude_lipsync_target(render_project_data, voice_config or {})
+        if target is not None:
+            render_project_data["audio_lipsync"] = {
+                "asset": "narration.wav",
+                "character_id": target["character_id"],
+                "part_id": target["part_id"],
+                "recognizer": "amplitude",
+                "threshold": 0.018,
+                "medium_state": "half",
+                "open_threshold": 0.08,
+            }
+            print(
+                "CPU narration-envelope lip-sync enabled for character "
+                + target["character_id"], flush=True,
+            )
+        elif any(
+            isinstance(definition, dict)
+            and isinstance(definition.get("rig"), list)
+            and any(
+                isinstance(part, dict)
                 and str(part.get("id", "")).lower() in {"mouth", "lips"}
                 and {"closed", "half", "open"}.issubset(set((part.get("states") or {}).keys()))
-            ), None)
-            if mouth is not None:
-                render_project_data["audio_lipsync"] = {
-                    "asset": "narration.wav",
-                    "character_id": str(character_id),
-                    "part_id": str(mouth["id"]),
-                    "recognizer": "amplitude",
-                    "threshold": 0.018,
-                    "medium_state": "half",
-                    "open_threshold": 0.08,
-                }
-                print("CPU narration-envelope lip-sync enabled for character " + str(character_id), flush=True)
-                break
+                for part in definition["rig"]
+            )
+            for definition in (render_project_data.get("characters") or {}).values()
+        ):
+            print(
+                "CPU narration-envelope lip-sync skipped: set voice.speaker_character_id "
+                "when multiple eligible character mouth rigs exist.", flush=True,
+            )
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
