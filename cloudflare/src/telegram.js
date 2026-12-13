@@ -1158,11 +1158,11 @@ export async function generateApprovedSceneStage(env, update, step) {
   await saveProject(env, project);
   await updateProductionProgress(env, update, "🎬 Scene Agent: two parallel workers will generate distinct scene prompts; each scene is atomically claimed and checkpointed.");
 
-  // Small handoff groups let the Image Agent begin while the next prompt
-  // group is still being generated. Two scene prompts and two isolated image
-  // steps are the bounded maximum; each image step owns one scene checkpoint.
-  const sceneGroupSize = 2;
-  const sceneWorkerCount = 2;
+  // One scene prompt per Workflow instance bounds provider, D1 and Telegram
+  // subrequests. The next instance is queued only after the current prompt is
+  // durably checkpointed; image generation starts after the complete storyboard.
+  const sceneGroupSize = 1;
+  const sceneWorkerCount = 1;
   let pendingImageHandoffs = [];
   const recoverySuffix = update?.scene_recovery_nonce
     ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
@@ -1284,11 +1284,47 @@ export async function generateApprovedSceneStage(env, update, step) {
         await completeScenePromptClaim(env.DB, project.project_id, outcome.sceneNo, outcome.claimToken);
       }
       await updateProductionProgress(env, update,
-        "✅ Scene Group " + groupNumber + " checkpoint saved • " + project.production.scene_count + "/" + target +
-        " prompts • no duplicate scene claims.");
+        "✅ Scene checkpoint saved • " + project.production.scene_count + "/" + target +
+        " prompts • next scene will run in a separate Durable Workflow.");
 
-      // Let the previous group's images finish while this group's prompts were
-      // being prepared. Keep image fan-out bounded to the two scene workers.
+      // Yield after every scene. A fresh Workflow instance gets its own
+      // Cloudflare subrequest budget, while all approved assets remain saved.
+      const nextMissingScene = Array.from({ length: target }, (_, index) => index + 1)
+        .find((sceneNo) => !merged.has(sceneNo));
+      if (nextMissingScene) {
+        const statusRef = await env.DB.prepare(
+          "SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1"
+        ).bind(project.project_id).first();
+        if (!statusRef?.ref) {
+          throw new Error("Scene checkpoint saved, but the approval reference is missing; automatic continuation could not be queued.");
+        }
+        if (!env.TELEGRAM_WORKFLOW?.create) {
+          throw new Error("Scene checkpoint saved, but the Durable Workflow binding is unavailable; automatic continuation could not be queued.");
+        }
+        const continuation = {
+          callback_query: {
+            from: { id: Number(update?.callback_query?.from?.id || context.chatId) },
+            message: { chat: { id: context.chatId } },
+            data: "approve:" + statusRef.ref
+          },
+          auto_approved_project: true,
+          auto_scene_resume: true
+        };
+        const workflowId = "scene-batch-" + project.project_id + "-" + nextMissingScene + "-" + crypto.randomUUID();
+        await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
+        await updateProductionProgress(env, update,
+          "🟡 Scene " + (nextMissingScene - 1) + "/" + target + " saved. Next scene " +
+          nextMissingScene + "/" + target + " queued in a fresh Workflow instance.");
+        return {
+          status: "waiting",
+          paused: true,
+          scenes_saved: merged.size,
+          target_scene_count: target,
+          next_scene: nextMissingScene
+        };
+      }
+
+      // No missing prompts remain; the final scene can proceed to the Flow Agent.
       if (pendingImageHandoffs.length) {
         const previousResults = await Promise.all(pendingImageHandoffs);
         const imageFailures = previousResults.filter((item) => item.error);
