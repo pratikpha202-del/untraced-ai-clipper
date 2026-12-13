@@ -146,7 +146,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
     if(!media){await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels lang=mr लिही. एकावेळी एकच source Reel.");return true;}
-    const langMatch=caption.match(/(?:^|\\s)lang=([^\\s]+)/i);
+    const langMatch=caption.match(/(?:^|\s)lang=([^\s]+)/i);
     const lang=String(langMatch?.[1]||"mr").toLowerCase();
     if(!["mr","hi","en"].includes(lang)){await reply(env,chatId,"lang फक्त mr, hi किंवा en असू शकते.");return true;}
     if(!env.DB) throw new Error("D1 project storage is unavailable.");
