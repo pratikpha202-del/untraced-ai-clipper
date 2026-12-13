@@ -5,11 +5,11 @@ async function lockIsTerminal(db, row) {
   if (!row?.project_id) return true;
   if (row.project_type === "story") {
     const project = await db.prepare("SELECT status FROM projects WHERE project_id = ?").bind(row.project_id).first();
-    return !project || TERMINAL_STORY.has(String(project.status || ""));
+    return project ? TERMINAL_STORY.has(String(project.status || "")) : false;
   }
   if (row.project_type === "news") {
     const project = await db.prepare("SELECT status FROM commentary_projects WHERE project_id = ?").bind(row.project_id).first();
-    return !project || TERMINAL_COMMENTARY.has(String(project.status || ""));
+    return project ? TERMINAL_COMMENTARY.has(String(project.status || "")) : false;
   }
   return false;
 }
