@@ -19,15 +19,13 @@ class SubtitleTests(unittest.TestCase):
         ]
         segment = SimpleNamespace(start=0.1, end=0.8, text="नमस्कार मित्रांनो", words=words)
         model = SimpleNamespace(transcribe=lambda *a, **k: ([segment], None))
-        with patch("faster_whisper.WhisperModel", return_value=model, create=True) as whisper:
-            import sys
-            with patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=whisper)}):
-                import tempfile
-                from pathlib import Path
-                with tempfile.TemporaryDirectory() as temp:
-                    output = Path(temp) / "captions.srt"
-                    create_srt("voice.wav", str(output))
-                    result = output.read_text(encoding="utf-8")
+        import sys, tempfile
+        from pathlib import Path
+        with patch.dict(sys.modules, {"faster_whisper": SimpleNamespace(WhisperModel=lambda *a, **k: model)}):
+            with tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / "captions.srt"
+                create_srt("voice.wav", str(output))
+                result = output.read_text(encoding="utf-8")
         self.assertIn("00:00:00,100 --> 00:00:00,400", result)
         self.assertIn("00:00:00,450 --> 00:00:00,800", result)
         self.assertIn("नमस्कार", result)
