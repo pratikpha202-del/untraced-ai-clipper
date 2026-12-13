@@ -50,7 +50,7 @@ jobs:
           # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Generate and checkpoint canonical references only
+      - name: Generate canonical references and CPU character rigs before scene images
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_CHARACTER_REFERENCE_PAYLOAD: ${{ inputs.payload }}
