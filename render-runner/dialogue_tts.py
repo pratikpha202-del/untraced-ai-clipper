@@ -101,6 +101,7 @@ def build_dialogue_plan(project: dict[str, Any]) -> dict[str, Any]:
 
     dialogue: list[dict[str, Any]] = []
     total_scenes = max(1, len(scenes))
+    dialogue_cursor = 0.0
     for scene_index, (scene, lines) in enumerate(lines_by_scene):
         scene_no = int(scene.get("scene") or 0)
         timing = timing_by_scene.get(scene_no) or scene
@@ -110,16 +111,22 @@ def build_dialogue_plan(project: dict[str, Any]) -> dict[str, Any]:
         if end <= start or start >= duration:
             raise ValueError("Scene " + str(scene_no) + " has invalid saved dialogue timing.")
         end = min(end, duration)
-        interval = end - start
-        slot = interval / max(1, len(lines))
-        for line_index, line in enumerate(lines):
+        # Keep dialogue turns chronological and leave a natural half-second beat.
+        # Speech duration is estimated from word count; this avoids stacking two
+        # long clips at the same scene midpoint when exact phoneme alignment is absent.
+        dialogue_cursor = max(dialogue_cursor, start + min(0.25, (end - start) * 0.05))
+        for line in lines:
+            if dialogue_cursor >= duration:
+                raise ValueError("Character dialogue extends beyond the approved narration runtime.")
             speaker_id = line["speaker_id"]
             dialogue.append({
                 "character_id": speaker_id,
                 "language": language,
                 "text": line["text"],
-                "start_seconds": min(duration - 0.05, start + slot * line_index + min(0.25, slot * 0.08)),
+                "start_seconds": dialogue_cursor,
             })
+            estimated_speech_seconds = max(0.8, len(line["text"].split()) / 2.8)
+            dialogue_cursor += estimated_speech_seconds + 0.5
     profiles = _dialogue_voice_profiles(characters, speaker_ids)
     return {
         "dialogue": dialogue,
