@@ -104,8 +104,11 @@ export function allMetadataApproved(metadata) {
 }
 
 
-export function hasExplicitPublishApproval(project) {
+export function hasExplicitPublishApproval(project, userId = "") {
+  const approvedBy = String(project?.publish?.user_approved_by || "");
   return project?.status === "metadata_approved" &&
     project?.metadata?.status === "approved" &&
-    Boolean(String(project?.publish?.user_approved_at || "").trim());
+    allMetadataApproved(project?.metadata?.platforms) &&
+    Boolean(String(project?.publish?.user_approved_at || "").trim()) &&
+    (!String(userId || "").trim() || approvedBy === String(userId));
 }
