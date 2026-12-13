@@ -3845,7 +3845,7 @@ async function handleMessage(env, update) {
         maxRetryRounds: 1
       });
       const checked = validateCommentaryScript(generated.text, request.mode);
-      const projectId = "commentary-" + crypto.randomUUID();
+      const projectId = crypto.randomUUID(); // Keep Telegram callback_data below its 64-byte limit.
       const now = new Date().toISOString();
       await env.DB.prepare(
         "INSERT INTO commentary_projects (project_id, user_id, mode, topic, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
