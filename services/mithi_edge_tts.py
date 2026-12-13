@@ -182,9 +182,9 @@ class MithiEdgeSessionSynthesizer:
         if isinstance(threads, bool) or not isinstance(threads, int) or threads < 1:
             raise DialogueAudioError("threads must be a positive integer.")
         try:
-            import torch
-            torch.set_num_threads(threads)
             if model_factory is None:
+                import torch
+                torch.set_num_threads(threads)
                 sys.path.insert(0, str(self.model_dir))
                 spec = importlib.util.spec_from_file_location(
                     "untraced_mithi_edge_run", run_script
