@@ -32,6 +32,13 @@ def project_has_character_dialogue(project: dict) -> bool:
     )
 
 
+def _mithi_subprocess_env() -> dict[str, str]:
+    """Do not pass the potentially huge serialized project payload to child processes."""
+    env = os.environ.copy()
+    env.pop("UNTRACED_RENDER_PAYLOAD", None)
+    return env
+
+
 def ensure_mithi_edge_runtime(project: dict) -> bool:
     """Install CPU TTS dependencies and repair the pinned model cache only when needed."""
     if not project_has_character_dialogue(project):
@@ -39,6 +46,7 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
 
     import importlib.util
 
+    install_env = _mithi_subprocess_env()
     required_modules = (
         "torch", "transformers", "safetensors", "sentencepiece", "numpy",
         "soundfile", "misaki", "espeakng_loader", "phonemizer", "spacy", "num2words", "huggingface_hub",
@@ -48,23 +56,23 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "--index-url",
              "https://download.pytorch.org/whl/cpu", "torch>=2.4"],
-            check=True,
+            check=True, env=install_env,
         )
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "-r",
              str(ROOT / "render-runner" / "requirements-mithi.txt")],
-            check=True,
+            check=True, env=install_env,
         )
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "--upgrade", "huggingface_hub"],
-            check=True,
+            check=True, env=install_env,
         )
 
     import spacy
     if not spacy.util.is_package("en_core_web_sm"):
         subprocess.run(
             [sys.executable, "-m", "spacy", "download", "en_core_web_sm"],
-            check=True,
+            check=True, env=install_env,
         )
 
     model_dir = ROOT / "models" / "mithi-v1-edge"

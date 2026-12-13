@@ -1,13 +1,15 @@
 """Tests for lazy Mithi setup in the scheduled D1 render queue."""
+import os
 import sys
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "render-runner"))
 
-from poll_d1_render_queue import project_has_character_dialogue
+from poll_d1_render_queue import _mithi_subprocess_env, project_has_character_dialogue
 
 
 class MithiRuntimeSetupTests(unittest.TestCase):
@@ -32,6 +34,12 @@ class MithiRuntimeSetupTests(unittest.TestCase):
         self.assertFalse(project_has_character_dialogue({
             "production": {"scenes": [None, {"dialogues": [None, "not-a-line"]}]}
         }))
+
+
+    def test_mithi_child_environment_drops_large_render_payload(self):
+        with patch.dict(os.environ, {"UNTRACED_RENDER_PAYLOAD": "x" * 200000}):
+            child_env = _mithi_subprocess_env()
+        self.assertNotIn("UNTRACED_RENDER_PAYLOAD", child_env)
 
 
 if __name__ == "__main__":
