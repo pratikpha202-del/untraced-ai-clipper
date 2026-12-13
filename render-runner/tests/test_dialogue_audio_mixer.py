@@ -4,6 +4,7 @@ import unittest
 import wave
 from array import array
 from pathlib import Path
+from unittest.mock import patch
 
 from services.dialogue_audio import DialogueAudioPipeline
 
@@ -32,12 +33,13 @@ class DialogueTimelineMixerTests(unittest.TestCase):
                  "start_seconds": i * 0.01}
                 for i in range(120)
             ]
-            result = DialogueAudioPipeline(synthesizer).render(
-                dialogue,
-                voice_profiles={"CHAR_01": "satvik"},
-                output_file=output,
-                duration_seconds=2.0,
-            )
+            with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"):
+                result = DialogueAudioPipeline(synthesizer).render(
+                    dialogue,
+                    voice_profiles={"CHAR_01": "satvik"},
+                    output_file=output,
+                    duration_seconds=2.0,
+                )
 
             self.assertEqual(len(calls), 120)
             self.assertEqual(result["line_count"], 120)
