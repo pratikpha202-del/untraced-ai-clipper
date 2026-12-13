@@ -50,6 +50,9 @@ async function stateGet(env, userId) {
   const row = await env.DB.prepare("SELECT state_json FROM telegram_wizard_states WHERE user_id = ?").bind(String(userId)).first();
   return row ? JSON.parse(row.state_json) : null;
 }
+export async function hasWizardState(env, userId) {
+  return Boolean(await stateGet(env, userId));
+}
 async function stateSet(env, userId, state) {
   await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at")
     .bind(String(userId), JSON.stringify(state), new Date().toISOString()).run();
