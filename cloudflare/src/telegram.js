@@ -4,7 +4,7 @@ import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateCharacterDialogueAudio, buildCharacterDialogueTurns, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_stage_events.js";
@@ -1384,6 +1384,56 @@ export async function generateApprovedProductionStage(env, update) {
   const character = await generateApprovedCharacterStage(env, update);
   const scene = await generateApprovedSceneStage(env, update);
   return { character, scene, scenes: scene.scenes || 0, status: scene.status || character.status };
+}
+
+export async function prepareApprovedDialogueStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project } = context;
+  const hasSceneDialogue = (project.production?.scenes || []).some((scene) =>
+    Array.isArray(scene.dialogues) && scene.dialogues.some((line) => String(line?.text || "").trim())
+  );
+  if (!hasSceneDialogue) {
+    project.voice = { ...(project.voice || {}), character_dialogue: null };
+    project.status = "voice_ready";
+    await saveProject(env, project);
+    return { skipped: true, reason: "no scene-specific dialogue is required" };
+  }
+  const narratorReady = project.voice?.status === "ready" &&
+    Number(project.voice?.duration_seconds) > 0 && Boolean(project.voice?.file_id);
+  if (!narratorReady) {
+    throw new Error("Mithi Dialogue Agent requires the saved narration audio checkpoint first.");
+  }
+  const turns = buildCharacterDialogueTurns(
+    project, project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore"
+  );
+  if (!turns.length) {
+    project.voice = { ...(project.voice || {}), character_dialogue: null };
+    project.status = "voice_ready";
+    await saveProject(env, project);
+    return { skipped: true, reason: "no spoken character dialogue remains after text cleanup" };
+  }
+  project.voice = {
+    ...(project.voice || {}),
+    character_dialogue: {
+      ...(project.voice?.character_dialogue || {}),
+      status: "pending_cpu_tts",
+      provider: "Mithi v1 Edge",
+      model_id: "Oomni/mithi-v1-edge",
+      track_type: "scene_aligned_character_dialogue",
+      turns: turns.length,
+      language: String(project.script?.language || "unknown"),
+      queued_at: new Date().toISOString()
+    }
+  };
+  project.status = "voice_ready";
+  await saveProject(env, project);
+  await updateProductionProgress(env, update,
+    "✅ Dialogue script and locked character voices verified. Gemini TTS bypassed; free Mithi v1 Edge CPU synthesis is deferred to the cloud render runner. Dialogue audio will be checkpointed to private Drive before video encoding.");
+  return {
+    status: project.status, character_dialogue: "pending_cpu_tts",
+    turns: turns.length, provider: "Mithi v1 Edge"
+  };
 }
 
 export async function generateApprovedVoiceStage(env, update, options = {}) {
