@@ -24,11 +24,16 @@ def read_manifest(path: Path) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("scenes"), list):
         raise ValueError("Manifest must contain a scenes array.")
     project_id = str(data.get("project_id", "")).strip()
+    supported_ratios = {"9:16", "16:9"}
+    if str(data.get("aspect_ratio", "9:16")) not in supported_ratios:
+        raise ValueError("Manifest aspect_ratio must be 9:16 or 16:9.")
     if not project_id or "/" in project_id or "\\" in project_id:
         raise ValueError("Manifest project_id is missing or invalid.")
     for scene in data["scenes"]:
         if not isinstance(scene, dict) or not str(scene.get("prompt", "")).strip():
             raise ValueError("Every scene must contain a non-empty prompt.")
+        if str(scene.get("aspect_ratio", data.get("aspect_ratio", "9:16"))) not in supported_ratios:
+            raise ValueError(f"Scene {scene.get('scene', '?')} aspect_ratio must be 9:16 or 16:9.")
         filename = Path(str(scene.get("filename", ""))).name
         if not filename or Path(filename).suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError("Every scene must have a supported image filename.")
@@ -108,8 +113,11 @@ def run_scene(
     run: Callable = subprocess.run,
     flow_characters: list[str] | None = None,
     flow_project: str | None = None,
+    aspect_ratio: str = "9:16",
 ) -> tuple[Path, str]:
     """Generate one image in Flow, copy it to the canonical project filename, upload it."""
+    if aspect_ratio not in {"9:16", "16:9"}:
+        raise ValueError("Flow scene aspect ratio must be 9:16 or 16:9.")
     scene_number = int(scene["scene"])
     scene_id = f"scene-{scene_number:03d}"
     # Import lazily so --help and manifest validation work without app dependencies.
@@ -133,7 +141,7 @@ def run_scene(
             "--id", scene_id,
             "--prompt", (str(scene["prompt"]) + (". Avoid: " + str(scene.get("negative_prompt", "")).strip() if str(scene.get("negative_prompt", "")).strip() else "")),
             "--model", "Nano Banana 2",
-            "--ratio", "16:9",
+            "--ratio", aspect_ratio,
             "--outputs", "1",
             "--out", temp_output,
             "--profile", profile,
@@ -215,6 +223,7 @@ def process_manifest(
                 scene, data["project_id"], image_root, profile, gflow_command,
                 flow_characters=_scene_flow_characters(scene, character_map),
                 flow_project=data["project_id"],
+                aspect_ratio=str(scene.get("aspect_ratio") or data.get("aspect_ratio") or "9:16"),
             )
             scene["status"] = "uploaded"
             scene["image_key"] = object_key
