@@ -953,6 +953,83 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
   if (project.production?.image_generation_mode !== "full_scene") {
     const flowImportOnly = project.production?.image_generation_mode === "flow_import_only";
     if (!flowImportOnly) project.production.image_generation_mode = "background_only";
+
+    // Character rigs are authored at Character Bible time, before scene images.
+    // The asset worker first resolves same-owner private Drive packs, then uses
+    // the CPU anatomy engine for missing packs; it never calls an image provider.
+    const rigGeneration = project.production.character_asset_generation || {};
+    if (!["ready", "queued", "generating", "in_progress"].includes(String(rigGeneration.status || ""))) {
+      if (!env.DB) throw new Error("Project database is required to queue early CPU character rigs.");
+      const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?")
+        .bind(String(project.owner_user_id)).first();
+      if (!driveConnection) {
+        throw new Error("Private Google Drive must be connected before reusable character rigs can be saved. Use /connectdrive.");
+      }
+      const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+      if (!githubToken) throw new Error("GITHUB_ACTIONS_TOKEN with Actions: write permission is required for CPU rig checkpointing.");
+      const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+      const workflowRef = String(env.GITHUB_WORKFLOW_REF || "main");
+      const queuedAt = new Date().toISOString();
+      const compactProject = {
+        project_id: project.project_id,
+        owner_user_id: project.owner_user_id,
+        script: { status: "approved" },
+        production: {
+          character_bible: bible,
+          character_assets: project.production.character_assets || {},
+          character_asset_generation: {
+            status: "queued", character_count: characters.length,
+            provider: "owned_cpu_anatomy_engine", storage: "private_google_drive"
+          },
+          scenes: []
+        }
+      };
+      const payloadJson = JSON.stringify({ project: compactProject });
+      if (payloadJson.length > 60000) throw new Error("CPU character rig payload exceeds the GitHub Actions dispatch limit.");
+      project.production.character_asset_generation = {
+        ...rigGeneration,
+        status: "queued",
+        queued_at: queuedAt,
+        character_count: characters.length,
+        provider: "owned_cpu_anatomy_engine",
+        storage: "private_google_drive",
+        paid_services_allowed: false,
+        image_provider_calls: 0,
+        created_at_character_bible: true
+      };
+      project.production.status = "character_assets_queued";
+      project.updated_at = queuedAt;
+      const claimed = await env.DB.prepare(
+        "UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? " +
+        "AND COALESCE(json_extract(project_json, '$.production.character_asset_generation.status'), '') " +
+        "NOT IN ('queued', 'generating', 'in_progress', 'ready') RETURNING project_id"
+      ).bind(queuedAt, JSON.stringify(project), project.project_id).first();
+      if (claimed?.project_id) {
+        const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-character-assets.yml/dispatches", {
+          method: "POST",
+          headers: {
+            "accept": "application/vnd.github+json",
+            "authorization": "Bearer " + githubToken,
+            "x-github-api-version": "2022-11-28",
+            "content-type": "application/json",
+            "user-agent": "UNTRACED-Cloudflare-Worker"
+          },
+          body: JSON.stringify({ ref: workflowRef, inputs: { project_id: project.project_id, payload: payloadJson } })
+        });
+        if (!response.ok) {
+          const detail = await response.text();
+          project.production.character_asset_generation = {
+            ...project.production.character_asset_generation,
+            status: "failed", retryable: true,
+            last_error: ("CPU rig workflow dispatch failed (" + response.status + "): " + detail).slice(0, 500)
+          };
+          await saveProject(env, project);
+          throw new Error(project.production.character_asset_generation.last_error);
+        }
+        await updateProductionProgress(env, update,
+          "🧩 Character Bible तयार होताच rig workflow queue केला: आधी Private Drive मधील matching rigs reuse, missing rigs आपल्या CPU 2D anatomy engine मधून तयार. Scene images सुरू होण्याची वाट पाहणार नाही; Cloudflare image quota वापरणार नाही.");
+      }
+    }
     project.production.character_references = {
       ...(project.production.character_references || {}),
       status: "ready",
