@@ -52,17 +52,20 @@ def main() -> int:
         if result["status"] not in ("references_ready", "no_named_characters"):
             raise RuntimeError("Canonical character references did not reach a ready state.")
         report(project_id, user_id, "references_completed")
+        report(project_id, user_id, "completed")
         print(json.dumps({
             "ok": True, "project_id": project_id, "status": result["status"],
             "character_count": result["character_count"],
             "generation_calls": result["generation_calls"],
-            "storage": "private_google_drive", "rig_parts_generated": 0,
+            "storage": "private_google_drive", "rig_parts_generated": result.get("rig_parts_generated", 0),
+            "rig_provider_mode": result.get("rig_provider_mode", "cpu_procedural"),
             "paid_fallback": False,
         }), flush=True)
         return 0
     except FreeWorkersAIQuotaExceeded as exc:
         report(project_id, user_id, "references_quota_exhausted",
                str(exc), quota=exc.quota, provider=exc.provider)
+        report(project_id, user_id, "failed", str(exc))
         print(json.dumps({
             "ok": True, "project_id": project_id,
             "status": "paused_daily_neuron_limit",
@@ -73,6 +76,7 @@ def main() -> int:
     except Exception as exc:
         try:
             report(project_id, user_id, "references_failed", str(exc))
+            report(project_id, user_id, "failed", str(exc))
         except Exception as event_error:
             print("Could not persist reference-stage failure: " + str(event_error)[:300], flush=True)
         raise
