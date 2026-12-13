@@ -4142,7 +4142,7 @@ async function handleMessage(env, update) {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
-      await sendText(env, chatId, "Publishing is not ready. Approve all three video previews and all five metadata reviews first.");
+      await sendText(env, chatId, "Publishing is not ready. Approve both video previews and all five platform metadata reviews first.");
       return;
     }
     const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
@@ -4855,7 +4855,7 @@ async function handleCallback(env, callback) {
           { inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + ref }]] }
         );
       } else {
-        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies automatically when both connections are available, then start the approved YouTube uploads. No metadata re-approval or /publish command is needed.");
+        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies when both connections are available, then request your separate final APPROVE PUBLISH confirmation. Nothing will upload automatically.");
       }
     } else {
       await sendText(env, chatId, item.label + " metadata approved. Please review the remaining platforms.");
