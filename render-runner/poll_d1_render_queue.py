@@ -417,6 +417,12 @@ def main() -> None:
                       CASE WHEN EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_youtube_connection,
                       CASE WHEN EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = projects.user_id) THEN 1 ELSE 0 END AS has_drive_connection,
                       CASE WHEN EXISTS (SELECT 1 FROM callback_refs c WHERE c.project_id = projects.project_id) THEN 1 ELSE 0 END AS has_callback_ref,
+                      json_extract(project_json, '$.production.image_generation_mode') AS image_generation_mode,
+                      json_extract(project_json, '$.production.animation_auto_authoring.enabled') AS animation_auto_authoring_enabled,
+                      COALESCE(json_array_length(json_extract(project_json, '$.production.character_bible.characters')), 0) AS character_count,
+                      json_extract(project_json, '$.images.qc.status') AS image_qc_status,
+                      json_extract(project_json, '$.production.scenes[0].qc.status') AS first_scene_qc_status,
+                      CASE WHEN datetime(updated_at) <= datetime('now', '-10 minutes') THEN 1 ELSE 0 END AS is_stale_10m,
                       updated_at
                FROM projects
                ORDER BY updated_at DESC LIMIT 15"""
