@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tools.flow_connector import (
-    read_manifest, _image_files, _ensure_flow_characters,
+    read_manifest, _image_files, _ensure_flow_characters, _requested_ratios, _variant_filename,
     _scene_flow_characters, _flow_character_name, run_scene,
 )
 
@@ -29,7 +29,21 @@ class FlowConnectorTests(unittest.TestCase):
                 "scenes": [{"scene": 1, "filename": "scene_001.png", "prompt": "a scene"}],
             }), encoding="utf-8")
             result = read_manifest(path)
-            self.assertEqual(result.get("aspect_ratio", "9:16"), "9:16")
+            self.assertEqual(_requested_ratios(result, result["scenes"][0]), ["9:16", "16:9"])
+
+    def test_manifest_can_select_both_native_ratios(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "project.json"
+            path.write_text(json.dumps({
+                "project_id": "test-project", "aspect_ratios": ["9:16", "16:9"],
+                "scenes": [{"scene": 1, "filename": "scene_001.png", "prompt": "a scene"}],
+            }), encoding="utf-8")
+            result = read_manifest(path)
+            self.assertEqual(_requested_ratios(result, result["scenes"][0]), ["9:16", "16:9"])
+
+    def test_variant_filename_keeps_original_and_separates_ratios(self):
+        self.assertEqual(_variant_filename("scene_001.png", "9:16"), "scene_001_9x16.png")
+        self.assertEqual(_variant_filename("scene_001.png", "16:9"), "scene_001_16x9.png")
 
     def test_read_manifest_rejects_unsupported_ratio(self):
         with tempfile.TemporaryDirectory() as temp:
