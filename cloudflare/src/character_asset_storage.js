@@ -1,4 +1,4 @@
-import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset, uploadPrivateDriveImage } from "./youtube_publishing.js";
 import { createScriptVersion, listDepartmentCheckpoints, saveDepartmentCheckpoint } from "./department_checkpoints.js";
 
 export const REQUIRED_CHARACTER_RIG_PARTS = [
@@ -428,6 +428,103 @@ export async function handleCharacterAssetDownload(request, env) {
     });
   } catch (error) {
     return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
+  }
+}
+
+export async function handleSceneImageUpload(request, env) {
+  if (!await authorized(request, env)) return Response.json({ error: "unauthorized" }, { status: 401, headers: noStore });
+  if (request.method !== "POST") return Response.json({ error: "method_not_allowed" }, { status: 405, headers: noStore });
+  if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503, headers: noStore });
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 16 * 1024 * 1024) return Response.json({ error: "scene_image_request_too_large" }, { status: 413, headers: noStore });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const sceneNumber = Number(form.get("scene") || 0);
+    const aspectRatio = String(form.get("aspect_ratio") || "");
+    const declaredSha = String(form.get("sha256") || "").toLowerCase();
+    const file = form.get("file");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
+        || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000
+        || !["9:16", "16:9"].includes(aspectRatio)
+        || !/^[a-f0-9]{64}$/.test(declaredSha)
+        || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "invalid_scene_image_request" }, { status: 400, headers: noStore });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 15 * 1024 * 1024
+        || String(file.type || "") !== "image/jpeg") {
+      return Response.json({ error: "invalid_scene_image_file" }, { status: 413, headers: noStore });
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+      return Response.json({ error: "scene_image_must_be_jpeg" }, { status: 400, headers: noStore });
+    }
+    const actualSha = await digestHex(bytes);
+    if (actualSha !== declaredSha) return Response.json({ error: "scene_image_sha256_mismatch" }, { status: 400, headers: noStore });
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
+    let project;
+    try { project = JSON.parse(row.project_json || "{}"); }
+    catch { return Response.json({ error: "invalid_project_data" }, { status: 409, headers: noStore }); }
+    if (String(project.owner_user_id || "") !== userId || project.script?.status !== "approved") {
+      return Response.json({ error: "project_not_approved_for_scene_upload" }, { status: 403, headers: noStore });
+    }
+    const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+    const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
+    if (!scene || !String(scene.image_prompt || scene.prompt || "").trim()) {
+      return Response.json({ error: "scene_prompt_checkpoint_missing" }, { status: 404, headers: noStore });
+    }
+    const stored = await uploadPrivateDriveImage(env, userId, projectId, sceneNumber, bytes, aspectRatio);
+    const now = new Date().toISOString();
+    scene.image_variants = { ...(scene.image_variants || {}) };
+    scene.image_variants[aspectRatio] = {
+      drive_file_id: stored.drive_file_id,
+      drive_file_name: stored.drive_file_name,
+      sha256: actualSha,
+      size_bytes: stored.size_bytes,
+      visibility: "private",
+      aspect_ratio: aspectRatio,
+      saved_at: now
+    };
+    const primary = scene.image_variants["9:16"] || scene.image_variants["16:9"];
+    scene.drive_file_id = primary.drive_file_id;
+    scene.drive_file_name = primary.drive_file_name;
+    scene.image_status = "generated";
+    scene.image_role = scene.image_role || "full_scene";
+    scene.qc = {
+      status: "deferred", review_mode: "structural_only",
+      visual_review_skipped: true, deferred_reason: "preview_first_production",
+      checked_at: now, reviewer: "UNTRACED private Drive upload validation"
+    };
+    project.images = { ...(project.images || {}) };
+    const readyScenes = scenes.filter((item) => item.drive_file_id && ["passed", "deferred"].includes(item.qc?.status)).length;
+    const dualRatioScenes = scenes.filter((item) =>
+      item.image_variants?.["9:16"]?.drive_file_id && item.image_variants?.["16:9"]?.drive_file_id
+    ).length;
+    project.images.generated = readyScenes;
+    project.images.total = scenes.length;
+    project.images.status = dualRatioScenes === scenes.length ? "ready" : "generating";
+    project.images.qc = {
+      status: "deferred", approved: readyScenes, total: scenes.length,
+      review_mode: "structural_only", visual_review_skipped: true
+    };
+    project.images.ratio_variants = {
+      "9:16": scenes.filter((item) => item.image_variants?.["9:16"]?.drive_file_id).length,
+      "16:9": scenes.filter((item) => item.image_variants?.["16:9"]?.drive_file_id).length,
+      complete_scenes: dualRatioScenes,
+      total_scenes: scenes.length
+    };
+    project.updated_at = now;
+    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(now, JSON.stringify(project), projectId).run();
+    return Response.json({
+      ok: true, project_id: projectId, scene: sceneNumber, aspect_ratio: aspectRatio,
+      drive_file_id: stored.drive_file_id, drive_file_name: stored.drive_file_name,
+      sha256: actualSha, visibility: "private", ratio_variants: project.images.ratio_variants
+    }, { headers: noStore });
+  } catch (error) {
+    return Response.json({ error: String(error?.message || error).slice(0, 400) }, { status: 500, headers: noStore });
   }
 }
 
