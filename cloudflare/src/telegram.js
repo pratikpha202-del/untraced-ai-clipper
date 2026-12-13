@@ -19,6 +19,7 @@ import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataRevi
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
+import { resolveSceneImageReferencePolicy } from "./scene_image_reference_policy.js";
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
@@ -1871,14 +1872,16 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     if (!sceneCharacterRecords.length && (bible.characters || []).length > 4) {
       throw new Error("Scene " + scene.scene + " must identify its characters before reference-guided image generation.");
     }
-    if (sceneCharacterRecords.length > 4) {
-      throw new Error("Scene " + scene.scene + " uses more than four locked characters; split the shot before reference-guided image generation.");
-    }
+    const sceneImagePolicy = resolveSceneImageReferencePolicy({
+      backgroundOnly,
+      characterCount: sceneCharacterRecords.length
+    });
+    const sceneBackgroundOnly = sceneImagePolicy.backgroundOnly;
     const characters = sceneCharacterRecords.map((character) =>
       [character.name, character.age_range, character.face_and_hair, character.body_and_posture, character.fixed_costume, character.distinctive_details].filter(Boolean).join(", ")
     );
     const characterReferenceInputs = [];
-    if (!backgroundOnly) for (const character of sceneCharacterRecords) {
+    if (!sceneBackgroundOnly) for (const character of sceneCharacterRecords) {
       const characterId = String(character.character_id || character.id || "");
       const reference = project.production?.character_assets?.[characterId]?.reference_preview;
       if (!reference?.drive_file_id) {
@@ -1951,6 +1954,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     const selectedSource = selectSceneImageSource(scene);
     const sourceType = selectedSource?.type || null;
     let acceptedFromDrive = false;
+    let acceptedFromSource = false;
     if (sourceType) {
       let sourceBytes = null;
       try {
@@ -1999,6 +2003,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         if (sourceReview.pass) {
           acceptedBytes = sourceBytes;
           acceptedReview = sourceReview;
+          acceptedFromSource = true;
           acceptedFromDrive = sourceType === "private_google_drive";
         } else {
           scene.qc = {
@@ -2111,6 +2116,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           if (stylizedReview.pass) {
             acceptedBytes = stylizedBytes;
             acceptedReview = stylizedReview;
+            acceptedFromSource = true;
             acceptedFromDrive = false;
             scene.source_image_checkpoint = {
               type: sourceType,
@@ -2137,6 +2143,14 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       }
     }
 
+    if (sceneImagePolicy.reason === "large_cast_background_plate" && !acceptedBytes) {
+      // More than four locked identities exceed the reference-image endpoint limit.
+      // Generate a clean environment plate instead; all approved characters remain
+      // locked in the private 2D rigs and are composited by the owned renderer.
+      scene.image_role = "background_only";
+      prompt = buildBackgroundOnlyImagePrompt(scene, bible);
+    }
+
     for (let attempt = attemptsUsed + 1; !acceptedBytes && attempt <= 3; attempt += 1) {
       attemptsUsed = attempt;
       const reservation = await env.DB.prepare(
@@ -2154,10 +2168,10 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         return deferred;
       }
 
-      const hasCharacterReferences = !backgroundOnly && characterReferenceInputs.length > 0;
-      const useReferenceGeneration = !backgroundOnly && (hasCharacterReferences || backgroundReferenceInput);
+      const hasCharacterReferences = !sceneBackgroundOnly && characterReferenceInputs.length > 0;
+      const useReferenceGeneration = !sceneBackgroundOnly && (hasCharacterReferences || backgroundReferenceInput);
       const generationStartedAt = Date.now();
-      const generationEndpoint = backgroundOnly
+      const generationEndpoint = sceneBackgroundOnly
         ? "https://image-worker/generate-background"
         : (useReferenceGeneration ? "https://image-worker/generate-references" : "https://image-worker/generate");
       let imageResponse = await env.IMAGE_WORKER.fetch(
@@ -2165,7 +2179,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(backgroundOnly
+          body: JSON.stringify(sceneBackgroundOnly
             ? { prompt, ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
             : (useReferenceGeneration
               ? { prompt, reference_images: characterReferenceInputs.map(({ image_base64, mime_type }) => ({ image_base64, mime_type })), ...(backgroundReferenceInput ? { background_reference: backgroundReferenceInput } : {}) }
@@ -2223,9 +2237,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       const imageBytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
       const qcStartedAt = Date.now();
       let review;
-      if (backgroundOnly) scene.image_role = "background_only";
+      if (sceneBackgroundOnly) scene.image_role = "background_only";
       try {
-        review = await reviewGeneratedImage(env, imageBytes, scene, backgroundOnly ? [] : characters);
+        review = await reviewGeneratedImage(env, imageBytes, scene, sceneBackgroundOnly ? [] : characters);
       } catch (error) {
         const deferred = await deferImageQcProviderFailure(env, update, project, scene, error, generated, totalSceneCount, imageBytes, sceneCheckpoint, reportImageProgress, noteBatchPause, true);
         if (deferred) return deferred;
@@ -2264,14 +2278,16 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       private_drive_upload_ms: driveUploadMs,
       total_image_stage_ms: Date.now() - sceneStartedAt,
       attempts: attemptsUsed,
-      model: backgroundOnly ? "FLUX.2 Klein 4B (background-only, 576x1024)" : ((characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell"),
+      model: sceneBackgroundOnly ? "FLUX.2 Klein 4B (background-only, 576x1024)" : ((characterReferenceInputs.length || backgroundReferenceInput) ? "FLUX.2 Klein 4B" : "FLUX.1 schnell"),
       batch_concurrency: imageConcurrency,
       qc_model: acceptedReview.model || "unknown",
       measured_at: new Date().toISOString()
     };
     scene.drive_file_id = stored.drive_file_id;
     scene.drive_file_name = stored.drive_file_name;
-    scene.image_role = backgroundOnly ? "background_only" : "full_scene";
+    scene.image_role = acceptedFromSource
+      ? (scene.image_role || "full_scene")
+      : (sceneBackgroundOnly ? "background_only" : "full_scene");
     scene.image_status = "generated";
     scene.qc = {
       status: acceptedReview.review_mode === "structural_only" ? "deferred" : "passed",
