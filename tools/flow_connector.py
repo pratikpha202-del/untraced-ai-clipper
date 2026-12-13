@@ -25,20 +25,52 @@ def read_manifest(path: Path) -> dict:
         raise ValueError("Manifest must contain a scenes array.")
     project_id = str(data.get("project_id", "")).strip()
     supported_ratios = {"9:16", "16:9"}
-    if str(data.get("aspect_ratio", "9:16")) not in supported_ratios:
+    if data.get("aspect_ratio") is not None and str(data["aspect_ratio"]) not in supported_ratios:
         raise ValueError("Manifest aspect_ratio must be 9:16 or 16:9.")
+    if "aspect_ratios" in data:
+        ratios = data["aspect_ratios"]
+        if not isinstance(ratios, list) or not ratios or any(str(ratio) not in supported_ratios for ratio in ratios):
+            raise ValueError("Manifest aspect_ratios must be a non-empty list containing only 9:16 and/or 16:9.")
+        if len(set(ratios)) != len(ratios):
+            raise ValueError("Manifest aspect_ratios must not contain duplicates.")
     if not project_id or "/" in project_id or "\\" in project_id:
         raise ValueError("Manifest project_id is missing or invalid.")
     for scene in data["scenes"]:
         if not isinstance(scene, dict) or not str(scene.get("prompt", "")).strip():
             raise ValueError("Every scene must contain a non-empty prompt.")
-        if str(scene.get("aspect_ratio", data.get("aspect_ratio", "9:16"))) not in supported_ratios:
+        if scene.get("aspect_ratio") is not None and str(scene["aspect_ratio"]) not in supported_ratios:
             raise ValueError(f"Scene {scene.get('scene', '?')} aspect_ratio must be 9:16 or 16:9.")
+        if "aspect_ratios" in scene:
+            ratios = scene["aspect_ratios"]
+            if not isinstance(ratios, list) or not ratios or any(str(ratio) not in supported_ratios for ratio in ratios):
+                raise ValueError(f"Scene {scene.get('scene', '?')} aspect_ratios must contain only 9:16 and/or 16:9.")
         filename = Path(str(scene.get("filename", ""))).name
         if not filename or Path(filename).suffix.lower() not in IMAGE_SUFFIXES:
             raise ValueError("Every scene must have a supported image filename.")
     return data
 
+
+
+
+
+def _requested_ratios(data: dict, scene: dict) -> list[str]:
+    """Return the requested native image variants; new scenes get Reels + landscape."""
+    ratios = scene.get("aspect_ratios") or data.get("aspect_ratios")
+    if ratios is None:
+        single = scene.get("aspect_ratio") or data.get("aspect_ratio")
+        ratios = [single] if single else ["9:16", "16:9"]
+    if not isinstance(ratios, list) or not ratios:
+        raise ValueError("At least one Flow image aspect ratio is required.")
+    normalized = [str(ratio) for ratio in ratios]
+    if len(set(normalized)) != len(normalized) or any(ratio not in {"9:16", "16:9"} for ratio in normalized):
+        raise ValueError("Flow image variants support unique 9:16 and/or 16:9 ratios only.")
+    return normalized
+
+
+def _variant_filename(filename: str, ratio: str) -> str:
+    path = Path(filename).name
+    suffix = "9x16" if ratio == "9:16" else "16x9"
+    return f"{Path(path).stem}_{suffix}{Path(path).suffix.lower()}"
 
 
 def _character_description(character: dict) -> str:
@@ -190,10 +222,23 @@ def process_manifest(
             "generating images, so completed assets can be uploaded automatically."
         )
 
-    pending = [
-        scene for scene in data["scenes"]
-        if scene.get("status") != "uploaded" or not scene.get("image_key")
-    ]
+    pending = []
+    for scene in data["scenes"]:
+        requested = _requested_ratios(data, scene)
+        variants = dict(scene.get("image_variants") or {})
+        # Preserve legacy images created before dual-ratio support. The old connector
+        # hard-coded 16:9, so never regenerate that saved file.
+        if not variants and scene.get("image_key"):
+            legacy_ratio = str(scene.get("aspect_ratio") or data.get("aspect_ratio") or "16:9")
+            if legacy_ratio in {"9:16", "16:9"}:
+                variants[legacy_ratio] = {
+                    "image_key": scene["image_key"],
+                    "filename": scene.get("local_filename") or Path(scene["filename"]).name,
+                    "legacy_preserved": True,
+                }
+                scene["image_variants"] = variants
+        if any(ratio not in variants for ratio in requested):
+            pending.append(scene)
     if max_scenes is not None:
         if max_scenes < 1:
             raise ValueError("--max-scenes must be at least 1.")
@@ -218,22 +263,36 @@ def process_manifest(
         raise RuntimeError(f"Flow character setup failed before image generation: {exc}") from exc
 
     for scene in pending:
-        try:
-            local_path, object_key = run_scene(
-                scene, data["project_id"], image_root, profile, gflow_command,
-                flow_characters=_scene_flow_characters(scene, character_map),
-                flow_project=data["project_id"],
-                aspect_ratio=str(scene.get("aspect_ratio") or data.get("aspect_ratio") or "9:16"),
-            )
-            scene["status"] = "uploaded"
-            scene["image_key"] = object_key
-            scene["local_filename"] = local_path.name
-            scene.pop("error", None)
-        except Exception as exc:
-            scene["status"] = "failed"
-            scene["error"] = f"{type(exc).__name__}: {exc}"
-            failures.append({"scene": scene.get("scene"), "error": scene["error"]})
-        manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        requested = _requested_ratios(data, scene)
+        variants = dict(scene.get("image_variants") or {})
+        for ratio in requested:
+            if ratio in variants:
+                continue
+            try:
+                variant_scene = {
+                    **scene,
+                    "filename": _variant_filename(scene["filename"], ratio),
+                }
+                local_path, object_key = run_scene(
+                    variant_scene, data["project_id"], image_root, profile, gflow_command,
+                    flow_characters=_scene_flow_characters(scene, character_map),
+                    flow_project=data["project_id"],
+                    aspect_ratio=ratio,
+                )
+                variants[ratio] = {"image_key": object_key, "filename": local_path.name}
+                scene["image_variants"] = variants
+                # Keep the original single-image fields for older consumers.
+                primary = variants.get("9:16") or next(iter(variants.values()))
+                scene["image_key"] = primary["image_key"]
+                scene["local_filename"] = primary["filename"]
+                scene.pop("error", None)
+            except Exception as exc:
+                scene["error"] = f"{type(exc).__name__}: {exc}"
+                failures.append({"scene": scene.get("scene"), "ratio": ratio, "error": scene["error"]})
+                break
+            finally:
+                scene["status"] = "uploaded" if all(ratio in variants for ratio in requested) else "partial"
+                manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     uploaded = sum(1 for scene in data["scenes"] if scene.get("status") == "uploaded")
     data["status"] = "images_uploaded" if uploaded == len(data["scenes"]) else "images_partial"
@@ -246,6 +305,7 @@ def process_manifest(
         "project_id": data["project_id"],
         "uploaded": uploaded,
         "total": len(data["scenes"]),
+        "variants_uploaded": sum(len(scene.get("image_variants") or {}) for scene in data["scenes"]),
         "failures": failures,
         "manifest_key": data["cloud_manifest_key"],
     }
