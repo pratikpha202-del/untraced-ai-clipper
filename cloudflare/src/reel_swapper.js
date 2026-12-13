@@ -32,7 +32,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const swap=command(caption)==="/swap";
   if(!setcharacter&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
-  if(!chatId||!isAdmin(env,String(userId||""))){if(chatId) await reply(env,chatId,"Reel Swapper हा Admin private chat साठीच उपलब्ध आहे.");return true;}
+  if(!chatId||!isAdmin(env,String(userId||""))||(setcharacter&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
     if(setcharacter){
       const source=command(caption)==="/setcharacter" ? message : (message.reply_to_message||null);
