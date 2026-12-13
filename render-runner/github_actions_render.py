@@ -194,7 +194,7 @@ def main() -> dict:
                 production["animation_drive_assets"] = animation_drive_assets
             except ValueError as exc:
                 raise SystemExit(str(exc)) from exc
-    _persist_animation_checkpoint(project, animation_project, animation_drive_assets)
+    persist_animation_checkpoint(project, animation_project, animation_drive_assets)
     if animation_project is not None:
         _notify_master_render_event(
             "stage", str(project.get("project_id") or ""), user_id,
