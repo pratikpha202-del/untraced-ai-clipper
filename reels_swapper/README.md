@@ -8,7 +8,7 @@ No media, voice samples or credentials are committed.
 ## Limits (read before enabling)
 
 - GitHub Actions is metered and bounded, not unlimited or guaranteed free.
-- A private 16-part transparent PNG character rig is required in R2. Upload each
+- A private 16-part transparent PNG character rig is required by the current runner. The requested Google Drive-only runtime migration is still pending. Upload each
   filename listed by `untraced_2d_engine.rig_authoring.DEFAULT_REQUIRED_RIG_PARTS`
   under `reels-swapper/character/<dress>/`. This module does not fabricate a
   likeness; source portrait artwork must be prepared and approved separately.
@@ -33,38 +33,37 @@ No media, voice samples or credentials are committed.
 The existing private Drive rig checkpoints are not modified by this PR. The last
 recorded asset inventory was incomplete (CHAR_01: 5/16 parts; CHAR_02 and CHAR_03:
 0/16; 41 background assets preserved). Do not recreate or overwrite those files.
-Before production use, copy the already-approved existing part PNGs to the matching
-private R2 character prefix, then generate/approve only the missing parts. The
+Do not copy legacy CHAR_01 parts into the new avatar. Generate and approve the new CHAR_PRATIK rig independently after the reference photo is supplied. The current R2-based runner cannot yet read the Google Drive rig folder. The
 current runner deliberately fails closed unless all 16 required part PNGs are
 present in R2; automated Google Drive-to-R2 migration and missing-part generation
 are not included yet. The 41 backgrounds remain untouched in Drive.
 
-## GitHub Actions secrets
+## Runtime storage migration status
 
-Required: `TELEGRAM_BOT_TOKEN`, `R2_ENDPOINT_URL`, `R2_BUCKET`,
-`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
+The requested production storage target is private Google Drive only. This PR still has R2 references in its Python runtime and workflow, so it is not ready for a user-facing `/swap` command. Do not create or configure R2 secrets. Before enabling the command, replace the runner's storage adapter and workflow with a secure Drive bridge to the existing encrypted OAuth token in the Worker database, then test upload/download and full rendering.
+
+## Current workflow secrets
+
+The existing draft runner still references legacy R2 secrets. They are not to be configured; the workflow must be migrated to Google Drive before use.
 
 The existing Cloudflare Worker must have `GITHUB_ACTIONS_TOKEN` with Actions:
 write. Optional Worker vars: `GITHUB_REPOSITORY`, `GITHUB_WORKFLOW_REF`.
 
 Optional GitHub Actions variables: `PIPER_BIN`, `PIPER_MR_MODEL`.
 
-## Private R2 object keys
+## Private Google Drive layout
 
-- `reels-swapper/voice/<telegram-chat-id>/pratik_sample.wav`
-- `reels-swapper/character/<dress>/<required-rig-part>.png`
-- Optional mouth art: `mouth_closed.png`, `mouth_half.png`, `mouth_open.png`
+- `UNTRACED_PRIVATE_STORAGE/CHAR_PRATIK/` — separate avatar reference and future rig assets.
+- Legacy `CHAR_01`, `CHAR_02`, `CHAR_03` and saved backgrounds remain untouched.
+- Voice samples must also remain private and must never be committed to this repository.
 
-R2 encrypts objects at rest. Restrict bucket access to the Actions credentials.
-Do not put voice samples or portrait files in this public repository.
+The current `/setcharacter` Worker intake writes the reference to the dedicated `CHAR_PRATIK` Drive folder. The Actions rendering runtime still needs the secure Drive bridge before it can consume these assets.
 
 ## Telegram usage
 
-- Send your portrait photo first, then reply to that photo with `/setcharacter`; alternatively send the photo with caption `/setcharacter`. The bot accepts JPG, PNG or WEBP up to 15 MB, only in the Admin private chat, and stores the reference in the existing private Google Drive folder via `/connectdrive` OAuth. It records the image as `CHAR_01` master reference and never commits the photo to GitHub. This command saves the reference only; it does not generate the 16 rig parts yet.
-1. Send a 15–30 second voice note; reply to it with `/setvoice`.
-2. Send a video with caption `/swap dress=default lang=mr`.
-3. Hindi/English: `/swap lang=hi` or `/swap lang=en`.
-4. Optional custom dialogue: `/swap text=Your dialogue here`.
+- Send your portrait photo first, then reply to that photo with `/setcharacter`; alternatively send the photo with caption `/setcharacter`. The bot accepts JPG, PNG or WEBP up to 15 MB, only in the Admin private chat, and stores the reference in `UNTRACED_PRIVATE_STORAGE/CHAR_PRATIK` via `/connectdrive` OAuth. It records the image as the separate `CHAR_PRATIK` master reference and never commits the photo to GitHub. This command saves the reference only; it does not generate the 16 rig parts yet.
+1. After the command is deployed, send your portrait with caption `/setcharacter` (or reply to the portrait with `/setcharacter`). It saves a private reference only; rig generation is a separate step.
+2. Do not use `/setvoice` or `/swap` yet. The Google Drive-only runner migration and real-video validation are not complete.
 
 Only the existing Admin allow-list can use these commands. No social publishing
 is triggered.
