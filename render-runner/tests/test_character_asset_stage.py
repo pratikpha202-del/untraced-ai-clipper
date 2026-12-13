@@ -230,17 +230,19 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(result["generation_calls"], 17)
         self.assertEqual(len(session.uploaded), 18)
 
-    def test_stage_waits_until_every_existing_scene_image_is_structurally_saved(self):
+    def test_stage_does_not_wait_for_scene_images_before_cpu_rig_authoring(self):
         project = approved_project()
         project["production"]["scenes"][0]["qc"]["status"] = "pending"
+        project["images"]["qc"]["status"] = "in_progress"
         session = FakeSession()
-        with self.assertRaisesRegex(CharacterAssetStageError, "structurally saved"):
-            generate_character_assets_for_project(
-                project, Path(self._tmp_dir()), session=session,
-                worker_url="https://worker.example", token="runner-token"
-            )
+        result = generate_character_assets_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
+        self.assertEqual(result["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
-        self.assertEqual(session.uploaded, {})
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
     def test_reference_stage_runs_before_scene_images_and_checkpoints_only_reference(self):
         project = approved_project()
@@ -253,12 +255,12 @@ class CharacterAssetStageTests(unittest.TestCase):
         )
         self.assertEqual(first["status"], "references_ready")
         self.assertEqual(first["generation_calls"], 1)
-        self.assertEqual(first["rig_parts_generated"], 0)
+        self.assertEqual(first["rig_parts_generated"], 16)
         self.assertEqual(session.generated, 1)
-        self.assertEqual(len(session.uploaded), 2)
+        self.assertEqual(len(session.uploaded), 19)
         self.assertIn(("mira", "reference", "character_reference"), session.uploaded)
         self.assertIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
-        self.assertEqual(session.checkpoints["mira"]["rig_parts"], {})
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
     def test_reference_stage_resumes_private_drive_checkpoint_without_regeneration(self):
         project = approved_project()
