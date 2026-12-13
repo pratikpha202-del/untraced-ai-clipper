@@ -147,8 +147,13 @@ class DialogueAudioPipeline:
                 f"normalize=0,apad,atrim=duration={duration:.6f}[mix]"
             )
             temporary_output = work / "dialogue_timeline.wav"
+            # Keep the potentially large scene-timed filter graph out of argv.
+            # FFmpeg's -filter_complex_script reads it from a temp file, avoiding
+            # the OS ARG_MAX limit for episodes with many dialogue segments.
+            filter_script = work / "dialogue_filter_complex.txt"
+            filter_script.write_text(";".join(filter_parts), encoding="utf-8")
             command.extend([
-                "-filter_complex", ";".join(filter_parts),
+                "-filter_complex_script", str(filter_script),
                 "-map", "[mix]", "-ar", str(sample_rate), "-ac", "1",
                 "-c:a", "pcm_s16le", str(temporary_output),
             ])
