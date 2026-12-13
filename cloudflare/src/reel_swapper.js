@@ -27,7 +27,19 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const text=String(message?.text||"").trim();
   const caption=String(message?.caption||"").trim();
   const command=(value)=>String(value||"").trim().split(" ",1)[0].split("@",1)[0];
-  const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter";
+  const pendingKey="reel-swapper:char:"+String(userId||"");
+  const pendingRow=env.DB ? await env.DB.prepare("SELECT state_json, updated_at FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).first() : null;
+  let pendingCharacterPhoto=false;
+  if(pendingRow){
+    const age=Date.now()-Date.parse(String(pendingRow.updated_at||""));
+    if(Number.isFinite(age)&&age>=0&&age<=30*60*1000){
+      try{pendingCharacterPhoto=JSON.parse(pendingRow.state_json||"{}").step==="awaiting_char_pratik_photo";}catch{}
+    }else{
+      await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).run();
+    }
+  }
+  const hasImage=Boolean(message?.photo?.length||(message?.document&&String(message.document.mime_type||"").startsWith("image/")));
+  const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter"||(pendingCharacterPhoto&&hasImage);
   const setvoice=command(text)==="/setvoice";
   const swap=command(caption)==="/swap";
   if(!setcharacter&&!setvoice&&!swap) return false;
@@ -35,13 +47,20 @@ export async function handleReelSwapperUpdate(env,message,userId){
   if(!chatId||!isAdmin(env,String(userId||""))||(setcharacter&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
     if(setcharacter){
-      const source=command(caption)==="/setcharacter" ? message : (message.reply_to_message||null);
+      const source=hasImage ? message : (message.reply_to_message||null);
       const photo=source?.photo;
       const document=source?.document;
       const media=photo?.length ? photo[photo.length-1] :
         (document&&String(document.mime_type||"").startsWith("image/") ? document : null);
       if(!media){
-        await reply(env,chatId,"📸 तुझा फोटो Telegram वर पाठव आणि caption मध्ये /setcharacter लिही. किंवा फोटोला reply करून /setcharacter पाठव. Google Drive आधी /connectdrive ने connect असणे आवश्यक आहे.");
+        if(command(text)==="/setcharacter"&&!message.reply_to_message){
+          if(!env.DB) throw new Error("Photo request state storage (D1) is unavailable.");
+          await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at")
+            .bind(pendingKey,JSON.stringify({step:"awaiting_char_pratik_photo",chat_id:chatId}),new Date().toISOString()).run();
+          await reply(env,chatId,"📸 CHAR_PRATIK साठी तुझा स्पष्ट फोटो आता पाठव. फोटोसोबत caption किंवा command देण्याची गरज नाही.\nफोटो मिळाल्यावर तो private Google Drive मधील CHAR_PRATIK folder मध्ये save करेन.\nGoogle Drive आधी /connectdrive ने connect असणे आवश्यक आहे. हा photo request 30 मिनिटे active राहील.");
+        }else{
+          await reply(env,chatId,"📸 तुझा फोटो पाठव आणि caption मध्ये /setcharacter लिही. किंवा फोटोला reply करून /setcharacter पाठव. Google Drive आधी /connectdrive ने connect असणे आवश्यक आहे.");
+        }
         return true;
       }
       const fileInfoResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(media.file_id)));
@@ -55,6 +74,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
       const bytes=new Uint8Array(await imageResponse.arrayBuffer());
       if(!bytes.byteLength||bytes.byteLength>15*1024*1024) throw new Error("फोटो रिकामा आहे किंवा 15 MB मर्यादेपेक्षा मोठा आहे.");
       const saved=await uploadPrivateDriveCharacterAsset(env,String(userId),"reel-swapper-master","CHAR_PRATIK","reference","portrait",bytes,mimeType);
+      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).run();
       await reply(env,chatId,"✅ CHAR_PRATIK चा master reference तुझ्या private Google Drive मध्ये सेव्ह झाला.\nDrive file: "+saved.drive_file_name+"\nआता याच फोटोवरून rig तयार होईल. आधीचे rig parts/backgrounds overwrite केलेले नाहीत.\nटीप: 16/16 rig generation अजून चालवलेले नाही.");
       return true;
     }
