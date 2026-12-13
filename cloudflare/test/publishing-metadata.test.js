@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack,
-  metadataReviewText, metadataReviewKeyboard, allMetadataApproved
+  metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval
 } from "../src/publishing_metadata.js";
 
 function sample() {
@@ -52,4 +52,20 @@ test("all metadata must be approved before stage completes", () => {
   const value = parseMetadataPack(JSON.stringify(sample()));
   for (const item of PLATFORM_METADATA) value[item.key].status = "approved";
   assert.equal(allMetadataApproved(value), true);
+});
+
+
+test("YouTube publishing is blocked until a separate final user approval is recorded", () => {
+  const platforms = parseMetadataPack(JSON.stringify(sample()));
+  for (const item of PLATFORM_METADATA) platforms[item.key].status = "approved";
+  const project = {
+    status: "metadata_approved",
+    metadata: { status: "approved", platforms }
+  };
+  assert.equal(hasExplicitPublishApproval(project, "12345"), false);
+  project.publish = { user_approved_at: "2026-12-13T17:00:00.000Z", user_approved_by: "12345" };
+  assert.equal(hasExplicitPublishApproval(project, "12345"), true);
+  assert.equal(hasExplicitPublishApproval(project, "99999"), false);
+  project.status = "awaiting_metadata_approval";
+  assert.equal(hasExplicitPublishApproval(project, "12345"), false);
 });
