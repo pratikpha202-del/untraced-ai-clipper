@@ -122,7 +122,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: models/mithi-v1-edge
-          key: untraced-mithi-v1-edge-7daa03162a35
+          key: untraced-mithi-v1-edge-7daa03162a35-v2
       - name: Install Mithi Edge CPU-only dependencies
         if: steps.dialogue.outputs.required == 'true'
         run: |
@@ -130,17 +130,28 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4"
           python -m pip install -r render-runner/requirements-mithi.txt
           python -m spacy download en_core_web_sm
-      - name: Download pinned Mithi v1 Edge model weights
-        if: steps.dialogue.outputs.required == 'true' && steps.mithi-cache.outputs.cache-hit != 'true'
+      - name: Verify or repair cached Mithi v1 Edge model
+        if: steps.dialogue.outputs.required == 'true'
         run: |
           python - <<'PY'
+          import shutil
+          from pathlib import Path
           from huggingface_hub import snapshot_download
-          snapshot_download(
-              repo_id="Oomni/mithi-v1-edge",
-              revision="7daa03162a35644293950c8db367d9690e9552ee",
-              local_dir="models/mithi-v1-edge",
-              allow_patterns=["run.py", "config.json", "*.safetensors", "indic_encoder/*", "LICENSE"],
-          )
+
+          model_dir = Path("models/mithi-v1-edge")
+          entrypoint = model_dir / "run.py"
+          if not entrypoint.is_file():
+              print("Mithi cache is incomplete (run.py missing); downloading the pinned model.")
+              shutil.rmtree(model_dir, ignore_errors=True)
+              snapshot_download(
+                  repo_id="Oomni/mithi-v1-edge",
+                  revision="7daa03162a35644293950c8db367d9690e9552ee",
+                  local_dir=str(model_dir),
+                  allow_patterns=["run.py", "config.json", "*.safetensors", "indic_encoder/*", "LICENSE"],
+              )
+          if not entrypoint.is_file():
+              raise SystemExit("Pinned Mithi model download finished without models/mithi-v1-edge/run.py")
+          print("Mithi Edge entrypoint verified:", entrypoint)
           PY
       - name: Derive private Drive upload authentication token
         env:

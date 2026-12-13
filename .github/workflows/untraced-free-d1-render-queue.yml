@@ -37,6 +37,13 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: render-runner/requirements-mithi.txt
+      - name: Restore pinned Mithi v1 Edge model cache
+        uses: actions/cache@v4
+        with:
+          path: models/mithi-v1-edge
+          key: untraced-mithi-v1-edge-7daa03162a35-v2
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
