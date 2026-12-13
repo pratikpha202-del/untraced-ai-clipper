@@ -13,16 +13,17 @@ _STAGE_CUE = re.compile(
     r"साँस लेता है|साँस लेती है|रोता है|रोती है)\s*$",
     re.IGNORECASE,
 )
-_CUE_BLOCK = re.compile(r"[\\[(]([^\\]\\)]{1,48})[\\])]" )
+_CUE_BLOCK = re.compile(r"[\[(]([^\]\)]{1,48})[\])]")
 _HTML_TAG = re.compile(r"<[^>]{1,200}>")
-_MARKDOWN = re.compile(r"(?<!\\w)[*_~]{1,3}|[*_~]{1,3}(?!\\w)")
-_WHITESPACE = re.compile(r"\\s+")
+_MARKDOWN = re.compile(r"(?<!\w)[*_~]{1,3}|[*_~]{1,3}(?!\w)")
+_WHITESPACE = re.compile(r"\s+")
+_PUNCTUATION_SPACE = re.compile(r"\s+([,.;:!?।])")
 
 
 def sanitize_tts_text(value: object) -> str:
     """Normalize text and remove known stage directions without translating it."""
     text = unicodedata.normalize("NFC", str(value or ""))
-    text = text.replace("\\u200b", "").replace("\\ufeff", "")
+    text = text.replace("\u200b", "").replace("\ufeff", "")
     text = _HTML_TAG.sub(" ", text)
     text = _MARKDOWN.sub("", text)
 
@@ -31,6 +32,7 @@ def sanitize_tts_text(value: object) -> str:
 
     text = _CUE_BLOCK.sub(remove_cue, text)
     text = _WHITESPACE.sub(" ", text).strip()
+    text = _PUNCTUATION_SPACE.sub(r"\1", text)
     if not text:
         raise ValueError("TTS text is empty after removing non-spoken directions")
     return text
