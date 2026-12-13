@@ -91,7 +91,7 @@ def is_background_only_qc_eligible(project: dict) -> bool:
 
 
 def is_quota_free_background_recovery_eligible(project: dict) -> bool:
-    """Safely route stale quota-paused background-only projects to the owned renderer."""
+    """Route safe background-only projects around exhausted image-provider quotas."""
     if not isinstance(project, dict) or project.get("status") not in ("images_generating", "images_ready", "awaiting_video_approval"):
         return False
     images = project.get("images") or {}
@@ -104,27 +104,41 @@ def is_quota_free_background_recovery_eligible(project: dict) -> bool:
     authoring = production.get("animation_auto_authoring") or {}
     bible = production.get("character_bible") or {}
     scenes = production.get("scenes") or []
+    generation = production.get("character_asset_generation") or {}
+    image_quota_paused = str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
+    character_quota_paused = str(generation.get("status") or "").lower() == "paused_daily_neuron_limit"
+    if not (image_quota_paused or character_quota_paused):
+        return False
+    if not isinstance(scenes, list) or not scenes:
+        return False
+    # For a character-rig quota pause, only bypass image generation when every
+    # approved scene checkpoint is already safely stored and visually reviewed
+    # or explicitly deferred. Preserve the older scene-image quota recovery path.
+    if character_quota_paused and not (
+        all(
+            isinstance(scene, dict)
+            and bool(scene.get("drive_file_id"))
+            and str((scene.get("qc") or {}).get("status") or "").lower() in ("passed", "deferred")
+            for scene in scenes
+        )
+        and str(((images.get("qc") or {}).get("status") or "")).lower() in ("passed", "deferred")
+    ):
+        return False
+    render_status = str(render.get("status") or "").lower()
+    render_is_retryable = render_status in ("", "failed", "queued") or (
+        project.get("status") == "awaiting_video_approval" and render_status == "rendering"
+    )
     return (
-        str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
-        and production.get("image_generation_mode") == "background_only"
+        production.get("image_generation_mode") == "background_only"
         and isinstance(authoring, dict)
         and authoring.get("enabled", True) is not False
         and isinstance(bible, dict)
         and isinstance(bible.get("characters"), list)
         and bool(bible["characters"])
-        and isinstance(scenes, list)
-        and bool(scenes)
-        and isinstance(script, dict)
         and script.get("status") == "approved"
-        and isinstance(voice, dict)
         and bool(voice.get("file_id"))
-        and isinstance(render, dict)
-        and (
-            str(render.get("status") or "").lower() in ("", "failed")
-            or (project.get("status") == "awaiting_video_approval" and str(render.get("status") or "").lower() == "rendering")
-        )
+        and render_is_retryable
     )
-
 
 def can_auto_author_owned_animation(production: dict) -> bool:
     """Allow the render runner to build the manifest from approved source checkpoints."""
