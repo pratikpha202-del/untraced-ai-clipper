@@ -81,3 +81,11 @@ test("legacy active projects block a new lock before they are migrated", async (
   assert.equal(result.acquired, false);
   assert.equal(result.active.project_id, "legacy-story");
 });
+
+test("Reels can use the same exclusive lock and must explicitly release it", async () => {
+  const db = fakeDb();
+  const result = await claimStudioProjectLock(db, "reels", "reels-1", "u1");
+  assert.equal(result.acquired, true);
+  assert.equal(result.active.project_type, "reels");
+  assert.equal(await releaseStudioProjectLock(db, "reels-1"), true);
+});
