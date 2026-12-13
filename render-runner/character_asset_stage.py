@@ -253,19 +253,9 @@ def generate_character_assets_for_project(
         raise CharacterAssetStageError("Character Bible character_count must be an integer.") from exc
     if declared_character_count != len(bible["characters"]):
         raise CharacterAssetStageError("Character Bible character_count does not match its unique character list.")
-    scenes = production.get("scenes") or []
-    structurally_ready_statuses = {"passed", "deferred"}
-    if not scenes or any(
-        not scene.get("drive_file_id") or (scene.get("qc") or {}).get("status") not in structurally_ready_statuses
-        for scene in scenes
-    ):
-        raise CharacterAssetStageError(
-            "Character asset generation waits until every scene image is structurally saved in private Drive."
-        )
-    image_qc = (project.get("images") or {}).get("qc") or {}
-    if image_qc.get("status") not in structurally_ready_statuses:
-        raise CharacterAssetStageError("Project-wide scene images must be structurally saved before character asset generation.")
-
+    # Rig authoring is independent of scene images: run as soon as the approved
+    # Character Bible exists, before Image Agent starts. Scene checkpoints are
+    # never read or modified by this stage.
     project_id = str(project.get("project_id") or "")
     user_id = str(project.get("owner_user_id") or "")
     worker = (worker_url or os.environ.get("UNTRACED_WORKER_URL", "")).rstrip("/")
