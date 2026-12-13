@@ -3849,8 +3849,8 @@ async function handleMessage(env, update) {
       const projectId = crypto.randomUUID(); // Keep Telegram callback_data below its 64-byte limit.
       const now = new Date().toISOString();
       await env.DB.prepare(
-        "INSERT INTO commentary_projects (project_id, user_id, mode, topic, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
-      ).bind(projectId, userId, request.mode, request.topic, request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
+        "INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
+      ).bind(projectId, userId, request.mode, request.topic, request.sourceNotes || "", request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
       const buttons = { inline_keyboard: [[
         { text: "✅ Approve script", callback_data: "commentary_approve:" + projectId },
         { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }
