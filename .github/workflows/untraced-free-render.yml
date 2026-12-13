@@ -51,7 +51,6 @@ jobs:
           python -m pip install -r render-runner/requirements.txt
       - name: Check whether this project contains character dialogue
         id: dialogue
-        env:
         run: |
           python - <<'PY'
           import json, os
