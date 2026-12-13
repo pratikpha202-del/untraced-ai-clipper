@@ -109,10 +109,41 @@ def build_part_prompt(character: dict, part_id: str) -> str:
     return prompt[:2048]
 
 
+_U2NET_SESSION = None
+
+
 def _remove_neutral_background(image: Image.Image) -> Image.Image:
-    """Reuse the engine's conservative edge-connected neutral-background cutout."""
-    from untraced_2d_engine.character_auto_generation import _remove_edge_connected_neutral_background
-    return _remove_edge_connected_neutral_background(image.convert("RGBA"))
+    """Try exact neutral-color removal first, then Apache-2.0 U2-Net segmentation.
+
+    The segmentation fallback is local CPU inference (no API, upload, or credits).
+    It is only used when the strict edge-connected cutout rejects an uneven Flow
+    background; it does not split a flattened character into hidden body parts.
+    """
+    from untraced_2d_engine.character_auto_generation import (
+        _remove_edge_connected_neutral_background,
+        CharacterAssetPipelineError,
+    )
+    rgba = image.convert("RGBA")
+    try:
+        return _remove_edge_connected_neutral_background(rgba)
+    except CharacterAssetPipelineError as primary_error:
+        try:
+            from rembg import new_session, remove
+            global _U2NET_SESSION
+            if _U2NET_SESSION is None:
+                _U2NET_SESSION = new_session("u2net")
+            cutout = remove(rgba, session=_U2NET_SESSION).convert("RGBA")
+            alpha_min, alpha_max = cutout.getchannel("A").getextrema()
+            if alpha_min == 255 or alpha_max == 0 or cutout.getchannel("A").getbbox() is None:
+                raise ValueError("U2-Net returned an empty or opaque cutout.")
+            return cutout
+        except ImportError:
+            raise primary_error
+        except Exception as fallback_error:
+            raise ValueError(
+                "Neutral background cutout and local U2-Net fallback both failed: "
+                + str(fallback_error)[:300]
+            ) from fallback_error
 
 
 def prepare_transparent_png(source: Path, destination: Path) -> str:
