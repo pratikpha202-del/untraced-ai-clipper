@@ -1,4 +1,5 @@
 import { isAdmin } from "./access.js";
+import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 import { listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
 
 export function summarizeCharacterAssetInventory(files, characterId = "CHAR_PRATIK") {
@@ -80,7 +81,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter"||(pendingCharacterPhoto&&hasImage);
   const rigparts=command(text)==="/rigparts";
   const setvoice=command(text)==="/setvoice";
-  const swap=command(caption)==="/swap";
+  const swap=command(caption)==="/reels"||command(caption)==="/swap";
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
@@ -144,14 +145,30 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
-    if(!media){await reply(env,chatId,"Video पाठव आणि caption मध्ये /swap dress=default lang=mr लिही.");return true;}
-    const get=(key,def)=>{const m=caption.match(new RegExp("(?:^|\\s)"+key+"=([^\\s]+)"));return m?m[1]:def;};
-    const custom=caption.match(/(?:^|\s)text=(.+)$/s);
-    const dress=get("dress","default").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,40)||"default";
-    const lang=get("lang","mr").toLowerCase();
+    if(!media){await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels lang=mr लिही. एकावेळी एकच source Reel.");return true;}
+    const langMatch=caption.match(/(?:^|\\s)lang=([^\\s]+)/i);
+    const lang=String(langMatch?.[1]||"mr").toLowerCase();
     if(!["mr","hi","en"].includes(lang)){await reply(env,chatId,"lang फक्त mr, hi किंवा en असू शकते.");return true;}
-    await dispatch(env,{mode:"swap",file_id:String(media.file_id),chat_id:String(chatId),dress,lang,custom_text:custom?custom[1].slice(0,4000):""});
-    await reply(env,chatId,"⚙️ Reel queue झाला. CPU-only pose/segmentation आणि UNTRACED 2D renderer चालू झाल्यावर output इथे पाठवला जाईल.");
+    if(!env.DB) throw new Error("D1 project storage is unavailable.");
+    const projectId=crypto.randomUUID();
+    const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
+    if(!lock.acquired){
+      const active=lock.active||{};
+      await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\nआधीचा project अजून active आहे.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nतो complete होईपर्यंत दुसरा project सुरू होणार नाही.");
+      return true;
+    }
+    const now=new Date().toISOString();
+    await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?)")
+      .bind(projectId,String(userId),String(chatId),String(media.file_id),lang,now,now).run();
+    try{
+      await dispatch(env,{mode:"reels",project_id:projectId,user_id:String(userId),file_id:String(media.file_id),chat_id:String(chatId),lang});
+      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला. CPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\nProject: "+projectId);
+    }catch(error){
+      await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?")
+        .bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,String(userId)).run();
+      await releaseStudioProjectLock(env.DB,projectId);
+      throw error;
+    }
   }catch(error){await reply(env,chatId,"🔴 Reel Swapper dispatch failed: "+String(error?.message||error).slice(0,400));}
   return true;
 }
