@@ -4912,6 +4912,7 @@ async function handleCallback(env, callback) {
         project.render.approved_at = approvedAt;
       }
       await saveProject(env, project);
+      if (shortApproved && longApproved) await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
       await sendText(env, chatId, shortApproved && longApproved
         ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
