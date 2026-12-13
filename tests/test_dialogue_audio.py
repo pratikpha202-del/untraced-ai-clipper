@@ -10,12 +10,12 @@ from unittest.mock import patch
 from services.dialogue_audio import DialogueAudioError, DialogueAudioPipeline
 
 
-def _write_wav(path: Path) -> None:
+def _write_wav(path: Path, value: int = 1000) -> None:
     with wave.open(str(path), "wb") as audio:
         audio.setnchannels(1)
         audio.setsampwidth(2)
         audio.setframerate(24000)
-        audio.writeframes(b"\x00\x00" * 240)
+        audio.writeframes((value.to_bytes(2, "little", signed=True)) * 240)
 
 
 class DialogueAudioPipelineTests(unittest.TestCase):
@@ -26,17 +26,11 @@ class DialogueAudioPipelineTests(unittest.TestCase):
 
             def synthesize(text, language, voice_id, output_path):
                 calls.append((text, language, voice_id))
-                _write_wav(output_path)
+                _write_wav(output_path, 1000 if voice_id == "male_mr" else 2000)
 
             output = root / "dialogue.wav"
 
-            def fake_ffmpeg(command, **kwargs):
-                Path(command[-1]).write_bytes(b"RIFF" + b"\x00" * 80)
-                return None
-
-            with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"), patch(
-                "services.dialogue_audio.subprocess.run", side_effect=fake_ffmpeg
-            ) as run:
+            with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"):
                 result = DialogueAudioPipeline(synthesize).render(
                     [
                         {"character_id": "pratu", "language": "mr", "text": "कसा आहेस?", "start_seconds": 0.5},
@@ -55,9 +49,11 @@ class DialogueAudioPipelineTests(unittest.TestCase):
             self.assertEqual(result["segments"][0]["text"], "कसा आहेस?")
             self.assertEqual([call[2] for call in calls], ["male_mr", "female_hi"])
             self.assertTrue(output.is_file())
-            command = run.call_args.args[0]
-            self.assertIn("adelay=500:all=1", command[command.index("-filter_complex") + 1])
-            self.assertIn("adelay=1750:all=1", command[command.index("-filter_complex") + 1])
+            with wave.open(str(output), "rb") as mixed:
+                self.assertEqual(mixed.getnframes(), 4 * 24000)
+                samples = mixed.readframes(mixed.getnframes())
+            self.assertEqual(int.from_bytes(samples[12000 * 2:12000 * 2 + 2], "little", signed=True), 1000)
+            self.assertEqual(int.from_bytes(samples[42000 * 2:42000 * 2 + 2], "little", signed=True), 2000)
 
     def test_missing_voice_profile_fails_before_synthesis(self):
         called = False

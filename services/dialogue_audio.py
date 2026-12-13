@@ -7,10 +7,14 @@ by this module.
 """
 from __future__ import annotations
 
+import array
 import math
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import wave
 from pathlib import Path
 from typing import Any, Callable
 
@@ -132,30 +136,58 @@ class DialogueAudioPipeline:
                     )
                 clips.append(clip)
 
-            filter_parts: list[str] = []
-            mix_inputs: list[str] = []
-            command: list[str] = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
-            for index, (line, clip) in enumerate(zip(normalized, clips)):
-                command.extend(["-i", str(clip)])
-                delay_ms = round(line["start_seconds"] * 1000)
-                filter_parts.append(
-                    f"[{index}:a]aresample={sample_rate},adelay={delay_ms}:all=1[a{index}]"
-                )
-                mix_inputs.append(f"[a{index}]")
-            filter_parts.append(
-                f"{''.join(mix_inputs)}amix=inputs={len(mix_inputs)}:duration=longest:"
-                f"normalize=0,apad,atrim=duration={duration:.6f}[mix]"
-            )
+            # Normalize each clip independently, then mix PCM in-process. Building one
+            # FFmpeg command with an input/filter per dialogue line exceeds the OS
+            # argument-size limit on long episodes.
+            normalized_clips: list[tuple[dict[str, Any], Path]] = []
+            child_env = os.environ.copy()
+            child_env.pop("UNTRACED_RENDER_PAYLOAD", None)
+            for line, clip in zip(normalized, clips):
+                normalized_clip = work / f"normalized_{line['index']:04d}.wav"
+                with wave.open(str(clip), "rb") as source:
+                    params = source.getparams()
+                if (
+                    params.nchannels == 1
+                    and params.sampwidth == 2
+                    and params.framerate == sample_rate
+                    and params.comptype == "NONE"
+                ):
+                    normalized_clip = clip
+                else:
+                    subprocess.run(
+                        [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                         "-i", str(clip), "-ar", str(sample_rate), "-ac", "1",
+                         "-c:a", "pcm_s16le", str(normalized_clip)],
+                        check=True, capture_output=True, text=True, env=child_env,
+                    )
+                normalized_clips.append((line, normalized_clip))
+
+            total_frames = max(1, round(duration * sample_rate))
+            mixed = array.array("h", [0]) * total_frames
+            for line, clip in normalized_clips:
+                offset = min(total_frames, round(line["start_seconds"] * sample_rate))
+                if offset >= total_frames:
+                    continue
+                with wave.open(str(clip), "rb") as source:
+                    if source.getnchannels() != 1 or source.getsampwidth() != 2 or source.getframerate() != sample_rate:
+                        raise DialogueAudioError("Normalized dialogue clip has an unsupported WAV format")
+                    samples = array.array("h")
+                    samples.frombytes(source.readframes(source.getnframes()))
+                if sys.byteorder != "little":
+                    samples.byteswap()
+                available = total_frames - offset
+                for index, sample in enumerate(samples[:available]):
+                    value = mixed[offset + index] + sample
+                    mixed[offset + index] = max(-32768, min(32767, value))
+
+            if sys.byteorder != "little":
+                mixed.byteswap()
             temporary_output = work / "dialogue_timeline.wav"
-            command.extend([
-                "-filter_complex", ";".join(filter_parts),
-                "-map", "[mix]", "-ar", str(sample_rate), "-ac", "1",
-                "-c:a", "pcm_s16le", str(temporary_output),
-            ])
-            try:
-                subprocess.run(command, check=True, capture_output=True, text=True)
-            except Exception as exc:
-                raise DialogueAudioError(f"could not mix dialogue timeline: {exc}") from exc
+            with wave.open(str(temporary_output), "wb") as target_audio:
+                target_audio.setnchannels(1)
+                target_audio.setsampwidth(2)
+                target_audio.setframerate(sample_rate)
+                target_audio.writeframes(mixed.tobytes())
             if not temporary_output.is_file() or temporary_output.stat().st_size <= 44:
                 raise DialogueAudioError("FFmpeg did not create the dialogue timeline WAV")
             temporary_output.replace(target)
