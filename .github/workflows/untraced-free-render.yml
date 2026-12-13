@@ -63,7 +63,7 @@ jobs:
         run: |
           python -m pip install --upgrade huggingface_hub
           python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.4"
-          python -m pip install "transformers>=5.0" "safetensors>=0.4" "sentencepiece>=0.2" "numpy>=1.26" "soundfile>=0.12" "misaki[en]>=0.9.4" "espeakng-loader>=0.2.4" "phonemizer-fork>=3.3.2" "spacy>=3.8" "num2words>=0.5"
+          python -m pip install -r render-runner/requirements-mithi.txt
           python -m spacy download en_core_web_sm
       - name: Download pinned Mithi v1 Edge model weights
         if: steps.dialogue.outputs.required == 'true' && steps.mithi-cache.outputs.cache-hit != 'true'
