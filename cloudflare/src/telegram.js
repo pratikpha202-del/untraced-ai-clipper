@@ -12,7 +12,7 @@ import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
-import { beginWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
+import { beginWizard, beginStoryWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
@@ -4236,7 +4236,11 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, `Project: ${project.project_id}\nTopic: ${project.topic}\nStatus: ${project.status}\nProduction scenes: ${project.production?.scenes?.length || 0}/${project.production?.target_scene_count || project.production?.scenes?.length || 0}\nVoice: ${project.voice?.status || "not generated"}\nImages: ${project.images?.generated || 0}/${project.images?.total || 0} (${project.images?.status || "not started"})\nFlow: ${project.flow?.status || "not started"}`);
     return;
   }
-  if (command === "/story" || command === "/script") { await createOrUpdateScript(env, chatId, userId, text); return; }
+  if (command === "/story" || command === "/script") {
+    const topic = text.slice(text.split(/\s+/, 1)[0].length).trim();
+    await beginStoryWizard(env, chatId, userId, topic);
+    return;
+  }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
   // Every ordinary message is a natural-language creative brief, even when a
   // guided /start wizard is open. Do not trap free-form chat in button-only steps.
