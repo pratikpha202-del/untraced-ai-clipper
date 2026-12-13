@@ -124,6 +124,7 @@ def build_cpu_procedural_character_pack(
     checkpoint = existing_assets if isinstance(existing_assets, dict) else {}
     reused = 0
     generated = 0
+    rig_parts_generated = 0
 
     # Generate the CPU source anatomy once. Saved Drive layers always win and are
     # restored below; missing layers are filled without overwriting checkpoints.
@@ -132,7 +133,7 @@ def build_cpu_procedural_character_pack(
     anatomy_assets = {str(item["id"]): root / str(item["asset"]) for item in anatomy}
 
     def make_part(part_id: str, destination: Path) -> None:
-        nonlocal generated
+        nonlocal generated, rig_parts_generated
         source_id = {
             "left_lower_arm": "left_forearm",
             "right_lower_arm": "right_forearm",
@@ -156,6 +157,7 @@ def build_cpu_procedural_character_pack(
                 raise ValueError(f"anatomical engine did not produce source layer {source_id}")
             _copy_rgba(source, destination)
         generated += 1
+        rig_parts_generated += 1
         if callable(on_asset):
             on_asset("rig_part", part_id, destination, {
                 "filename": destination.name, "sha256": _sha(destination),
@@ -248,6 +250,7 @@ def build_cpu_procedural_character_pack(
         "manifest_path": str(manifest_path),
         "reference_image": str(reference_path),
         "assets_generated": generated,
+        "rig_parts_generated": rig_parts_generated,
         "generation_calls": 0,
         "reused_assets": reused,
         "reused_existing_assets": reused,
