@@ -22,6 +22,22 @@ jobs:
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v7
+      - name: Decode compressed render payload
+        env:
+          DISPATCH_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          python - <<'PY'
+          import base64, gzip, json, os, uuid
+          raw = os.environ.get("DISPATCH_PAYLOAD", "")
+          payload = gzip.decompress(base64.b64decode(raw[len("gzip-base64:"):])).decode("utf-8") if raw.startswith("gzip-base64:") else raw
+          json.loads(payload)
+          delimiter = "UNTRACED_RENDER_" + uuid.uuid4().hex
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("UNTRACED_RENDER_PAYLOAD<<" + delimiter + "\\n")
+              env_file.write(payload + "\\n")
+              env_file.write(delimiter + "\\n")
+          print("Render payload decoded and validated.")
+          PY
       - name: Set up supported Python
         uses: actions/setup-python@v6
         with:
@@ -36,7 +52,6 @@ jobs:
       - name: Check whether this project contains character dialogue
         id: dialogue
         env:
-          UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
         run: |
           python - <<'PY'
           import json, os
