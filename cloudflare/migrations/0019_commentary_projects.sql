@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS commentary_projects (
   user_id TEXT NOT NULL,
   mode TEXT NOT NULL CHECK (mode IN ('news', 'deep')),
   topic TEXT NOT NULL,
+  source_notes TEXT NOT NULL DEFAULT '',
   language TEXT NOT NULL DEFAULT 'Marathi',
   duration_seconds INTEGER NOT NULL,
   script TEXT NOT NULL,
