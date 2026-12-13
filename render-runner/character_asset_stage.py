@@ -353,7 +353,18 @@ def generate_character_references_for_project(
         return store.download(project_id, user_id, character_id, asset_type, asset_name)
 
     def save_asset(character_id: str, asset_type: str, asset_name: str, path: Path, info: dict[str, Any]) -> None:
-        store.upload(project_id, user_id, character_id, asset_type, asset_name, path, str(info["sha256"]))
+        record = store.upload(
+            project_id, user_id, character_id, asset_type, asset_name, path, str(info["sha256"])
+        )
+        target = existing.setdefault(character_id, {"rig_parts": {}})
+        if asset_type == "reference":
+            target["reference"] = record
+        elif asset_type == "reference_preview":
+            target["reference_preview"] = record
+        elif asset_type == "rig_part":
+            target.setdefault("rig_parts", {})[asset_name] = record
+        elif asset_type == "manifest":
+            target["manifest"] = record
 
     result = generate_character_references_from_bible(
         bible, output_dir, image_generator=generator, existing_assets=existing,
@@ -361,13 +372,26 @@ def generate_character_references_for_project(
     )
     if result["status"] == "ready" and len(result["character_references"]) != declared_count:
         raise CharacterAssetStageError("Not every Character Bible entry has a saved canonical reference.")
+
+    # Build the reusable rig immediately after canonical references, before Image
+    # Agent starts. The 16 layers are authored by CPU; no second image-provider
+    # call is made for each body part.
+    rig_result = generate_character_asset_packs_from_bible(
+        bible, Path(output_dir) / "rigs", image_generator=None,
+        existing_assets=existing, asset_loader=load_asset, on_asset=save_asset,
+    )
+    if any(not item.get("qc", {}).get("complete") for item in rig_result["character_packs"]):
+        raise CharacterAssetStageError("At least one pre-scene CPU character rig failed structural validation.")
+    rig_parts_generated = sum(int(item.get("assets_generated", 0)) for item in rig_result["character_packs"])
     return {
         **result,
         "project_id": project_id,
         "status": "references_ready" if result["status"] == "ready" else result["status"],
         "storage": "private_google_drive",
         "scene_images_required": False,
-        "rig_parts_generated": 0,
+        "rig_parts_generated": rig_parts_generated,
+        "character_asset_packs": rig_result["character_packs"],
+        "rig_provider_mode": "cpu_procedural",
         "paid_services_allowed": False,
         "character_library_reused": library_result.get("reused_characters", 0),
     }
