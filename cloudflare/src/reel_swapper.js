@@ -54,8 +54,8 @@ export async function handleReelSwapperUpdate(env,message,userId){
       if(!imageResponse.ok) throw new Error("Telegram फोटो डाउनलोड अयशस्वी.");
       const bytes=new Uint8Array(await imageResponse.arrayBuffer());
       if(!bytes.byteLength||bytes.byteLength>15*1024*1024) throw new Error("फोटो रिकामा आहे किंवा 15 MB मर्यादेपेक्षा मोठा आहे.");
-      const saved=await uploadPrivateDriveCharacterAsset(env,String(userId),"reel-swapper-master","CHAR_01","reference","portrait",bytes,mimeType);
-      await reply(env,chatId,"✅ CHAR_01 चा master reference तुझ्या private Google Drive मध्ये सेव्ह झाला.\nDrive file: "+saved.drive_file_name+"\nआता याच फोटोवरून rig तयार होईल. आधीचे rig parts/backgrounds overwrite केलेले नाहीत.\nटीप: 16/16 rig generation अजून चालवलेले नाही.");
+      const saved=await uploadPrivateDriveCharacterAsset(env,String(userId),"reel-swapper-master","CHAR_PRATIK","reference","portrait",bytes,mimeType);
+      await reply(env,chatId,"✅ CHAR_PRATIK चा master reference तुझ्या private Google Drive मध्ये सेव्ह झाला.\nDrive file: "+saved.drive_file_name+"\nआता याच फोटोवरून rig तयार होईल. आधीचे rig parts/backgrounds overwrite केलेले नाहीत.\nटीप: 16/16 rig generation अजून चालवलेले नाही.");
       return true;
     }
     if(setvoice){
