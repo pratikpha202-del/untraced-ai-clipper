@@ -4,8 +4,48 @@ on:
   workflow_dispatch:
     inputs:
       payload:
-        description: Compact project render payload (JSON)
-        required: true
+        description: Legacy uncompressed render payload (backward compatibility)
+        required: false
+        type: string
+      payload_01:
+        description: Compressed render payload part 1
+        required: false
+        type: string
+      payload_02:
+        description: Compressed render payload part 2
+        required: false
+        type: string
+      payload_03:
+        description: Compressed render payload part 3
+        required: false
+        type: string
+      payload_04:
+        description: Compressed render payload part 4
+        required: false
+        type: string
+      payload_05:
+        description: Compressed render payload part 5
+        required: false
+        type: string
+      payload_06:
+        description: Compressed render payload part 6
+        required: false
+        type: string
+      payload_07:
+        description: Compressed render payload part 7
+        required: false
+        type: string
+      payload_08:
+        description: Compressed render payload part 8
+        required: false
+        type: string
+      payload_09:
+        description: Compressed render payload part 9
+        required: false
+        type: string
+      payload_10:
+        description: Compressed render payload part 10
+        required: false
         type: string
 
 permissions:
@@ -24,11 +64,22 @@ jobs:
         uses: actions/checkout@v7
       - name: Decode compressed render payload
         env:
-          DISPATCH_PAYLOAD: ${{ inputs.payload }}
+          LEGACY_DISPATCH_PAYLOAD: ${{ inputs.payload }}
+          DISPATCH_PAYLOAD_01: ${{ inputs.payload_01 }}
+          DISPATCH_PAYLOAD_02: ${{ inputs.payload_02 }}
+          DISPATCH_PAYLOAD_03: ${{ inputs.payload_03 }}
+          DISPATCH_PAYLOAD_04: ${{ inputs.payload_04 }}
+          DISPATCH_PAYLOAD_05: ${{ inputs.payload_05 }}
+          DISPATCH_PAYLOAD_06: ${{ inputs.payload_06 }}
+          DISPATCH_PAYLOAD_07: ${{ inputs.payload_07 }}
+          DISPATCH_PAYLOAD_08: ${{ inputs.payload_08 }}
+          DISPATCH_PAYLOAD_09: ${{ inputs.payload_09 }}
+          DISPATCH_PAYLOAD_10: ${{ inputs.payload_10 }}
         run: |
           python - <<'PY'
           import base64, gzip, json, os, uuid
-          raw = os.environ.get("DISPATCH_PAYLOAD", "")
+          chunks = [os.environ.get("DISPATCH_PAYLOAD_" + str(i).zfill(2), "") for i in range(1, 11)]
+          raw = "".join(chunks) or os.environ.get("LEGACY_DISPATCH_PAYLOAD", "")
           payload = gzip.decompress(base64.b64decode(raw[len("gzip-base64:"):])).decode("utf-8") if raw.startswith("gzip-base64:") else raw
           json.loads(payload)
           delimiter = "UNTRACED_RENDER_" + uuid.uuid4().hex
