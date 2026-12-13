@@ -26,7 +26,7 @@ async function dispatch(env, inputs) {
 export async function handleReelSwapperUpdate(env,message,userId){
   const text=String(message?.text||"").trim();
   const caption=String(message?.caption||"").trim();
-  const command=(value)=>String(value||"").trim().split(/\\s+/,1)[0].split("@",1)[0];
+  const command=(value)=>String(value||"").trim().split(" ",1)[0].split("@",1)[0];
   const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter";
   const setvoice=command(text)==="/setvoice";
   const swap=command(caption)==="/swap";
