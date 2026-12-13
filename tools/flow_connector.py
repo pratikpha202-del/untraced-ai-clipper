@@ -237,7 +237,12 @@ def process_manifest(
                     "legacy_preserved": True,
                 }
                 scene["image_variants"] = variants
-        if any(ratio not in variants for ratio in requested):
+        if all(ratio in variants for ratio in requested):
+            scene["status"] = "uploaded"
+            primary = variants.get("9:16") or next(iter(variants.values()))
+            scene["image_key"] = primary["image_key"]
+            scene["local_filename"] = primary["filename"]
+        else:
             pending.append(scene)
     if max_scenes is not None:
         if max_scenes < 1:
@@ -291,7 +296,7 @@ def process_manifest(
                 failures.append({"scene": scene.get("scene"), "ratio": ratio, "error": scene["error"]})
                 break
             finally:
-                scene["status"] = "uploaded" if all(ratio in variants for ratio in requested) else "partial"
+                scene["status"] = "uploaded" if all(ratio in variants for ratio in requested) else ("partial" if variants else "failed")
                 manifest_path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     uploaded = sum(1 for scene in data["scenes"] if scene.get("status") == "uploaded")
