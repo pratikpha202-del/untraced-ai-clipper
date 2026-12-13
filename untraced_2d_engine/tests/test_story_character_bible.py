@@ -62,6 +62,8 @@ class StoryCharacterBibleTests(unittest.TestCase):
             self.assertIn("canonical generated reference", plan["scenes"][0]["visual_prompt"])
             self.assertFalse(bible["rules"]["fixed_scene_count"])
             self.assertFalse(bible["rules"]["fixed_character_count"])
+            self.assertTrue(bible["rules"]["scene_cast_allowlist_required"])
+            self.assertTrue(bible["rules"]["canonical_reference_is_visual_source_of_truth"])
 
 
 if __name__ == "__main__":
