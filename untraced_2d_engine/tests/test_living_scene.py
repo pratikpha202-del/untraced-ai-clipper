@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from PIL import Image
 
-from untraced_2d_engine.engine import _active_part_asset, _scene_background
+from untraced_2d_engine.engine import _active_part_asset, _active_part_transition, _scene_background
 from untraced_2d_engine.lipsync import rms_to_mouth_timeline
 
 
