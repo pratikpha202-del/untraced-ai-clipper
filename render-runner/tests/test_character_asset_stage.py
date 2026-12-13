@@ -144,13 +144,28 @@ class CharacterAssetStageTests(unittest.TestCase):
         )
         self.assertEqual(result["character_count"], 1)
         self.assertEqual(result["status"], "ready_for_animation_authoring")
-        self.assertEqual(result["generation_calls"], 17)
-        self.assertEqual(session.generated, 17)
+        self.assertEqual(result["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
         self.assertEqual(len(session.uploaded), 18)
         self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
         self.assertEqual(result["storage"], "private_google_drive")
         self.assertFalse(result["images_sent_to_telegram"])
         self.assertFalse(result["paid_services_allowed"])
+
+    def test_cpu_rigs_can_be_created_before_any_scene_images_exist(self):
+        project = approved_project()
+        project["production"]["scenes"] = []
+        project.pop("images", None)
+        session = FakeSession()
+        result = generate_character_assets_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
+        self.assertEqual(result["generation_calls"], 0)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
+        self.assertFalse(result["existing_scene_images_modified"])
 
     def test_visual_qc_is_skipped_and_manifest_is_checkpointed(self):
         session = FakeSession(qc_answer={"status": "manual_review", "defects": ["ignored because visual QC is disabled"]})
@@ -176,10 +191,11 @@ class CharacterAssetStageTests(unittest.TestCase):
                 project, Path(temp) / "second", session=session,
                 worker_url="https://worker.example", token="runner-token"
             )
-        self.assertEqual(first["generation_calls"], 17)
+        self.assertEqual(first["generation_calls"], 0)
         self.assertEqual(second["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
         self.assertEqual(second["character_packs"][0]["resumed_assets"], 17)
+        self.assertEqual(second["character_packs"][0]["provider_mode"], "cpu_procedural")
 
     def test_stage_skips_characters_already_visual_qc_approved_in_drive(self):
         project = approved_project()
@@ -211,22 +227,24 @@ class CharacterAssetStageTests(unittest.TestCase):
             worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(result["status"], "ready_for_animation_authoring")
-        self.assertEqual(result["generation_calls"], 17)
+        self.assertEqual(result["generation_calls"], 0)
         self.assertEqual(len(session.uploaded), 18)
 
-    def test_stage_waits_until_every_existing_scene_image_is_structurally_saved(self):
+    def test_stage_does_not_wait_for_scene_images_before_cpu_rig_authoring(self):
         project = approved_project()
         project["production"]["scenes"][0]["qc"]["status"] = "pending"
+        project["images"]["qc"]["status"] = "in_progress"
         session = FakeSession()
-        with self.assertRaisesRegex(CharacterAssetStageError, "structurally saved"):
-            generate_character_assets_for_project(
-                project, Path(self._tmp_dir()), session=session,
-                worker_url="https://worker.example", token="runner-token"
-            )
+        result = generate_character_assets_for_project(
+            project, Path(self._tmp_dir()), session=session,
+            worker_url="https://worker.example", token="runner-token"
+        )
+        self.assertEqual(result["status"], "ready_for_animation_authoring")
+        self.assertEqual(result["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
-        self.assertEqual(session.uploaded, {})
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
-    def test_reference_stage_runs_before_scene_images_and_checkpoints_only_reference(self):
+    def test_reference_stage_runs_before_scene_images_and_checkpoints_reference_plus_cpu_rig(self):
         project = approved_project()
         project["production"]["scenes"] = []
         project["images"] = {"qc": {"status": "pending"}}
@@ -236,13 +254,13 @@ class CharacterAssetStageTests(unittest.TestCase):
             worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(first["status"], "references_ready")
-        self.assertEqual(first["generation_calls"], 1)
-        self.assertEqual(first["rig_parts_generated"], 0)
-        self.assertEqual(session.generated, 1)
-        self.assertEqual(len(session.uploaded), 2)
+        self.assertEqual(first["generation_calls"], 0)
+        self.assertEqual(first["rig_parts_generated"], 16)
+        self.assertEqual(session.generated, 0)
+        self.assertEqual(len(session.uploaded), 18)
         self.assertIn(("mira", "reference", "character_reference"), session.uploaded)
-        self.assertIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
-        self.assertEqual(session.checkpoints["mira"]["rig_parts"], {})
+        self.assertNotIn(("mira", "reference_preview", "character_reference_preview"), session.uploaded)
+        self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
     def test_reference_stage_resumes_private_drive_checkpoint_without_regeneration(self):
         project = approved_project()
@@ -259,7 +277,7 @@ class CharacterAssetStageTests(unittest.TestCase):
             project, Path(self._tmp_dir()), session=session,
             worker_url="https://worker.example", token="runner-token"
         )
-        self.assertEqual(first["generation_calls"], 1)
+        self.assertEqual(first["generation_calls"], 0)
         self.assertEqual(second["generation_calls"], 0)
         self.assertEqual(session.generated, 0)
         self.assertTrue(second["character_references"][0]["resumed"])

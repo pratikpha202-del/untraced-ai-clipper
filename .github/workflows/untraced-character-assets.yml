@@ -50,12 +50,11 @@ jobs:
           # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Generate or resume character references and rig parts on the free Cloudflare image worker
+      - name: Resolve saved Private Drive packs, then generate missing CPU procedural rig parts
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           PROJECT_ID: ${{ inputs.project_id }}
           UNTRACED_CHARACTER_ASSET_PAYLOAD: ${{ inputs.payload }}
-          UNTRACED_IMAGE_FORGE_MODE: cloudflare_workers_ai
         run: python render-runner/generate_character_assets.py
       - name: Mark interrupted character asset generation as retryable
         if: failure() || cancelled()

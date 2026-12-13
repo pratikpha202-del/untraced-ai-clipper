@@ -206,6 +206,64 @@ test("transparent rig parts remain blocked until scene image QC is complete", as
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
 
+test("CPU procedural rig checkpoints are accepted before scene images and without vision QC", async () => {
+  const referenceSha = "a".repeat(64);
+  const partSha = "b".repeat(64);
+  const manifest = {
+    schema_version: 2,
+    character_id: CHARACTER_ID,
+    identity_lock: true,
+    reference_image: "character_reference.png",
+    reference_sha256: referenceSha,
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({
+      id, filename: id + ".png", sha256: partSha
+    })),
+    rig: rigEntries(),
+    ik_chains: ikChains(),
+    rig_layout: {
+      schema_version: 1, helper_anchor_count: 4,
+      visual_qc_required: false, anatomy_qc_guaranteed: false
+    },
+    visual_qc: {
+      status: "skipped", reason: "cpu_procedural_pack_no_vision_qc", automated: false
+    },
+    generation_policy: {
+      provider_mode: "cpu_procedural", paid_services_allowed: false,
+      automatic_paid_fallback: false
+    }
+  };
+  const manifestBytes = new TextEncoder().encode(JSON.stringify(manifest));
+  const manifestSha = await sha(manifestBytes);
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "not_started" } },
+    production: {
+      character_bible: BIBLE,
+      character_asset_generation: { status: "queued", provider: "owned_cpu_anatomy_engine" },
+      scenes: [],
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "in_progress",
+          reference: { drive_file_id: "drive-reference", sha256: referenceSha },
+          rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((id) => [
+            id, { drive_file_id: "drive-" + id, sha256: partSha, asset_name: id }
+          ])),
+          manifest: { drive_file_id: "drive-manifest", sha256: manifestSha, asset_name: "character_asset_manifest" }
+        }
+      }
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "manifest", name: "character_asset_manifest", bytes: manifestBytes, mime: "application/json" }),
+    env(project)
+  );
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.asset_type, "manifest");
+});
+
 test("deferred visual QC permits structurally valid rig checkpoints for preview production", async () => {
   const bytes = png(6);
   const digest = await sha(bytes);

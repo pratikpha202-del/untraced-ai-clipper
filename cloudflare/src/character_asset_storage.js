@@ -233,9 +233,11 @@ export async function handleCharacterAssetUpload(request, env) {
         && Array.isArray(visualQc.correction_instructions) && visualQc.correction_instructions.length === 0;
       const visualQcSkippedByUser = visualQc.status === "skipped"
         && visualQc.reason === "disabled_by_user" && visualQc.automated === false;
+      const visualQcCpuProcedural = visualQc.status === "skipped"
+        && visualQc.reason === "cpu_procedural_pack_no_vision_qc" && visualQc.automated === false;
       const visualQcDeferred = visualQc.status === "deferred"
         && visualQc.reason === "preview_first_production" && visualQc.automated === false;
-      const visualQcValid = legacyVisualQcValid || visualQcSkippedByUser || visualQcDeferred;
+      const visualQcValid = legacyVisualQcValid || visualQcSkippedByUser || visualQcCpuProcedural || visualQcDeferred;
       const chainRoots = {
         left_arm: "left_shoulder_anchor", right_arm: "right_shoulder_anchor",
         left_leg: "left_hip_anchor", right_leg: "right_hip_anchor"
@@ -283,7 +285,9 @@ export async function handleCharacterAssetUpload(request, env) {
     const sceneImagesApproved = approvedScenes.length > 0
       && ["passed", "deferred"].includes(project.images?.qc?.status)
       && approvedScenes.every((scene) => scene.drive_file_id && ["passed", "deferred"].includes(scene.qc?.status));
-    if (assetType !== "reference" && assetType !== "reference_preview" && !sceneImagesApproved) {
+    const earlyCpuRigStage = project.production?.character_asset_generation?.provider === "owned_cpu_anatomy_engine";
+    if (assetType !== "reference" && assetType !== "reference_preview"
+        && !sceneImagesApproved && !earlyCpuRigStage) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
     const characters = project.production?.character_bible?.characters || [];
