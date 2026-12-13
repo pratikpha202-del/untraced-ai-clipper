@@ -192,7 +192,12 @@ def build_universal_script_plan(
         scene["visual_prompt"] = (
             f"{visual}. {scene['title']}. {character_bible_line}. "
             f"Use only these story characters in this scene: {', '.join(scene_character_ids) or 'as explicitly described in the scene'}. "
-            "Match each character's canonical generated reference exactly; do not redesign faces, hair, body proportions or base costume. "
+            "Only show the listed scene characters; never invent, substitute, duplicate or rename a story character. "
+            "If the scene character list is empty, show only explicitly described non-character subjects and environments. "
+            "Use each character ID as the stable identity key and the approved canonical reference sheet as the visual source of truth. "
+            "Keep face geometry, eye shape, skin tone, hair, body proportions, age, signature accessories and base costume unchanged across shots; "
+            "change only pose, expression, lighting and scene-appropriate temporary clothing explicitly required by the script. "
+            "Do not blend traits between characters or create lookalikes in the background. "
             f"{style_suffix}"
         )
         scene["clip_path"] = f"clips/scene_{scene['scene_number']}.mp4"
