@@ -1091,13 +1091,26 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     }
   }
   if (!["queued", "generating"].includes(status)) {
+    project.production.character_asset_generation = {
+      ...(project.production.character_asset_generation || {}),
+      status: project.production.character_asset_generation?.status === "ready" ? "ready" : "queued",
+      queued_at: project.production.character_asset_generation?.queued_at || new Date().toISOString(),
+      character_count: characters.length,
+      provider: "owned_cpu_anatomy_engine",
+      storage: "private_google_drive",
+      paid_services_allowed: false,
+      image_provider_calls: 0,
+      created_at_character_bible: true
+    };
     const compactProject = {
       project_id: project.project_id,
       owner_user_id: project.owner_user_id,
       script: { status: "approved" },
       production: {
         character_bible: bible,
-        character_assets: project.production?.character_assets || {}
+        character_assets: project.production?.character_assets || {},
+        character_asset_generation: project.production.character_asset_generation,
+        scenes: []
       }
     };
     const payloadJson = JSON.stringify({ project: compactProject });
