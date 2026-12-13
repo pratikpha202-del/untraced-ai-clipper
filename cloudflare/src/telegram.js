@@ -3852,8 +3852,10 @@ async function handleMessage(env, update) {
         "INSERT INTO commentary_projects (project_id, user_id, mode, topic, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
       ).bind(projectId, userId, request.mode, request.topic, request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
       const buttons = { inline_keyboard: [[
-        { text: "Approve script", callback_data: "commentary_approve:" + projectId },
-        { text: "Reject", callback_data: "commentary_reject:" + projectId }
+        { text: "✅ Approve script", callback_data: "commentary_approve:" + projectId },
+        { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }
+      ], [
+        { text: "❌ Reject", callback_data: "commentary_reject:" + projectId }
       ]] };
       await sendText(env, chatId,
         "🟢 " + request.mode.toUpperCase() + " SCRIPT READY\nTopic: " + request.topic +
@@ -4554,14 +4556,51 @@ async function handleCallback(env, callback) {
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
   const callbackData = String(callback?.data || "");
-  if (callbackData.startsWith("commentary_approve:") || callbackData.startsWith("commentary_reject:")) {
+  if (callbackData.startsWith("commentary_approve:") || callbackData.startsWith("commentary_reject:") || callbackData.startsWith("commentary_regen:")) {
+    const isRegen = callbackData.startsWith("commentary_regen:");
     const action = callbackData.startsWith("commentary_approve:") ? "approved" : "rejected";
-    const projectId = callbackData.slice(action === "approved" ? "commentary_approve:".length : "commentary_reject:".length);
+    const prefix = isRegen ? "commentary_regen:" : (action === "approved" ? "commentary_approve:" : "commentary_reject:");
+    const projectId = callbackData.slice(prefix.length);
     const row = await env.DB.prepare(
-      "SELECT project_id, mode, topic, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
+      "SELECT project_id, mode, topic, language, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
     ).bind(projectId, userId).first();
     if (!row || row.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Script not found or already reviewed.");
+      return;
+    }
+    if (isRegen) {
+      await answerCallback(env, callbackId, "Generating a fresh hook and script...");
+      try {
+        const request = { mode: row.mode, topic: row.topic, language: row.language || "Marathi", sourceNotes: "" };
+        const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
+          minWords: row.mode === "news" ? 50 : 220,
+          maxOutputTokens: row.mode === "news" ? 900 : 2200,
+          maxAutoWaitMs: 0,
+          maxRetryRounds: 1
+        });
+        const checked = validateCommentaryScript(generated.text, row.mode);
+        const updateResult = await env.DB.prepare(
+          "UPDATE commentary_projects SET script = ?, word_count = ?, provider = ?, model = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
+        ).bind(generated.text, checked.words, generated.provider || null, generated.usage?.model || null, new Date().toISOString(), projectId, userId).run();
+        if (!Number(updateResult?.meta?.changes || 0)) {
+          await sendText(env, chatId, "This draft was reviewed while regeneration was running. The saved decision was preserved.");
+          return;
+        }
+        await sendText(env, chatId,
+          "🔄 FRESH " + row.mode.toUpperCase() + " SCRIPT
+Topic: " + row.topic +
+          "\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") +
+          "\nStatus: awaiting approval\n\n" + generated.text,
+          { inline_keyboard: [[
+            { text: "✅ Approve script", callback_data: "commentary_approve:" + projectId },
+            { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }
+          ], [
+            { text: "❌ Reject", callback_data: "commentary_reject:" + projectId }
+          ]] }
+        );
+      } catch (error) {
+        await sendText(env, chatId, "🔴 Regeneration failed. The previous draft remains unchanged and awaiting approval.\n" + String(error?.message || error).slice(0, 300));
+      }
       return;
     }
     const updateResult = await env.DB.prepare(
@@ -4575,7 +4614,7 @@ async function handleCallback(env, callback) {
     await sendText(env, chatId,
       (action === "approved" ? "✅ SCRIPT APPROVED" : "❌ SCRIPT REJECTED") +
       "\nMode: " + row.mode + "\nTopic: " + row.topic + "\nProject: " + projectId +
-      (action === "approved" ? "\nSaved for the CPU render stage. Render dispatch is added in the next phase." : "\nNo render was started.")
+      (action === "approved" ? "\nSaved for the CPU render stage. Render dispatch is not enabled yet; no video was started." : "\nNo render was started.")
     );
     return;
   }
