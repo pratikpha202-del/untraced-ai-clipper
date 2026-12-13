@@ -3,8 +3,9 @@ from __future__ import annotations
 
 # GitHub Actions executes this file from render-runner/, while shared packages
 # such as services/ live at the repository root. Keep both import roots explicit.
+import os
 import sys
-_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+_REPOSITORY_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if str(_REPOSITORY_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPOSITORY_ROOT))
 
