@@ -1425,6 +1425,47 @@ def _timeline_from_offset(timeline: list[dict[str, Any]], offset_seconds: float)
     return local
 
 
+def _part_state_timeline(
+    part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float,
+) -> list[dict[str, Any]]:
+    """Return authored state keys or a deterministic automatic eye-blink track.
+
+    Authored state keys always win. For eye rigs with open/closed drawings and
+    no authored eye track, create a subtle blink every 3.6 seconds. The schedule
+    is derived only from the timestamp, so seeking and parallel frame rendering
+    produce identical results.
+    """
+    timeline = (
+        (sprite.get("part_states") or {}).get(part_id)
+        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
+        or []
+    )
+    if timeline:
+        return timeline
+    states = part.get("states") or {}
+    if not {"open", "closed"}.issubset(states):
+        return []
+    default_eye = str(part_id).lower() in {"eye", "eyes", "eyelids", "left_eye", "right_eye"}
+    setting = part.get("auto_blink", default_eye)
+    if setting is False or setting is None:
+        return []
+    if setting is True:
+        setting = {}
+    if not isinstance(setting, dict):
+        raise EngineError(f"rig part {part_id} auto_blink must be a boolean or object")
+    interval = _num(setting.get("interval_seconds", 3.6), "auto blink interval", 1.0)
+    duration = _num(setting.get("duration_seconds", 0.15), "auto blink duration", 0.03)
+    if interval > 10 or duration > 0.5 or duration >= interval:
+        raise EngineError("auto blink interval/duration is outside safe bounds")
+    cycle = max(1, int(seconds // interval))
+    timeline = [{"time": 0.0, "state": "open"}]
+    for index in range(max(1, cycle - 1), cycle + 2):
+        blink_at = index * interval
+        timeline.append({"time": blink_at, "state": "closed"})
+        timeline.append({"time": blink_at + duration, "state": "open"})
+    return timeline
+
+
 def _active_part_transition(
     part: dict[str, Any], sprite: dict[str, Any], part_id: str, seconds: float,
 ) -> tuple[str, str, float] | None:
@@ -1434,11 +1475,7 @@ def _active_part_transition(
     visual frames for blinks and mouth poses instead of a one-frame hard swap.
     """
     states = part.get("states") or {}
-    timeline = (
-        (sprite.get("part_states") or {}).get(part_id)
-        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
-        or []
-    )
+    timeline = _part_state_timeline(part, sprite, part_id, seconds)
     if not states or len(timeline) < 2:
         return None
     duration = _num(part.get("transition_seconds", sprite.get("state_transition_seconds", 0.10)),
@@ -1465,11 +1502,7 @@ def _active_part_asset(part: dict[str, Any], sprite: dict[str, Any], part_id: st
     """Resolve timed mouth/eye/face states without changing the locked character identity."""
     asset = str(part["asset"])
     states = part.get("states") or {}
-    timeline = (
-        (sprite.get("part_states") or {}).get(part_id)
-        or (sprite.get("part_motion") or {}).get(part_id, {}).get("states")
-        or []
-    )
+    timeline = _part_state_timeline(part, sprite, part_id, seconds)
     if not states or not timeline: return asset
     active = None
     for item in sorted(timeline, key=lambda value: _num(value.get("time"), "part state time", 0)):
