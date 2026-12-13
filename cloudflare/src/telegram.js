@@ -2115,6 +2115,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
           if (stylizedReview.pass) {
             acceptedBytes = stylizedBytes;
             acceptedReview = stylizedReview;
+            acceptedFromSource = true;
             acceptedFromDrive = false;
             scene.source_image_checkpoint = {
               type: sourceType,
