@@ -822,13 +822,13 @@ def main() -> None:
                 worker_url + "/internal/auto-publish", render_token, method="POST",
                 payload={"project_id": row["project_id"], "user_id": str(row["user_id"])},
             )
-            if not auto_publish.get("ok") or not auto_publish.get("queued"):
-                raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+            if not auto_publish.get("ok") or not auto_publish.get("approval_required"):
+                raise RuntimeError("Final Publish approval prompt was not confirmed: " + str(auto_publish))
             notice_text = (
                 "✅ UNTRACED PRIVATE DRIVE REPAIR COMPLETE\\n"
                 f"Project: {row['project_id']}\\n"
                 "Saved privately: 9:16 YouTube Shorts/Reels, 16:9 YouTube Long, 4:5 archive.\\n"
-                "Your approvals and metadata were preserved. Automatic YouTube Shorts + Long uploads have been queued using the approved visibility settings."
+                "Your video approvals and metadata were preserved. No video was published. A separate APPROVE PUBLISH request was sent to Telegram."
             )
             notice = urllib.request.Request(
                 f"https://api.telegram.org/bot{telegram_token}/sendMessage",
