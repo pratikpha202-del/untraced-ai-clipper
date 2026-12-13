@@ -5,6 +5,9 @@ on:
     paths:
       - "render-runner/**"
       - "services/video_renderer.py"
+      - "services/mithi_edge_tts.py"
+      - "services/dialogue_audio.py"
+      - "services/tts_text.py"
       - "untraced-2d-engine/**"
       - "untraced_2d_engine/**"
       - ".github/workflows/render-runner-tests.yml"
@@ -30,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Check GitHub Actions render entry point syntax
-        run: python -m py_compile render-runner/github_actions_render.py render-runner/poll_d1_render_queue.py render-runner/character_asset_stage.py render-runner/generate_character_assets.py render-runner/app.py render-runner/final_video_qc.py services/automatic_lipsync.py
+        run: python -m py_compile render-runner/github_actions_render.py render-runner/dialogue_tts.py render-runner/poll_d1_render_queue.py render-runner/character_asset_stage.py render-runner/generate_character_assets.py render-runner/app.py render-runner/final_video_qc.py services/automatic_lipsync.py
       - name: Install 2D engine test dependency
         run: python -m pip install "Pillow>=10,<13" "requests==2.32.3"
       - name: Test supported social video aspect dimensions
