@@ -470,15 +470,19 @@ def generate_character_asset_packs_from_bible(
     character_bible: dict[str, Any],
     output_dir: str | Path,
     *,
-    image_generator: ImageGenerator,
+    image_generator: ImageGenerator | None = None,
     existing_assets: dict[str, Any] | None = None,
     asset_loader: Callable[[str, str, str], bytes] | None = None,
     on_asset: Callable[[str, str, str, Path, dict[str, Any]], Any] | None = None,
     qc_supervisor: Callable[..., dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Generate or resume one canonical reference and a validated 16-part pack per saved character."""
-    if not callable(image_generator):
-        raise CharacterAssetPipelineError("a configured free image-only generator is required")
+    """Resolve saved packs first, then build missing packs with the CPU anatomy engine.
+
+    The production path deliberately does not call an image provider for new rigs.
+    image_generator remains an optional compatibility argument for older callers.
+    """
+    from untraced_2d_engine.procedural_character_pack import build_cpu_procedural_character_pack
+
     profiles = _profiles_from_saved_character_bible(character_bible)
     root = Path(output_dir).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -497,27 +501,36 @@ def generate_character_asset_packs_from_bible(
                 "resumed_assets": 0,
                 "reused_existing_assets": 17,
                 "skipped_existing_ready": True,
+                "provider_mode": "private_drive_reuse",
                 "qc": {"complete": True, "visual_qc": "previously_passed"},
             })
             continue
         character_root = root / character_id
-        loader = (lambda kind, name: asset_loader(profile["character_id"], kind, name)) if callable(asset_loader) else None
-        saver = (lambda kind, name, path, info: on_asset(profile["character_id"], kind, name, path, info)) if callable(on_asset) else None
-        result = generate_character_asset_pack(
-            profile, character_root, image_generator=image_generator,
-            existing_assets=checkpoint, asset_loader=loader, on_asset=saver, qc_supervisor=qc_supervisor
+        loader = (
+            (lambda kind, name: asset_loader(character_id, kind, name))
+            if callable(asset_loader) else None
+        )
+        saver = (
+            (lambda kind, name, path, info: on_asset(character_id, kind, name, path, info))
+            if callable(on_asset) else None
+        )
+        result = build_cpu_procedural_character_pack(
+            profile, character_root, existing_assets=checkpoint,
+            asset_loader=loader, on_asset=saver,
         )
         packs.append({
-            "character_id": profile["character_id"],
+            "character_id": character_id,
             "display_name": profile["display_name"],
+            "status": "ready" if result.get("qc", {}).get("complete") else "manual_review",
             **result,
         })
     return {
         "status": "generated" if packs else "no_named_characters",
         "character_count": len(profiles),
         "character_packs": packs,
-        "generation_calls": sum(pack["generation_calls"] for pack in packs),
-        "reused_existing_assets": sum(int(pack.get("reused_existing_assets", 0)) for pack in packs),
+        "generation_calls": 0,
+        "reused_existing_assets": sum(int(pack.get("reused_assets", 0)) for pack in packs),
+        "provider_mode": "private_drive_then_cpu_procedural",
         "paid_services_allowed": False,
         "user_reference_required": False,
     }
