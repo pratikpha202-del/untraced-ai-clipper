@@ -38,7 +38,8 @@ def _language_code(value: Any) -> str:
 
 def _dialogue_voice_profiles(characters: list[dict[str, Any]], used_ids: set[str]) -> dict[str, str]:
     profiles: dict[str, str] = {}
-    counters = {"male": 0, "female": 0, "all": 0}
+    used_voices: set[str] = set()
+    all_voices = MALE_VOICES + FEMALE_VOICES
     for character in characters:
         character_id = str(character.get("id") or character.get("character_id") or "").strip()
         if not character_id or character_id not in used_ids:
@@ -46,14 +47,19 @@ def _dialogue_voice_profiles(characters: list[dict[str, Any]], used_ids: set[str
         voice_profile = character.get("voice_profile") or {}
         perceived = str(voice_profile.get("perceived_gender") or "").lower()
         if perceived in {"masculine", "male"}:
-            pool, group = MALE_VOICES, "male"
+            pool = MALE_VOICES
         elif perceived in {"feminine", "female"}:
-            pool, group = FEMALE_VOICES, "female"
+            pool = FEMALE_VOICES
         else:
-            pool, group = MALE_VOICES + FEMALE_VOICES, "all"
-        index = counters[group]
-        profiles[character_id] = pool[index % len(pool)]
-        counters[group] += 1
+            pool = all_voices
+        selected = next((voice for voice in pool if voice not in used_voices), None)
+        if selected is None:
+            selected = next((voice for voice in all_voices if voice not in used_voices), None)
+        if selected is None:
+            # A cast larger than the ten-voice catalogue must reuse deterministically.
+            selected = all_voices[len(profiles) % len(all_voices)]
+        profiles[character_id] = selected
+        used_voices.add(selected)
     missing = used_ids.difference(profiles)
     if missing:
         raise ValueError("Dialogue speakers are missing from the locked Character Bible: " + ", ".join(sorted(missing)))
