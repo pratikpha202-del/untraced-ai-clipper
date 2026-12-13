@@ -1310,7 +1310,7 @@ export async function generateApprovedSceneStage(env, update, step) {
           auto_approved_project: true,
           auto_scene_resume: true
         };
-        const workflowId = "scene-batch-" + project.project_id + "-" + nextMissingScene + "-" + crypto.randomUUID();
+        const workflowId = "scene-" + crypto.randomUUID(); // Keep the instance ID within Cloudflare Workflows limits; project/scene identity is already in params and checkpoints.
         await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
         await updateProductionProgress(env, update,
           "🟡 Scene " + (nextMissingScene - 1) + "/" + target + " saved. Next scene " +
