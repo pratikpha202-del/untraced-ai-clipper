@@ -125,8 +125,11 @@ def render_slideshow(
         filter_graph = build_video_filter(width, height) + "[outv]"
         if music:
             filter_graph += (
-                ";[1:a]volume=1.0[voice];[2:a]volume=0.14[music];"
-                "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+                ";[1:a]asplit=2[voice][voice_sc];"
+                "[2:a]volume=0.28[music_bed];"
+                "[music_bed][voice_sc]sidechaincompress=threshold=0.025:ratio=8:"
+                "attack=20:release=350[ducked_music];"
+                "[voice][ducked_music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
             )
         command.extend(["-filter_complex", filter_graph, "-map", "[outv]"])
         if music:

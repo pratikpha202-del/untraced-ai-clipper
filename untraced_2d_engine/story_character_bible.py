@@ -123,6 +123,10 @@ def derive_story_character_bible(raw_script: str, scenes: list[dict[str, Any]]) 
             "generate_one_canonical_reference_per_character": True,
             "reuse_same_character_identity_across_all_scenes": True,
             "preserve_existing_scene_images": True,
+            "scene_cast_allowlist_required": True,
+            "canonical_reference_is_visual_source_of_truth": True,
+            "lock_face_hair_skin_tone_body_proportions_and_base_costume": True,
+            "no_character_substitution_or_duplicate_lookalikes": True,
         },
         "limitations": [
             "Non-speaking characters must be named in a Cast:/Characters:/पात्र: header or in structured cast metadata.",

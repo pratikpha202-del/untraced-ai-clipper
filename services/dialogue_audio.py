@@ -14,6 +14,8 @@ import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
+from services.tts_text import sanitize_tts_text
+
 
 class DialogueAudioError(RuntimeError):
     """Raised when dialogue metadata or local synthesis fails."""
@@ -85,7 +87,10 @@ class DialogueAudioPipeline:
                 raise DialogueAudioError(f"dialogue line {index} must be an object")
             character_id = str(item.get("character_id", "")).strip()
             language = str(item.get("language", "")).strip().lower()
-            text = str(item.get("text", "")).strip()
+            try:
+                text = sanitize_tts_text(item.get("text", ""))
+            except ValueError as exc:
+                raise DialogueAudioError(f"dialogue line {index}: {exc}") from exc
             if not character_id or not language or not text:
                 raise DialogueAudioError(
                     f"dialogue line {index} requires character_id, language and text"
@@ -99,6 +104,7 @@ class DialogueAudioPipeline:
                 "character_id": character_id,
                 "language": language,
                 "text": text,
+                "source_text": str(item.get("text", "")),
                 "start_seconds": start,
                 "voice_id": voice,
             })

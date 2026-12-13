@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from services.dialogue_audio import DialogueAudioError
+from services.tts_text import sanitize_tts_text
 
 
 SUPPORTED_LANGUAGES = {
@@ -57,7 +58,10 @@ class MithiEdgeSynthesizer:
         voice_id: str,
         output_path: str | Path,
     ) -> dict[str, Any]:
-        text = str(text).strip()
+        try:
+            text = sanitize_tts_text(text)
+        except ValueError as exc:
+            raise DialogueAudioError(str(exc)) from exc
         language = str(language).strip().lower()
         voice_id = str(voice_id).strip().lower()
         if not text:
