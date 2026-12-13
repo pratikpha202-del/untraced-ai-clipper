@@ -10,7 +10,7 @@ import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender, runDai
 import { handleCharacterAssetGenerationRequest } from "./character_asset_generation.js";
 import { resumePausedCharacterAssetProjects, resumeStaleCharacterAssetProjects, resumePausedCharacterReferenceProjects } from "./character_asset_recovery.js";
 import { handleCharacterRigVisualQcRequest } from "./character_asset_qc.js";
-import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageDownload } from "./character_asset_storage.js";
+import { handleCharacterAssetUpload, handleCharacterAssetDownload, handleCharacterAssetStageEvent, handleSceneImageUpload, handleSceneImageDownload } from "./character_asset_storage.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
@@ -436,6 +436,7 @@ export default {
     if (url.pathname === "/internal/character-library/resolve") return handleCharacterLibraryResolve(request, env);
     if (url.pathname === "/internal/character-asset") return handleCharacterAssetUpload(request, env);
     if (url.pathname === "/render-character-asset") return handleCharacterAssetDownload(request, env);
+    if (url.pathname === "/internal/scene-image") return handleSceneImageUpload(request, env);
     if (url.pathname === "/render-scene-image") return handleSceneImageDownload(request, env);
     if (url.pathname === "/internal/character-asset-event") {
       const response = await handleCharacterAssetStageEvent(request, env);
