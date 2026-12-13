@@ -47,9 +47,9 @@ function fakeDb() {
 
 test("only one Story or News project can own the global lock", async () => {
   const db = fakeDb();
-  db.state.stories.set("story-1", { project_id: "story-1", topic: "Story", status: "script_awaiting_approval" });
   const first = await claimStudioProjectLock(db, "story", "story-1", "u1");
   assert.equal(first.acquired, true);
+  db.state.stories.set("story-1", { project_id: "story-1", topic: "Story", status: "script_awaiting_approval" });
   const second = await claimStudioProjectLock(db, "news", "news-1", "u1");
   assert.equal(second.acquired, false);
   assert.equal(second.active.project_id, "story-1");
@@ -57,8 +57,8 @@ test("only one Story or News project can own the global lock", async () => {
 
 test("terminal Story approval releases the old lock for the next project", async () => {
   const db = fakeDb();
-  db.state.stories.set("story-1", { project_id: "story-1", status: "script_awaiting_approval" });
   assert.equal((await claimStudioProjectLock(db, "story", "story-1", "u1")).acquired, true);
+  db.state.stories.set("story-1", { project_id: "story-1", status: "script_awaiting_approval" });
   db.state.stories.get("story-1").status = "video_approved";
   db.state.news.set("news-1", { project_id: "news-1", status: "awaiting_approval" });
   assert.equal((await claimStudioProjectLock(db, "news", "news-1", "u1")).acquired, true);
