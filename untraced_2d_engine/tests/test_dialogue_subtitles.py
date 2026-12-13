@@ -1,10 +1,25 @@
 import unittest
 from PIL import Image, ImageChops
 
-from untraced_2d_engine.engine import _draw_dialogue_subtitle, _draw_title_hook_overlay
+from untraced_2d_engine.engine import (
+    _caption_font_family, _caption_language_key,
+    _draw_dialogue_subtitle, _draw_title_hook_overlay,
+)
 
 
 class DialogueSubtitleTests(unittest.TestCase):
+    def test_selected_language_controls_caption_font(self):
+        self.assertEqual(_caption_font_family("Hindi", "नमस्ते"), "NotoSansDevanagari")
+        self.assertEqual(_caption_font_family("Marathi", "नमस्कार"), "NotoSansDevanagari")
+        self.assertEqual(_caption_font_family("English", "Hello"), "NotoSans")
+        self.assertEqual(_caption_font_family("Bengali", "নমস্কার"), "NotoSansBengali")
+        self.assertEqual(_caption_font_family("Tamil", "வணக்கம்"), "NotoSansTamil")
+
+    def test_language_locale_aliases_are_normalized(self):
+        self.assertEqual(_caption_language_key("mr-IN"), "mr")
+        self.assertEqual(_caption_language_key("hi-IN"), "hi")
+        self.assertEqual(_caption_language_key("en-US"), "en")
+
     def test_subtitle_adds_speaker_and_dialogue_to_frame(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
         result = _draw_dialogue_subtitle(frame, {
