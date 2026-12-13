@@ -13,7 +13,7 @@ import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
-import { beginWizard, beginStoryWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
+import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
@@ -4593,9 +4593,13 @@ async function handleMessage(env, update) {
     return;
   }
   if (text.startsWith("/")) { await sendText(env, chatId, "Unknown command. Send /help to see commands."); return; }
-  // Every ordinary message is a natural-language creative brief, even when a
-  // guided /start wizard is open. Do not trap free-form chat in button-only steps.
-  // The wizard remains explicitly available through /start.
+  // Text sent after /start belongs to the persisted setup wizard. Do not let
+  // the topic bypass language/duration selection and start generation early.
+  if (await hasWizardState(env, userId)) {
+    await handleWizardText(env, chatId, userId, text);
+    return;
+  }
+  // Outside an active setup, ordinary text remains a natural-language brief.
   await createOrUpdateScript(env, chatId, userId, text);
 }
 async function handleCallback(env, callback) {
