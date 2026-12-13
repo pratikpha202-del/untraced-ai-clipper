@@ -189,6 +189,9 @@ def build_render_payload_project(project: dict) -> dict:
         and not has_owned_rig_assets(production_payload)
     ):
         production_payload["render_engine_mode"] = "quota_free_procedural"
+        # Legacy projects may persist the authoring key with a null value.
+        # Normalize only the private render hand-off; never change the stored project.
+        production_payload["animation_auto_authoring"] = {**auto_authoring, "enabled": True}
     voice = project.get("voice") or {}
     return {
         "project_id": project.get("project_id"),
