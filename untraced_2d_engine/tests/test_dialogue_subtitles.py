@@ -14,6 +14,13 @@ class DialogueSubtitleTests(unittest.TestCase):
         })
         self.assertNotEqual(ImageChops.difference(frame.convert("RGB"), result.convert("RGB")).getbbox(), None)
 
+    def test_short_caption_cards_advance_with_scene_time(self):
+        frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
+        scene = {"subtitle": True, "dialogue": "One two three four five six", "duration": 6}
+        first = _draw_dialogue_subtitle(frame, scene, seconds=0.2)
+        second = _draw_dialogue_subtitle(frame, scene, seconds=4.2)
+        self.assertIsNotNone(ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox())
+
     def test_disabled_or_empty_subtitle_leaves_frame_unchanged(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
         disabled = _draw_dialogue_subtitle(frame, {
