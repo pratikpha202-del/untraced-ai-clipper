@@ -60,15 +60,15 @@ test("terminal Story approval releases the old lock for the next project", async
   assert.equal((await claimStudioProjectLock(db, "story", "story-1", "u1")).acquired, true);
   db.state.stories.set("story-1", { project_id: "story-1", status: "script_awaiting_approval" });
   db.state.stories.get("story-1").status = "video_approved";
-  db.state.news.set("news-1", { project_id: "news-1", status: "awaiting_approval" });
   assert.equal((await claimStudioProjectLock(db, "news", "news-1", "u1")).acquired, true);
+  db.state.news.set("news-1", { project_id: "news-1", status: "awaiting_approval" });
   assert.equal((await inspectStudioProjectLock(db)).project_id, "news-1");
 });
 
 test("explicit release is scoped to the owning project", async () => {
   const db = fakeDb();
-  db.state.stories.set("story-1", { project_id: "story-1", status: "script_awaiting_approval" });
   await claimStudioProjectLock(db, "story", "story-1", "u1");
+  db.state.stories.set("story-1", { project_id: "story-1", status: "script_awaiting_approval" });
   assert.equal(await releaseStudioProjectLock(db, "other-project"), false);
   assert.equal(await releaseStudioProjectLock(db, "story-1"), true);
   assert.equal(await inspectStudioProjectLock(db), null);
