@@ -4013,6 +4013,47 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, "Selected your saved approved project.\nTopic: " + project.topic + "\nStatus: " + project.status + "\nProject: " + project.project_id + "\n\nIf script approval is already complete, automatic production will resume in the background.");
     return;
   }
+  if (command === "/recoverdialogue") {
+    const projectId = await getLatestProject(env, userId);
+    const project = projectId ? await getProject(env, projectId) : null;
+    if (!project || String(project.owner_user_id || "") !== String(userId) ||
+        project.script?.status !== "approved" ||
+        !["voice_generating", "voice_failed", "voice_ready", "images_generating", "images_ready"].includes(project.status)) {
+      await sendText(env, chatId, "Dialogue recovery थांबवले: approved script असलेला resumable project सापडला नाही. Existing files बदललेले नाहीत.");
+      return;
+    }
+    const scenes = Array.isArray(project.production?.scenes) ? project.production.scenes : [];
+    const target = Number(project.production?.target_scene_count || 0);
+    const completePrompts = Number.isInteger(target) && target > 0 && scenes.length >= target &&
+      Array.from({ length: target }, (_, index) => scenes.find((scene) => Number(scene.scene) === index + 1)?.image_prompt).every(Boolean);
+    if (!completePrompts || !project.production?.character_bible?.characters?.length) {
+      await sendText(env, chatId, "Dialogue recovery थांबवले: complete numbered scene prompts किंवा Character Bible checkpoint missing आहे. कोणतेही saved assets बदललेले नाहीत.");
+      return;
+    }
+    if (project.voice?.character_dialogue?.status === "preview_ready" && project.voice.character_dialogue.file_id) {
+      await sendText(env, chatId, "Scene-specific dialogue आधीच तयार आहे. Duplicate audio generation टाळली; /status तपास.");
+      return;
+    }
+    const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
+    if (!refRow?.ref) {
+      await sendText(env, chatId, "Dialogue recovery queue झाला नाही: approved project reference missing आहे. Existing checkpoints सुरक्षित आहेत.");
+      return;
+    }
+    const workflowId = createProductionResumeWorkflowId("dialogue", project.project_id, crypto.randomUUID());
+    const continuation = {
+      callback_query: { from: { id: Number(userId) }, message: { chat: { id: chatId } }, data: "approve:" + refRow.ref },
+      auto_approved_project: true,
+      auto_dialogue_resume: true
+    };
+    try {
+      await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
+      await sendText(env, chatId,
+        "🔵 Targeted Dialogue Audio recovery queue झाला. Narration + approved script + 47 scene prompts reuse होतील; existing scene images overwrite/regenerate होणार नाहीत. Dialogue नंतर Flow → उरलेल्या images → QC gate → render पुढे जाईल. /status तपास.");
+    } catch (error) {
+      await sendText(env, chatId, "Dialogue recovery queue failed: " + String(error?.message || error).slice(0, 250) + ". Existing checkpoints सुरक्षित आहेत.");
+    }
+    return;
+  }
   if (command === "/produce") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
