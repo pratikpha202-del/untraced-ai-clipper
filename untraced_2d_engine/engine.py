@@ -1058,18 +1058,21 @@ _CAPTION_LANGUAGE_FONTS = {
 
 
 def _caption_language_key(language: str | None, text: str = "") -> str:
-    value = str(language or "").strip().lower().replace("_", "-")
+    raw_language = str(language or "").strip()
+    value = raw_language.lower().replace("_", "-")
     aliases = {"hi-in": "hi", "mr-in": "mr", "en-in": "en", "en-us": "en",
                "en-gb": "en", "bn-in": "bn", "gu-in": "gu", "pa-in": "pa",
                "ta-in": "ta", "te-in": "te", "kn-in": "kn", "ml-in": "ml"}
     value = aliases.get(value, value)
     if value in _CAPTION_LANGUAGE_FONTS:
         return value
-    # Older projects without a language field retain a safe script-based fallback.
+    if raw_language:
+        raise EngineError(f"no subtitle font mapping for selected language: {raw_language}")
+    # Older projects without a language field retain a script-based fallback.
     if any(0x0900 <= ord(char) <= 0x097F for char in text):
         return "hi"
-    if any(ord(char) > 127 for char in text):
-        raise EngineError(f"no subtitle font mapping for selected language: {language or 'unknown'}")
+    if any(ord(char) > 127 and char.isalpha() for char in text):
+        raise EngineError("subtitle language is missing for non-Latin text")
     return "en"
 
 
