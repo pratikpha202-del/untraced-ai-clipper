@@ -14,6 +14,7 @@ asset brief and provides strict intake QC for the resulting transparent PNG part
 - Validates the completed pack: all 16 parts must exist as decodable PNGs, contain
   visible pixels and contain transparent pixels. The reference image must also decode.
 - Rejects missing parts, duplicate IDs, path traversal, opaque backgrounds and empty files.
+- The Flow rig connector first removes the flat neutral background with the strict edge-connected cutout. If the generated background is uneven, it can fall back to local CPU U²-Net (`u2net`) via `rembg`; no image is uploaded to a background-removal API and no credits are used.
 
 ## What it does not claim
 
@@ -22,6 +23,8 @@ image pixels. It does not cut a flattened illustration into anatomically correct
 layers, recover hidden pixels, or guarantee face identity from a prompt. Every part
 must be authored/generated from the approved reference using an image-only provider
 or a user-operated local workflow. A human visual identity review remains mandatory.
+
+For the optional local U²-Net fallback, install `pip install -r requirements-flow-rig.txt`. The model weights are downloaded once to the local machine on first use. U²-Net removes the background from each separately generated component; it does not split a flattened full-body image or reconstruct hidden anatomy.
 
 Google Flow, when used, is permitted for image generation only. No Flow video credits,
 Veo, hosted video inference, paid API, billing activation or paid fallback is permitted.
