@@ -92,7 +92,7 @@ def is_background_only_qc_eligible(project: dict) -> bool:
 
 def is_quota_free_background_recovery_eligible(project: dict) -> bool:
     """Safely route stale quota-paused background-only projects to the owned renderer."""
-    if not isinstance(project, dict) or project.get("status") != "images_generating":
+    if not isinstance(project, dict) or project.get("status") not in ("images_generating", "images_ready"):
         return False
     images = project.get("images") or {}
     production = project.get("production") or {}
@@ -297,7 +297,7 @@ def main() -> None:
                WHERE (
                       p.status = 'images_ready'
                       OR (
-                          p.status = 'images_generating'
+                          p.status IN ('images_generating', 'images_ready')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
@@ -331,7 +331,7 @@ def main() -> None:
                       OR (json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.images.qc.status'), '') = 'deferred')
                       OR (
-                          p.status = 'images_generating'
+                          p.status IN ('images_generating', 'images_ready')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
@@ -349,7 +349,7 @@ def main() -> None:
                                           AND COALESCE(json_extract(scene_item.value, '$.qc.status'), '') = 'deferred'))
                       )
                       OR (
-                          p.status = 'images_generating'
+                          p.status IN ('images_generating', 'images_ready')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
@@ -363,7 +363,7 @@ def main() -> None:
                  AND (
                       json_extract(p.project_json, '$.render.status') IS NULL
                       OR (
-                          p.status = 'images_generating'
+                          p.status IN ('images_generating', 'images_ready')
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
@@ -392,7 +392,7 @@ def main() -> None:
                       )
                  )
                ORDER BY CASE
-                          WHEN p.status = 'images_generating'
+                          WHEN p.status IN ('images_generating', 'images_ready')
                            AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                            AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
                           THEN 0 ELSE 1 END,
