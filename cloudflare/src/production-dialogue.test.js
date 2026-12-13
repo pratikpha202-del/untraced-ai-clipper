@@ -175,3 +175,34 @@ test("assigns a distinct stable voice to each character, not each line", () => {
   assert.equal(turns[1].voice_name, turns[3].voice_name);
   assert.notEqual(turns[0].voice_name, turns[1].voice_name);
 });
+
+test("reuses stable prebuilt voices instead of failing when the cast exceeds the voice pool", () => {
+  const characters = Array.from({ length: 10 }, (_, index) => ({
+    id: "CHAR_" + String(index + 1).padStart(2, "0"),
+    name: "Character " + String(index + 1),
+    voice_profile: { gemini_voice_name: "Kore" }
+  }));
+  const dialogues = characters.map((character) => ({
+    speaker_id: character.id,
+    speaker_name: character.name,
+    text: "First line from " + character.name
+  }));
+  dialogues.push(...characters.map((character) => ({
+    speaker_id: character.id,
+    speaker_name: character.name,
+    text: "Second line from " + character.name
+  })));
+  const turns = buildCharacterDialogueTurns({
+    production: {
+      character_bible: { characters },
+      scenes: [{ scene: 1, dialogues }]
+    }
+  }, "Kore");
+  assert.equal(turns.length, 20);
+  for (const character of characters) {
+    const ownTurns = turns.filter((turn) => turn.speaker_id === character.id);
+    assert.equal(ownTurns.length, 2);
+    assert.equal(ownTurns[0].voice_name, ownTurns[1].voice_name);
+    assert.notEqual(ownTurns[0].voice_name, "Kore");
+  }
+});
