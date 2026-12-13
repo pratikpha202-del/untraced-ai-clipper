@@ -75,18 +75,20 @@ jobs:
           except Exception:
               user_id = ""
           if worker and token and user_id:
-              response = requests.post(
-                  worker + "/internal/character-asset-event",
-                  headers={"Authorization": "Bearer " + token},
-                  json={
-                      "project_id": os.environ.get("PROJECT_ID", ""),
-                      "user_id": user_id,
-                      "event": "references_failed",
-                      "error": "GitHub Actions reference workflow failed or was cancelled. Saved private Drive checkpoints are preserved."
-                  },
-                  timeout=(15, 45),
-              )
-              print("Character reference interruption event:", response.status_code, response.text[:300])
+              headers = {"Authorization": "Bearer " + token}
+              payload = {
+                  "project_id": os.environ.get("PROJECT_ID", ""),
+                  "user_id": user_id,
+                  "error": "GitHub Actions pre-scene character workflow failed or was cancelled. Saved private Drive checkpoints are preserved."
+              }
+              for event in ("references_failed", "failed"):
+                  response = requests.post(
+                      worker + "/internal/character-asset-event",
+                      headers=headers,
+                      json={**payload, "event": event},
+                      timeout=(15, 45),
+                  )
+                  print("Character workflow interruption event:", event, response.status_code, response.text[:300])
           else:
               print("Could not report interrupted reference generation; authentication or project identity is unavailable.")
           PY
