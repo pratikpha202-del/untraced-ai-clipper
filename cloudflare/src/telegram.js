@@ -3227,8 +3227,17 @@ export async function dispatchApprovedRender(env, update) {
     aspects: ["9:16", "16:9", "4:5"]
   };
   const payloadJson = JSON.stringify(payload);
-  if (payloadJson.length > 60000) {
-    const message = "Render payload is too large for GitHub Actions dispatch.";
+  // GitHub workflow_dispatch limits each input to 65,535 characters. Compress
+  // the JSON first; scene metadata and Drive IDs are highly repetitive.
+  const compressedStream = new Blob([payloadJson]).stream().pipeThrough(new CompressionStream("gzip"));
+  const compressedBytes = new Uint8Array(await new Response(compressedStream).arrayBuffer());
+  let compressedBinary = "";
+  for (let offset = 0; offset < compressedBytes.length; offset += 0x8000) {
+    compressedBinary += String.fromCharCode(...compressedBytes.subarray(offset, offset + 0x8000));
+  }
+  const dispatchPayload = "gzip-base64:" + btoa(compressedBinary);
+  if (dispatchPayload.length > 60000) {
+    const message = "Compressed render payload is still too large for GitHub Actions dispatch.";
     project.status = "images_ready";
     project.render = { ...(project.render || {}), status: "failed", error: message, failed_at: new Date().toISOString() };
     if (project.production?.animation_auto_authoring?.enabled) {
@@ -3265,7 +3274,7 @@ export async function dispatchApprovedRender(env, update) {
         "content-type": "application/json",
         "user-agent": "UNTRACED-Cloudflare-Worker"
       },
-      body: JSON.stringify({ ref: "main", inputs: { payload: payloadJson } })
+      body: JSON.stringify({ ref: "main", inputs: { payload: dispatchPayload } })
     });
     if (!response.ok) {
       const detail = await response.text();

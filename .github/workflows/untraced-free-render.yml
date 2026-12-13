@@ -22,6 +22,22 @@ jobs:
     steps:
       - name: Checkout UNTRACED
         uses: actions/checkout@v7
+      - name: Decode compressed render payload
+        env:
+          DISPATCH_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          python - <<'PY'
+          import base64, gzip, json, os, uuid
+          raw = os.environ.get("DISPATCH_PAYLOAD", "")
+          payload = gzip.decompress(base64.b64decode(raw[len("gzip-base64:"):])).decode("utf-8") if raw.startswith("gzip-base64:") else raw
+          json.loads(payload)
+          delimiter = "UNTRACED_RENDER_" + uuid.uuid4().hex
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write("UNTRACED_RENDER_PAYLOAD<<" + delimiter + "\n")
+              env_file.write(payload + "\n")
+              env_file.write(delimiter + "\n")
+          print("Render payload decoded and validated.")
+          PY
       - name: Set up supported Python
         uses: actions/setup-python@v6
         with:
@@ -35,8 +51,6 @@ jobs:
           python -m pip install -r render-runner/requirements.txt
       - name: Check whether this project contains character dialogue
         id: dialogue
-        env:
-          UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
         run: |
           python - <<'PY'
           import json, os
@@ -96,13 +110,11 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
         run: python render-runner/github_actions_render.py
       - name: Notify Telegram if cloud rendering fails
         if: failure()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          UNTRACED_RENDER_PAYLOAD: ${{ inputs.payload }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
@@ -118,9 +130,9 @@ jobs:
           if not token or not chat_id:
               raise SystemExit("Cannot send render failure notice: Telegram token or chat_id missing.")
           text = (
-              "UNTRACED RENDER FAILED\\n"
-              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\\n"
-              "The free cloud renderer could not create the MP4.\\n"
+              "UNTRACED RENDER FAILED\n"
+              f"Project: {(payload.get('project') or {}).get('project_id', 'unknown')}\n"
+              "The free cloud renderer could not create the MP4.\n"
               f"Technical run log: {os.environ.get('RUN_URL', '')}"
           )
           request = urllib.request.Request(
