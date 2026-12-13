@@ -158,6 +158,21 @@ def is_render_queue_status_eligible(status: str, render_status: str, stale_rende
     )
 
 
+def validate_telegram_preview_delivery(previews: list[dict] | None) -> None:
+    """Require one vertical approval preview; allow the separately reviewed horizontal preview."""
+    if not isinstance(previews, list) or not previews:
+        raise RuntimeError("Render runner did not deliver the required 9:16 Reel preview.")
+    aspects = [str(item.get("aspect") or "") for item in previews if isinstance(item, dict)]
+    if len(aspects) != len(previews):
+        raise RuntimeError("Render runner returned an invalid Telegram preview entry.")
+    if len(aspects) != len(set(aspects)):
+        raise RuntimeError("Render runner returned duplicate Telegram preview formats.")
+    if aspects.count("9:16") != 1:
+        raise RuntimeError("Render runner must deliver exactly one 9:16 Reel preview.")
+    if any(aspect not in {"9:16", "16:9"} for aspect in aspects):
+        raise RuntimeError("Render runner returned an unsupported Telegram preview format.")
+
+
 def build_render_payload_project(project: dict) -> dict:
     """Preserve every approved source checkpoint required by automatic 2D authoring.
 
@@ -729,8 +744,7 @@ def main() -> None:
                 response.read()
         else:
             previews = delivery.get("telegram_videos") if isinstance(delivery, dict) else None
-            if not previews or len(previews) != 1 or previews[0].get("aspect") != "9:16":
-                raise RuntimeError("Render runner did not deliver exactly one 9:16 Reel preview.")
+            validate_telegram_preview_delivery(previews)
             # Merge delivery fields into the latest D1 JSON so a fast Telegram
             # approval click cannot be overwritten by this runner's stale snapshot.
             d1_query(

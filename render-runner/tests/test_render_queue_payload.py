@@ -13,10 +13,38 @@ from poll_d1_render_queue import (
     is_background_only_qc_eligible,
     is_render_queue_status_eligible,
     is_quota_free_background_recovery_eligible,
+    validate_telegram_preview_delivery,
 )
 
 
 class RenderQueuePayloadTests(unittest.TestCase):
+
+    def test_preview_delivery_accepts_vertical_and_horizontal_approval_previews(self):
+        validate_telegram_preview_delivery([
+            {"aspect": "9:16", "telegram_video_file_id": "vertical"},
+            {"aspect": "16:9", "telegram_video_file_id": "horizontal"},
+        ])
+
+    def test_preview_delivery_accepts_vertical_only(self):
+        validate_telegram_preview_delivery([
+            {"aspect": "9:16", "telegram_video_file_id": "vertical"},
+        ])
+
+    def test_preview_delivery_rejects_missing_vertical_preview(self):
+        with self.assertRaisesRegex(RuntimeError, "exactly one 9:16"):
+            validate_telegram_preview_delivery([
+                {"aspect": "16:9", "telegram_video_file_id": "horizontal"},
+            ])
+
+    def test_preview_delivery_rejects_duplicate_or_unsupported_formats(self):
+        with self.assertRaisesRegex(RuntimeError, "duplicate"):
+            validate_telegram_preview_delivery([
+                {"aspect": "9:16"}, {"aspect": "9:16"},
+            ])
+        with self.assertRaisesRegex(RuntimeError, "unsupported"):
+            validate_telegram_preview_delivery([
+                {"aspect": "9:16"}, {"aspect": "4:5"},
+            ])
 
     def test_background_only_deferred_visual_qc_is_render_eligible(self):
         project = {
