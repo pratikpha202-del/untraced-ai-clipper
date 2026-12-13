@@ -1,10 +1,28 @@
 import unittest
 from PIL import Image, ImageChops
 
-from untraced_2d_engine.engine import _draw_dialogue_subtitle, _draw_title_hook_overlay
+from untraced_2d_engine.engine import (
+    _caption_font_family, _caption_language_key,
+    _draw_dialogue_subtitle, _draw_title_hook_overlay,
+)
 
 
 class DialogueSubtitleTests(unittest.TestCase):
+    def test_selected_language_controls_caption_font(self):
+        self.assertEqual(_caption_font_family("Hindi", "नमस्ते"), "NotoSansDevanagari")
+        self.assertEqual(_caption_font_family("Marathi", "नमस्कार"), "NotoSansDevanagari")
+        self.assertEqual(_caption_font_family("English", "Hello"), "NotoSans")
+        self.assertEqual(_caption_font_family("Bengali", "নমস্কার"), "NotoSansBengali")
+        self.assertEqual(_caption_font_family("Tamil", "வணக்கம்"), "NotoSansTamil")
+
+    def test_language_locale_aliases_are_normalized(self):
+        self.assertEqual(_caption_language_key("mr-IN"), "mr")
+        self.assertEqual(_caption_language_key("hi-IN"), "hi")
+        self.assertEqual(_caption_language_key("en-US"), "en")
+        self.assertEqual(_caption_language_key(None, "A title • episode"), "en")
+        with self.assertRaisesRegex(ValueError, "no subtitle font mapping"):
+            _caption_language_key("Klingon", "Hello")
+
     def test_subtitle_adds_speaker_and_dialogue_to_frame(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
         result = _draw_dialogue_subtitle(frame, {
@@ -13,6 +31,13 @@ class DialogueSubtitleTests(unittest.TestCase):
             "dialogue": "Can we talk for a minute?",
         })
         self.assertNotEqual(ImageChops.difference(frame.convert("RGB"), result.convert("RGB")).getbbox(), None)
+
+    def test_short_caption_cards_advance_with_scene_time(self):
+        frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))
+        scene = {"subtitle": True, "dialogue": "One two three four five six", "duration": 6}
+        first = _draw_dialogue_subtitle(frame, scene, seconds=0.2)
+        second = _draw_dialogue_subtitle(frame, scene, seconds=4.2)
+        self.assertIsNotNone(ImageChops.difference(first.convert("RGB"), second.convert("RGB")).getbbox())
 
     def test_disabled_or_empty_subtitle_leaves_frame_unchanged(self):
         frame = Image.new("RGBA", (720, 1280), (20, 30, 40, 255))

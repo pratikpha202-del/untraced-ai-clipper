@@ -1029,7 +1029,112 @@ def _draw_title_hook_overlay(
     title = str(scene.get("title_card") or project.get("story_title") or project.get("title") or "").strip()
     if not title or (scene_index != 0 and not scene.get("title_card")) or seconds < 0 or seconds > 5.0:
         return frame
-    from PIL import ImageDraw, ImageFont
+_CAPTION_LANGUAGE_FONTS = {
+    "hi": ("devanagari", "NotoSansDevanagari"),
+    "hindi": ("devanagari", "NotoSansDevanagari"),
+    "mr": ("devanagari", "NotoSansDevanagari"),
+    "marathi": ("devanagari", "NotoSansDevanagari"),
+    "en": ("latin", "NotoSans"),
+    "english": ("latin", "NotoSans"),
+    "bn": ("bengali", "NotoSansBengali"),
+    "bengali": ("bengali", "NotoSansBengali"),
+    "gu": ("gujarati", "NotoSansGujarati"),
+    "gujarati": ("gujarati", "NotoSansGujarati"),
+    "pa": ("gurmukhi", "NotoSansGurmukhi"),
+    "punjabi": ("gurmukhi", "NotoSansGurmukhi"),
+    "ta": ("tamil", "NotoSansTamil"),
+    "tamil": ("tamil", "NotoSansTamil"),
+    "te": ("telugu", "NotoSansTelugu"),
+    "telugu": ("telugu", "NotoSansTelugu"),
+    "kn": ("kannada", "NotoSansKannada"),
+    "kannada": ("kannada", "NotoSansKannada"),
+    "ml": ("malayalam", "NotoSansMalayalam"),
+    "malayalam": ("malayalam", "NotoSansMalayalam"),
+    "or": ("oriya", "NotoSansOriya"),
+    "odia": ("oriya", "NotoSansOriya"),
+    "ur": ("arabic", "NotoNaskhArabic"),
+    "arabic": ("arabic", "NotoNaskhArabic"),
+}
+
+
+def _caption_language_key(language: str | None, text: str = "") -> str:
+    raw_language = str(language or "").strip()
+    value = raw_language.lower().replace("_", "-")
+    aliases = {"hi-in": "hi", "mr-in": "mr", "en-in": "en", "en-us": "en",
+               "en-gb": "en", "bn-in": "bn", "gu-in": "gu", "pa-in": "pa",
+               "ta-in": "ta", "te-in": "te", "kn-in": "kn", "ml-in": "ml"}
+    value = aliases.get(value, value)
+    if value in _CAPTION_LANGUAGE_FONTS:
+        return value
+    if raw_language:
+        raise EngineError(f"no subtitle font mapping for selected language: {raw_language}")
+    # Older projects without a language field retain a script-based fallback.
+    if any(0x0900 <= ord(char) <= 0x097F for char in text):
+        return "hi"
+    if any(ord(char) > 127 and char.isalpha() for char in text):
+        raise EngineError("subtitle language is missing for non-Latin text")
+    return "en"
+
+
+def _caption_font_family(language: str | None, text: str = "") -> str:
+    key = _caption_language_key(language, text)
+    return _CAPTION_LANGUAGE_FONTS[key][1]
+
+
+def _load_caption_font(text: str, size: int, project_root: Path | None = None,
+                       configured_font: str | None = None, require_font: bool = False,
+                       language: str | None = None):
+    """Load a shaping-capable font selected from the project's chosen language."""
+    from PIL import ImageFont
+
+    key = _caption_language_key(language, text)
+    script, family = _CAPTION_LANGUAGE_FONTS[key]
+    candidates: list[str] = []
+    if configured_font:
+        font_path = Path(str(configured_font)).expanduser()
+        if not font_path.is_absolute() and project_root is not None:
+            font_path = (Path(project_root) / font_path).resolve()
+            if Path(project_root).resolve() not in font_path.parents:
+                raise EngineError("subtitle font must stay inside the project folder")
+        if not font_path.is_file():
+            if require_font:
+                raise EngineError(f"required subtitle font not found: {font_path}")
+        else:
+            candidates.append(str(font_path))
+    elif project_root is not None:
+        bundled_font = Path(project_root) / "assets" / "fonts" / f"{family}-Bold.ttf"
+        if bundled_font.is_file():
+            candidates.append(str(bundled_font))
+
+    candidates.extend([
+        f"/usr/share/fonts/truetype/noto/{family}-Bold.ttf",
+        f"/usr/share/fonts/truetype/noto/{family}-Regular.ttf",
+    ])
+    if script == "latin":
+        candidates.append("DejaVuSans.ttf")
+
+    for candidate in dict.fromkeys(candidates):
+        try:
+            return ImageFont.truetype(candidate, size, layout_engine=ImageFont.Layout.RAQM)
+        except (OSError, AttributeError, ValueError):
+            continue
+    raise EngineError(
+        f"{family} subtitle font unavailable for selected language '{language or key}'. "
+        "Install the matching Noto font package; refusing to render missing-glyph boxes."
+    )
+
+
+def _draw_title_hook_overlay(
+    frame: Image.Image, project: dict[str, Any], scene: dict[str, Any],
+    scene_index: int, seconds: float,
+) -> Image.Image:
+    """Burn a restrained episode hook into the opening five seconds."""
+    title = str(scene.get("title_card") or project.get("story_title") or project.get("topic") or project.get("title") or "").strip()
+    if title.casefold() in {"untraced episode", "untraced story", "episode"}:
+        title = str(project.get("story_title") or project.get("topic") or "").strip()
+    if not title or (scene_index != 0 and not scene.get("title_card")) or seconds < 0 or seconds > 5.0:
+        return frame
+    from PIL import ImageDraw
     result = frame.copy().convert("RGBA")
     width, height = result.size
     fade_in = min(1.0, seconds / 0.55)
@@ -1042,34 +1147,23 @@ def _draw_title_hook_overlay(
     top = round(height * (0.115 if height > width else 0.075))
     box = (margin, top, width - margin, top + round(height * 0.105))
     draw.rounded_rectangle(box, radius=max(12, round(width * 0.018)), fill=(12, 13, 18, alpha), outline=(218, 170, 82, min(220, alpha)), width=max(2, width // 540))
-    candidates = [
-        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf")),
-        str(Path("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf")),
-        "DejaVuSans.ttf",
-    ]
-    font = None
-    for candidate in candidates:
-        try:
-            font = ImageFont.truetype(candidate, max(22, round(width * 0.038)), layout_engine=ImageFont.Layout.RAQM)
-            break
-        except (OSError, AttributeError):
-            continue
-    if font is not None:
-        draw.text((margin + 22, top + round(height * 0.018)), title[:90], font=font, fill=(255, 226, 166, alpha))
+    font = _load_caption_font(title, max(22, round(width * 0.038)), language=project.get("language") or project.get("language_code"))
+    draw.text((margin + 22, top + round(height * 0.018)), title[:90], font=font, fill=(255, 226, 166, alpha))
     return result.convert(frame.mode)
 
 
-def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None) -> Image.Image:
-    """Render narration/dialogue as a readable screen-space subtitle."""
+def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None,
+                            seconds: float = 0.0, language: str | None = None) -> Image.Image:
+    """Render compact, timed 2–3 word captions with a real Devanagari font."""
     dialogue_value = scene.get("dialogue") or scene.get("narration") or ""
     if scene.get("subtitle") is False or not str(dialogue_value).strip():
         return frame
-    from PIL import ImageDraw, ImageFont
+    from PIL import ImageDraw
     result = frame.copy()
     draw = ImageDraw.Draw(result, "RGBA")
     width, height = result.size
     speaker = str(scene.get("speaker", "")).strip()
-    dialogue = str(scene.get("dialogue") or scene.get("narration") or "").strip()
+    dialogue = str(dialogue_value).strip()
     margin = max(28, round(width * 0.07))
     box_width = width - margin * 2
     font_size = max(18, round(width * 0.027))
@@ -1078,44 +1172,29 @@ def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_r
     if not isinstance(style, dict):
         raise EngineError("subtitle_style must be an object")
     configured_font = style.get("font_path")
-    candidates = []
-    if configured_font:
-        font_path = Path(str(configured_font)).expanduser()
-        if not font_path.is_absolute() and project_root is not None:
-            font_path = (Path(project_root) / font_path).resolve()
-            if Path(project_root).resolve() not in font_path.parents:
-                raise EngineError("subtitle font must stay inside the project folder")
-        if not font_path.is_file():
-            if style.get("require_font", False):
-                raise EngineError(f"required subtitle font not found: {font_path}")
-        else:
-            candidates.append(str(font_path))
-    elif project_root is not None:
-        bundled_font = Path(project_root) / "assets" / "fonts" / "NotoSansDevanagari-Bold.ttf"
-        if bundled_font.is_file():
-            candidates.append(str(bundled_font))
-    candidates.extend([
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-        "DejaVuSans.ttf",
-    ])
-    body_font = speaker_font = None
-    for candidate in candidates:
-        try:
-            body_font = ImageFont.truetype(candidate, font_size, layout_engine=ImageFont.Layout.RAQM)
-            speaker_font = ImageFont.truetype(candidate, speaker_size, layout_engine=ImageFont.Layout.RAQM)
-            break
-        except (OSError, AttributeError):
-            continue
-    if body_font is None:
-        if style.get("require_font", False):
-            raise EngineError("could not load a shaping-capable subtitle font")
-        body_font, speaker_font = ImageFont.load_default(), ImageFont.load_default()
+    font_text = speaker + " " + dialogue
+    body_font = _load_caption_font(font_text, font_size, project_root, configured_font,
+                                   bool(style.get("require_font", False)), language)
+    speaker_font = _load_caption_font(speaker or dialogue, speaker_size, project_root, configured_font,
+                                      bool(style.get("require_font", False)), language)
 
     words = dialogue.split()
+    chunks = [words[index:index + 3] for index in range(0, len(words), 3)]
+    if not chunks:
+        return frame
+    try:
+        duration = max(0.0, float(scene.get("duration", 0)))
+    except (TypeError, ValueError):
+        duration = 0.0
+    if duration > 0 and len(chunks) > 1:
+        chunk_index = min(len(chunks) - 1, int(max(0.0, seconds) / duration * len(chunks)))
+    else:
+        chunk_index = 0
+    caption = " ".join(chunks[chunk_index])
+
     lines: list[str] = []
     current = ""
-    for word in words:
+    for word in caption.split():
         candidate = f"{current} {word}".strip()
         if current and draw.textbbox((0, 0), candidate, font=body_font)[2] > box_width - 44:
             lines.append(current)
@@ -1124,7 +1203,6 @@ def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_r
             current = candidate
     if current:
         lines.append(current)
-    lines = lines[:3]
     line_height = font_size + 9
     speaker_height = speaker_size + 12 if speaker else 0
     box_height = 28 + speaker_height + line_height * len(lines) + 20
@@ -1618,7 +1696,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
-                frame = _draw_dialogue_subtitle(frame, scene, root)
+                frame = _draw_dialogue_subtitle(frame, scene, root, timestamp, project.get("language") or project.get("language_code"))
                 frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
