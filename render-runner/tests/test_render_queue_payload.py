@@ -231,6 +231,28 @@ class RenderQueuePayloadTests(unittest.TestCase):
             **base, "status": "video_rejected"
         }))
 
+    def test_null_legacy_auto_authoring_flag_is_enabled_only_in_quota_recovery_payload(self):
+        source = {
+            "project_id": "legacy-null-authoring",
+            "owner_user_id": "12345",
+            "status": "images_ready",
+            "script": {"status": "approved"},
+            "voice": {"file_id": "voice-file"},
+            "images": {"status": "paused_daily_neuron_limit"},
+            "render": {"status": "failed"},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": None},
+                "character_bible": {"characters": [{"id": "lead"}]},
+                "scenes": [{"scene": 1, "image_prompt": "Preserve approved prompt"}],
+            },
+        }
+        self.assertTrue(is_quota_free_background_recovery_eligible(source))
+        payload = build_render_payload_project(source)
+        self.assertEqual(payload["production"]["animation_auto_authoring"]["enabled"], True)
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+        self.assertIsNone(source["production"]["animation_auto_authoring"]["enabled"])
+
     def test_quota_free_procedural_authoring_requires_character_bible(self):
         production = {
             "animation_auto_authoring": {"enabled": True},
