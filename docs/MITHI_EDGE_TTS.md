@@ -49,3 +49,18 @@ kn, ml, mr, or, pa, ta, te.
 The adapter validates that each generated file is a readable 24 kHz mono WAV.
 Actual voice quality and Marathi name pronunciation still require listening
 tests on the target runtime. This adapter does not add phoneme/viseme lip-sync.
+
+
+## Production integration
+
+The production Dialogue Audio stage now prepares the locked dialogue metadata without calling Gemini TTS. When the cloud render job starts, it installs the CPU-only dependencies only if the project contains dialogue, restores/downloads the pinned Mithi model, and loads the model once for all character lines.
+
+- Marathi, Hindi and English language codes are selected from the approved script.
+- Each locked character receives a stable Mithi voice based on the Character Bible's perceived-gender profile.
+- Dialogue is placed within the saved Flow scene intervals and mixed with the approved narration.
+- The finished WAV is saved to the user's private Drive folder before video encoding. A later render retry downloads and reuses that checkpoint.
+- No Gemini TTS request, paid inference provider, GPU, Colab notebook, or local phone compute is required.
+
+Timing is currently scene-interval based, not phoneme-level forced alignment. The Mithi model's own model card notes that its compact voice may be less expressive than larger models and can mispronounce rare names. Human listening review remains important before final publication.
+
+A real CPU smoke test synthesizes Marathi, Hindi and English samples: render-runner/mithi_edge_smoke.py.
