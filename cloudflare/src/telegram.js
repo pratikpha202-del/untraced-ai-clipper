@@ -4253,6 +4253,23 @@ async function handleMessage(env, update) {
         await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft remains in history; no render/publish was started.");
         return;
       }
+      const reel = await env.DB.prepare(
+        "SELECT project_id, status FROM reel_projects WHERE user_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(userId).first();
+      if (reel) {
+        const cancelAt = new Date().toISOString();
+        if (reel.status === "rendering") {
+          await env.DB.prepare("UPDATE reel_projects SET status = 'cancel_requested', updated_at = ? WHERE project_id = ? AND status = 'rendering'")
+            .bind(cancelAt, reel.project_id).run();
+          await sendText(env, chatId, "🛑 Reel cancellation requested. Active CPU runner must stop at its Drive checkpoint before the global Studio lock is released. Existing Drive assets are preserved.");
+        } else {
+          await env.DB.prepare("UPDATE reel_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND status = 'awaiting_video_approval'")
+            .bind(cancelAt, reel.project_id).run();
+          await releaseStudioProjectLock(env.DB, reel.project_id);
+          await sendText(env, chatId, "🛑 Reel project cancelled. Existing private Drive video is preserved; no publishing occurred.");
+        }
+        return;
+      }
       if (!project || String(project.owner_user_id || "") !== String(userId)) {
         await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
         return;
