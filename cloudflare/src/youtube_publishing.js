@@ -654,6 +654,55 @@ export async function handleRenderAssetUpload(request, env) {
     return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
   }
 }
+export async function handleReelAssetUpload(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const file = form.get("video");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "Invalid Reel project, owner, or video." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "Reel MP4 must be between 1 byte and 49 MB." }, { status: 413 });
+    }
+    const row = await env.DB.prepare("SELECT user_id, status FROM reel_projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "Reel project not found or owner mismatch." }, { status: 404 });
+    if (row.status !== "rendering") return Response.json({ error: "Reel project is no longer rendering." }, { status: 409 });
+    const folderId = await findOrCreatePrivateFolder(env, userId);
+    const filename = "UNTRACED_REEL_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_9x16.mp4";
+    const metadata = {
+      name: filename, mimeType: "video/mp4", parents: [folderId],
+      appProperties: { untraced_project_id: projectId, untraced_asset_type: "reel_output", untraced_aspect: "9:16" }
+    };
+    const bytes = await file.arrayBuffer();
+    const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "video/mp4", "x-upload-content-length": String(bytes.byteLength) },
+      body: JSON.stringify(metadata)
+    });
+    if (!init.ok) throw new Error("Private Drive Reel upload initialization failed: " + (await init.text()).slice(0, 300));
+    const uploadUrl = init.headers.get("location");
+    if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) throw new Error("Google Drive returned an invalid Reel upload URL.");
+    const upload = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
+    const saved = await upload.json().catch(() => ({}));
+    if (!upload.ok || !saved.id) throw new Error("Private Google Drive Reel upload failed: " + String(saved.error?.message || upload.status));
+    const now = new Date().toISOString();
+    const updated = await env.DB.prepare(
+      "UPDATE reel_projects SET status = 'awaiting_video_approval', drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'rendering'"
+    ).bind(String(saved.id), filename, now, projectId, userId).run();
+    if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project changed while uploading; Drive checkpoint preserved." }, { status: 409 });
+    return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size), status: "awaiting_video_approval" });
+  } catch (error) {
+    console.error("Private Reel output upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}
+
 export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadata) {
   const youtubeAccessToken = await getAccessToken(env, userId);
   if (!/^[A-Za-z0-9_-]{10,}$/.test(String(driveFileId || ""))) throw new Error("Private Google Drive video ID is invalid.");
