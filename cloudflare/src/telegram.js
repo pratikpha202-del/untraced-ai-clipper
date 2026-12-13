@@ -1450,8 +1450,9 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   );
   const narratorReady = project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0 &&
     Boolean(project.voice?.file_id);
-  const dialogueReady = project.voice?.character_dialogue?.status === "preview_ready" &&
-    Boolean(project.voice?.character_dialogue?.file_id);
+  const dialogueStatus = String(project.voice?.character_dialogue?.status || "");
+  const dialogueReady = (dialogueStatus === "preview_ready" && Boolean(project.voice?.character_dialogue?.file_id)) ||
+    (dialogueStatus === "pending_cpu_tts" && project.voice?.character_dialogue?.provider === "Mithi v1 Edge");
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
@@ -1518,7 +1519,7 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   await saveProject(env, project);
   await saveDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
-    status: "ready", payload: { voice: { ...project.voice, character_dialogue: null } }
+    status: "ready", payload: { voice: project.voice }
   });
 
   await updateProductionProgress(env, update, dialogueAudio?.status === "pending_cpu_tts"
