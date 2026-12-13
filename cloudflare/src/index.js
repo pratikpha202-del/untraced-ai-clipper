@@ -16,6 +16,7 @@ import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 import { classifyImageRecoveryStatus } from "./image_recovery_supervisor.js";
 import { getOrCreateFlowBrowserSession } from "./flow_browser_session.js";
+import { releaseStudioProjectLock } from "./studio_project_lock.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -589,6 +590,22 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/fail") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const projectId = String(body.project_id || "");
+      const userId = String(body.user_id || "");
+      const row = await env.DB.prepare("SELECT user_id, status FROM reel_projects WHERE project_id = ?").bind(projectId).first();
+      if (!row || String(row.user_id) !== userId) return Response.json({ error: "Reel project not found." }, { status: 404 });
+      if (["rendering", "awaiting_video_approval"].includes(String(row.status))) {
+        await env.DB.prepare("UPDATE reel_projects SET status = 'failed', error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval')")
+          .bind(String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
+        await releaseStudioProjectLock(env.DB, projectId);
+      }
+      return Response.json({ ok: true, status: "failed" });
+    }
     if (request.method === "POST" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioUpload(request, env);
     if (request.method === "GET" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioDownload(request, env);
     if (request.method === "GET" && url.pathname === "/render-scene-image") {
