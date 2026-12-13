@@ -102,3 +102,10 @@ export function metadataReviewKeyboard(ref, key) {
 export function allMetadataApproved(metadata) {
   return PLATFORM_METADATA.every(item => metadata?.[item.key]?.status === "approved");
 }
+
+
+export function hasExplicitPublishApproval(project) {
+  return project?.status === "metadata_approved" &&
+    project?.metadata?.status === "approved" &&
+    Boolean(String(project?.publish?.user_approved_at || "").trim());
+}
