@@ -4239,11 +4239,24 @@ async function handleMessage(env, update) {
   if (command === "/cancelproject") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || String(project.owner_user_id || "") !== String(userId)) {
-      await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
-      return;
-    }
-    if (["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
+    if (!project || String(project.owner_user_id || "") !== String(userId) ||
+        ["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
+      const commentary = await env.DB.prepare(
+        "SELECT project_id, mode, topic, status FROM commentary_projects WHERE user_id = ? AND status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(userId).first();
+      if (commentary) {
+        const cancelledAt = new Date().toISOString();
+        const result = await env.DB.prepare(
+          "UPDATE commentary_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')"
+        ).bind(cancelledAt, commentary.project_id, userId).run();
+        if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, commentary.project_id);
+        await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft remains in history; no render/publish was started.");
+        return;
+      }
+      if (!project || String(project.owner_user_id || "") !== String(userId)) {
+        await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
+        return;
+      }
       await sendText(env, chatId, "Ha project already complete kiwa cancelled aahe. Status: " + project.status);
       return;
     }
