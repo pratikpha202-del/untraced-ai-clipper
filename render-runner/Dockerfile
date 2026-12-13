@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg blender libegl1 libgl1 fonts-noto-core && rm -rf /var/lib/apt/lists/*
+RUN test -s /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf
 WORKDIR /app
 COPY render-runner/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
