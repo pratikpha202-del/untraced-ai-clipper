@@ -128,9 +128,13 @@ def can_auto_author_owned_animation(production: dict) -> bool:
     if not isinstance(production, dict):
         return False
     config = production.get("animation_auto_authoring") or {}
-    if not isinstance(config, dict) or config.get("enabled") is not True:
+    procedural_mode = str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural"
+    if not isinstance(config, dict) or (
+        config.get("enabled") is not True
+        and not (procedural_mode and "enabled" not in config)
+    ):
         return False
-    if str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural":
+    if procedural_mode:
         bible = production.get("character_bible")
         return isinstance(bible, dict) and bool(bible.get("characters"))
     generation = production.get("character_asset_generation") or {}
