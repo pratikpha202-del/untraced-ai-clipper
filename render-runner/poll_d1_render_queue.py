@@ -91,7 +91,7 @@ def is_background_only_qc_eligible(project: dict) -> bool:
 
 
 def is_quota_free_background_recovery_eligible(project: dict) -> bool:
-    """Safely route stale quota-paused background-only projects to the owned renderer."""
+    """Route safe background-only projects around exhausted image-provider quotas."""
     if not isinstance(project, dict) or project.get("status") not in ("images_generating", "images_ready", "awaiting_video_approval"):
         return False
     images = project.get("images") or {}
@@ -104,24 +104,43 @@ def is_quota_free_background_recovery_eligible(project: dict) -> bool:
     authoring = production.get("animation_auto_authoring") or {}
     bible = production.get("character_bible") or {}
     scenes = production.get("scenes") or []
-    return (
+    generation = production.get("character_asset_generation") or {}
+    quota_paused = (
         str(images.get("status") or "").lower() == "paused_daily_neuron_limit"
+        or str(generation.get("status") or "").lower() == "paused_daily_neuron_limit"
+    )
+    saved_scene_checkpoints = (
+        isinstance(scenes, list) and bool(scenes)
+        and all(
+            isinstance(scene, dict)
+            and bool(scene.get("drive_file_id"))
+            and str((scene.get("qc") or {}).get("status") or "").lower() in ("passed", "deferred")
+            for scene in scenes
+        )
+        and str(((images.get("qc") or {}).get("status") or "")).lower() in ("passed", "deferred")
+    )
+    return (
+        quota_paused
+        and saved_scene_checkpoints
         and production.get("image_generation_mode") == "background_only"
         and isinstance(authoring, dict)
         and authoring.get("enabled", True) is not False
         and isinstance(bible, dict)
         and isinstance(bible.get("characters"), list)
         and bool(bible["characters"])
-        and isinstance(scenes, list)
-        and bool(scenes)
         and isinstance(script, dict)
         and script.get("status") == "approved"
         and isinstance(voice, dict)
         and bool(voice.get("file_id"))
-        and isinstance(render, dict)
-        and (
-            str(render.get("status") or "").lower() in ("", "failed")
-            or (project.get("status") == "awaiting_video_approval" and str(render.get("status") or "").lower() == "rendering")
+        and str(render.get("status") or "").lower() in ("", "failed", "queued")
+        or (
+            quota_paused and saved_scene_checkpoints
+            and production.get("image_generation_mode") == "background_only"
+            and isinstance(authoring, dict) and authoring.get("enabled", True) is not False
+            and isinstance(bible, dict) and isinstance(bible.get("characters"), list) and bool(bible["characters"])
+            and script.get("status") == "approved" and bool(voice.get("file_id"))
+            and project.get("status") == "awaiting_video_approval"
+            and str(render.get("status") or "").lower() == "rendering"
         )
     )
 
