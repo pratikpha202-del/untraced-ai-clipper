@@ -536,8 +536,10 @@ export async function handleSceneImageDownload(request, env) {
   const projectId = String(url.searchParams.get("project_id") || "");
   const userId = String(url.searchParams.get("user_id") || "");
   const sceneNumber = Number(url.searchParams.get("scene"));
+  const aspectRatio = String(url.searchParams.get("aspect_ratio") || "");
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)
-      || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000) {
+      || !Number.isInteger(sceneNumber) || sceneNumber < 1 || sceneNumber > 1000
+      || (aspectRatio && !["9:16", "16:9"].includes(aspectRatio))) {
     return Response.json({ error: "invalid_scene_asset_request" }, { status: 400, headers: noStore });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
@@ -551,14 +553,17 @@ export async function handleSceneImageDownload(request, env) {
   }
   const scenes = project.production?.scenes || [];
   const scene = scenes.find((item) => Number(item.scene) === sceneNumber);
-  if (!scene || !["passed", "deferred"].includes(scene.qc?.status) || !scene.drive_file_id) {
+  const selectedVariant = aspectRatio ? scene?.image_variants?.[aspectRatio] : null;
+  const driveFileId = selectedVariant?.drive_file_id || scene?.drive_file_id;
+  if (!scene || !["passed", "deferred"].includes(scene.qc?.status) || !driveFileId) {
     return Response.json({ error: "scene_image_not_qc_approved_in_private_drive" }, { status: 404, headers: noStore });
   }
   try {
-    const bytes = await downloadPrivateDriveImage(env, userId, scene.drive_file_id);
+    const bytes = await downloadPrivateDriveImage(env, userId, driveFileId);
     return new Response(bytes, {
       headers: { ...noStore, "content-type": "application/octet-stream",
-        "content-length": String(bytes.byteLength), "x-scene-number": String(sceneNumber) }
+        "content-length": String(bytes.byteLength), "x-scene-number": String(sceneNumber),
+        "x-scene-aspect-ratio": aspectRatio || "primary" }
     });
   } catch (error) {
     return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 502, headers: noStore });
