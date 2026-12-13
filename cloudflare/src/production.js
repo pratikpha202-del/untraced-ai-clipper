@@ -785,6 +785,10 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
     character
   ]));
   const usedVoices = new Set([String(narratorVoice || "Kore")]);
+  // A voice belongs to a character, not to an individual dialogue line.
+  // Reusing it across that character's scenes prevents long scripts from
+  // exhausting the finite prebuilt voice list.
+  const voiceByCharacter = new Map();
   const turns = [];
   for (const scene of [...scenes].sort((a, b) => Number(a.scene) - Number(b.scene))) {
     for (const [index, line] of (Array.isArray(scene.dialogues) ? scene.dialogues : []).entries()) {
@@ -797,12 +801,16 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
       const spokenText = extractSpokenDialogueText(line, speakerName);
       if (!spokenText) continue;
       const profile = character.voice_profile || {};
-      const requested = String(profile.gemini_voice_name || "").trim();
-      const voiceName = requested && !usedVoices.has(requested)
-        ? requested
-        : CHARACTER_TTS_VOICES.find((voice) => !usedVoices.has(voice));
-      if (!voiceName) throw new Error("No distinct prebuilt voice is available for character " + speakerId + ".");
-      usedVoices.add(voiceName);
+      let voiceName = voiceByCharacter.get(speakerId);
+      if (!voiceName) {
+        const requested = String(profile.gemini_voice_name || "").trim();
+        voiceName = requested && !usedVoices.has(requested)
+          ? requested
+          : CHARACTER_TTS_VOICES.find((voice) => !usedVoices.has(voice));
+        if (!voiceName) throw new Error("No distinct prebuilt voice is available for character " + speakerId + ".");
+        usedVoices.add(voiceName);
+        voiceByCharacter.set(speakerId, voiceName);
+      }
       const emotion = String(line.emotion || "neutral").trim();
       const delivery = String(line.delivery || profile.speaking_style || "natural conversational delivery").trim();
       turns.push({
