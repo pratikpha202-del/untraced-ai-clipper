@@ -3030,7 +3030,29 @@ export async function dispatchApprovedRender(env, update) {
     owner_user_id: project.owner_user_id,
     script_version: scriptVersion,
     topic: project.topic,
-    voice: { file_id: project.voice?.file_id },
+    script: { language: project.script?.language || "English" },
+    voice: {
+      file_id: project.voice?.file_id,
+      duration_seconds: project.voice?.duration_seconds || 0,
+      character_dialogue: project.voice?.character_dialogue ? {
+        status: project.voice.character_dialogue.status || "",
+        provider: project.voice.character_dialogue.provider || "",
+        drive_file_id: project.voice.character_dialogue.drive_file_id || "",
+        sha256: project.voice.character_dialogue.sha256 || "",
+        turns: project.voice.character_dialogue.turns || 0,
+        duration_seconds: project.voice.character_dialogue.duration_seconds || 0
+      } : null
+    },
+    flow: {
+      animatic: project.flow?.animatic ? {
+        runtime_seconds: project.flow.animatic.runtime_seconds || 0,
+        tracks: {
+          visual: (project.flow.animatic.tracks?.visual || []).map((item) => ({
+            scene: item.scene, start_seconds: item.start_seconds, end_seconds: item.end_seconds
+          }))
+        }
+      } : null
+    },
     render: {
       revision: renderRevision,
       revision_feedback: project.render?.revision_feedback?.plan || null
@@ -3044,6 +3066,14 @@ export async function dispatchApprovedRender(env, update) {
         image_role: scene.image_role || "",
         visual_description: String(scene.visual_description || scene.image_prompt || "").slice(0, 1000),
         narration_beat: scene.narration_beat || scene.narration_text || "",
+        dialogues: (Array.isArray(scene.dialogues) ? scene.dialogues : []).slice(0, 4).map((line) => ({
+          speaker_id: String(line.speaker_id || ""),
+          speaker_name: String(line.speaker_name || ""),
+          text: String(line.text || "").slice(0, 700),
+          emotion: String(line.emotion || "neutral"),
+          delivery: String(line.delivery || ""),
+          lip_sync_required: line.lip_sync_required !== false
+        })),
         action: scene.action || "",
         emotion: scene.emotion || "",
         camera: scene.camera || "",
@@ -3072,7 +3102,10 @@ export async function dispatchApprovedRender(env, update) {
           skin_description: character.skin_description || "",
           outfit: character.outfit || "",
           palette: character.palette || "",
-          identity_anchors: character.identity_anchors || ""
+          identity_anchors: character.identity_anchors || "",
+          voice_profile: {
+            perceived_gender: character.voice_profile?.perceived_gender || "androgynous"
+          }
         }))
       } : null,
       character_assets: Object.fromEntries(Object.entries(project.production?.character_assets || {}).map(([characterId, pack]) => [
