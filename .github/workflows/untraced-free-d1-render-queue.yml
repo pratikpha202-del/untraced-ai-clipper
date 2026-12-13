@@ -40,7 +40,7 @@ jobs:
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Drive upload authentication token
