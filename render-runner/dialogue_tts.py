@@ -65,7 +65,26 @@ def _dialogue_voice_profiles(characters: list[dict[str, Any]], used_ids: set[str
     return profiles
 
 
-def build_dialogue_plan(project: dict[str, Any]) -> dict[str, Any]:
+def _probe_audio_duration_seconds(audio_file: str | Path) -> float:
+    """Read the actual narration runtime so queued projects need no duplicate duration field."""
+    audio_path = Path(audio_file).resolve()
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(audio_path)],
+        check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env(),
+    )
+    try:
+        duration = float(result.stdout.strip())
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Could not read the saved narration audio duration.") from exc
+    if duration <= 0:
+        raise ValueError("Saved narration audio has no playable duration.")
+    return duration
+
+
+def build_dialogue_plan(
+    project: dict[str, Any], *, narration_duration_seconds: float | None = None
+) -> dict[str, Any]:
     """Convert saved scene dialogue into a scene-timed, language-correct TTS plan."""
     production = project.get("production") or {}
     scenes = production.get("scenes") or []
@@ -94,7 +113,10 @@ def build_dialogue_plan(project: dict[str, Any]) -> dict[str, Any]:
     animatic = flow.get("animatic") or {}
     visual = (animatic.get("tracks") or {}).get("visual") or []
     timing_by_scene = {int(item.get("scene")): item for item in visual if item.get("scene") is not None}
-    duration = float(voice.get("duration_seconds") or animatic.get("runtime_seconds") or 0)
+    duration = float(
+        voice.get("duration_seconds") or animatic.get("runtime_seconds")
+        or narration_duration_seconds or 0
+    )
     if duration <= 0:
         raise ValueError("Narration duration or saved animatic runtime is required to time character dialogue.")
 
@@ -142,8 +164,12 @@ def render_dialogue_track(
     output_file: str | Path,
     threads: int = 2,
     model_factory=None,
+    narration_file: str | Path | None = None,
 ) -> dict[str, Any] | None:
-    plan = build_dialogue_plan(project)
+    narration_duration = (
+        _probe_audio_duration_seconds(narration_file) if narration_file is not None else None
+    )
+    plan = build_dialogue_plan(project, narration_duration_seconds=narration_duration)
     if not plan["dialogue"]:
         return None
     synthesizer = MithiEdgeSessionSynthesizer(
