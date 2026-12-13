@@ -632,6 +632,16 @@ export default {
       }
       let sessionId;
       try {
+        // Read Browser Run quota before requesting a new remote browser. This is
+        // diagnostic only; it never acquires a session and never retries a 429.
+        if (typeof env.BROWSER.limits === "function") {
+          try {
+            const limits = await env.BROWSER.limits();
+            console.info("Google Flow Browser Run limits preflight", JSON.stringify(limits).slice(0, 1200));
+          } catch (limitsError) {
+            console.warn("Google Flow Browser Run limits preflight unavailable", String(limitsError?.message || limitsError).slice(0, 180));
+          }
+        }
         const session = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
         sessionId = session.sessionId;
         const target = await env.BROWSER.devtools.newTarget(session.sessionId, "https://labs.google/fx/tools/flow");
@@ -656,7 +666,11 @@ export default {
           }
         }
         console.error("Google Flow Browser Run smoke test could not start", String(error?.message || error).slice(0, 250));
-        await sendTelegramText(env, update.message.chat.id, "🟠 Google Flow remote session could not start: " + String(error?.message || error).slice(0, 220));
+        const errorText = String(error?.message || error);
+        const rateLimited = /429|rate.?limit|retryAfter/i.test(errorText) || Number(error?.status) === 429;
+        await sendTelegramText(env, update.message.chat.id, rateLimited
+          ? "🟠 Google Flow remote browser is rate-limited by Cloudflare. No automatic retry was made and no new session was created after the limit response. Please do not run /connectflow repeatedly; the limit details were recorded for diagnosis. This is separate from your Google Flow sign-in."
+          : "🟠 Google Flow remote session could not start: " + errorText.slice(0, 220));
       }
       return new Response("ok", { status: 200 });
     }
