@@ -19,6 +19,41 @@ class LivingImageSceneTests(unittest.TestCase):
         self.assertEqual(_active_part_asset(part, sprite, "mouth", 0.1), "mouth_closed.png")
         self.assertEqual(_active_part_asset(part, sprite, "mouth", 0.3), "mouth_open.png")
 
+    def test_eyes_auto_blink_every_3_6_seconds_and_return_to_open(self):
+        part = {"asset": "eyes_open.png", "states": {
+            "open": "eyes_open.png", "closed": "eyes_closed.png"
+        }}
+        sprite = {}
+        self.assertEqual(_active_part_asset(part, sprite, "eyes", 1.0), "eyes_open.png")
+        self.assertEqual(_active_part_asset(part, sprite, "eyes", 3.6), "eyes_closed.png")
+        self.assertEqual(_active_part_asset(part, sprite, "eyes", 3.8), "eyes_open.png")
+        self.assertIsNotNone(_active_part_transition(part, sprite, "eyes", 3.6))
+
+    def test_authored_eye_track_overrides_automatic_blink(self):
+        part = {"asset": "eyes_open.png", "states": {
+            "open": "eyes_open.png", "closed": "eyes_closed.png"
+        }}
+        sprite = {"part_states": {"eyes": [{"time": 0, "state": "open"}]}}
+        self.assertEqual(_active_part_asset(part, sprite, "eyes", 3.6), "eyes_open.png")
+
+    def test_auto_blink_can_be_disabled_for_eye_rig(self):
+        part = {"asset": "eyes_open.png", "auto_blink": False, "states": {
+            "open": "eyes_open.png", "closed": "eyes_closed.png"
+        }}
+        self.assertEqual(_active_part_asset(part, {}, "eyes", 3.6), "eyes_open.png")
+
+    def test_torso_gets_subtle_default_breathing_unless_disabled(self):
+        from untraced_2d_engine.engine import _resolve_rig_transforms
+        root = {"x": 100.0, "y": 100.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
+        rig = [{"id": "torso", "asset": "torso.png", "x": 0, "y": 0}]
+        at_rest = _resolve_rig_transforms(rig, {}, 0.0, root)["torso"]["y"]
+        breathing = _resolve_rig_transforms(rig, {}, 1.0, root)["torso"]["y"]
+        self.assertAlmostEqual(at_rest, 100.0)
+        self.assertGreater(breathing - at_rest, 2.0)
+        disabled = [{"id": "torso", "asset": "torso.png", "x": 0, "y": 0, "auto_breathe": False}]
+        still = _resolve_rig_transforms(disabled, {}, 1.0, root)["torso"]["y"]
+        self.assertAlmostEqual(still, 100.0)
+
     def test_living_scene_example_has_layered_background_weather_and_locked_face_rig(self):
         path = Path(__file__).resolve().parents[1] / "examples" / "living_image_scene.json"
         project = json.loads(path.read_text(encoding="utf-8"))
