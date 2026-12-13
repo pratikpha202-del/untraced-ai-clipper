@@ -122,6 +122,17 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertEqual(payload_project["production"]["scenes"], source["production"]["scenes"])
         self.assertEqual(payload_project["production"]["scenes"][0]["qc"]["status"], "passed")
 
+    def test_approved_script_language_survives_queue_handoff_without_exporting_script_text(self):
+        source = {
+            "project_id": "language-project",
+            "script": {"status": "approved", "language": "Marathi", "script": "PRIVATE APPROVED STORY TEXT"},
+            "voice": {"file_id": "voice-file"},
+            "production": {"scenes": []},
+        }
+        payload = build_render_payload_project(source)
+        self.assertEqual(payload["script"], {"language": "Marathi"})
+        self.assertNotIn("PRIVATE APPROVED STORY TEXT", str(payload))
+
     def test_automatic_authoring_inputs_survive_queue_handoff(self):
         source_scene = {
             "scene": 1, "drive_file_id": "background-drive", "image_role": "background_only",
