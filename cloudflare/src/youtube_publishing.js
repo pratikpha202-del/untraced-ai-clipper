@@ -687,7 +687,7 @@ export async function handleRenderDialogueAudioUpload(request, env) {
     const file = form.get("audio");
     const turns = Math.max(0, Math.floor(Number(form.get("turns") || 0)));
     const duration = Number(form.get("duration_seconds") || 0);
-    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d+$/.test(userId) ||
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d+$/.test(userId) ||
         !file || typeof file.arrayBuffer !== "function" || turns < 1 ||
         !Number.isFinite(duration) || duration <= 0) {
       return Response.json({ error: "Invalid project, user, dialogue audio, or audio metadata." }, { status: 400 });
@@ -762,7 +762,7 @@ export async function handleRenderDialogueAudioDownload(request, env) {
   const url = new URL(request.url);
   const projectId = String(url.searchParams.get("project_id") || "");
   const userId = String(url.searchParams.get("user_id") || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d+$/.test(userId)) {
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d+$/.test(userId)) {
     return Response.json({ error: "Invalid project or user." }, { status: 400 });
   }
   const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
