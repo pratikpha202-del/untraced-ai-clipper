@@ -974,6 +974,8 @@ export function buildFlowManifest(project) {
       ? (Array.isArray(wordTimestamps) && wordTimestamps.length ? "word_level_forced_alignment" : "estimated_narration_weighted")
       : "not_available",
     scenes: timedScenes,
+    // Generate both native deliverable ratios from Flow; never upscale/crop one into the other.
+    aspect_ratios: ["9:16", "16:9"],
     status: "assets_pending",
     render_mode: "owned_2d_anime_animation",
     visual_style_contract: {
