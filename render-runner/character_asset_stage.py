@@ -282,11 +282,14 @@ def generate_character_assets_for_project(
         "project_id": project_id,
         "status": "ready_for_animation_authoring",
         "storage": "private_google_drive",
+        "rig_parts_generated": sum(int(item.get("assets_generated", 0)) for item in result["character_packs"]),
+        "reused_existing_assets": sum(int(item.get("reused_existing_assets", item.get("reused_assets", 0))) for item in result["character_packs"]),
         "existing_scene_images_modified": False,
         "images_sent_to_telegram": False,
         "paid_services_allowed": False,
         "character_library_reused": library_result.get("reused_characters", 0),
         "complete_rigs_reused": library_result.get("reused_complete_rigs", 0),
+        "generation_calls": 0,
     }
 
 
@@ -358,7 +361,7 @@ def generate_character_references_for_project(
     reused_assets = sum(int(item.get("reused_existing_assets", item.get("reused_assets", 0))) for item in rig_result["character_packs"])
     return {
         **rig_result,
-        "status": "ready_for_animation_authoring" if rig_result["character_packs"] else "no_named_characters",
+        "status": "references_ready" if rig_result["character_packs"] else "no_named_characters",
         "project_id": project_id,
         "storage": "private_google_drive",
         "scene_images_required": False,
