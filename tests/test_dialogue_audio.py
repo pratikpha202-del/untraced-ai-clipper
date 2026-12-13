@@ -52,6 +52,7 @@ class DialogueAudioPipelineTests(unittest.TestCase):
 
             self.assertEqual(result["status"], "dialogue_audio_rendered")
             self.assertEqual(result["line_count"], 2)
+            self.assertEqual(result["segments"][0]["text"], "कसा आहेस?")
             self.assertEqual([call[2] for call in calls], ["male_mr", "female_hi"])
             self.assertTrue(output.is_file())
             command = run.call_args.args[0]
