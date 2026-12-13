@@ -3030,7 +3030,7 @@ export async function dispatchApprovedRender(env, update) {
     owner_user_id: project.owner_user_id,
     script_version: scriptVersion,
     topic: project.topic,
-    script: { language: project.script?.language || "English" },
+    script: { status: project.script?.status || "approved", language: project.script?.language || "English" },
     voice: {
       file_id: project.voice?.file_id,
       duration_seconds: project.voice?.duration_seconds || 0,
