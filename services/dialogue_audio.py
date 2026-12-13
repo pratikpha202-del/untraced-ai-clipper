@@ -151,7 +151,7 @@ class DialogueAudioPipeline:
             # filter graph out of argv so Linux's per-argument size limit cannot
             # abort FFmpeg with E2BIG / "Argument list too long".
             filter_script = work / "dialogue_filter.txt"
-            filter_script.write_text(";\\n".join(filter_parts), encoding="utf-8")
+            filter_script.write_text(";\n".join(filter_parts), encoding="utf-8")
             command.extend([
                 "-filter_complex_script", str(filter_script),
                 "-map", "[mix]", "-ar", str(sample_rate), "-ac", "1",
