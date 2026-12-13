@@ -5,14 +5,8 @@ export async function getOrCreateFlowBrowserSession(env, userId) {
   if (!env?.DB || !env?.BROWSER) throw new Error("D1 and Browser Run bindings are required.");
   const saved = await env.DB.prepare("SELECT session_id FROM flow_browser_sessions WHERE user_id = ?").bind(owner).first();
   if (saved?.session_id) {
-    try {
-      const active = await env.BROWSER.getSession(saved.session_id);
-      if (active) return { sessionId: saved.session_id, reused: true };
-    } catch (error) {
-      const detail = String(error?.message || error);
-      if (/429|rate.?limit|too many requests/i.test(detail)) throw error;
-      console.warn("Saved Google Flow browser session is no longer available", detail.slice(0, 160));
-    }
+    const active = await env.BROWSER.getSession(saved.session_id);
+    if (active) return { sessionId: saved.session_id, reused: true };
     await env.DB.prepare("DELETE FROM flow_browser_sessions WHERE user_id = ? AND session_id = ?").bind(owner, saved.session_id).run();
   }
   try {
