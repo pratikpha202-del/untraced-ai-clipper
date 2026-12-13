@@ -854,49 +854,90 @@ export function getDialoguePauseSeconds(previousTurn, nextTurn) {
   return Math.min(1.2, pause);
 }
 
+export function geminiTtsRetryDelayMs(status, retryAfter, retryDelay, attempt = 0) {
+  if (![429, 503].includes(Number(status))) return 0;
+  const parseSeconds = (value) => {
+    const match = String(value || "").trim().match(/^(\\d+(?:\\.\\d+)?)s$/i);
+    return match ? Math.ceil(Number(match[1]) * 1000) : 0;
+  };
+  const headerSeconds = Number(retryAfter);
+  const headerMs = Number.isFinite(headerSeconds) && String(retryAfter || "").trim() !== ""
+    ? Math.ceil(headerSeconds * 1000)
+    : (Date.parse(String(retryAfter || "")) - Date.now() || 0);
+  const suggested = Math.max(0, headerMs, parseSeconds(retryDelay));
+  return suggested || Math.min(60000, 15000 * (2 ** Math.max(0, Number(attempt) || 0)));
+}
+
+function sleepForGeminiTts(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function googleRetryDelay(body) {
+  const details = Array.isArray(body?.error?.details) ? body.error.details : [];
+  const retryInfo = details.find((item) => /RetryInfo/i.test(String(item?.["@type"] || "")));
+  return retryInfo?.retryDelay || body?.error?.retryDelay || "";
+}
+
 export async function generateCharacterDialogueAudio(env, project, onProgress = async () => {}) {
   const turns = buildCharacterDialogueTurns(project, project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore");
   if (!turns.length) return null;
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured; character dialogue TTS cannot run.");
   const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
-  // TTS requests are independent, but their audio must be reassembled in script order.
-  // Keep concurrency deliberately low to avoid provider rate limits and memory spikes.
-  const requestedConcurrency = Math.floor(Number(env.GEMINI_TTS_CONCURRENCY) || 2);
-  const concurrency = Math.max(1, Math.min(3, requestedConcurrency));
-  await onProgress("Generating " + turns.length + " character dialogue turns (parallel workers: " + concurrency + ")…");
+  // Gemini Free Tier has a small per-minute request budget. Serialize calls
+  // and leave headroom below the 10 RPM ceiling instead of bursting in parallel.
+  const concurrency = 1;
+  const minRequestIntervalMs = Math.max(6500, Math.floor(Number(env.GEMINI_TTS_MIN_INTERVAL_MS) || 6500));
+  await onProgress("Generating " + turns.length + " character dialogue turns (rate-limited single worker)…");
   let completedTurns = 0;
   let progressQueue = Promise.resolve();
+  let lastRequestAt = 0;
   const audioByTurn = await mapWithConcurrency(turns, concurrency, async (turn) => {
-    const requestId = crypto.randomUUID();
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildCharacterDialogueTtsPrompt(project.script?.language, turn) }] }],
-        generationConfig: {
-          responseModalities: ["AUDIO"],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: turn.voice_name } } }
-        }
-      })
-    });
+    let response;
     let body = {};
-    try { body = await response.json(); } catch {}
-    const usage = body?.usageMetadata || {};
-    await recordUsage(env, {
-      request_id: requestId, user_id: String(project.owner_user_id || "system"),
-      project_id: project.project_id || null, model: "gemini_tts:" + model,
-      usage_type: "character_dialogue_tts", status: response.ok ? "success" : "failed",
-      prompt_tokens: Number(usage.promptTokenCount || 0),
-      output_tokens: Number(usage.candidatesTokenCount || 0),
-      total_tokens: Number(usage.totalTokenCount || 0),
-      error_code: response.ok ? null : "http_" + response.status
-    });
-    if (!response.ok) throw new Error(body?.error?.message || "Character dialogue TTS failed with HTTP " + response.status);
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const waitMs = Math.max(0, lastRequestAt + minRequestIntervalMs - Date.now());
+      if (waitMs) await sleepForGeminiTts(waitMs);
+      const requestId = crypto.randomUUID();
+      lastRequestAt = Date.now();
+      response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: buildCharacterDialogueTtsPrompt(project.script?.language, turn) }] }],
+          generationConfig: {
+            responseModalities: ["AUDIO"],
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: turn.voice_name } } }
+          }
+        })
+      });
+      body = {};
+      try { body = await response.json(); } catch {}
+      const usage = body?.usageMetadata || {};
+      await recordUsage(env, {
+        request_id: requestId, user_id: String(project.owner_user_id || "system"),
+        project_id: project.project_id || null, model: "gemini_tts:" + model,
+        usage_type: "character_dialogue_tts", status: response.ok ? "success" : "failed",
+        prompt_tokens: Number(usage.promptTokenCount || 0),
+        output_tokens: Number(usage.candidatesTokenCount || 0),
+        total_tokens: Number(usage.totalTokenCount || 0),
+        error_code: response.ok ? null : "http_" + response.status
+      });
+      if (response.ok) break;
+      if (![429, 503].includes(response.status) || attempt === 3) {
+        throw new Error(body?.error?.message || "Character dialogue TTS failed with HTTP " + response.status);
+      }
+      const retryMs = geminiTtsRetryDelayMs(response.status, response.headers?.get?.("retry-after"), googleRetryDelay(body), attempt);
+      if (retryMs > 90000) {
+        throw new Error("Gemini TTS free-tier quota is cooling down for " + Math.ceil(retryMs / 1000) + " seconds. Resume after the provider quota window resets.");
+      }
+      await onProgress("Gemini free-tier rate limit reached; retrying this dialogue line after " + Math.ceil(retryMs / 1000) + " seconds…");
+      await sleepForGeminiTts(retryMs);
+    }
     const part = body?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
     if (!part) throw new Error("Character dialogue TTS returned no audio for " + turn.speaker_name + ".");
     const binary = atob(part.inlineData.data);
     const bytes = new Uint8Array(binary.length);
-    for (let j = 0; j < binary.length; j += 1) bytes[j] = binary.charCodeAt(j);
+    for (let j = 0; j < binary.length; j++) bytes[j] = binary.charCodeAt(j);
     const done = ++completedTurns;
     progressQueue = progressQueue.then(() => onProgress("Character dialogue audio completed " + done + "/" + turns.length + "…"));
     await progressQueue;
