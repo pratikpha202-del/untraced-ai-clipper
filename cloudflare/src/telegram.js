@@ -4587,6 +4587,32 @@ async function handleCallback(env, callback) {
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
   const callbackData = String(callback?.data || "");
+  if (callbackData.startsWith("reel_approve:") || callbackData.startsWith("reel_reject:")) {
+    const approved = callbackData.startsWith("reel_approve:");
+    const projectId = callbackData.slice(approved ? "reel_approve:".length : "reel_reject:".length);
+    const row = await env.DB.prepare(
+      "SELECT project_id, user_id, status, drive_file_id, drive_file_name FROM reel_projects WHERE project_id = ? AND user_id = ?"
+    ).bind(projectId, userId).first();
+    if (!row || row.status !== "awaiting_video_approval" || !row.drive_file_id) {
+      await answerCallback(env, callbackId, "Reel preview not found or already reviewed.");
+      return;
+    }
+    const nextStatus = approved ? "video_approved" : "rejected";
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "UPDATE reel_projects SET status = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_video_approval'"
+    ).bind(nextStatus, now, projectId, userId).run();
+    if (!Number(result?.meta?.changes || 0)) {
+      await answerCallback(env, callbackId, "Reel was already reviewed.");
+      return;
+    }
+    await releaseStudioProjectLock(env.DB, projectId);
+    await answerCallback(env, callbackId, approved ? "Reel approved." : "Reel rejected.");
+    await sendText(env, chatId, approved
+      ? "✅ REEL APPROVED\nPrivate Drive file: " + String(row.drive_file_name || row.drive_file_id) + "\nStatus: video_approved. Publishing is not started; separate platform metadata and explicit publish approval remain required."
+      : "❌ REEL REJECTED\nThe private Drive checkpoint is preserved. No platform publishing occurred.");
+    return;
+  }
   if (callbackData.startsWith("commentary_approve:") || callbackData.startsWith("commentary_reject:") || callbackData.startsWith("commentary_regen:")) {
     const isRegen = callbackData.startsWith("commentary_regen:");
     const action = callbackData.startsWith("commentary_approve:") ? "approved" : "rejected";
