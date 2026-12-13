@@ -15,6 +15,7 @@ import { handleCharacterLibraryResolve } from "./character_library.js";
 import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 import { classifyImageRecoveryStatus } from "./image_recovery_supervisor.js";
+import { getOrCreateFlowBrowserSession } from "./flow_browser_session.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -630,33 +631,38 @@ export default {
         await sendTelegramText(env, update.message.chat.id, "Browser Run binding is not active on this Worker yet. No login session was created.");
         return new Response("ok", { status: 200 });
       }
-      let sessionId;
+      let reusedSession = false;
       try {
-        const session = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
-        sessionId = session.sessionId;
+        if (!env.DB) throw new Error("D1 session storage is unavailable; no browser was started.");
+        const session = await getOrCreateFlowBrowserSession(env, senderId);
+        reusedSession = session.reused;
         const target = await env.BROWSER.devtools.newTarget(session.sessionId, "https://labs.google/fx/tools/flow");
         const liveView = await env.BROWSER.getLiveView(session.sessionId, { targetId: target.id, mode: "tab", expiresInMs: 60 * 60 * 1000 });
         const link = liveView?.devtoolsFrontendUrl;
-        if (!link || !link.startsWith("https://live.browser.run/")) {
-          await env.BROWSER.closeSession(session.sessionId);
-          throw new Error("Cloudflare did not return a valid Live View URL.");
-        }
+        if (!link || !link.startsWith("https://live.browser.run/")) throw new Error("Cloudflare did not return a valid Live View URL.");
         const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ chat_id: update.message.chat.id,
-            text: "🌐 UNTRACED — GOOGLE FLOW REMOTE TEST\nOpen the remote browser below and sign in to Google Flow. This is a temporary test session (maximum 20 minutes idle). Do not share the link; it grants access to the browser session. This does not yet start image generation.",
-            reply_markup: { inline_keyboard: [[{ text: "Open remote Google Flow", url: link }]] } })
+            text: "🌐 UNTRACED — GOOGLE FLOW REMOTE SESSION\n" +
+              (reusedSession ? "Reusing your existing browser session. " : "A new browser session was created. ") +
+              "Sign in to Google Flow if needed. The session may close after 20 minutes idle or when the free daily browser-time limit is reached. Do not share this link; it grants access to the browser session. This command opens Flow only; it does not yet generate images.",
+            reply_markup: { inline_keyboard: [[{ text: "Open Google Flow", url: link }]] } })
         });
         const sent = await response.json();
         if (!response.ok || !sent.ok) throw new Error(sent.description || "Telegram could not deliver the private session link.");
       } catch (error) {
-        if (sessionId) {
-          try { await env.BROWSER.closeSession(sessionId); } catch (closeError) {
-            console.error("Google Flow Browser Run cleanup failed", String(closeError?.message || closeError).slice(0, 180));
-          }
+        const detail = String(error?.message || error).slice(0, 250);
+        const rateLimited = /429|rate.?limit|too many requests/i.test(detail);
+        const retryAfter = detail.match(/retryAfter[=: ]+(\d+)/i)?.[1];
+        console.error("Google Flow Browser Run session could not start", detail);
+        if (rateLimited) {
+          await sendTelegramText(env, update.message.chat.id,
+            "🟠 Google Flow browser limit reached. The saved session was not deliberately closed. Do not repeat /connectflow rapidly. " +
+            (retryAfter ? "Browser Run reported retryAfter=" + retryAfter + " (unit not exposed by this error)." : "Check Browser Run limits before trying again.") +
+            " Reuse avoids new acquisitions but does not remove the free daily browser-time cap.");
+        } else {
+          await sendTelegramText(env, update.message.chat.id, "🟠 Google Flow session could not open: " + detail);
         }
-        console.error("Google Flow Browser Run smoke test could not start", String(error?.message || error).slice(0, 250));
-        await sendTelegramText(env, update.message.chat.id, "🟠 Google Flow remote session could not start: " + String(error?.message || error).slice(0, 220));
       }
       return new Response("ok", { status: 200 });
     }
