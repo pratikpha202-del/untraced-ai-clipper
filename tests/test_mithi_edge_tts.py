@@ -38,10 +38,11 @@ class MithiEdgeAdapterTests(unittest.TestCase):
 
             backend = MithiEdgeSynthesizer(model, device="cpu", threads=2)
             with patch("services.mithi_edge_tts.subprocess.run", side_effect=fake_run) as run:
-                result = backend("नमस्कार!", "mr", "satvik", output)
+                result = backend("नमस्कार! [pause] (laughs)", "mr", "satvik", output)
 
             args = run.call_args.args[0]
             self.assertIn("--lang", args)
+            self.assertEqual(args[args.index("--text") + 1], "नमस्कार!")
             self.assertEqual(args[args.index("--lang") + 1], "mr")
             self.assertEqual(args[args.index("--voice") + 1], "satvik")
             self.assertEqual(kwargs_value(run.call_args.kwargs, "cwd"), str(model.resolve()))
