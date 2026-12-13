@@ -16,7 +16,7 @@ import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } 
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
-import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved } from "./publishing_metadata.js";
+import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
@@ -4160,7 +4160,7 @@ async function handleMessage(env, update) {
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
     await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
-      inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_youtube:" + refRow.ref }]]
+      inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + refRow.ref }]]
     });
     return;
   }
@@ -4711,7 +4711,28 @@ async function handleCallback(env, callback) {
     await answerCallback(env, callbackId, "This project belongs to another Telegram account.");
     return;
   }
+  if (action === "publish_confirm") {
+    if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" ||
+        !allMetadataApproved(project.metadata?.platforms)) {
+      await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
+      return;
+    }
+    if (!projectVisualQcPassed(project)) {
+      await answerCallback(env, callbackId, "Publishing remains locked until visual QC passes.");
+      await sendText(env, chatId, "This preview has deferred visual QC. Finish image + rig visual QC first; no upload was started.");
+      return;
+    }
+    project.publish = { ...(project.publish || {}), user_approved_at: new Date().toISOString(), user_approved_by: userId };
+    await saveProject(env, project);
+    await answerCallback(env, callbackId, "Final publish approved. Starting the approved YouTube uploads.");
+    return handleCallback(env, { ...callback, data: "publish_youtube:" + ref, id: null });
+  }
   if (action === "publish_youtube") {
+    if (!hasExplicitPublishApproval(project)) {
+      await answerCallback(env, callbackId, "Final Publish approval is required. Nothing was uploaded.");
+      await sendText(env, chatId, "All approvals are saved. Tap the separate APPROVE PUBLISH button or send /publish to review it.");
+      return;
+    }
     if (!projectVisualQcPassed(project)) {
       await answerCallback(env, callbackId, "Publishing remains locked until visual QC passes.");
       await sendText(env, chatId, "This preview has deferred visual QC. Finish image + rig visual QC first; no upload was started.");
@@ -4829,23 +4850,10 @@ async function handleCallback(env, callback) {
         env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
       ]);
       if (project.render?.approval_scope === "entire_package" && project.render?.status === "approved" && youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
-        try {
-          await env.TELEGRAM_WORKFLOW.create({
-            id: "auto-youtube-publish-" + projectId,
-            params: { update: { callback_query: {
-              from: { id: Number(userId) },
-              message: { chat: { id: Number(userId) } },
-              data: "publish_youtube:" + ref
-            } } }
-          });
-          await sendText(env, chatId, "All five platform metadata packs are approved. YouTube Shorts + Long uploads are starting automatically using the approved visibility settings. No /publish command or extra publish approval is needed. Instagram and Facebook publishing are not enabled yet.");
-        } catch (error) {
-          if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
-            await sendText(env, chatId, "All five metadata packs are approved. Automatic YouTube publishing is already queued; no further command is needed.");
-          } else {
-            throw error;
-          }
-        }
+        await sendText(env, chatId,
+          "✅ All five platform metadata packs are approved. Video approval and metadata review are saved. Publishing is still stopped until your separate final approval. Instagram and Facebook publishing are not enabled yet.",
+          { inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + ref }]] }
+        );
       } else {
         await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies automatically when both connections are available, then start the approved YouTube uploads. No metadata re-approval or /publish command is needed.");
       }
