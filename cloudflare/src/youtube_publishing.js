@@ -673,3 +673,122 @@ export async function publishYoutubeDriveVideo(env, userId, driveFileId, metadat
   if (!uploaded.ok || !result.id) throw new Error("YouTube video upload failed (HTTP " + uploaded.status + "): " + String(result.error?.message || "No video ID returned."));
   return { video_id: String(result.id), url: "https://www.youtube.com/watch?v=" + result.id, status: "published", privacy_status: privacyStatus };
 }
+
+
+export async function handleRenderDialogueAudioUpload(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const file = form.get("audio");
+    const turns = Math.max(0, Math.floor(Number(form.get("turns") || 0)));
+    const duration = Number(form.get("duration_seconds") || 0);
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d+$/.test(userId) ||
+        !file || typeof file.arrayBuffer !== "function" || turns < 1 ||
+        !Number.isFinite(duration) || duration <= 0) {
+      return Response.json({ error: "Invalid project, user, dialogue audio, or audio metadata." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 44 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "Dialogue WAV must be larger than a WAV header and no larger than 49 MB." }, { status: 413 });
+    }
+    const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
+    const project = JSON.parse(row.project_json || "{}");
+    if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
+
+    const filename = "UNTRACED_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_character_dialogue.wav";
+    const bytes = await file.arrayBuffer();
+    const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
+    const digest = [...new Uint8Array(digestBytes)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const current = project.voice?.character_dialogue || {};
+    if (current.drive_file_id && current.sha256 === digest) {
+      return Response.json({
+        ok: true, reused_existing: true, drive_file_id: current.drive_file_id,
+        drive_file_name: current.drive_file_name || filename, sha256: digest
+      });
+    }
+
+    const folderId = await findOrCreatePrivateFolder(env, userId);
+    const metadata = {
+      name: filename, mimeType: "audio/wav", parents: [folderId],
+      appProperties: {
+        untraced_project_id: projectId, untraced_asset_type: "dialogue_audio",
+        untraced_temporary: "true", untraced_sha256: digest
+      }
+    };
+    const multipart = new FormData();
+    multipart.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+    multipart.append("file", new Blob([bytes], { type: "audio/wav" }), filename);
+    const upload = await driveApiFetch(env, userId,
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType",
+      { method: "POST", body: multipart }
+    );
+    const saved = await upload.json().catch(() => ({}));
+    if (!upload.ok || !saved.id) throw new Error("Private Drive dialogue audio upload failed: " + String(saved.error?.message || upload.status));
+    project.voice = {
+      ...(project.voice || {}),
+      character_dialogue: {
+        ...current, status: "ready", provider: "Mithi v1 Edge",
+        model_id: "Oomni/mithi-v1-edge", track_type: "scene_aligned_character_dialogue",
+        turns, duration_seconds: Number(duration.toFixed(3)),
+        drive_file_id: String(saved.id), drive_file_name: filename,
+        drive_file_size: Number(saved.size || bytes.byteLength),
+        sha256: digest, generated_at: new Date().toISOString()
+      }
+    };
+    project.updated_at = new Date().toISOString();
+    await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
+      .bind(project.updated_at, JSON.stringify(project), projectId).run();
+    return Response.json({
+      ok: true, project_id: projectId, drive_file_id: String(saved.id),
+      drive_file_name: filename, size_bytes: Number(saved.size || bytes.byteLength), sha256: digest
+    });
+  } catch (error) {
+    console.error("Private dialogue audio checkpoint upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}
+
+export async function handleRenderDialogueAudioDownload(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "GET") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  if (!env.DB) return Response.json({ error: "Database unavailable" }, { status: 503 });
+  const url = new URL(request.url);
+  const projectId = String(url.searchParams.get("project_id") || "");
+  const userId = String(url.searchParams.get("user_id") || "");
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d+$/.test(userId)) {
+    return Response.json({ error: "Invalid project or user." }, { status: 400 });
+  }
+  const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
+  if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
+  let project;
+  try { project = JSON.parse(row.project_json || "{}"); } catch { return Response.json({ error: "Invalid project data." }, { status: 409 }); }
+  if (String(project.owner_user_id || "") !== userId) return Response.json({ error: "Project owner mismatch." }, { status: 403 });
+  const checkpoint = project.voice?.character_dialogue || {};
+  if (!checkpoint.drive_file_id || checkpoint.provider !== "Mithi v1 Edge") {
+    return Response.json({ error: "No saved Mithi dialogue audio checkpoint exists." }, { status: 404 });
+  }
+  try {
+    const media = await driveApiFetch(env, userId,
+      "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(checkpoint.drive_file_id) + "?alt=media"
+    );
+    if (!media.ok) throw new Error("Private Drive dialogue audio download failed with HTTP " + media.status);
+    const bytes = await media.arrayBuffer();
+    if (!bytes.byteLength || bytes.byteLength > 49 * 1024 * 1024) throw new Error("Saved dialogue audio is empty or exceeds the download limit.");
+    return new Response(bytes, {
+      headers: {
+        "content-type": "audio/wav", "cache-control": "no-store",
+        "content-length": String(bytes.byteLength),
+        "x-content-sha256": String(checkpoint.sha256 || "")
+      }
+    });
+  } catch (error) {
+    return Response.json({ error: String(error?.message || error).slice(0, 400) }, { status: 502 });
+  }
+}

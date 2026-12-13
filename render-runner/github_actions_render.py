@@ -19,6 +19,7 @@ from automatic_scene_authoring import (
     AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
 )
 from untraced_2d_engine.engine import _ffmpeg_subprocess_env
+from dialogue_tts import render_dialogue_track, mix_narration_and_dialogue
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
@@ -65,6 +66,98 @@ def _download_private_drive_scene_image(project_id: str, user_id: str, scene_num
             detail = response.status_code
         raise RuntimeError("Private Drive scene image download failed for scene " + str(scene_number) + ": " + str(detail))
     target.write_bytes(response.content)
+
+
+def _download_private_drive_dialogue_audio(project_id: str, user_id: str, target: Path) -> Path:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Drive dialogue audio download is not configured.")
+    response = requests.get(
+        worker_url + "/render-dialogue-audio",
+        headers={"Authorization": "Bearer " + token},
+        params={"project_id": project_id, "user_id": user_id},
+        timeout=(30, 300),
+    )
+    if not response.ok or not response.content:
+        try:
+            detail = response.json().get("error", response.status_code)
+        except Exception:
+            detail = response.status_code
+        raise RuntimeError("Private Drive dialogue audio download failed: " + str(detail))
+    expected = response.headers.get("x-content-sha256", "")
+    if expected:
+        import hashlib
+        actual = hashlib.sha256(response.content).hexdigest()
+        if actual != expected:
+            raise RuntimeError("Saved private Drive dialogue audio failed SHA-256 verification.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(response.content)
+    return target
+
+
+def _upload_private_drive_dialogue_audio(
+    audio: Path, project_id: str, user_id: str, turns: int, duration_seconds: float
+) -> dict:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Drive dialogue audio upload is not configured.")
+    with audio.open("rb") as stream:
+        response = requests.post(
+            worker_url + "/render-dialogue-audio",
+            headers={"Authorization": "Bearer " + token},
+            data={
+                "project_id": project_id, "user_id": user_id,
+                "turns": str(turns), "duration_seconds": str(duration_seconds),
+            },
+            files={"audio": (audio.name, stream, "audio/wav")},
+            timeout=(30, 900),
+        )
+    try:
+        body = response.json()
+    except Exception as exc:
+        raise RuntimeError("UNTRACED Worker returned a non-JSON dialogue checkpoint response.") from exc
+    if not response.ok or not body.get("ok") or not body.get("drive_file_id"):
+        raise RuntimeError("Private Drive dialogue audio checkpoint failed: " + str(body.get("error") or response.status_code))
+    return body
+
+
+def _prepare_narration_with_character_dialogue(
+    project: dict, voice: dict, narration: Path, root: Path, user_id: str
+) -> Path:
+    scenes = (project.get("production") or {}).get("scenes") or []
+    has_dialogue = any(
+        isinstance(line, dict) and str(line.get("text") or "").strip()
+        for scene in scenes for line in (scene.get("dialogues") or [])
+    )
+    if not has_dialogue:
+        return narration
+    project_id = str(project.get("project_id") or "")
+    checkpoint = voice.get("character_dialogue") or {}
+    dialogue_path = root / "character_dialogue.wav"
+    if checkpoint.get("drive_file_id") and checkpoint.get("provider") == "Mithi v1 Edge":
+        _download_private_drive_dialogue_audio(project_id, user_id, dialogue_path)
+        print("Reused saved Mithi dialogue audio checkpoint from private Drive.", flush=True)
+    else:
+        model_dir = Path(os.environ.get("MITHI_EDGE_MODEL_DIR", "models/mithi-v1-edge"))
+        result = render_dialogue_track(
+            project, model_dir=model_dir, output_file=dialogue_path,
+            threads=max(1, min(4, int(os.environ.get("MITHI_EDGE_THREADS", "2"))))
+        )
+        if not result:
+            return narration
+        saved = _upload_private_drive_dialogue_audio(
+            dialogue_path, project_id, user_id,
+            int(result["line_count"]), float(result["duration_seconds"])
+        )
+        print(
+            "Mithi Edge dialogue generated and checkpointed to private Drive: "
+            + str(saved.get("drive_file_id")) + " (" + str(result["line_count"]) + " lines).",
+            flush=True,
+        )
+    mixed = root / "narration_with_dialogue.wav"
+    return mix_narration_and_dialogue(narration, dialogue_path, mixed)
 
 
 def _notify_master_render_event(
@@ -232,6 +325,7 @@ def main() -> dict:
         else:
             print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
+        audio = _prepare_narration_with_character_dialogue(project, voice, audio, root, user_id)
         variants = []
         for aspect in aspects:
             source = root / f"source_{aspect.replace(':', 'x')}.mp4"
@@ -246,6 +340,7 @@ def main() -> dict:
                         "stage", str(project.get("project_id") or ""), user_id,
                         stage=stage, stage_status=status, aspect=aspect
                     ),
+                    narration_override_path=audio,
                 )
                 source = rendered
             else:

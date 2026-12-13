@@ -4,7 +4,7 @@ import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateCharacterDialogueAudio, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, generateCharacterDialogueAudio, buildCharacterDialogueTurns, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_stage_events.js";
@@ -1384,6 +1384,56 @@ export async function generateApprovedProductionStage(env, update) {
   const character = await generateApprovedCharacterStage(env, update);
   const scene = await generateApprovedSceneStage(env, update);
   return { character, scene, scenes: scene.scenes || 0, status: scene.status || character.status };
+}
+
+export async function prepareApprovedDialogueStage(env, update) {
+  const context = await approvedProjectContext(env, update);
+  if (!context) return { skipped: true, reason: "approved project not found" };
+  const { project } = context;
+  const hasSceneDialogue = (project.production?.scenes || []).some((scene) =>
+    Array.isArray(scene.dialogues) && scene.dialogues.some((line) => String(line?.text || "").trim())
+  );
+  if (!hasSceneDialogue) {
+    project.voice = { ...(project.voice || {}), character_dialogue: null };
+    project.status = "voice_ready";
+    await saveProject(env, project);
+    return { skipped: true, reason: "no scene-specific dialogue is required" };
+  }
+  const narratorReady = project.voice?.status === "ready" &&
+    Number(project.voice?.duration_seconds) > 0 && Boolean(project.voice?.file_id);
+  if (!narratorReady) {
+    throw new Error("Mithi Dialogue Agent requires the saved narration audio checkpoint first.");
+  }
+  const turns = buildCharacterDialogueTurns(
+    project, project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore"
+  );
+  if (!turns.length) {
+    project.voice = { ...(project.voice || {}), character_dialogue: null };
+    project.status = "voice_ready";
+    await saveProject(env, project);
+    return { skipped: true, reason: "no spoken character dialogue remains after text cleanup" };
+  }
+  project.voice = {
+    ...(project.voice || {}),
+    character_dialogue: {
+      ...(project.voice?.character_dialogue || {}),
+      status: "pending_cpu_tts",
+      provider: "Mithi v1 Edge",
+      model_id: "Oomni/mithi-v1-edge",
+      track_type: "scene_aligned_character_dialogue",
+      turns: turns.length,
+      language: String(project.script?.language || "unknown"),
+      queued_at: new Date().toISOString()
+    }
+  };
+  project.status = "voice_ready";
+  await saveProject(env, project);
+  await updateProductionProgress(env, update,
+    "✅ Dialogue script and locked character voices verified. Gemini TTS bypassed; free Mithi v1 Edge CPU synthesis is deferred to the cloud render runner. Dialogue audio will be checkpointed to private Drive before video encoding.");
+  return {
+    status: project.status, character_dialogue: "pending_cpu_tts",
+    turns: turns.length, provider: "Mithi v1 Edge"
+  };
 }
 
 export async function generateApprovedVoiceStage(env, update, options = {}) {
@@ -2980,7 +3030,29 @@ export async function dispatchApprovedRender(env, update) {
     owner_user_id: project.owner_user_id,
     script_version: scriptVersion,
     topic: project.topic,
-    voice: { file_id: project.voice?.file_id },
+    script: { status: project.script?.status || "approved", language: project.script?.language || "English" },
+    voice: {
+      file_id: project.voice?.file_id,
+      duration_seconds: project.voice?.duration_seconds || 0,
+      character_dialogue: project.voice?.character_dialogue ? {
+        status: project.voice.character_dialogue.status || "",
+        provider: project.voice.character_dialogue.provider || "",
+        drive_file_id: project.voice.character_dialogue.drive_file_id || "",
+        sha256: project.voice.character_dialogue.sha256 || "",
+        turns: project.voice.character_dialogue.turns || 0,
+        duration_seconds: project.voice.character_dialogue.duration_seconds || 0
+      } : null
+    },
+    flow: {
+      animatic: project.flow?.animatic ? {
+        runtime_seconds: project.flow.animatic.runtime_seconds || 0,
+        tracks: {
+          visual: (project.flow.animatic.tracks?.visual || []).map((item) => ({
+            scene: item.scene, start_seconds: item.start_seconds, end_seconds: item.end_seconds
+          }))
+        }
+      } : null
+    },
     render: {
       revision: renderRevision,
       revision_feedback: project.render?.revision_feedback?.plan || null
@@ -2994,6 +3066,14 @@ export async function dispatchApprovedRender(env, update) {
         image_role: scene.image_role || "",
         visual_description: String(scene.visual_description || scene.image_prompt || "").slice(0, 1000),
         narration_beat: scene.narration_beat || scene.narration_text || "",
+        dialogues: (Array.isArray(scene.dialogues) ? scene.dialogues : []).slice(0, 4).map((line) => ({
+          speaker_id: String(line.speaker_id || ""),
+          speaker_name: String(line.speaker_name || ""),
+          text: String(line.text || "").slice(0, 700),
+          emotion: String(line.emotion || "neutral"),
+          delivery: String(line.delivery || ""),
+          lip_sync_required: line.lip_sync_required !== false
+        })),
         action: scene.action || "",
         emotion: scene.emotion || "",
         camera: scene.camera || "",
@@ -3022,7 +3102,10 @@ export async function dispatchApprovedRender(env, update) {
           skin_description: character.skin_description || "",
           outfit: character.outfit || "",
           palette: character.palette || "",
-          identity_anchors: character.identity_anchors || ""
+          identity_anchors: character.identity_anchors || "",
+          voice_profile: {
+            perceived_gender: character.voice_profile?.perceived_gender || "androgynous"
+          }
         }))
       } : null,
       character_assets: Object.fromEntries(Object.entries(project.production?.character_assets || {}).map(([characterId, pack]) => [
@@ -4048,7 +4131,7 @@ async function handleMessage(env, update) {
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: workflowId, params: { update: continuation } });
       await sendText(env, chatId,
-        "🔵 Targeted Dialogue Audio recovery queue झाला. Narration + approved script + 47 scene prompts reuse होतील; existing scene images overwrite/regenerate होणार नाहीत. Dialogue नंतर Flow → उरलेल्या images → QC gate → render पुढे जाईल. /status तपास.");
+        "🔵 Targeted Dialogue recovery queue झाला. Approved script, narration आणि saved scene prompts reuse होतील; existing scene images overwrite/regenerate होणार नाहीत. Gemini TTS ऐवजी free Mithi CPU voice engine वापरला जाईल. Dialogue WAV private Drive मध्ये save झाल्यावर Flow → उरलेल्या images → preview-first QC policy → render पुढे जाईल. /status तपास.");
     } catch (error) {
       await sendText(env, chatId, "Dialogue recovery queue failed: " + String(error?.message || error).slice(0, 250) + ". Existing checkpoints सुरक्षित आहेत.");
     }
