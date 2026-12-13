@@ -30,7 +30,11 @@ class DialogueAudioPipelineTests(unittest.TestCase):
 
             output = root / "dialogue.wav"
 
+            captured_filter = []
+
             def fake_ffmpeg(command, **kwargs):
+                script_path = Path(command[command.index("-filter_complex_script") + 1])
+                captured_filter.append(script_path.read_text(encoding="utf-8"))
                 Path(command[-1]).write_bytes(b"RIFF" + b"\x00" * 80)
                 return None
 
@@ -57,9 +61,7 @@ class DialogueAudioPipelineTests(unittest.TestCase):
             self.assertTrue(output.is_file())
             command = run.call_args.args[0]
             self.assertIn("-filter_complex_script", command)
-            script_path = Path(command[command.index("-filter_complex_script") + 1])
-            self.assertTrue(script_path.is_file())
-            filter_script = script_path.read_text(encoding="utf-8")
+            filter_script = captured_filter[0]
             self.assertIn("adelay=500:all=1", filter_script)
             self.assertIn("adelay=1750:all=1", filter_script)
             self.assertNotIn("-filter_complex", command)
