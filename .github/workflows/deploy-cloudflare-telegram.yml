@@ -106,6 +106,9 @@ jobs:
       - name: Apply versioned production department checkpoints schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0017_department_checkpoints.sql
+      - name: Apply reusable Google Flow browser session schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0018_flow_browser_sessions.sql
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc
