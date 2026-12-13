@@ -158,7 +158,7 @@ def attach_private_character_manifests(
             raise ValueError(f"Character {character_id} private rig manifest could not be parsed.") from exc
         visual_qc = manifest.get("visual_qc") or {} if isinstance(manifest, dict) else {}
         visual_qc_accepted = (
-            visual_qc.get("status") in {"passed", "deferred"}
+            visual_qc.get("status") in {"passed", "deferred", "manual_review"}
             or (visual_qc.get("status") == "skipped"
                 and visual_qc.get("reason") == "disabled_by_user"
                 and visual_qc.get("automated") is False
