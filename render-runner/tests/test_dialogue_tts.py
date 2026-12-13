@@ -72,6 +72,14 @@ class DialogueTtsTests(unittest.TestCase):
         self.assertGreater(plan["dialogue"][2]["start_seconds"], 5.0)
         self.assertTrue(all(line["language"] == "mr" for line in plan["dialogue"]))
 
+    def test_uses_actual_narration_duration_when_project_metadata_omits_it(self):
+        project = sample_project()
+        project["voice"] = {"file_id": "telegram-audio-id"}
+        project["flow"] = {}
+        plan = build_dialogue_plan(project, narration_duration_seconds=12.5)
+        self.assertEqual(plan["duration_seconds"], 12.5)
+        self.assertGreater(plan["dialogue"][-1]["start_seconds"], 0)
+
     def test_androgynous_and_gendered_characters_do_not_get_duplicate_voices(self):
         project = sample_project()
         project["production"]["character_bible"]["characters"].insert(
