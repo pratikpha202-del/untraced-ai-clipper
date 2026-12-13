@@ -4,7 +4,7 @@ import { recordUsage, usageSummary, buildProjectEta } from "./usage.js";
 import { generateWithFallback } from "./ai.js";
 import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
-import { generateNarrationAudio, generateCharacterDialogueAudio, buildCharacterDialogueTurns, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
+import { generateNarrationAudio, buildPendingMithiDialogueCheckpoint, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
 import { buildProjectJsonMutations } from "./project_json_patch.js";
 import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_stage_events.js";
@@ -1404,10 +1404,10 @@ export async function prepareApprovedDialogueStage(env, update) {
   if (!narratorReady) {
     throw new Error("Mithi Dialogue Agent requires the saved narration audio checkpoint first.");
   }
-  const turns = buildCharacterDialogueTurns(
+  const dialogueCheckpoint = buildPendingMithiDialogueCheckpoint(
     project, project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore"
   );
-  if (!turns.length) {
+  if (!dialogueCheckpoint) {
     project.voice = { ...(project.voice || {}), character_dialogue: null };
     project.status = "voice_ready";
     await saveProject(env, project);
@@ -1415,16 +1415,7 @@ export async function prepareApprovedDialogueStage(env, update) {
   }
   project.voice = {
     ...(project.voice || {}),
-    character_dialogue: {
-      ...(project.voice?.character_dialogue || {}),
-      status: "pending_cpu_tts",
-      provider: "Mithi v1 Edge",
-      model_id: "Oomni/mithi-v1-edge",
-      track_type: "scene_aligned_character_dialogue",
-      turns: turns.length,
-      language: String(project.script?.language || "unknown"),
-      queued_at: new Date().toISOString()
-    }
+    character_dialogue: { ...(project.voice?.character_dialogue || {}), ...dialogueCheckpoint }
   };
   project.status = "voice_ready";
   await saveProject(env, project);
@@ -1432,7 +1423,7 @@ export async function prepareApprovedDialogueStage(env, update) {
     "✅ Dialogue script and locked character voices verified. Gemini TTS bypassed; free Mithi v1 Edge CPU synthesis is deferred to the cloud render runner. Dialogue audio will be checkpointed to private Drive before video encoding.");
   return {
     status: project.status, character_dialogue: "pending_cpu_tts",
-    turns: turns.length, provider: "Mithi v1 Edge"
+    turns: dialogueCheckpoint.turns, provider: "Mithi v1 Edge"
   };
 }
 
@@ -1459,8 +1450,9 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   );
   const narratorReady = project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0 &&
     Boolean(project.voice?.file_id);
-  const dialogueReady = project.voice?.character_dialogue?.status === "preview_ready" &&
-    Boolean(project.voice?.character_dialogue?.file_id);
+  const dialogueStatus = String(project.voice?.character_dialogue?.status || "");
+  const dialogueReady = (dialogueStatus === "preview_ready" && Boolean(project.voice?.character_dialogue?.file_id)) ||
+    (dialogueStatus === "pending_cpu_tts" && project.voice?.character_dialogue?.provider === "Mithi v1 Edge");
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
@@ -1505,22 +1497,15 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
     };
   }
 
-  const dialogueResult = hasSceneDialogue && !narrationOnly
-    ? await generateCharacterDialogueAudio(voiceEnv, project, (message) => updateProductionProgress(env, update, "🎭 " + message))
-    : null;
-  let dialogueAudio = project.voice?.character_dialogue || null;
-  if (dialogueResult) {
-    const sentDialogue = await sendAudioFile(env, chatId, dialogueResult.audio, dialogueResult.filename, "UNTRACED character dialogue preview | " + project.topic);
-    dialogueAudio = {
-      status: "preview_ready",
-      filename: dialogueResult.filename,
-      file_id: sentDialogue?.audio?.file_id || sentDialogue?.document?.file_id || null,
-      file_unique_id: sentDialogue?.audio?.file_unique_id || null,
-      bytes: dialogueResult.bytes,
-      duration_seconds: dialogueResult.duration_seconds,
-      track_type: dialogueResult.track_type,
-      turns: dialogueResult.turns
-    };
+  let dialogueAudio = narrationOnly ? (project.voice?.character_dialogue || null) : null;
+  if (hasSceneDialogue && !narrationOnly) {
+    const dialogueCheckpoint = buildPendingMithiDialogueCheckpoint(
+      { ...project, voice: narrator || project.voice },
+      project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore"
+    );
+    dialogueAudio = dialogueCheckpoint
+      ? { ...(project.voice?.character_dialogue || {}), ...dialogueCheckpoint }
+      : null;
   }
 
   project.voice = { ...narrator, status: "ready", character_dialogue: dialogueAudio };
@@ -1534,18 +1519,14 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   await saveProject(env, project);
   await saveDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
-    status: "ready", payload: { voice: { ...project.voice, character_dialogue: null } }
+    status: "ready", payload: { voice: project.voice }
   });
-  if (dialogueResult && dialogueAudio?.status === "preview_ready") {
-    await saveDepartmentCheckpoint(env.DB, {
-      projectId: project.project_id, scriptVersion, department: "audio", taskKey: "character-dialogue",
-      status: "ready", payload: { character_dialogue: dialogueAudio }
-    });
-  }
-  await updateProductionProgress(env, update, dialogueAudio
-    ? "✅ Narration is ready and scene-specific character dialogue has been generated with distinct voice profiles. Final interleaving, soundscape mix and lip-sync remain render-stage requirements.\n🧩 Preparing scene timing and Google Flow handoff…"
-    : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
-  return { status: project.status, voice: project.voice.status, character_dialogue: dialogueAudio?.status || "not_required", narrator_reused: narratorReady };
+  await updateProductionProgress(env, update, dialogueAudio?.status === "pending_cpu_tts"
+    ? "✅ Narration ready. Character dialogue queued for free Mithi v1 Edge CPU synthesis during cloud rendering; Gemini dialogue TTS is bypassed. Dialogue audio will be saved to private Drive before encoding.\n🧩 Preparing scene timing and Google Flow handoff…"
+    : dialogueAudio
+      ? "✅ Narration ready; saved character dialogue checkpoint reused.\n🧩 Preparing scene timing and Google Flow handoff…"
+      : "✅ Narration audio ready. No character dialogue was authored for these scenes.\n🧩 Preparing scene timing and Google Flow handoff…");
+  return { status: project.status, voice: project.voice.status, character_dialogue: dialogueAudio?.status || "not_required", provider: dialogueAudio?.provider || null, narrator_reused: narratorReady };
 }
 
 export async function deliverApprovedFlowManifest(env, update) {
