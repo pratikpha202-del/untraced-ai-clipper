@@ -227,7 +227,7 @@ class CharacterAssetStageTests(unittest.TestCase):
             worker_url="https://worker.example", token="runner-token"
         )
         self.assertEqual(result["status"], "ready_for_animation_authoring")
-        self.assertEqual(result["generation_calls"], 17)
+        self.assertEqual(result["generation_calls"], 0)
         self.assertEqual(len(session.uploaded), 18)
 
     def test_stage_does_not_wait_for_scene_images_before_cpu_rig_authoring(self):
@@ -244,7 +244,7 @@ class CharacterAssetStageTests(unittest.TestCase):
         self.assertEqual(session.generated, 0)
         self.assertEqual(len(session.checkpoints["mira"]["rig_parts"]), 16)
 
-    def test_reference_stage_runs_before_scene_images_and_checkpoints_only_reference(self):
+    def test_reference_stage_runs_before_scene_images_and_checkpoints_reference_plus_cpu_rig(self):
         project = approved_project()
         project["production"]["scenes"] = []
         project["images"] = {"qc": {"status": "pending"}}
