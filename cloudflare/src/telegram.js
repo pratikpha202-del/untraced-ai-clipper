@@ -1052,7 +1052,7 @@ export async function generateApprovedCharacterReferencesStage(env, update, step
     }
     await updateProductionProgress(env, update, flowImportOnly
       ? "✅ Character Reference Agent skipped: Google Flow import mode does not need generated character references."
-      : "✅ Character Reference Agent skipped: Image Agent will generate environment backgrounds only. Verified private rig packs are reused at render; incomplete packs remain a separate prerequisite.");
+      : "✅ Character Reference Agent skipped: Image Agent फक्त environment backgrounds तयार करेल. Character Bible तयार होताच Private Drive rigs reuse होतील किंवा CPU 2D engine missing rigs तयार करेल.");
     return { status: "ready", skipped: true, mode: flowImportOnly ? "flow_import_only" : "background_only", character_count: characters.length };
   }
   if (project.production?.story_blueprint?.status !== "ready") {
