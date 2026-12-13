@@ -1928,7 +1928,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       }
     }
 
-    const basePrompt = sceneBackgroundOnly
+    const basePrompt = backgroundOnly
       ? buildBackgroundOnlyImagePrompt(scene, bible)
       : [
         "Premium hand-drawn 2D anime film keyframe, not a vector illustration. Refined expressive character line art, dimensional controlled cel shading, soft painterly gradients, detailed hair strands and fabric folds, rich illustrated environment, cinematic color grading, atmospheric perspective and believable depth.",
@@ -1953,6 +1953,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     const selectedSource = selectSceneImageSource(scene);
     const sourceType = selectedSource?.type || null;
     let acceptedFromDrive = false;
+    let acceptedFromSource = false;
     if (sourceType) {
       let sourceBytes = null;
       try {
@@ -2001,6 +2002,7 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
         if (sourceReview.pass) {
           acceptedBytes = sourceBytes;
           acceptedReview = sourceReview;
+          acceptedFromSource = true;
           acceptedFromDrive = sourceType === "private_google_drive";
         } else {
           scene.qc = {
@@ -2139,6 +2141,14 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
       }
     }
 
+    if (sceneImagePolicy.reason === "large_cast_background_plate" && !acceptedBytes) {
+      // More than four locked identities exceed the reference-image endpoint limit.
+      // Generate a clean environment plate instead; all approved characters remain
+      // locked in the private 2D rigs and are composited by the owned renderer.
+      scene.image_role = "background_only";
+      prompt = buildBackgroundOnlyImagePrompt(scene, bible);
+    }
+
     for (let attempt = attemptsUsed + 1; !acceptedBytes && attempt <= 3; attempt += 1) {
       attemptsUsed = attempt;
       const reservation = await env.DB.prepare(
@@ -2273,7 +2283,9 @@ export async function generateApprovedImagesStage(env, update, parentWorkflowId 
     };
     scene.drive_file_id = stored.drive_file_id;
     scene.drive_file_name = stored.drive_file_name;
-    scene.image_role = sceneBackgroundOnly ? "background_only" : "full_scene";
+    scene.image_role = acceptedFromSource
+      ? (scene.image_role || "full_scene")
+      : (sceneBackgroundOnly ? "background_only" : "full_scene");
     scene.image_status = "generated";
     scene.qc = {
       status: acceptedReview.review_mode === "structural_only" ? "deferred" : "passed",
