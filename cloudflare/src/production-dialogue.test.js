@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCharacterDialogueTurns, buildFlowManifest, getDialoguePauseSeconds, normalizeSceneBatch } from "./production.js";
+import { buildCharacterDialogueTurns, buildFlowManifest, geminiTtsRetryDelayMs, getDialoguePauseSeconds, normalizeSceneBatch } from "./production.js";
 
 test("scene normalization keeps dialogue assigned to locked character IDs", () => {
   const result = normalizeSceneBatch({
@@ -205,4 +205,12 @@ test("reuses stable prebuilt voices instead of failing when the cast exceeds the
     assert.equal(ownTurns[0].voice_name, ownTurns[1].voice_name);
     assert.notEqual(ownTurns[0].voice_name, "Kore");
   }
+});
+
+test("Gemini TTS retry delay respects provider retry hints and rate-limit backoff", () => {
+  assert.equal(geminiTtsRetryDelayMs(200, "", "", 0), 0);
+  assert.equal(geminiTtsRetryDelayMs(429, "", "", 0), 15000);
+  assert.equal(geminiTtsRetryDelayMs(503, "", "", 2), 60000);
+  assert.equal(geminiTtsRetryDelayMs(429, "12", "", 0), 12000);
+  assert.equal(geminiTtsRetryDelayMs(429, "", "24s", 0), 24000);
 });
