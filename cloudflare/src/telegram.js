@@ -3791,6 +3791,7 @@ async function handleMessage(env, update) {
         "🧹 UNTRACED SAFE CLEANUP PREVIEW\n" +
         "Projects to clear: " + preview.project_count + "\n" +
         "Temporary demo jobs: " + preview.demo_job_count + "\n" +
+        "News/Deep drafts to clear: " + Number(preview.commentary_project_count || 0) + "\n" +
         "Reusable character asset sets to preserve: " + preview.protected_assets + "\n" +
         "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\n" +
         "Published upload history: PRESERVED\n" + warning +
@@ -4596,6 +4597,7 @@ async function handleCallback(env, callback) {
       await answerCallback(env, callbackId, "Cleanup completed.");
       await sendText(env, chatId,
         "✅ SAFE CLEANUP COMPLETE\nProjects cleared: " + result.projects_cleared +
+        "\nNews/Deep drafts cleared: " + Number(result.commentary_projects_cleared || 0) +
         "\nReusable character asset sets preserved: " + result.reusable_character_asset_sets_preserved +
         "\nTemporary private Drive media deleted: " + result.temporary_drive_files_deleted +
         (result.drive_cleanup_failures?.length ? "\nDrive cleanup needs attention for " + result.drive_cleanup_failures.length + " project(s); no rig assets were targeted." : "") +
