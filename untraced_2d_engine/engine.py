@@ -524,7 +524,16 @@ def _resolve_rig_transforms(
         animated = dict(part)
         animated.update(motions.get(part_id, {}))
         state = _motion(animated, seconds)
-        state = _apply_rig_idle_motion(state, part, seconds)
+        idle_part = part
+        if (
+            "idle_motion" not in part
+            and str(part_id).lower() in {"torso", "body", "chest"}
+            and part.get("auto_breathe", True) is not False
+        ):
+            # A subtle CPU-only breathing loop makes static torso rigs feel alive.
+            # Explicit idle_motion (including None) or auto_breathe=False wins.
+            idle_part = {**part, "idle_motion": {"frequency_hz": 0.22, "y_amplitude": 2.5}}
+        state = _apply_rig_idle_motion(state, idle_part, seconds)
         state = _apply_spring_lag(state, animated, seconds)
         # Performance offsets are local joint motion, so child limbs inherit
         # parent rotation and translation through the existing hierarchy.
