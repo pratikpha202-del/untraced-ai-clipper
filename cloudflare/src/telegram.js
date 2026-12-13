@@ -382,6 +382,9 @@ async function handleAdminAccessCommand(env, chatId, text, command) {
   }
   if (command === "/approve" || command === "/reject") {
     const targetId = text.split(/\s+/)[1] || "";
+    // Bare /approve is reserved for the user's latest pending commentary draft.
+    // Admin access approval remains available as /approve TELEGRAM_USER_ID.
+    if (command === "/approve" && !targetId) return false;
     if (!/^\d+$/.test(targetId)) {
       await sendText(env, chatId, "Usage: " + command + " TELEGRAM_USER_ID");
       return true;
@@ -4560,9 +4563,13 @@ async function handleCallback(env, callback) {
       await answerCallback(env, callbackId, "Script not found or already reviewed.");
       return;
     }
-    await env.DB.prepare(
+    const updateResult = await env.DB.prepare(
       "UPDATE commentary_projects SET status = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
     ).bind(action, new Date().toISOString(), projectId, userId).run();
+    if (!Number(updateResult?.meta?.changes || 0)) {
+      await answerCallback(env, callbackId, "Script was already reviewed.");
+      return;
+    }
     await answerCallback(env, callbackId, action === "approved" ? "Commentary script approved." : "Commentary script rejected.");
     await sendText(env, chatId,
       (action === "approved" ? "✅ SCRIPT APPROVED" : "❌ SCRIPT REJECTED") +
