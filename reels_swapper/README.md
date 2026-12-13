@@ -60,6 +60,7 @@ Do not put voice samples or portrait files in this public repository.
 
 ## Telegram usage
 
+- Send `/setcharacter` to the bot, then reply to that message with your portrait photo; alternatively send the photo with caption `/setcharacter`. The bot accepts JPG, PNG or WEBP up to 15 MB, only in the Admin private chat, and stores the reference in the existing private Google Drive folder via `/connectdrive` OAuth. It records the image as `CHAR_01` master reference and never commits the photo to GitHub. This command saves the reference only; it does not generate the 16 rig parts yet.
 1. Send a 15–30 second voice note; reply to it with `/setvoice`.
 2. Send a video with caption `/swap dress=default lang=mr`.
 3. Hindi/English: `/swap lang=hi` or `/swap lang=en`.
