@@ -41,7 +41,7 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
 
     required_modules = (
         "torch", "transformers", "safetensors", "sentencepiece", "numpy",
-        "soundfile", "misaki", "espeakng_loader", "phonemizer", "spacy", "num2words",
+        "soundfile", "misaki", "espeakng_loader", "phonemizer", "spacy", "num2words", "huggingface_hub",
     )
     missing = [name for name in required_modules if importlib.util.find_spec(name) is None]
     if missing:
@@ -53,6 +53,10 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
         subprocess.run(
             [sys.executable, "-m", "pip", "install", "-r",
              str(ROOT / "render-runner" / "requirements-mithi.txt")],
+            check=True,
+        )
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--upgrade", "huggingface_hub"],
             check=True,
         )
 
