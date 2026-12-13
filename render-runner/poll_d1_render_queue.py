@@ -225,8 +225,13 @@ def build_render_payload_project(project: dict) -> dict:
         # Normalize only the private render hand-off; never change the stored project.
         production_payload["animation_auto_authoring"] = {**auto_authoring, "enabled": True}
     voice = project.get("voice") or {}
+    script = project.get("script") or {}
+    # Dialogue TTS needs the approved script language. The queue hand-off must
+    # retain this metadata; omitting it makes the renderer receive an empty code.
+    script_payload = {"language": script.get("language")} if isinstance(script, dict) else {}
     return {
         "project_id": project.get("project_id"),
+        "script": script_payload,
         "owner_user_id": project.get("owner_user_id"),
         "script_version": project.get("script_version") or hashlib.sha256(
             str((project.get("files") or {}).get("scripts/narration.txt")
