@@ -18,8 +18,6 @@ import requests
 from PIL import Image
 
 from untraced_2d_engine.character_auto_generation import generate_character_asset_packs_from_bible
-from untraced_2d_engine.character_reference_generation import generate_character_references_from_bible
-from untraced_2d_engine.cloudflare_image_generator import CloudflareWorkersAIImageGenerator
 from untraced_2d_engine.rig_assembler import build_character_rig_qc_contact_sheet
 
 
@@ -116,21 +114,6 @@ def resolve_shared_character_assets(project_id: str, user_id: str, worker_url: s
     if not response.ok or not body.get("ok"):
         raise CharacterAssetStageError("Private Character Library lookup failed: " + str(body.get("error") or response.status_code))
     return body
-
-
-def _build_image_generator(*, worker_url: str, token: str, project_id: str, user_id: str, session: Any) -> Any:
-    """Use the configured hosted free-tier image worker; local GPU/ComfyUI is not supported."""
-    mode = os.environ.get("UNTRACED_IMAGE_FORGE_MODE", "cloudflare_workers_ai").strip().lower()
-    if mode not in {"cloudflare_workers_ai", "workers_ai"}:
-        raise CharacterAssetStageError(
-            "Unsupported image backend. Production is CPU-rendered and does not accept local GPU, "
-            "CUDA, Colab or ComfyUI backends."
-        )
-    return CloudflareWorkersAIImageGenerator(
-        worker_url=worker_url, token=token, project_id=project_id,
-        user_id=user_id, session=session,
-    )
-
 
 
 REQUIRED_CHARACTER_VISUAL_CHECKS = (
@@ -340,10 +323,6 @@ def generate_character_references_for_project(
     if not project_id or not user_id:
         raise CharacterAssetStageError("Project ID and owner user ID are required.")
     store = PrivateCharacterAssetStore(worker, runner_token, session=session)
-    generator = _build_image_generator(
-        worker_url=worker, token=runner_token, project_id=project_id,
-        user_id=user_id, session=session,
-    )
     existing = production.get("character_assets") or {}
     library_result = resolve_shared_character_assets(project_id, user_id, worker, runner_token, session=session)
     existing = library_result.get("character_assets") or existing
@@ -366,34 +345,32 @@ def generate_character_references_for_project(
         elif asset_type == "manifest":
             target["manifest"] = record
 
-    result = generate_character_references_from_bible(
-        bible, output_dir, image_generator=generator, existing_assets=existing,
-        asset_loader=load_asset, on_asset=save_asset,
-    )
-    if result["status"] == "ready" and len(result["character_references"]) != declared_count:
-        raise CharacterAssetStageError("Not every Character Bible entry has a saved canonical reference.")
-
-    # Build the reusable rig immediately after canonical references, before Image
-    # Agent starts. The 16 layers are authored by CPU; no second image-provider
-    # call is made for each body part.
+    # Reuse complete same-owner Drive packs first. For missing packs, the
+    # CPU anatomy engine creates a canonical preview + 16 layers without any
+    # image-provider calls. This stage is independent of scene-image readiness.
     rig_result = generate_character_asset_packs_from_bible(
         bible, Path(output_dir) / "rigs", image_generator=None,
         existing_assets=existing, asset_loader=load_asset, on_asset=save_asset,
     )
     if any(not item.get("qc", {}).get("complete") for item in rig_result["character_packs"]):
-        raise CharacterAssetStageError("At least one pre-scene CPU character rig failed structural validation.")
+        raise CharacterAssetStageError("At least one reusable character rig failed structural validation.")
     rig_parts_generated = sum(int(item.get("assets_generated", 0)) for item in rig_result["character_packs"])
+    reused_assets = sum(int(item.get("reused_existing_assets", item.get("reused_assets", 0))) for item in rig_result["character_packs"])
     return {
-        **result,
+        **rig_result,
+        "status": "ready_for_animation_authoring" if rig_result["character_packs"] else "no_named_characters",
         "project_id": project_id,
-        "status": "references_ready" if result["status"] == "ready" else result["status"],
         "storage": "private_google_drive",
         "scene_images_required": False,
         "rig_parts_generated": rig_parts_generated,
+        "reused_existing_assets": reused_assets,
         "character_asset_packs": rig_result["character_packs"],
-        "rig_provider_mode": "cpu_procedural",
+        "rig_provider_mode": "private_drive_reuse_then_cpu_procedural",
         "paid_services_allowed": False,
+        "images_sent_to_telegram": False,
+        "existing_scene_images_modified": False,
         "character_library_reused": library_result.get("reused_characters", 0),
+        "generation_calls": 0,
     }
 
 
