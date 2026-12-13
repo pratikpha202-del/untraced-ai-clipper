@@ -4562,7 +4562,7 @@ async function handleCallback(env, callback) {
     const prefix = isRegen ? "commentary_regen:" : (action === "approved" ? "commentary_approve:" : "commentary_reject:");
     const projectId = callbackData.slice(prefix.length);
     const row = await env.DB.prepare(
-      "SELECT project_id, mode, topic, language, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
+      "SELECT project_id, mode, topic, source_notes, language, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
     ).bind(projectId, userId).first();
     if (!row || row.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Script not found or already reviewed.");
@@ -4571,7 +4571,7 @@ async function handleCallback(env, callback) {
     if (isRegen) {
       await answerCallback(env, callbackId, "Generating a fresh hook and script...");
       try {
-        const request = { mode: row.mode, topic: row.topic, language: row.language || "Marathi", sourceNotes: "" };
+        const request = { mode: row.mode, topic: row.topic, language: row.language || "Marathi", sourceNotes: row.source_notes || "" };
         const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
           minWords: row.mode === "news" ? 50 : 220,
           maxOutputTokens: row.mode === "news" ? 900 : 2200,
@@ -4587,7 +4587,7 @@ async function handleCallback(env, callback) {
           return;
         }
         await sendText(env, chatId,
-          "🔄 FRESH " + row.mode.toUpperCase() + " SCRIPT\\nTopic: " + row.topic +
+          "🔄 FRESH " + row.mode.toUpperCase() + " SCRIPT\nTopic: " + row.topic +
           "\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") +
           "\nStatus: awaiting approval\n\n" + generated.text,
           { inline_keyboard: [[
