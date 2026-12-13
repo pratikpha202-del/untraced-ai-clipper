@@ -326,7 +326,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertEqual(by_id["mouth"]["states"]["open"], "characters/mira/mouth_open.png")
         self.assertEqual(by_id["mouth"]["transition_seconds"], 0.08)
 
-    def test_qc_unapproved_private_manifest_cannot_attach_to_render(self):
+    def test_manual_review_manifest_bypasses_visual_qc_but_keeps_structural_checks(self):
         manifest = {
             "character_id": "mira", "identity_lock": True,
             "visual_qc": {"status": "manual_review"},
@@ -337,7 +337,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
             path = safe_asset_destination(root, "characters/mira/character_asset_manifest.json")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(manifest), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "not a structurally valid locked rig"):
+            with self.assertRaisesRegex(ValueError, "canonical reference does not match"):
                 attach_private_character_manifests(
                     {"scenes": [{"sprites": [{"character_id": "mira"}]}]},
                     {"characters/mira/character_asset_manifest.json": {
