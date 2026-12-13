@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginWizard, handleWizardText, handleWizardCallback } from "../src/telegram_wizard.js";
+import { beginWizard, hasWizardState, handleWizardText, handleWizardCallback } from "../src/telegram_wizard.js";
 
 function mockEnv() {
   const rows = new Map();
@@ -33,6 +33,17 @@ async function choose(m, action, value, userId = 456) {
     data: "wiz:" + action + ":" + value
   }, async () => {});
 }
+test("wizard state is detectable so /start topic replies stay inside setup", async () => {
+  const m = mockEnv();
+  try {
+    assert.equal(await hasWizardState(m.env, 456), false);
+    await beginWizard(m.env, 123, 456);
+    assert.equal(await hasWizardState(m.env, 456), true);
+    await handleWizardText(m.env, 123, 456, "Haunted railway station");
+    const state = JSON.parse(m.rows.get("456"));
+    assert.equal(state.step, "language");
+  } finally { m.restore(); }
+});
 test("start asks for topic and stores the single wizard message id", async () => {
   const m = mockEnv();
   try {
