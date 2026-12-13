@@ -94,6 +94,8 @@ jobs:
       - name: Release Reel lock after a confirmed runner failure
         if: failure()
         env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           PROJECT_ID: ${{ inputs.project_id }}
           USER_ID: ${{ inputs.user_id }}
@@ -104,3 +106,4 @@ jobs:
           token="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           echo "::add-mask::$token"
           curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $token" -H "content-type: application/json" -d "{\"project_id\":\"$PROJECT_ID\",\"user_id\":\"$USER_ID\",\"error\":\"GitHub Actions Reel workflow failed; inspect run logs.\"}"
+          curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" -d "chat_id=$CHAT_ID" --data-urlencode "text=UNTRACED Reel render failed or was cancelled. Private Drive checkpoints are preserved; no publishing occurred."
