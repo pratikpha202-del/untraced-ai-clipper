@@ -228,7 +228,7 @@ class RenderQueuePayloadTests(unittest.TestCase):
             **base, "images": {"status": "generating"}
         }))
         self.assertFalse(is_quota_free_background_recovery_eligible({
-            **base, "status": "images_ready"
+            **base, "status": "video_rejected"
         }))
 
     def test_quota_free_procedural_authoring_requires_character_bible(self):
