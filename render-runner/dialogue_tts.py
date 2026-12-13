@@ -98,8 +98,9 @@ def build_dialogue_plan(project: dict[str, Any]) -> dict[str, Any]:
     for scene_index, (scene, lines) in enumerate(lines_by_scene):
         scene_no = int(scene.get("scene") or 0)
         timing = timing_by_scene.get(scene_no) or scene
-        start = float(timing.get("start_seconds", scene_index * duration / total_scenes))
-        end = float(timing.get("end_seconds", (scene_index + 1) * duration / total_scenes))
+        fallback_index = max(0, scene_no - 1) if scene_no > 0 else scene_index
+        start = float(timing.get("start_seconds", fallback_index * duration / total_scenes))
+        end = float(timing.get("end_seconds", (fallback_index + 1) * duration / total_scenes))
         if end <= start or start >= duration:
             raise ValueError("Scene " + str(scene_no) + " has invalid saved dialogue timing.")
         end = min(end, duration)
