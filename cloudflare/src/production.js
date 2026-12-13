@@ -837,6 +837,20 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   return turns;
 }
 
+export function buildPendingMithiDialogueCheckpoint(project, narratorVoice = "Kore", queuedAt = new Date().toISOString()) {
+  const turns = buildCharacterDialogueTurns(project, narratorVoice);
+  if (!turns.length) return null;
+  return {
+    status: "pending_cpu_tts",
+    provider: "Mithi v1 Edge",
+    model_id: "Oomni/mithi-v1-edge",
+    track_type: "scene_aligned_character_dialogue",
+    turns: turns.length,
+    language: String(project?.script?.language || "unknown"),
+    queued_at: queuedAt
+  };
+}
+
 export function getDialoguePauseSeconds(previousTurn, nextTurn) {
   if (!previousTurn || !nextTurn) return 0;
   const previousText = String(previousTurn.text || "").trim();
