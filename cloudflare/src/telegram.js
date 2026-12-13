@@ -25,6 +25,7 @@ import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
 import { handleReelSwapperUpdate } from "./reel_swapper.js";
+import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
@@ -748,6 +749,14 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   await sendText(env, chatId, `UNTRACED understood your request.\nTopic: ${topic}\nLanguage: ${language}\nFormat: ${formatSummary}\nDuration: ${durationLabel} minutes\n${autoInterpreted ? "I interpreted your message and selected the format automatically." : "Using your explicit format settings."}\n\nWriting the script now...`);
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
+  if (!existingProject) {
+    const lock = await claimStudioProjectLock(env.DB, "story", project.project_id, userId);
+    if (!lock.acquired) {
+      const active = lock.active || {};
+      await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is already active.\nType: " + String(active.project_type || "project") + "\nTopic/ID: " + String(active.topic || active.project_id || "unknown") + "\nStatus: " + String(active.status || "in progress") + "\n\nComplete or cancel that project first. No second project was started.");
+      return { blocked: true, project_id: active.project_id || null, status: active.status || "active" };
+    }
+  }
   const requestId = crypto.randomUUID();
   let generated;
   try {
@@ -756,6 +765,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: generated.usage.model, status: "success", ...generated.usage });
   } catch (error) {
     await recordUsage(env, { request_id: requestId, user_id: userId, project_id: project.project_id, model: error?.usage?.model || error?.provider || "provider_rotation", status: "failed", ...error?.usage, error_code: error?.httpStatus || "generation_error" });
+    if (!existingProject) await releaseStudioProjectLock(env.DB, project.project_id);
     throw error;
   }
   const script = generated.script;
@@ -3837,6 +3847,13 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, request?.error || "Usage: /news topic | stats/source notes | Marathi OR /deep topic | stats/source notes | Marathi");
       return;
     }
+    const projectId = crypto.randomUUID(); // Keep Telegram callback_data below its 64-byte limit.
+    const lock = await claimStudioProjectLock(env.DB, "news", projectId, userId);
+    if (!lock.acquired) {
+      const active = lock.active || {};
+      await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is already active.\nType: " + String(active.project_type || "project") + "\nProject: " + String(active.project_id || "unknown") + "\nStatus: " + String(active.status || "in progress") + "\n\nComplete or cancel that project first. No second project was started.");
+      return;
+    }
     await sendText(env, chatId, "🟡 UNTRACED " + request.mode.toUpperCase() + " COMMENTARY\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nTarget: " + (request.mode === "news" ? "35–45 sec vertical" : "2–4 min horizontal") + "\nGenerating a fact-safe hook and script...");
     try {
       const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
@@ -3846,7 +3863,6 @@ async function handleMessage(env, update) {
         maxRetryRounds: 1
       });
       const checked = validateCommentaryScript(generated.text, request.mode);
-      const projectId = crypto.randomUUID(); // Keep Telegram callback_data below its 64-byte limit.
       const now = new Date().toISOString();
       await env.DB.prepare(
         "INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
@@ -3865,6 +3881,7 @@ async function handleMessage(env, update) {
         buttons
       );
     } catch (error) {
+      await releaseStudioProjectLock(env.DB, projectId);
       await sendText(env, chatId, "🔴 Commentary generation failed. No draft was saved.\n" + String(error?.message || error).slice(0, 350));
     }
     return;
@@ -4222,11 +4239,24 @@ async function handleMessage(env, update) {
   if (command === "/cancelproject") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || String(project.owner_user_id || "") !== String(userId)) {
-      await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
-      return;
-    }
-    if (["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
+    if (!project || String(project.owner_user_id || "") !== String(userId) ||
+        ["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
+      const commentary = await env.DB.prepare(
+        "SELECT project_id, mode, topic, status FROM commentary_projects WHERE user_id = ? AND status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(userId).first();
+      if (commentary) {
+        const cancelledAt = new Date().toISOString();
+        const result = await env.DB.prepare(
+          "UPDATE commentary_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')"
+        ).bind(cancelledAt, commentary.project_id, userId).run();
+        if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, commentary.project_id);
+        await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft remains in history; no render/publish was started.");
+        return;
+      }
+      if (!project || String(project.owner_user_id || "") !== String(userId)) {
+        await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
+        return;
+      }
       await sendText(env, chatId, "Ha project already complete kiwa cancelled aahe. Status: " + project.status);
       return;
     }
@@ -4239,6 +4269,7 @@ async function handleMessage(env, update) {
     await env.DB.prepare("UPDATE projects SET status = ?, project_json = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cleanup_cancelled')")
       .bind("cancelled", JSON.stringify(project), project.cancelled_at, project.project_id, String(userId)).run();
     await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+    await releaseStudioProjectLock(env.DB, project.project_id);
     await sendText(env, chatId, "🛑 Project cancel kela. Pudhil production thambel. Existing script, audio, video ani Drive checkpoints delete kele nahit. Ata navin story pathavu shakto.");
     return;
   }
@@ -4609,6 +4640,7 @@ async function handleCallback(env, callback) {
       await answerCallback(env, callbackId, "Script was already reviewed.");
       return;
     }
+    if (action === "rejected") await releaseStudioProjectLock(env.DB, projectId);
     await answerCallback(env, callbackId, action === "approved" ? "Commentary script approved." : "Commentary script rejected.");
     await sendText(env, chatId,
       (action === "approved" ? "✅ SCRIPT APPROVED" : "❌ SCRIPT REJECTED") +
@@ -4901,6 +4933,7 @@ async function handleCallback(env, callback) {
         project.render.approved_at = approvedAt;
       }
       await saveProject(env, project);
+      if (shortApproved && longApproved) await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
       await sendText(env, chatId, shortApproved && longApproved
         ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
@@ -4934,6 +4967,7 @@ async function handleCallback(env, callback) {
       project.status = "video_approved";
       project.render = { ...(project.render || {}), status: "approved", approved_at: new Date().toISOString() };
       await saveProject(env, project);
+      await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, "Final video approved.");
       await sendText(env, chatId, "✅ Final video approved. Automatic YouTube/Instagram publishing is not connected yet; the approved MP4 is ready for the publishing integration.");
     } else {
@@ -4955,6 +4989,7 @@ async function handleCallback(env, callback) {
       cancelProjectForScriptRejection(project, userId, cancelledAt);
       await saveProject(env, project);
       await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+      await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, "Script rejected — project cancelled.");
       await sendText(env, chatId, "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
       return;
