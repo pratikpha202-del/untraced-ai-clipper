@@ -147,8 +147,13 @@ class DialogueAudioPipeline:
                 f"normalize=0,apad,atrim=duration={duration:.6f}[mix]"
             )
             temporary_output = work / "dialogue_timeline.wav"
+            # A large episode can contain hundreds of character lines. Keep the
+            # filter graph out of argv so Linux's per-argument size limit cannot
+            # abort FFmpeg with E2BIG / "Argument list too long".
+            filter_script = work / "dialogue_filter.txt"
+            filter_script.write_text(";\n".join(filter_parts), encoding="utf-8")
             command.extend([
-                "-filter_complex", ";".join(filter_parts),
+                "-filter_complex_script", str(filter_script),
                 "-map", "[mix]", "-ar", str(sample_rate), "-ac", "1",
                 "-c:a", "pcm_s16le", str(temporary_output),
             ])

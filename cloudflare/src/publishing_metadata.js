@@ -102,3 +102,13 @@ export function metadataReviewKeyboard(ref, key) {
 export function allMetadataApproved(metadata) {
   return PLATFORM_METADATA.every(item => metadata?.[item.key]?.status === "approved");
 }
+
+
+export function hasExplicitPublishApproval(project, userId = "") {
+  const approvedBy = String(project?.publish?.user_approved_by || "");
+  return project?.status === "metadata_approved" &&
+    project?.metadata?.status === "approved" &&
+    allMetadataApproved(project?.metadata?.platforms) &&
+    Boolean(String(project?.publish?.user_approved_at || "").trim()) &&
+    (!String(userId || "").trim() || approvedBy === String(userId));
+}
