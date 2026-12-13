@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import hashlib
 import os
+import subprocess
 import sys
 import traceback
 import urllib.error
@@ -19,6 +20,67 @@ sys.path.insert(0, str(ROOT / "render-runner"))
 from character_asset_stage import generate_character_assets_for_project
 from render_mode import needs_character_asset_stage
 from untraced_2d_engine.cloudflare_image_generator import FreeWorkersAIQuotaExceeded
+
+
+def project_has_character_dialogue(project: dict) -> bool:
+    production = project.get("production") or {}
+    scenes = production.get("scenes") or []
+    return any(
+        isinstance(line, dict) and str(line.get("text") or "").strip()
+        for scene in scenes if isinstance(scene, dict)
+        for line in (scene.get("dialogues") or [])
+    )
+
+
+def ensure_mithi_edge_runtime(project: dict) -> bool:
+    """Install CPU TTS dependencies and repair the pinned model cache only when needed."""
+    if not project_has_character_dialogue(project):
+        return False
+
+    import importlib.util
+
+    required_modules = (
+        "torch", "transformers", "safetensors", "sentencepiece", "numpy",
+        "soundfile", "misaki", "espeakng_loader", "phonemizer", "spacy", "num2words",
+    )
+    missing = [name for name in required_modules if importlib.util.find_spec(name) is None]
+    if missing:
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--index-url",
+             "https://download.pytorch.org/whl/cpu", "torch>=2.4"],
+            check=True,
+        )
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-r",
+             str(ROOT / "render-runner" / "requirements-mithi.txt")],
+            check=True,
+        )
+
+    import spacy
+    if not spacy.util.is_package("en_core_web_sm"):
+        subprocess.run(
+            [sys.executable, "-m", "spacy", "download", "en_core_web_sm"],
+            check=True,
+        )
+
+    model_dir = ROOT / "models" / "mithi-v1-edge"
+    entrypoint = model_dir / "run.py"
+    if not entrypoint.is_file():
+        import shutil
+        from huggingface_hub import snapshot_download
+
+        print("Mithi Edge model cache is incomplete; downloading pinned CPU model.", flush=True)
+        shutil.rmtree(model_dir, ignore_errors=True)
+        snapshot_download(
+            repo_id="Oomni/mithi-v1-edge",
+            revision="7daa03162a35644293950c8db367d9690e9552ee",
+            local_dir=str(model_dir),
+            allow_patterns=["run.py", "config.json", "*.safetensors", "indic_encoder/*", "LICENSE"],
+        )
+    if not entrypoint.is_file():
+        raise RuntimeError("Pinned Mithi Edge download did not provide models/mithi-v1-edge/run.py")
+    print("Mithi Edge CPU runtime and run.py verified.", flush=True)
+    return True
 
 
 def request_json(url: str, token: str, method: str = "GET", payload: dict | None = None) -> dict:
@@ -697,6 +759,9 @@ def main() -> None:
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
     try:
+        # Dialogue projects require the pinned CPU-only Mithi runtime. Install lazily
+        # so image-only projects do not pay the dependency/model download cost.
+        ensure_mithi_edge_runtime(project)
         # Import from the render-runner directory without changing the repository files.
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
