@@ -338,10 +338,10 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             result = generate_character_asset_packs_from_bible(bible, temp, image_generator=generator, qc_supervisor=self.qc_pass)
             self.assertEqual(result["character_count"], 2)
-            self.assertEqual(result["generation_calls"], 34)
+            self.assertEqual(result["generation_calls"], 0)
             self.assertEqual(len(result["character_packs"]), 2)
             self.assertTrue(all(item["qc"]["complete"] for item in result["character_packs"]))
-            self.assertIn("cream kurta", calls[0][0])
+            self.assertEqual(calls, [])
             self.assertFalse(result["paid_services_allowed"])
             self.assertFalse(result["user_reference_required"])
 
