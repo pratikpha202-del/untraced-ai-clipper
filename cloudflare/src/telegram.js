@@ -3588,6 +3588,7 @@ async function handleMessage(env, update) {
   const sender = message?.from || {};
   const chatId = Number(chat.id);
   const userId = String(sender.id || "");
+  if (await handleReelSwapperUpdate(env, message, userId)) return;
   if (!chatId || !userId || chat.type !== "private") return;
   const text = String(message.text || "").trim();
   const photo = Array.isArray(message.photo) && message.photo.length ? message.photo[message.photo.length - 1] : null;

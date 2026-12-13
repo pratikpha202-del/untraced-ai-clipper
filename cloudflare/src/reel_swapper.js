@@ -1,0 +1,100 @@
+import { isAdmin } from "./access.js";
+import { uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+
+async function reply(env, chatId, text) {
+  const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
+    method: "POST", headers: {"content-type":"application/json"},
+    body: JSON.stringify({chat_id:chatId,text})
+  });
+  if (!response.ok) throw new Error("Telegram reply failed: " + response.status);
+}
+
+async function dispatch(env, inputs) {
+  const token=String(env.GITHUB_ACTIONS_TOKEN||"");
+  if(!token) throw new Error("Worker secret GITHUB_ACTIONS_TOKEN is missing (Actions: write required).");
+  const repo=String(env.GITHUB_REPOSITORY||"pratikpha202-del/untraced-ai-clipper");
+  const ref=String(env.GITHUB_WORKFLOW_REF||"main");
+  const response=await fetch("https://api.github.com/repos/"+repo+"/actions/workflows/reel_swapper.yml/dispatches",{
+    method:"POST",
+    headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,
+      "x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"UNTRACED-Cloudflare-Worker"},
+    body:JSON.stringify({ref,inputs})
+  });
+  if(!response.ok) throw new Error("GitHub Actions dispatch failed ("+response.status+"): "+(await response.text()).slice(0,300));
+}
+
+export async function handleReelSwapperUpdate(env,message,userId){
+  const text=String(message?.text||"").trim();
+  const caption=String(message?.caption||"").trim();
+  const command=(value)=>String(value||"").trim().split(" ",1)[0].split("@",1)[0];
+  const pendingKey="reel-swapper:char:"+String(userId||"");
+  const pendingRow=env.DB ? await env.DB.prepare("SELECT state_json, updated_at FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).first() : null;
+  let pendingCharacterPhoto=false;
+  if(pendingRow){
+    const age=Date.now()-Date.parse(String(pendingRow.updated_at||""));
+    if(Number.isFinite(age)&&age>=0&&age<=30*60*1000){
+      try{pendingCharacterPhoto=JSON.parse(pendingRow.state_json||"{}").step==="awaiting_char_pratik_photo";}catch{}
+    }else{
+      await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).run();
+    }
+  }
+  const hasImage=Boolean(message?.photo?.length||(message?.document&&String(message.document.mime_type||"").startsWith("image/")));
+  const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter"||(pendingCharacterPhoto&&hasImage);
+  const setvoice=command(text)==="/setvoice";
+  const swap=command(caption)==="/swap";
+  if(!setcharacter&&!setvoice&&!swap) return false;
+  const chatId=Number(message?.chat?.id||0);
+  if(!chatId||!isAdmin(env,String(userId||""))||(setcharacter&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
+  try{
+    if(setcharacter){
+      const source=hasImage ? message : (message.reply_to_message||null);
+      const photo=source?.photo;
+      const document=source?.document;
+      const media=photo?.length ? photo[photo.length-1] :
+        (document&&String(document.mime_type||"").startsWith("image/") ? document : null);
+      if(!media){
+        if(command(text)==="/setcharacter"&&!message.reply_to_message){
+          if(!env.DB) throw new Error("Photo request state storage (D1) is unavailable.");
+          await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at")
+            .bind(pendingKey,JSON.stringify({step:"awaiting_char_pratik_photo",chat_id:chatId}),new Date().toISOString()).run();
+          await reply(env,chatId,"📸 CHAR_PRATIK साठी तुझा स्पष्ट फोटो आता पाठव. फोटोसोबत caption किंवा command देण्याची गरज नाही.\nफोटो मिळाल्यावर तो private Google Drive मधील CHAR_PRATIK folder मध्ये save करेन.\nGoogle Drive आधी /connectdrive ने connect असणे आवश्यक आहे. हा photo request 30 मिनिटे active राहील.");
+        }else{
+          await reply(env,chatId,"📸 तुझा फोटो पाठव आणि caption मध्ये /setcharacter लिही. किंवा फोटोला reply करून /setcharacter पाठव. Google Drive आधी /connectdrive ने connect असणे आवश्यक आहे.");
+        }
+        return true;
+      }
+      const fileInfoResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(media.file_id)));
+      const fileInfo=await fileInfoResponse.json().catch(()=>({}));
+      if(!fileInfoResponse.ok||!fileInfo.ok||!fileInfo.result?.file_path) throw new Error("Telegram फोटो डाउनलोड करता आला नाही.");
+      if(Number(fileInfo.result.file_size||0)>15*1024*1024) throw new Error("फोटो 15 MB पेक्षा मोठा आहे. कृपया कमी आकाराचा फोटो पाठव.");
+      const mimeType=String(document?.mime_type|| (String(fileInfo.result.file_path).toLowerCase().endsWith(".png")?"image/png":"image/jpeg"));
+      if(!["image/jpeg","image/png","image/webp"].includes(mimeType)) throw new Error("फोटो JPG, PNG किंवा WEBP स्वरूपात पाठव.");
+      const imageResponse=await fetch("https://api.telegram.org/file/bot"+env.TELEGRAM_BOT_TOKEN+"/"+fileInfo.result.file_path);
+      if(!imageResponse.ok) throw new Error("Telegram फोटो डाउनलोड अयशस्वी.");
+      const bytes=new Uint8Array(await imageResponse.arrayBuffer());
+      if(!bytes.byteLength||bytes.byteLength>15*1024*1024) throw new Error("फोटो रिकामा आहे किंवा 15 MB मर्यादेपेक्षा मोठा आहे.");
+      const saved=await uploadPrivateDriveCharacterAsset(env,String(userId),"reel-swapper-master","CHAR_PRATIK","reference","portrait",bytes,mimeType);
+      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).run();
+      await reply(env,chatId,"✅ CHAR_PRATIK चा master reference तुझ्या private Google Drive मध्ये सेव्ह झाला.\nDrive file: "+saved.drive_file_name+"\nआता याच फोटोवरून rig तयार होईल. आधीचे rig parts/backgrounds overwrite केलेले नाहीत.\nटीप: 16/16 rig generation अजून चालवलेले नाही.");
+      return true;
+    }
+    if(setvoice){
+      const source=message.reply_to_message;
+      const media=source?.voice||source?.audio;
+      if(!media){await reply(env,chatId,"15–30 सेकंदांचा voice note/audio पाठव आणि त्याला reply करून /setvoice लिही.");return true;}
+      await dispatch(env,{mode:"setvoice",file_id:String(media.file_id),chat_id:String(chatId),dress:"default",lang:"mr",custom_text:""});
+      await reply(env,chatId,"🎙️ Voice sample private storage मध्ये save करण्यासाठी queue झाला. GitHub मध्ये sample commit होणार नाही.");
+      return true;
+    }
+    const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
+    if(!media){await reply(env,chatId,"Video पाठव आणि caption मध्ये /swap dress=default lang=mr लिही.");return true;}
+    const get=(key,def)=>{const m=caption.match(new RegExp("(?:^|\\s)"+key+"=([^\\s]+)"));return m?m[1]:def;};
+    const custom=caption.match(/(?:^|\s)text=(.+)$/s);
+    const dress=get("dress","default").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,40)||"default";
+    const lang=get("lang","mr").toLowerCase();
+    if(!["mr","hi","en"].includes(lang)){await reply(env,chatId,"lang फक्त mr, hi किंवा en असू शकते.");return true;}
+    await dispatch(env,{mode:"swap",file_id:String(media.file_id),chat_id:String(chatId),dress,lang,custom_text:custom?custom[1].slice(0,4000):""});
+    await reply(env,chatId,"⚙️ Reel queue झाला. CPU-only pose/segmentation आणि UNTRACED 2D renderer चालू झाल्यावर output इथे पाठवला जाईल.");
+  }catch(error){await reply(env,chatId,"🔴 Reel Swapper dispatch failed: "+String(error?.message||error).slice(0,400));}
+  return true;
+}
