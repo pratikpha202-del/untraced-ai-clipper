@@ -72,6 +72,17 @@ class DialogueTtsTests(unittest.TestCase):
         self.assertGreater(plan["dialogue"][2]["start_seconds"], 5.0)
         self.assertTrue(all(line["language"] == "mr" for line in plan["dialogue"]))
 
+    def test_androgynous_and_gendered_characters_do_not_get_duplicate_voices(self):
+        project = sample_project()
+        project["production"]["character_bible"]["characters"].insert(
+            0, {"id": "CHAR_00", "voice_profile": {"perceived_gender": "androgynous"}}
+        )
+        project["production"]["scenes"][0]["dialogues"].append(
+            {"speaker_id": "CHAR_00", "text": "मीसुद्धा इथे आहे."}
+        )
+        plan = build_dialogue_plan(project)
+        self.assertEqual(len(set(plan["voice_profiles"].values())), 3)
+
     def test_rejects_unknown_speaker_instead_of_inventing_voice(self):
         project = sample_project()
         project["production"]["scenes"][0]["dialogues"][0]["speaker_id"] = "UNKNOWN"
