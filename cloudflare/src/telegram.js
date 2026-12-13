@@ -4587,8 +4587,7 @@ async function handleCallback(env, callback) {
           return;
         }
         await sendText(env, chatId,
-          "🔄 FRESH " + row.mode.toUpperCase() + " SCRIPT
-Topic: " + row.topic +
+          "🔄 FRESH " + row.mode.toUpperCase() + " SCRIPT\\nTopic: " + row.topic +
           "\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") +
           "\nStatus: awaiting approval\n\n" + generated.text,
           { inline_keyboard: [[
