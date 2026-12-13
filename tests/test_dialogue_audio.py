@@ -30,7 +30,11 @@ class DialogueAudioPipelineTests(unittest.TestCase):
 
             output = root / "dialogue.wav"
 
+            captured_filter = []
+
             def fake_ffmpeg(command, **kwargs):
+                script_path = Path(command[command.index("-filter_complex_script") + 1])
+                captured_filter.append(script_path.read_text(encoding="utf-8"))
                 Path(command[-1]).write_bytes(b"RIFF" + b"\x00" * 80)
                 return None
 
@@ -56,8 +60,11 @@ class DialogueAudioPipelineTests(unittest.TestCase):
             self.assertEqual([call[2] for call in calls], ["male_mr", "female_hi"])
             self.assertTrue(output.is_file())
             command = run.call_args.args[0]
-            self.assertIn("adelay=500:all=1", command[command.index("-filter_complex") + 1])
-            self.assertIn("adelay=1750:all=1", command[command.index("-filter_complex") + 1])
+            self.assertIn("-filter_complex_script", command)
+            self.assertNotIn("-filter_complex", command)
+            self.assertEqual(len(captured_filter), 1)
+            self.assertIn("adelay=500:all=1", captured_filter[0])
+            self.assertIn("adelay=1750:all=1", captured_filter[0])
 
     def test_missing_voice_profile_fails_before_synthesis(self):
         called = False
