@@ -837,6 +837,20 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   return turns;
 }
 
+export function buildPendingMithiDialogueCheckpoint(project, narratorVoice = "Kore", queuedAt = new Date().toISOString()) {
+  const turns = buildCharacterDialogueTurns(project, narratorVoice);
+  if (!turns.length) return null;
+  return {
+    status: "pending_cpu_tts",
+    provider: "Mithi v1 Edge",
+    model_id: "Oomni/mithi-v1-edge",
+    track_type: "scene_aligned_character_dialogue",
+    turns: turns.length,
+    language: String(project?.script?.language || "unknown"),
+    queued_at: queuedAt
+  };
+}
+
 export function getDialoguePauseSeconds(previousTurn, nextTurn) {
   if (!previousTurn || !nextTurn) return 0;
   const previousText = String(previousTurn.text || "").trim();
@@ -974,6 +988,8 @@ export function buildFlowManifest(project) {
       ? (Array.isArray(wordTimestamps) && wordTimestamps.length ? "word_level_forced_alignment" : "estimated_narration_weighted")
       : "not_available",
     scenes: timedScenes,
+    // Generate both native deliverable ratios from Flow; never upscale/crop one into the other.
+    aspect_ratios: ["9:16", "16:9"],
     status: "assets_pending",
     render_mode: "owned_2d_anime_animation",
     visual_style_contract: {

@@ -56,6 +56,26 @@ class FlowRigConnectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             FLOW.build_part_prompt({"id": "CHAR_02"}, "head")
 
+    def test_u2net_fallback_is_used_when_flat_background_cutout_rejects(self):
+        from PIL import Image
+        from unittest.mock import patch
+        from untraced_2d_engine.character_auto_generation import CharacterAssetPipelineError
+        import sys
+        from types import SimpleNamespace
+        rgba = Image.new("RGBA", (16, 16), (245, 245, 245, 255))
+        cutout = Image.new("RGBA", (16, 16), (20, 30, 40, 255))
+        alpha = Image.new("L", (16, 16), 0)
+        for y in range(3, 13):
+            for x in range(3, 13):
+                alpha.putpixel((x, y), 255)
+        cutout.putalpha(alpha)
+        fake_rembg = SimpleNamespace(new_session=lambda name: {"model": name}, remove=lambda image, session: cutout)
+        with patch("untraced_2d_engine.character_auto_generation._remove_edge_connected_neutral_background", side_effect=CharacterAssetPipelineError("uneven background")):
+            with patch.dict(sys.modules, {"rembg": fake_rembg}):
+                result = FLOW._remove_neutral_background(rgba)
+        self.assertLess(result.getchannel("A").getextrema()[0], 255)
+        self.assertEqual(result.getchannel("A").getbbox(), (3, 3, 13, 13))
+
     def test_character_identity_must_be_non_empty(self):
         with self.assertRaises(ValueError):
             FLOW._safe_token("../other-project", "project_id", r"[A-Za-z0-9_-]{16,100}")
