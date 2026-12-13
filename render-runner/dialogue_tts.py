@@ -54,10 +54,9 @@ def _dialogue_voice_profiles(characters: list[dict[str, Any]], used_ids: set[str
             pool = all_voices
         selected = next((voice for voice in pool if voice not in used_voices), None)
         if selected is None:
-            selected = next((voice for voice in all_voices if voice not in used_voices), None)
-        if selected is None:
-            # A cast larger than the ten-voice catalogue must reuse deterministically.
-            selected = all_voices[len(profiles) % len(all_voices)]
+            # Preserve perceived gender for large casts, reusing a stable voice
+            # within that profile rather than switching to a mismatched voice.
+            selected = pool[len(profiles) % len(pool)]
         profiles[character_id] = selected
         used_voices.add(selected)
     missing = used_ids.difference(profiles)
