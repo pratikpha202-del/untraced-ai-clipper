@@ -3236,8 +3236,11 @@ export async function dispatchApprovedRender(env, update) {
     compressedBinary += String.fromCharCode(...compressedBytes.subarray(offset, offset + 0x8000));
   }
   const dispatchPayload = "gzip-base64:" + btoa(compressedBinary);
-  if (dispatchPayload.length > 60000) {
-    const message = "Compressed render payload is still too large for GitHub Actions dispatch.";
+  const dispatchInputs = {};
+  const chunkSize = 60000;
+  const chunkCount = Math.ceil(dispatchPayload.length / chunkSize);
+  if (chunkCount > 10) {
+    const message = "Compressed render payload exceeds the 10-part GitHub Actions dispatch capacity.";
     project.status = "images_ready";
     project.render = { ...(project.render || {}), status: "failed", error: message, failed_at: new Date().toISOString() };
     if (project.production?.animation_auto_authoring?.enabled) {
@@ -3247,6 +3250,10 @@ export async function dispatchApprovedRender(env, update) {
     }
     await saveProject(env, project);
     throw new Error(message);
+  }
+  for (let index = 0; index < chunkCount; index++) {
+    dispatchInputs["payload_" + String(index + 1).padStart(2, "0")] =
+      dispatchPayload.slice(index * chunkSize, (index + 1) * chunkSize);
   }
   project.status = "awaiting_video_approval";
   project.render = {
@@ -3274,7 +3281,7 @@ export async function dispatchApprovedRender(env, update) {
         "content-type": "application/json",
         "user-agent": "UNTRACED-Cloudflare-Worker"
       },
-      body: JSON.stringify({ ref: "main", inputs: { payload: dispatchPayload } })
+      body: JSON.stringify({ ref: "main", inputs: dispatchInputs })
     });
     if (!response.ok) {
       const detail = await response.text();
