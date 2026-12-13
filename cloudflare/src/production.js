@@ -807,7 +807,14 @@ export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
         voiceName = requested && !usedVoices.has(requested)
           ? requested
           : CHARACTER_TTS_VOICES.find((voice) => !usedVoices.has(voice));
-        if (!voiceName) throw new Error("No distinct prebuilt voice is available for character " + speakerId + ".");
+        if (!voiceName) {
+          // The prebuilt voice catalog is finite. Once every distinct voice is
+          // assigned, reuse one deterministically so large casts never stop TTS.
+          const reusableVoices = CHARACTER_TTS_VOICES.filter((voice) => voice !== String(narratorVoice || "Kore"));
+          const pool = reusableVoices.length ? reusableVoices : CHARACTER_TTS_VOICES;
+          const stableIndex = [...speakerId].reduce((hash, character) => ((hash * 31) + character.charCodeAt(0)) >>> 0, 7) % pool.length;
+          voiceName = pool[stableIndex];
+        }
         usedVoices.add(voiceName);
         voiceByCharacter.set(speakerId, voiceName);
       }
