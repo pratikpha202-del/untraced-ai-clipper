@@ -154,6 +154,27 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertEqual(payload["production"]["scenes"][0]["image_prompt"], "Keep this approved prompt")
         self.assertTrue(can_auto_author_owned_animation(payload["production"]))
 
+    def test_legacy_quota_paused_background_project_without_auto_authoring_flag_is_recovered(self):
+        project = {
+            "status": "images_generating",
+            "script": {"status": "approved"},
+            "voice": {"file_id": "voice-file"},
+            "images": {"status": "paused_daily_neuron_limit"},
+            "render": {},
+            "production": {
+                "image_generation_mode": "background_only",
+                "character_bible": {"characters": [{"id": "lead"}]},
+                "scenes": [{"scene": 1, "image_prompt": "Preserve approved prompt"}],
+            },
+        }
+        self.assertTrue(is_quota_free_background_recovery_eligible(project))
+        payload = build_render_payload_project({
+            **project, "project_id": "legacy-quota-project", "owner_user_id": "12345"
+        })
+        self.assertEqual(payload["production"]["render_engine_mode"], "quota_free_procedural")
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+        self.assertEqual(payload["production"]["scenes"][0]["image_prompt"], "Preserve approved prompt")
+
     def test_quota_free_recovery_fails_closed_for_non_background_or_unapproved_inputs(self):
         base = {
             "status": "images_generating",
