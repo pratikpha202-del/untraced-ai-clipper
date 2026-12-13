@@ -9,7 +9,9 @@ export async function getOrCreateFlowBrowserSession(env, userId) {
       const active = await env.BROWSER.getSession(saved.session_id);
       if (active) return { sessionId: saved.session_id, reused: true };
     } catch (error) {
-      console.warn("Saved Google Flow browser session is no longer available", String(error?.message || error).slice(0, 160));
+      const detail = String(error?.message || error);
+      if (/429|rate.?limit|too many requests/i.test(detail)) throw error;
+      console.warn("Saved Google Flow browser session is no longer available", detail.slice(0, 160));
     }
     await env.DB.prepare("DELETE FROM flow_browser_sessions WHERE user_id = ? AND session_id = ?").bind(owner, saved.session_id).run();
   }
@@ -21,7 +23,12 @@ export async function getOrCreateFlowBrowserSession(env, userId) {
   }
   const created = await env.BROWSER.acquire({ keepAlive: 20 * 60 * 1000, targets: true });
   if (!created?.sessionId) throw new Error("Browser Run did not return a session ID.");
-  await env.DB.prepare("INSERT INTO flow_browser_sessions (user_id, session_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at")
-    .bind(owner, created.sessionId, new Date().toISOString()).run();
+  try {
+    await env.DB.prepare("INSERT INTO flow_browser_sessions (user_id, session_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at")
+      .bind(owner, created.sessionId, new Date().toISOString()).run();
+  } catch (error) {
+    try { await env.BROWSER.closeSession(created.sessionId); } catch {}
+    throw error;
+  }
   return { sessionId: created.sessionId, reused: false };
 }
