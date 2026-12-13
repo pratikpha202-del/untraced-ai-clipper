@@ -32,6 +32,7 @@ jobs:
       INPUT_TEXT: ${{ inputs.custom_text }}
       PIPER_BIN: ${{ vars.PIPER_BIN }}
       PIPER_MR_MODEL: ${{ vars.PIPER_MR_MODEL }}
+      RHUBARB_BIN: ${{ vars.RHUBARB_BIN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,7 +45,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg libgl1 libglib2.0-0
           python -m pip install --upgrade pip
-          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2 torchaudio==2.2.2
           python -m pip install -r reels_swapper/requirements.txt
       - name: Compile and execute
         run: |
