@@ -1,4 +1,5 @@
 import { isAdmin } from "./access.js";
+import { uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
 
 async function reply(env, chatId, text) {
   const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
@@ -25,18 +26,44 @@ async function dispatch(env, inputs) {
 export async function handleReelSwapperUpdate(env,message,userId){
   const text=String(message?.text||"").trim();
   const caption=String(message?.caption||"").trim();
-  const setvoice=text.split(/\s+/,1)[0].split("@",1)[0]==="/setvoice";
-  const swap=caption.split(/\s+/,1)[0].split("@",1)[0]==="/swap";
-  if(!setvoice&&!swap) return false;
+  const command=(value)=>String(value||"").trim().split(/\\s+/,1)[0].split("@",1)[0];
+  const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter";
+  const setvoice=command(text)==="/setvoice";
+  const swap=command(caption)==="/swap";
+  if(!setcharacter&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   if(!chatId||!isAdmin(env,String(userId||""))){if(chatId) await reply(env,chatId,"Reel Swapper हा Admin private chat साठीच उपलब्ध आहे.");return true;}
   try{
+    if(setcharacter){
+      const source=command(caption)==="/setcharacter" ? message : (message.reply_to_message||null);
+      const photo=source?.photo;
+      const document=source?.document;
+      const media=photo?.length ? photo[photo.length-1] :
+        (document&&String(document.mime_type||"").startsWith("image/") ? document : null);
+      if(!media){
+        await reply(env,chatId,"📸 तुझा फोटो Telegram वर पाठव आणि caption मध्ये /setcharacter लिही. किंवा फोटोला reply करून /setcharacter पाठव. Google Drive आधी /connectdrive ने connect असणे आवश्यक आहे.");
+        return true;
+      }
+      const fileInfoResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(media.file_id)));
+      const fileInfo=await fileInfoResponse.json().catch(()=>({}));
+      if(!fileInfoResponse.ok||!fileInfo.ok||!fileInfo.result?.file_path) throw new Error("Telegram फोटो डाउनलोड करता आला नाही.");
+      if(Number(fileInfo.result.file_size||0)>15*1024*1024) throw new Error("फोटो 15 MB पेक्षा मोठा आहे. कृपया कमी आकाराचा फोटो पाठव.");
+      const mimeType=String(document?.mime_type|| (String(fileInfo.result.file_path).toLowerCase().endsWith(".png")?"image/png":"image/jpeg"));
+      if(!["image/jpeg","image/png","image/webp"].includes(mimeType)) throw new Error("फोटो JPG, PNG किंवा WEBP स्वरूपात पाठव.");
+      const imageResponse=await fetch("https://api.telegram.org/file/bot"+env.TELEGRAM_BOT_TOKEN+"/"+fileInfo.result.file_path);
+      if(!imageResponse.ok) throw new Error("Telegram फोटो डाउनलोड अयशस्वी.");
+      const bytes=new Uint8Array(await imageResponse.arrayBuffer());
+      if(!bytes.byteLength||bytes.byteLength>15*1024*1024) throw new Error("फोटो रिकामा आहे किंवा 15 MB मर्यादेपेक्षा मोठा आहे.");
+      const saved=await uploadPrivateDriveCharacterAsset(env,String(userId),"reel-swapper-master","CHAR_01","reference","portrait",bytes,mimeType);
+      await reply(env,chatId,"✅ CHAR_01 चा master reference तुझ्या private Google Drive मध्ये सेव्ह झाला.\nDrive file: "+saved.drive_file_name+"\nआता याच फोटोवरून rig तयार होईल. आधीचे rig parts/backgrounds overwrite केलेले नाहीत.\nटीप: 16/16 rig generation अजून चालवलेले नाही.");
+      return true;
+    }
     if(setvoice){
       const source=message.reply_to_message;
       const media=source?.voice||source?.audio;
       if(!media){await reply(env,chatId,"15–30 सेकंदांचा voice note/audio पाठव आणि त्याला reply करून /setvoice लिही.");return true;}
       await dispatch(env,{mode:"setvoice",file_id:String(media.file_id),chat_id:String(chatId),dress:"default",lang:"mr",custom_text:""});
-      await reply(env,chatId,"🎙️ Voice sample private R2 storage मध्ये save करण्यासाठी queue झाला. GitHub मध्ये sample commit होणार नाही.");
+      await reply(env,chatId,"🎙️ Voice sample private storage मध्ये save करण्यासाठी queue झाला. GitHub मध्ये sample commit होणार नाही.");
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
