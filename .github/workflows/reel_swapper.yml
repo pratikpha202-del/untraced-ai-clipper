@@ -1,0 +1,56 @@
+name: UNTRACED Reel Swapper (CPU)
+on:
+  workflow_dispatch:
+    inputs:
+      mode: {description: swap or setvoice, required: true, type: choice, options: [swap, setvoice]}
+      file_id: {description: Telegram file ID, required: true, type: string}
+      chat_id: {description: Telegram private chat ID, required: true, type: string}
+      dress: {description: Private R2 rig folder, required: false, default: default, type: string}
+      lang: {description: mr, hi or en, required: false, default: mr, type: string}
+      custom_text: {description: Optional replacement dialogue, required: false, default: '', type: string}
+permissions:
+  contents: read
+concurrency:
+  group: reel-swap-${{ github.event.inputs.chat_id }}
+  cancel-in-progress: false
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      COQUI_TOS_AGREED: "1"
+      INPUT_MODE: ${{ inputs.mode }}
+      INPUT_FILE_ID: ${{ inputs.file_id }}
+      INPUT_CHAT_ID: ${{ inputs.chat_id }}
+      INPUT_DRESS: ${{ inputs.dress }}
+      INPUT_LANG: ${{ inputs.lang }}
+      INPUT_TEXT: ${{ inputs.custom_text }}
+      PIPER_BIN: ${{ vars.PIPER_BIN }}
+      PIPER_MR_MODEL: ${{ vars.PIPER_MR_MODEL }}
+      RHUBARB_BIN: ${{ vars.RHUBARB_BIN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: reels_swapper/requirements.txt
+      - name: Install CPU runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libgl1 libglib2.0-0
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.2.2 torchaudio==2.2.2
+          python -m pip install -r reels_swapper/requirements.txt
+      - name: Compile and execute
+        run: |
+          python -m compileall -q reels_swapper untraced_2d_engine
+          python -m reels_swapper.main_pipeline
+      - name: Remove temporary media
+        if: always()
+        run: rm -rf reels_swapper/.work

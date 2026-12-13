@@ -201,14 +201,35 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
   return { drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || imageBytes.byteLength), visibility: "private", sha256: digest };
 }
 
+async function findOrCreatePrivateChildFolder(env, userId, parentId, childName) {
+  const escaped = String(childName).replace(/\\/g, "\\\\").replace(/'/g, "\\\\'");
+  const query = "'" + parentId + "' in parents and name = '" + escaped +
+    "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+  const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" +
+    new URLSearchParams({ q: query, spaces: "drive", fields: "files(id,name)", pageSize: "10" }));
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error("Private Drive character folder lookup failed: " + String(body.error?.message || response.status));
+  if ((body.files || []).length > 1) throw new Error("Duplicate private Drive character folders found; refusing ambiguous storage.");
+  if (body.files?.length === 1) return String(body.files[0].id);
+  const created = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?fields=id,name", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: childName, mimeType: "application/vnd.google-apps.folder", parents: [parentId] })
+  });
+  const folder = await created.json().catch(() => ({}));
+  if (!created.ok || !folder.id) throw new Error("Private Drive character folder creation failed: " + String(folder.error?.message || created.status));
+  return String(folder.id);
+}
+
 export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, characterId, assetType, assetName, bytes, mimeType) {
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) {
     throw new Error("Character asset must be a non-empty file no larger than 15 MB.");
   }
   if (!["reference", "reference_preview", "rig_part", "manifest"].includes(assetType)) throw new Error("Unsupported character asset type.");
-  const folderId = await findOrCreatePrivateFolder(env, userId);
+  const rootFolderId = await findOrCreatePrivateFolder(env, userId);
+  const characterFolderId = await findOrCreatePrivateChildFolder(env, userId, rootFolderId, "CHAR_PRATIK");
+  const folderId = characterFolderId;
   const safe = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, "_");
-  const extension = assetType === "manifest" ? ".json" : ".png";
+  const extension = assetType === "manifest" ? ".json" : (mimeType === "image/jpeg" ? ".jpg" : mimeType === "image/webp" ? ".webp" : ".png");
   const filename = "UNTRACED_" + safe(projectId) + "_" + safe(characterId) + "_" +
     safe(assetType) + (assetType === "rig_part" ? "_" + safe(assetName) : "") + extension;
   const properties = {

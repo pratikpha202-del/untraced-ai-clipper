@@ -1,0 +1,26 @@
+name: Reel Swapper Static Checks
+on:
+  pull_request:
+    paths:
+      - "reels_swapper/**"
+      - "cloudflare/src/reel_swapper.js"
+      - "cloudflare/src/telegram.js"
+      - ".github/workflows/reel_swapper.yml"
+      - ".github/workflows/reel_swapper_ci.yml"
+jobs:
+  static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Compile Python sources
+        run: python -m compileall -q reels_swapper untraced_2d_engine
+      - name: Check Worker JavaScript syntax
+        run: |
+          node --check cloudflare/src/reel_swapper.js
+          node --check cloudflare/src/telegram.js
