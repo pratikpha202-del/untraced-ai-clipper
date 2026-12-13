@@ -4253,6 +4253,23 @@ async function handleMessage(env, update) {
         await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft remains in history; no render/publish was started.");
         return;
       }
+      const reel = await env.DB.prepare(
+        "SELECT project_id, status FROM reel_projects WHERE user_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(userId).first();
+      if (reel) {
+        const cancelAt = new Date().toISOString();
+        if (reel.status === "rendering") {
+          await env.DB.prepare("UPDATE reel_projects SET status = 'cancel_requested', updated_at = ? WHERE project_id = ? AND status = 'rendering'")
+            .bind(cancelAt, reel.project_id).run();
+          await sendText(env, chatId, "🛑 Reel cancellation requested. Active CPU runner must stop at its Drive checkpoint before the global Studio lock is released. Existing Drive assets are preserved.");
+        } else {
+          await env.DB.prepare("UPDATE reel_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND status = 'awaiting_video_approval'")
+            .bind(cancelAt, reel.project_id).run();
+          await releaseStudioProjectLock(env.DB, reel.project_id);
+          await sendText(env, chatId, "🛑 Reel project cancelled. Existing private Drive video is preserved; no publishing occurred.");
+        }
+        return;
+      }
       if (!project || String(project.owner_user_id || "") !== String(userId)) {
         await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
         return;
@@ -4587,6 +4604,32 @@ async function handleCallback(env, callback) {
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
   const callbackData = String(callback?.data || "");
+  if (callbackData.startsWith("reel_approve:") || callbackData.startsWith("reel_reject:")) {
+    const approved = callbackData.startsWith("reel_approve:");
+    const projectId = callbackData.slice(approved ? "reel_approve:".length : "reel_reject:".length);
+    const row = await env.DB.prepare(
+      "SELECT project_id, user_id, status, drive_file_id, drive_file_name FROM reel_projects WHERE project_id = ? AND user_id = ?"
+    ).bind(projectId, userId).first();
+    if (!row || row.status !== "awaiting_video_approval" || !row.drive_file_id) {
+      await answerCallback(env, callbackId, "Reel preview not found or already reviewed.");
+      return;
+    }
+    const nextStatus = approved ? "video_approved" : "rejected";
+    const now = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "UPDATE reel_projects SET status = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_video_approval'"
+    ).bind(nextStatus, now, projectId, userId).run();
+    if (!Number(result?.meta?.changes || 0)) {
+      await answerCallback(env, callbackId, "Reel was already reviewed.");
+      return;
+    }
+    await releaseStudioProjectLock(env.DB, projectId);
+    await answerCallback(env, callbackId, approved ? "Reel approved." : "Reel rejected.");
+    await sendText(env, chatId, approved
+      ? "✅ REEL APPROVED\nPrivate Drive file: " + String(row.drive_file_name || row.drive_file_id) + "\nStatus: video_approved. Publishing is not started; separate platform metadata and explicit publish approval remain required."
+      : "❌ REEL REJECTED\nThe private Drive checkpoint is preserved. No platform publishing occurred.");
+    return;
+  }
   if (callbackData.startsWith("commentary_approve:") || callbackData.startsWith("commentary_reject:") || callbackData.startsWith("commentary_regen:")) {
     const isRegen = callbackData.startsWith("commentary_regen:");
     const action = callbackData.startsWith("commentary_approve:") ? "approved" : "rejected";

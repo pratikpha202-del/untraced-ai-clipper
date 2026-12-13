@@ -3,7 +3,7 @@ import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
-import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, handleRenderDialogueAudioUpload, handleRenderDialogueAudioDownload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
+import { handleYoutubePublishOAuthCallback, handleGoogleDriveOAuthCallback, handleRenderAssetUpload, handleReelAssetUpload, handleRenderDialogueAudioUpload, handleRenderDialogueAudioDownload, downloadPrivateDriveImage, isApprovedYoutubeAutoPublishReady } from "./youtube_publishing.js";
 import { handleMetaOAuthCallback } from "./meta_oauth.js";
 import { handleLegalPage } from "./legal.js";
 import { processTelegramUpdate, sendTelegramText, dispatchApprovedRender, runDailyIndiaTrendScan } from "./telegram.js";
@@ -16,6 +16,7 @@ import { handleAnimationCheckpoint } from "./animation_checkpoint.js";
 import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "./workflow_recovery.js";
 import { classifyImageRecoveryStatus } from "./image_recovery_supervisor.js";
 import { getOrCreateFlowBrowserSession } from "./flow_browser_session.js";
+import { releaseStudioProjectLock } from "./studio_project_lock.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -588,6 +589,24 @@ export default {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/fail") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const projectId = String(body.project_id || "");
+      const userId = String(body.user_id || "");
+      const row = await env.DB.prepare("SELECT user_id, status FROM reel_projects WHERE project_id = ?").bind(projectId).first();
+      if (!row || String(row.user_id) !== userId) return Response.json({ error: "Reel project not found." }, { status: 404 });
+      if (["rendering", "awaiting_video_approval", "cancel_requested"].includes(String(row.status))) {
+        const terminal = row.status === "cancel_requested" ? "cancelled" : "failed";
+        await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested')")
+          .bind(terminal, String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
+        await releaseStudioProjectLock(env.DB, projectId);
+      }
+      return Response.json({ ok: true, status: "failed" });
+    }
     if (request.method === "POST" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioUpload(request, env);
     if (request.method === "GET" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioDownload(request, env);
     if (request.method === "GET" && url.pathname === "/render-scene-image") {
