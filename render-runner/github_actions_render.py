@@ -143,7 +143,8 @@ def _prepare_narration_with_character_dialogue(
         model_dir = Path(os.environ.get("MITHI_EDGE_MODEL_DIR", "models/mithi-v1-edge"))
         result = render_dialogue_track(
             project, model_dir=model_dir, output_file=dialogue_path,
-            threads=max(1, min(4, int(os.environ.get("MITHI_EDGE_THREADS", "2"))))
+            threads=max(1, min(4, int(os.environ.get("MITHI_EDGE_THREADS", "2")))),
+            narration_file=narration,
         )
         if not result:
             return narration
