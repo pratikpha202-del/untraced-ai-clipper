@@ -179,7 +179,7 @@ def build_render_payload_project(project: dict) -> dict:
     if (
         production_payload.get("image_generation_mode") == "background_only"
         and isinstance(auto_authoring, dict)
-        and auto_authoring.get("enabled") is True
+        and auto_authoring.get("enabled", True) is not False
         and isinstance(bible, dict)
         and bool(bible.get("characters"))
         and not has_owned_rig_assets(production_payload)
@@ -296,7 +296,7 @@ def main() -> None:
                           p.status = 'images_generating'
                           AND json_extract(p.project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
-                          AND json_extract(p.project_json, '$.production.animation_auto_authoring.enabled') = 1
+                          AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') IN ('', 'failed')
@@ -586,7 +586,7 @@ def main() -> None:
                           status = 'images_generating'
                           AND json_extract(project_json, '$.images.status') = 'paused_daily_neuron_limit'
                           AND json_extract(project_json, '$.production.image_generation_mode') = 'background_only'
-                          AND json_extract(project_json, '$.production.animation_auto_authoring.enabled') = 1
+                          AND COALESCE(json_extract(project_json, '$.production.animation_auto_authoring.enabled'), 1) = 1
                           AND COALESCE(json_array_length(json_extract(project_json, '$.production.character_bible.characters')), 0) > 0
                           AND datetime(updated_at) <= datetime('now', '-10 minutes')
                           AND COALESCE(json_extract(project_json, '$.render.status'), '') IN ('', 'failed')
