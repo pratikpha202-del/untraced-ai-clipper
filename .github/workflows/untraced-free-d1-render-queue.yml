@@ -44,10 +44,15 @@ jobs:
         with:
           path: models/mithi-v1-edge
           key: untraced-mithi-v1-edge-7daa03162a35-v2
+      - name: Restore pinned ZONOS3 native CPU runtime and GGUF weights
+        uses: actions/cache@v4
+        with:
+          path: models/zonos3
+          key: untraced-zonos3-mini-77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74-cpu-v1
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-core
+          sudo apt-get install -y ffmpeg fonts-noto-core build-essential cmake pkg-config libssl-dev curl
           python -m pip install --upgrade pip
           python -m pip install -r render-runner/requirements.txt
       - name: Derive private Drive upload authentication token
