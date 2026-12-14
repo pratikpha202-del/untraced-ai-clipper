@@ -250,6 +250,15 @@ def has_missing_required_render_variant(variants: dict | None) -> bool:
     )
 
 
+def pending_render_variants(existing_variants: dict | None) -> dict[str, dict]:
+    """Mark required outputs pending while retaining any prior Drive checkpoints."""
+    existing = existing_variants if isinstance(existing_variants, dict) else {}
+    return {
+        aspect: {**(existing.get(aspect) or {}), "status": "pending"}
+        for aspect in ("9:16", "16:9", "4:5")
+    }
+
+
 def is_render_queue_status_eligible(
     status: str, render_status: str, stale_render: bool = False,
     variants: dict | None = None,
@@ -746,13 +755,7 @@ def main() -> None:
         project["status"] = "awaiting_video_approval"
         project["updated_at"] = now
         existing_variants = render_state.get("variants") if isinstance(render_state.get("variants"), dict) else {}
-        pending_variants = {
-            aspect: {
-                **(existing_variants.get(aspect) or {}),
-                "status": "pending",
-            }
-            for aspect in ("9:16", "16:9", "4:5")
-        }
+        pending_variants = pending_render_variants(existing_variants)
         project["render"] = {
             **render_state,
             "status": "rendering",
