@@ -46,8 +46,10 @@ def validate_news_sources(sources: Iterable[dict[str, Any]]) -> list[dict[str, A
         path = str(item.get("path") or "").strip()
         source_url = str(item.get("source_url") or "").strip()
         rights = str(item.get("rights") or "").strip().lower()
-        if not path or not source_url:
-            raise NewsRenderError(f"News source {index + 1} requires a local path and source_url.")
+        if not path:
+            raise NewsRenderError(f"News visual {index + 1} requires a local path.")
+        if not source_url and str(item.get("rights") or "").strip().lower() != "owned":
+            raise NewsRenderError(f"News source {index + 1} requires a source_url unless it is an original owned visual.")
         if rights == "editorial_reporting":
             if (item.get("editorial_basis") != "india_current_events_reporting_review_required"
                     or not str(item.get("credit") or "").strip()
