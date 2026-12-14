@@ -136,21 +136,31 @@ jobs:
           python - <<'PY'
           import shutil
           from pathlib import Path
-          from huggingface_hub import snapshot_download
+          from huggingface_hub import hf_hub_download, snapshot_download
 
           model_dir = Path("models/mithi-v1-edge")
           entrypoint = model_dir / "run.py"
+          revision = "7daa03162a35644293950c8db367d9690e9552ee"
           if not entrypoint.is_file():
-              print("Mithi cache is incomplete (run.py missing); downloading the pinned model.")
+              print("Mithi cache is incomplete (run.py missing); repairing the pinned model.", flush=True)
               shutil.rmtree(model_dir, ignore_errors=True)
+              model_dir.mkdir(parents=True, exist_ok=True)
               snapshot_download(
                   repo_id="Oomni/mithi-v1-edge",
-                  revision="7daa03162a35644293950c8db367d9690e9552ee",
+                  revision=revision,
                   local_dir=str(model_dir),
                   allow_patterns=["run.py", "config.json", "*.safetensors", "indic_encoder/*", "LICENSE"],
               )
           if not entrypoint.is_file():
-              raise SystemExit("Pinned Mithi model download finished without models/mithi-v1-edge/run.py")
+              print("Snapshot omitted run.py; downloading the pinned entrypoint directly.", flush=True)
+              hf_hub_download(
+                  repo_id="Oomni/mithi-v1-edge",
+                  filename="run.py",
+                  revision=revision,
+                  local_dir=str(model_dir),
+              )
+          if not entrypoint.is_file() or entrypoint.stat().st_size < 1000:
+              raise SystemExit("Pinned Mithi model download did not provide a valid models/mithi-v1-edge/run.py")
           print("Mithi Edge entrypoint verified:", entrypoint)
           PY
       - name: Derive private Drive upload authentication token
