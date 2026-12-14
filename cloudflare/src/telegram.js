@@ -3903,7 +3903,7 @@ async function handleMessage(env, update) {
       "SELECT project_id, mode, topic, status, progress_percent, stage, last_error, updated_at FROM commentary_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1"
     ).bind(userId).first();
     if (!row) {
-      await sendText(env, chatId, "📰 NEWS STATUS\\nNo News/Deep project found yet.");
+      await sendText(env, chatId, "📰 NEWS STATUS\nNo News/Deep project found yet.");
       return;
     }
     const percent = Math.max(0, Math.min(100, Number(row.progress_percent || 0)));
@@ -3919,7 +3919,7 @@ async function handleMessage(env, update) {
       "Progress: " + percent + "%", "Stage: " + String(row.stage || row.status),
       "Last update: " + String(row.updated_at || "unknown"),
       row.last_error ? "ERROR: " + String(row.last_error).slice(0, 700) : "Error: none recorded"
-    ].join("\\n"));
+    ].join("\n"));
     return;
   }
   if (command === "/status") {
@@ -4290,7 +4290,7 @@ async function handleMessage(env, update) {
   }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video, then choose language + 15/30/60 sec\n/approve - approve latest pending commentary script\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video, then choose language + 15/30/60 sec\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -4646,7 +4646,7 @@ async function handleCallback(env, callback) {
         });
         const checked = validateCommentaryScript(generated.text, request.mode, seconds);
         const now = new Date().toISOString();
-        await env.DB.prepare("INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)")
+        await env.DB.prepare("INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, progress_percent, stage, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', 5, 'script_ready', ?, ?)")
           .bind(projectId, userId, request.mode, request.topic, request.sourceNotes, request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
         await sendText(env, chatId, "🟢 " + request.mode.toUpperCase() + " SCRIPT READY\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nDuration target: " + seconds + " sec\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") + "\nStatus: awaiting approval\n\n" + generated.text + "\n\nApprove the script to continue.", { inline_keyboard: [[{ text: "✅ Approve script", callback_data: "commentary_approve:" + projectId }, { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }], [{ text: "❌ Reject", callback_data: "commentary_reject:" + projectId }]] });
       } catch (error) {
@@ -4660,7 +4660,7 @@ async function handleCallback(env, callback) {
           console.error("Could not persist News generation failure", saveError);
         }
         await releaseStudioProjectLock(env.DB, projectId);
-        await sendText(env, chatId, "🔴 Commentary generation failed.\\nProgress: 0%\\nError saved. Use /newsstatus to inspect it.\\n" + message.slice(0, 350));
+        await sendText(env, chatId, "🔴 Commentary generation failed.\nProgress: 0%\nError saved. Use /newsstatus to inspect it.\n" + message.slice(0, 350));
       }
       return;
     }
