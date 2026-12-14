@@ -786,6 +786,51 @@ export default {
       }
       return new Response("ok", { status: 200 });
     }
+    // Cancellation is a control-plane action, not a production workflow. Handle it
+    // directly like /status so a stuck/failed Durable Workflow cannot leave the
+    // user without a reply or keep the global Studio lock held.
+    if (update.message && messageCommand === "/cancelproject") {
+      const cancelChatId = update.message.chat.id;
+      let acknowledgement = null;
+      try {
+        const ack = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            chat_id: cancelChatId,
+            text: "UNTRACED CANCEL\\nProcessing project cancellation…"
+          })
+        });
+        const ackBody = await ack.json();
+        if (!ack.ok || !ackBody.ok) throw new Error(ackBody.description || "Telegram cancellation acknowledgement failed");
+        acknowledgement = ackBody.result;
+      } catch (ackError) {
+        console.error("Telegram /cancelproject acknowledgement failed", ackError);
+      }
+      try {
+        await processTelegramUpdate(env, update);
+      } catch (cancelError) {
+        console.error("Direct Telegram /cancelproject handling failed", cancelError);
+        const failureText = "UNTRACED CANCEL\\nCancellation failed: " + String(cancelError?.message || cancelError).slice(0, 250);
+        try {
+          if (acknowledgement?.message_id) {
+            const failureResponse = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/editMessageText`, {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ chat_id: cancelChatId, message_id: acknowledgement.message_id, text: failureText })
+            });
+            const failureBody = await failureResponse.json();
+            if (!failureResponse.ok || !failureBody.ok) throw new Error(failureBody.description || "Could not update cancellation failure message");
+          } else {
+            await sendTelegramText(env, cancelChatId, failureText);
+          }
+        } catch (replyError) {
+          console.error("Telegram /cancelproject fallback reply failed", replyError);
+          try { await sendTelegramText(env, cancelChatId, failureText); } catch {}
+        }
+      }
+      return new Response("ok", { status: 200 });
+    }
     try {
       await env.TELEGRAM_WORKFLOW.create({ id: `telegram-${update.update_id}`, params: { update } });
     } catch (error) {
