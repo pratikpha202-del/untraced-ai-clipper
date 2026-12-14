@@ -4656,6 +4656,71 @@ async function handleCallback(env, callback) {
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
   const callbackData = String(callback?.data || "");
+  if (callbackData.startsWith("news_video_")) {
+    const [action, projectId] = callbackData.split(":");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || ""))) {
+      await answerCallback(env, callbackId, "Invalid News project reference.");
+      return;
+    }
+    const row = await env.DB.prepare(
+      "SELECT project_id, user_id, mode, topic, status FROM commentary_projects WHERE project_id = ?"
+    ).bind(projectId).first();
+    if (!row || String(row.user_id) !== userId || row.mode !== "news") {
+      await answerCallback(env, callbackId, "This News project does not belong to your account.");
+      return;
+    }
+    if (action === "news_video_approve") {
+      if (row.status !== "awaiting_video_approval") {
+        await answerCallback(env, callbackId, "This News video is no longer awaiting approval.");
+        return;
+      }
+      const now = new Date().toISOString();
+      const changed = await env.DB.prepare(
+        "UPDATE commentary_projects SET status = 'completed', stage = 'video_approved', progress_percent = 100, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_video_approval'"
+      ).bind(now, projectId, userId).run();
+      if (!Number(changed?.meta?.changes || 0)) {
+        await answerCallback(env, callbackId, "News approval was already processed.");
+        return;
+      }
+      await releaseStudioProjectLock(env.DB, projectId);
+      await answerCallback(env, callbackId, "News video approved.");
+      await sendText(env, chatId, "✅ News video approved. Private Drive copy is preserved. Publishing remains separate and has not started.");
+      return;
+    }
+    if (action === "news_video_reject") {
+      if (row.status !== "awaiting_video_approval") {
+        await answerCallback(env, callbackId, "This News video is no longer awaiting review.");
+        return;
+      }
+      const now = new Date().toISOString();
+      const changed = await env.DB.prepare(
+        "UPDATE commentary_projects SET status = 'cancelled', stage = 'video_rejected_cancelled', progress_percent = 100, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_video_approval'"
+      ).bind(now, projectId, userId).run();
+      if (!Number(changed?.meta?.changes || 0)) {
+        await answerCallback(env, callbackId, "News rejection was already processed.");
+        return;
+      }
+      await releaseStudioProjectLock(env.DB, projectId);
+      await answerCallback(env, callbackId, "Rejected — News project cancelled.");
+      await sendText(env, chatId, "🛑 News video rejected. As requested, Reject = Cancel. Project is cancelled; existing private Drive MP4 is preserved and no publishing occurred.");
+      return;
+    }
+    if (action === "news_video_regenerate") {
+      if (!["awaiting_video_approval", "completed"].includes(String(row.status))) {
+        await answerCallback(env, callbackId, "This News project cannot be regenerated from its current state.");
+        return;
+      }
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        "UPDATE commentary_projects SET status = 'approved', stage = 'news_render_queued', progress_percent = 12, last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('awaiting_video_approval','completed')"
+      ).bind(now, projectId, userId).run();
+      await answerCallback(env, callbackId, "Regeneration queued for this project.");
+      await sendText(env, chatId, "🔁 Previous MP4 remains in Drive. To render a new revision from the same approved script, send /newsrender.");
+      return;
+    }
+    await answerCallback(env, callbackId, "Unknown News video action.");
+    return;
+  }
   if (callbackData.startsWith("commentary_setup:")) {
     const [, action, value] = callbackData.split(":");
     const setupKey = "commentary-setup:" + userId;
