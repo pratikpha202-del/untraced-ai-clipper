@@ -1,6 +1,6 @@
 import { isAdmin } from "./access.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
-import { listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+import { listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset, uploadPrivateDriveVoiceReference } from "./youtube_publishing.js";
 
 export function summarizeCharacterAssetInventory(files, characterId = "CHAR_PRATIK") {
   const token = String(characterId || "").toUpperCase();
@@ -67,11 +67,19 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const caption=String(message?.caption||"").trim();
   const command=(value)=>String(value||"").trim().split(" ",1)[0].split("@",1)[0];
   const pendingKey="reel-swapper:char:"+String(userId||"");
+  const voiceKey="reel-swapper:voice:"+String(userId||"");
   const setupKey="reel-swapper:setup:"+String(userId||"");
   const setupRow=env.DB ? await env.DB.prepare("SELECT state_json, updated_at FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).first() : null;
   let setupState=null;
   if(setupRow){const age=Date.now()-Date.parse(String(setupRow.updated_at||""));if(Number.isFinite(age)&&age>=0&&age<=30*60*1000){try{setupState=JSON.parse(setupRow.state_json||"{}");}catch{}}else await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();}
   const pendingRow=env.DB ? await env.DB.prepare("SELECT state_json, updated_at FROM telegram_wizard_states WHERE user_id = ?").bind(pendingKey).first() : null;
+  const pendingVoiceRow=env.DB ? await env.DB.prepare("SELECT state_json, updated_at FROM telegram_wizard_states WHERE user_id = ?").bind(voiceKey).first() : null;
+  let pendingVoice=false;
+  if(pendingVoiceRow){
+    const age=Date.now()-Date.parse(String(pendingVoiceRow.updated_at||""));
+    if(Number.isFinite(age)&&age>=0&&age<=30*60*1000){try{pendingVoice=JSON.parse(pendingVoiceRow.state_json||"{}").step==="awaiting_owner_voice_wav";}catch{}}
+    else await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(voiceKey).run();
+  }
   let pendingCharacterPhoto=false;
   if(pendingRow){
     const age=Date.now()-Date.parse(String(pendingRow.updated_at||""));
@@ -84,7 +92,8 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const hasImage=Boolean(message?.photo?.length||(message?.document&&String(message.document.mime_type||"").startsWith("image/")));
   const setcharacter=command(text)==="/setcharacter"||command(caption)==="/setcharacter"||(pendingCharacterPhoto&&hasImage);
   const rigparts=command(text)==="/rigparts";
-  const setvoice=command(text)==="/setvoice";
+  const hasAudio=Boolean(message?.audio||message?.voice||(message?.document&&String(message.document.mime_type||"").startsWith("audio/")));
+  const setvoice=command(text)==="/setvoice"||command(caption)==="/setvoice"||(pendingVoice&&hasAudio);
   const hasVideo=Boolean(message?.video||(message?.document&&String(message.document.mime_type||"").startsWith("video/")));
   const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||(setupState?.step==="awaiting_video"&&hasVideo);
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
@@ -142,11 +151,26 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     if(setvoice){
-      const source=message.reply_to_message;
-      const media=source?.voice||source?.audio;
-      if(!media){await reply(env,chatId,"15–30 सेकंदांचा voice note/audio पाठव आणि त्याला reply करून /setvoice लिही.");return true;}
-      await dispatch(env,{mode:"setvoice",file_id:String(media.file_id),chat_id:String(chatId),dress:"default",lang:"mr",custom_text:""});
-      await reply(env,chatId,"🎙️ Voice sample private storage मध्ये save करण्यासाठी queue झाला. GitHub मध्ये sample commit होणार नाही.");
+      const source=hasAudio ? message : (message.reply_to_message||null);
+      const media=source?.audio||source?.voice||(source?.document&&String(source.document.mime_type||"").startsWith("audio/")?source.document:null);
+      if(!media){
+        if(!env.DB) throw new Error("Voice request state storage (D1) is unavailable.");
+        await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
+          .bind(voiceKey,JSON.stringify({step:"awaiting_owner_voice_wav",chat_id:chatId}),new Date().toISOString()).run();
+        await reply(env,chatId,"🎙️ तुझ्या आवाजाचा WAV audio file इथे पाठव. कृपया Telegram मध्ये File/Document म्हणून WAV पाठव (voice-note/OGG किंवा MP3 नको).\nमी तो थेट private Google Drive मध्ये UNTRACED_voice_reference_90s.wav नावाने save करून verify करेन. हा request 30 मिनिटे active राहील.");
+        return true;
+      }
+      const fileInfoResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(media.file_id)));
+      const fileInfo=await fileInfoResponse.json().catch(()=>({}));
+      if(!fileInfoResponse.ok||!fileInfo.ok||!fileInfo.result?.file_path) throw new Error("Telegram audio file माहिती मिळाली नाही.");
+      if(Number(fileInfo.result.file_size||media.file_size||0)>20*1024*1024) throw new Error("Voice reference 20 MB पेक्षा मोठी आहे.");
+      if(!String(fileInfo.result.file_path).toLowerCase().endsWith(".wav")) throw new Error("कृपया WAV audio file Document म्हणून पाठव. Telegram voice note/OGG किंवा MP3 चालणार नाही.");
+      const audioResponse=await fetch("https://api.telegram.org/file/bot"+env.TELEGRAM_BOT_TOKEN+"/"+fileInfo.result.file_path);
+      if(!audioResponse.ok) throw new Error("Telegram वरून voice audio download अयशस्वी.");
+      const bytes=new Uint8Array(await audioResponse.arrayBuffer());
+      const saved=await uploadPrivateDriveVoiceReference(env,String(userId),bytes);
+      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(voiceKey).run();
+      await reply(env,chatId,"✅ तुझा voice reference private Google Drive मध्ये save आणि verify झाला.\nFile: "+saved.drive_file_name+"\nSize: "+saved.size_bytes+" bytes\nआता पुढच्या narration render मध्ये हाच voice reference वापरता येईल. प्रत्येक scene साठी वेगळा voice sample पुन्हा मागितला जाणार नाही.");
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
