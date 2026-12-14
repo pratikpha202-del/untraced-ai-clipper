@@ -115,6 +115,19 @@ def compile_telegram_project_animation_plan(
         }
     if not characters:
         raise TelegramAnimationCompileError("Character Bible contains no usable character entries.")
+    raw_locations = bible.get("locations", [])
+    if not isinstance(raw_locations, list):
+        raise TelegramAnimationCompileError("Character Bible locations must be a list.")
+    locations = {}
+    for location in raw_locations:
+        if not isinstance(location, dict):
+            continue
+        location_id = _text(location.get("id"))
+        location_name = _text(location.get("name"))
+        if location_id:
+            locations[location_id.casefold()] = location
+        if location_name:
+            locations[location_name.casefold()] = location
 
     saved_scenes = production.get("scenes")
     if not isinstance(saved_scenes, list) or not saved_scenes:
@@ -204,6 +217,11 @@ def compile_telegram_project_animation_plan(
                 "lip_sync_required": line.get("lip_sync_required") is not False,
             })
         primary_dialogue = dialogue_lines[0] if dialogue_lines else {}
+        location_ref = _text(source.get("location_id")) or _text(source.get("location"))
+        location = locations.get(location_ref.casefold(), {}) if location_ref else {}
+        location_id = _text(location.get("id")) or location_ref
+        location_name = _text(location.get("name")) or location_ref
+        environment_lock = _text(location.get("fixed_visual_details")) or _text(source.get("environment_lock"))
         scenes.append({
             "id": scene_id,
             "duration_seconds": duration,
@@ -214,7 +232,13 @@ def compile_telegram_project_animation_plan(
             "dialogues": dialogue_lines,
             "subtitle": True,
             "visual_description": visual,
-            "background_description": " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)),
+            "background_description": " ".join(filter(None, (
+                _text(project.get("title")), _text(project.get("story_title")),
+                location_name, environment_lock, visual, narration,
+            ))),
+            "location_id": location_id,
+            "location_name": location_name,
+            "environment_lock": environment_lock,
             "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
             "shot_type": shot_type,
             "action": action,
