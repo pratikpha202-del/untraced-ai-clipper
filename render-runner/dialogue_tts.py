@@ -191,8 +191,10 @@ def mix_narration_and_dialogue(
     narration_file: str | Path,
     dialogue_file: str | Path,
     output_file: str | Path,
+    *,
+    dialogue_timeline: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Mix character dialogue over narration without changing the narration runtime."""
+    """Mix speech buses sequentially; narration is muted while a character speaks."""
     narration = Path(narration_file).resolve()
     dialogue = Path(dialogue_file).resolve()
     output = Path(output_file).resolve()
@@ -202,14 +204,23 @@ def mix_narration_and_dialogue(
     narration_duration = _probe_audio_duration_seconds(narration)
     dialogue_duration = _probe_audio_duration_seconds(dialogue)
     mix_duration = max(narration_duration, dialogue_duration)
+    mute_windows = []
+    for segment in dialogue_timeline or []:
+        try:
+            start = max(0.0, float(segment.get("start_seconds")))
+            end = min(mix_duration, float(segment.get("end_seconds")))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if end > start:
+            mute_windows.append(f"between(t\\,{start:.4f}\\,{end:.4f})")
+    narration_volume = "0" if not mute_windows else "if(" + "+".join(mute_windows) + "\\,0\\,0.82)"
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(narration), "-i", str(dialogue),
         "-filter_complex",
-        f"[0:a]aresample=24000,volume=0.82,apad,atrim=duration={mix_duration:.6f}[narr];"
-        f"[1:a]aresample=24000,volume=1.12,apad,atrim=duration={mix_duration:.6f},asplit=2[dlg][sidechain];"
-        "[narr][sidechain]sidechaincompress=threshold=0.02:ratio=12:attack=12:release=280[ducked];"
-        "[ducked][dlg]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
+        f"[0:a]aresample=24000,volume='{narration_volume}',apad,atrim=duration={mix_duration:.6f}[narr];"
+        f"[1:a]aresample=24000,volume=1.12,apad,atrim=duration={mix_duration:.6f}[dlg];"
+        "[narr][dlg]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
         "alimiter=limit=0.95[out]",
         "-map", "[out]", "-t", f"{mix_duration:.6f}",
         "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
