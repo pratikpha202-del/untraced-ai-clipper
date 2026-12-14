@@ -267,6 +267,55 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             self.assertEqual(project["production"]["scenes"][0]["image_role"], "background_only")
 
 
+    def test_quota_free_renderer_reuses_locked_location_backgrounds(self):
+        project = {
+            "project_id": "project_location_lock_123456",
+            "owner_user_id": "12345",
+            "topic": "College mystery",
+            "production": {
+                "render_engine_mode": "quota_free_procedural",
+                "character_bible": {
+                    "visual_style": "cinematic 2D anime",
+                    "characters": [{
+                        "id": "hero", "name": "Mira",
+                        "face_and_hair": "long dark hair",
+                        "body_and_posture": "slim cautious posture",
+                        "fixed_costume": "navy jacket",
+                    }],
+                    "locations": [{
+                        "id": "LOC_01", "name": "Vasant College rooftop",
+                        "fixed_visual_details": "Concrete rooftop, iron railing, library wall, cool moonlight.",
+                    }],
+                },
+                "character_asset_generation": {"status": "not_started"},
+                "scenes": [
+                    {
+                        "scene": 1, "image_prompt": "Mira waits beside the rooftop railing",
+                        "narration_beat": "Mira hears a sound.",
+                        "visual_description": "Mira waits beside the rooftop railing",
+                        "character_ids": ["hero"], "location": "LOC_01",
+                        "duration_seconds": 5,
+                    },
+                    {
+                        "scene": 2, "image_prompt": "Mira opens a notebook on the rooftop",
+                        "narration_beat": "Mira finds a coded note.",
+                        "visual_description": "Mira opens a notebook on the rooftop",
+                        "character_ids": ["hero"], "location": "LOC_01",
+                        "duration_seconds": 5,
+                    },
+                ],
+            },
+        }
+        authored = prepare_automatic_owned_animation(
+            project, worker_url="", token="", session=None,
+        )["animation_project"]
+        with TemporaryDirectory() as directory:
+            rendered = build_image_less_project(authored, Path(directory))
+        scenes = rendered["scenes"]
+        self.assertEqual(scenes[0]["background"], scenes[1]["background"])
+        self.assertEqual(scenes[0]["background_layers"], scenes[1]["background_layers"])
+        self.assertEqual(scenes[0]["environment"], scenes[1]["environment"])
+
     def test_quota_free_procedural_mode_builds_local_animation_without_provider_rigs(self):
         project = {
             "project_id": "project_procedural_test_123456",
