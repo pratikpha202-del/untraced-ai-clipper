@@ -53,11 +53,12 @@ class Zonos3CpuVoiceCloner:
         if output.exists():
             output.unlink()
         command = [self.cli_path, str(self.backbone), "--tts", clean_text, str(output),
-                   "--clone", str(self.reference_audio), "--cpu", "--threads",
-                   str(self.threads), "--seed", "1"]
+                   "--clone", str(self.reference_audio), "--zac", str(self.decoder),
+                   "--spk-encoder", str(self.speaker_encoder), "--cpu", "--seed", "1"]
         try:
             self.runner(command, check=True, capture_output=True, text=True,
-                        env={**os.environ, "OMP_NUM_THREADS": str(self.threads)})
+                        env={**os.environ, "OMP_NUM_THREADS": str(self.threads),
+                             "SPK_THREADS": str(self.threads), "ZAC_THREADS": str(self.threads)})
         except FileNotFoundError as exc:
             raise DialogueAudioError("ZONOS3 CPU CLI could not be started: " + str(exc)) from exc
         except subprocess.CalledProcessError as exc:
