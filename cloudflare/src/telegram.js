@@ -24,7 +24,7 @@ import { resolveSceneImageReferencePolicy } from "./scene_image_reference_policy
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
-import { handleReelSwapperUpdate } from "./reel_swapper.js";
+import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
@@ -3844,46 +3844,20 @@ async function handleMessage(env, update) {
   if (command === "/news" || command === "/deep") {
     const request = parseCommentaryCommand(text);
     if (!request || request.error) {
-      await sendText(env, chatId, request?.error || "Usage: /news topic | stats/source notes | Marathi OR /deep topic | stats/source notes | Marathi");
+      await sendText(env, chatId, request?.error || "Usage: /news topic | optional source notes OR /deep topic | optional source notes");
       return;
     }
-    const projectId = crypto.randomUUID(); // Keep Telegram callback_data below its 64-byte limit.
-    const lock = await claimStudioProjectLock(env.DB, "news", projectId, userId);
-    if (!lock.acquired) {
-      const active = lock.active || {};
-      await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is already active.\nType: " + String(active.project_type || "project") + "\nProject: " + String(active.project_id || "unknown") + "\nStatus: " + String(active.status || "in progress") + "\n\nComplete or cancel that project first. No second project was started.");
-      return;
-    }
-    await sendText(env, chatId, "🟡 UNTRACED " + request.mode.toUpperCase() + " COMMENTARY\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nTarget: " + (request.mode === "news" ? "35–45 sec vertical" : "2–4 min horizontal") + "\nGenerating a fact-safe hook and script...");
-    try {
-      const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
-        minWords: request.mode === "news" ? 50 : 220,
-        maxOutputTokens: request.mode === "news" ? 900 : 2200,
-        maxAutoWaitMs: 0,
-        maxRetryRounds: 1
-      });
-      const checked = validateCommentaryScript(generated.text, request.mode);
-      const now = new Date().toISOString();
-      await env.DB.prepare(
-        "INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)"
-      ).bind(projectId, userId, request.mode, request.topic, request.sourceNotes || "", request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
-      const buttons = { inline_keyboard: [[
-        { text: "✅ Approve script", callback_data: "commentary_approve:" + projectId },
-        { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }
-      ], [
-        { text: "❌ Reject", callback_data: "commentary_reject:" + projectId }
-      ]] };
-      await sendText(env, chatId,
-        "🟢 " + request.mode.toUpperCase() + " SCRIPT READY\nTopic: " + request.topic +
-        "\nDuration target: " + checked.durationSeconds + " sec\nWords: " + checked.words +
-        "\nProvider: " + (generated.provider || "unknown") + "\nStatus: awaiting approval\n\n" +
-        generated.text + "\n\nApprove the script to save it for the CPU render stage.",
-        buttons
-      );
-    } catch (error) {
-      await releaseStudioProjectLock(env.DB, projectId);
-      await sendText(env, chatId, "🔴 Commentary generation failed. No draft was saved.\n" + String(error?.message || error).slice(0, 350));
-    }
+    const setupKey = "commentary-setup:" + userId;
+    const state = { kind: "commentary", step: "language", mode: request.mode, topic: request.topic, sourceNotes: request.sourceNotes || "", chat_id: chatId };
+    await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at")
+      .bind(setupKey, JSON.stringify(state), new Date().toISOString()).run();
+    await sendText(env, chatId, "📝 UNTRACED " + request.mode.toUpperCase() + " SETUP\nTopic: " + request.topic + "\n\n1/2 — भाषा निवडा / Choose language:", {
+      inline_keyboard: [[
+        { text: "मराठी", callback_data: "commentary_setup:language:Marathi" },
+        { text: "हिन्दी", callback_data: "commentary_setup:language:Hindi" },
+        { text: "English", callback_data: "commentary_setup:language:English" }
+      ]]
+    });
     return;
   }
   if (command === "/approve") {
@@ -4292,7 +4266,7 @@ async function handleMessage(env, update) {
   }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | stats/source notes | Marathi - 35–45 sec Shorts/Reels script\n/deep topic | stats/source notes | Marathi - 2–4 min YouTube commentary\n/approve - approve latest pending commentary script\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video, then choose language + 15/30/60 sec\n/approve - approve latest pending commentary script\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nOne shared vertical clip set goes to YouTube Shorts + Instagram Reels + Facebook Reels. Select ALL-platform publishing in the wizard. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -4608,6 +4582,59 @@ async function handleCallback(env, callback) {
   const chatId = Number(callback?.message?.chat?.id || userId);
   const admin = isAdmin(env, userId);
   const callbackData = String(callback?.data || "");
+  if (callbackData.startsWith("commentary_setup:")) {
+    const [, action, value] = callbackData.split(":");
+    const setupKey = "commentary-setup:" + userId;
+    const stateRow = await env.DB.prepare("SELECT state_json FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).first();
+    let setup = null;
+    try { setup = stateRow ? JSON.parse(stateRow.state_json || "{}") : null; } catch {}
+    if (!setup || setup.kind !== "commentary") { await answerCallback(env, callbackId, "Setup expired. Send /news or /deep again."); return; }
+    if (action === "language" && ["Marathi", "Hindi", "English"].includes(value) && setup.step === "language") {
+      setup.language = value; setup.step = "duration";
+      await env.DB.prepare("UPDATE telegram_wizard_states SET state_json = ?, updated_at = ? WHERE user_id = ?").bind(JSON.stringify(setup), new Date().toISOString(), setupKey).run();
+      await answerCallback(env, callbackId, "Language saved");
+      const durationButtons = setup.mode === "news"
+        ? [[{ text: "40 sec", callback_data: "commentary_setup:duration:40" }, { text: "60 sec", callback_data: "commentary_setup:duration:60" }, { text: "90 sec", callback_data: "commentary_setup:duration:90" }]]
+        : [[{ text: "2 min", callback_data: "commentary_setup:duration:120" }, { text: "3 min", callback_data: "commentary_setup:duration:180" }, { text: "4 min", callback_data: "commentary_setup:duration:240" }]];
+      await sendText(env, chatId, "Language: " + value + "\n\n2/2 — Choose target duration:", { inline_keyboard: durationButtons });
+      return;
+    }
+    if (action === "duration" && setup.step === "duration") {
+      const seconds = Number(value);
+      const allowed = setup.mode === "news" ? [40, 60, 90] : [120, 180, 240];
+      if (!allowed.includes(seconds)) { await answerCallback(env, callbackId, "Invalid duration"); return; }
+      await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+      await answerCallback(env, callbackId, "Settings saved. Generating script...");
+      const request = { mode: setup.mode, topic: setup.topic, sourceNotes: setup.sourceNotes || "", language: setup.language, durationSeconds: seconds };
+      const projectId = crypto.randomUUID();
+      const lock = await claimStudioProjectLock(env.DB, "news", projectId, userId);
+      if (!lock.acquired) {
+        const active = lock.active || {};
+        await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is active.\nType: " + String(active.project_type || "project") + "\nProject: " + String(active.project_id || "unknown") + "\nNo second project was started.");
+        return;
+      }
+      await sendText(env, chatId, "🟡 UNTRACED " + request.mode.toUpperCase() + "\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nTarget: " + seconds + " sec\nGenerating...");
+      try {
+        const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
+          minWords: Math.max(30, Math.floor(seconds * 2.3 * 0.6)),
+          maxOutputTokens: request.mode === "news" ? 1500 : 3000,
+          maxAutoWaitMs: 0, maxRetryRounds: 1
+        });
+        const checked = validateCommentaryScript(generated.text, request.mode, seconds);
+        const now = new Date().toISOString();
+        await env.DB.prepare("INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'awaiting_approval', ?, ?)")
+          .bind(projectId, userId, request.mode, request.topic, request.sourceNotes, request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
+        await sendText(env, chatId, "🟢 " + request.mode.toUpperCase() + " SCRIPT READY\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nDuration target: " + seconds + " sec\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") + "\nStatus: awaiting approval\n\n" + generated.text + "\n\nApprove the script to continue.", { inline_keyboard: [[{ text: "✅ Approve script", callback_data: "commentary_approve:" + projectId }, { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }], [{ text: "❌ Reject", callback_data: "commentary_reject:" + projectId }]] });
+      } catch (error) {
+        await releaseStudioProjectLock(env.DB, projectId);
+        await sendText(env, chatId, "🔴 Commentary generation failed. No draft was saved.\n" + String(error?.message || error).slice(0, 350));
+      }
+      return;
+    }
+    await answerCallback(env, callbackId, "Complete the current setup step first.");
+    return;
+  }
+  if (await handleReelSetupCallback(env, callback)) return;
   if (callbackData.startsWith("reel_approve:") || callbackData.startsWith("reel_reject:")) {
     const approved = callbackData.startsWith("reel_approve:");
     const projectId = callbackData.slice(approved ? "reel_approve:".length : "reel_reject:".length);
@@ -4640,7 +4667,7 @@ async function handleCallback(env, callback) {
     const prefix = isRegen ? "commentary_regen:" : (action === "approved" ? "commentary_approve:" : "commentary_reject:");
     const projectId = callbackData.slice(prefix.length);
     const row = await env.DB.prepare(
-      "SELECT project_id, mode, topic, source_notes, language, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
+      "SELECT project_id, mode, topic, source_notes, language, duration_seconds, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
     ).bind(projectId, userId).first();
     if (!row || row.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Script not found or already reviewed.");
@@ -4649,14 +4676,14 @@ async function handleCallback(env, callback) {
     if (isRegen) {
       await answerCallback(env, callbackId, "Generating a fresh hook and script...");
       try {
-        const request = { mode: row.mode, topic: row.topic, language: row.language || "Marathi", sourceNotes: row.source_notes || "" };
+        const request = { mode: row.mode, topic: row.topic, language: row.language, sourceNotes: row.source_notes || "", durationSeconds: Number(row.duration_seconds || (row.mode === "news" ? 40 : 180)) };
         const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
-          minWords: row.mode === "news" ? 50 : 220,
+          minWords: Math.max(30, Math.floor(Number(row.duration_seconds || (row.mode === "news" ? 40 : 180)) * 2.3 * 0.6)),
           maxOutputTokens: row.mode === "news" ? 900 : 2200,
           maxAutoWaitMs: 0,
           maxRetryRounds: 1
         });
-        const checked = validateCommentaryScript(generated.text, row.mode);
+        const checked = validateCommentaryScript(generated.text, row.mode, request.durationSeconds);
         const updateResult = await env.DB.prepare(
           "UPDATE commentary_projects SET script = ?, word_count = ?, provider = ?, model = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
         ).bind(generated.text, checked.words, generated.provider || null, generated.usage?.model || null, new Date().toISOString(), projectId, userId).run();
