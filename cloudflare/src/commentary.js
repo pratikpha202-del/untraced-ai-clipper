@@ -13,8 +13,8 @@ export function parseCommentaryCommand(text) {
       mode, topic: "", language: null, sourceNotes,
       durationSeconds: null,
       error: mode === "news"
-        ? "Usage: /news topic or match | verified stats/source notes | Marathi"
-        : "Usage: /deep topic | verified stats/source notes | Marathi"
+        ? "Usage: /news topic or match | optional verified stats/source notes"
+        : "Usage: /deep topic | optional verified stats/source notes"
     };
   }
   return {
