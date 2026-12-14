@@ -241,7 +241,7 @@ jobs:
           path: |
             models/zonos3/servers/ggml/gguf
             models/zonos3/servers/ggml/build
-          key: untraced-zonos3-mini-ptq-20261214-v1
+          key: untraced-zonos3-mini-77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74-cpu-v1
       - name: Install native CPU build tools
         if: steps.owner-voice.outputs.ready == 'true'
         run: |
