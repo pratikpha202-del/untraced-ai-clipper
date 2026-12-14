@@ -94,10 +94,44 @@ class Zonos3NarrationTests(unittest.TestCase):
                 cache_dir=self.root / "cache",
             )
 
-    def test_render_owner_narration_requires_approved_script_file(self):
-        with self.assertRaisesRegex(Zonos3TtsError, "scripts/narration.txt"):
+    def test_render_owner_narration_recovers_text_from_approved_scene_beats(self):
+        captured = {}
+
+        class FakeNarrator:
+            def __init__(self, **kwargs):
+                captured["init"] = kwargs
+
+            def synthesize(self, text, language, output):
+                captured["text"] = text
+                captured["language"] = language
+                captured["output"] = output
+                return {"status": "ready"}
+
+        project = {
+            "script": {"language": "hi"},
+            "production": {"scenes": [
+                {"narration_beat": "पहला रहस्य।", "dialogues": [{"text": "अलग संवाद"}]},
+                {"narration_beat": "दूसरा रहस्य।"},
+                {"narration_beat": ""},
+            ]},
+        }
+        with patch("zonos3_narration.Zonos3CpuNarrator", FakeNarrator):
+            result = render_owner_narration(
+                project,
+                cli_path=self.cli,
+                backbone_path=self.backbone,
+                reference_audio=self.reference,
+                output_file=self.root / "out.wav",
+                cache_dir=self.root / "cache",
+            )
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(captured["text"], "पहला रहस्य।\\n\\nदूसरा रहस्य।")
+        self.assertEqual(captured["language"], "hi")
+
+    def test_render_owner_narration_fails_clearly_when_no_approved_text_exists(self):
+        with self.assertRaisesRegex(Zonos3TtsError, "scene narration beats"):
             render_owner_narration(
-                {"files": {}},
+                {"files": {}, "production": {"scenes": []}},
                 cli_path=self.cli,
                 backbone_path=self.backbone,
                 reference_audio=self.reference,
