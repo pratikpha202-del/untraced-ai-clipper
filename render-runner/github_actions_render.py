@@ -457,8 +457,8 @@ def main() -> dict:
             try:
                 subprocess.run([
                     "ffmpeg", "-hide_banner", "-y", "-i", str(source),
-                    "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "27",
+                    "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1",
+                    "-c:v", "libx264", "-preset", "superfast", "-crf", "27", "-threads", "0",
                     "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(scaled)
                 ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
                 # Every deliverable ends with the same UNTRACED brand identity,
