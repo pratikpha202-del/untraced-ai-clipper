@@ -161,6 +161,16 @@ def _render_owned_2d(
         narration = narration_target
     else:
         narration = _telegram_file(token, narration_file_id, narration_target)
+    # Character dialogue can run slightly longer than its initial word-count estimate.
+    # Extend the final held shot to the real mixed-audio duration instead of truncating speech.
+    audio_duration = _probe_media_duration_seconds(narration)
+    scenes_for_timing = render_project_data.get("scenes") or []
+    visual_duration = sum(float(scene.get("duration") or 0) for scene in scenes_for_timing)
+    if scenes_for_timing and audio_duration > visual_duration + 0.04:
+        extension = audio_duration - visual_duration
+        scenes_for_timing[-1]["duration"] = round(float(scenes_for_timing[-1]["duration"]) + extension, 4)
+        print("Extended final scene by " + f"{extension:.2f}s" + " to preserve the complete dialogue tail.", flush=True)
+
     dialogue_timeline = (voice_config or {}).get("dialogue_timeline") or []
     if dialogue_timeline:
         applied = apply_dialogue_speaker_mouth_tracks(render_project_data, voice_config or {})
@@ -208,16 +218,6 @@ def _render_owned_2d(
                 "CPU narration-envelope lip-sync skipped: set voice.speaker_character_id "
                 "when multiple eligible character mouth rigs exist.", flush=True,
             )
-    # Character dialogue can run slightly longer than its initial word-count estimate.
-    # Extend the final held shot to the real mixed-audio duration instead of truncating speech.
-    audio_duration = _probe_media_duration_seconds(narration)
-    scenes_for_timing = render_project_data.get("scenes") or []
-    visual_duration = sum(float(scene.get("duration") or 0) for scene in scenes_for_timing)
-    if scenes_for_timing and audio_duration > visual_duration + 0.04:
-        extension = audio_duration - visual_duration
-        scenes_for_timing[-1]["duration"] = round(float(scenes_for_timing[-1]["duration"]) + extension, 4)
-        print("Extended final scene by " + f"{extension:.2f}s" + " to preserve the complete dialogue tail.", flush=True)
-
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
