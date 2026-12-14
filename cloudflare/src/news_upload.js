@@ -76,7 +76,7 @@ export async function handleNewsAssetUpload(request, env) {
       }
     }
     const now = new Date().toISOString();
-    await env.DB.prepare("UPDATE commentary_projects SET status = 'rendered', progress_percent = 100, stage = 'drive_saved', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+    await env.DB.prepare("UPDATE commentary_projects SET status = 'awaiting_video_approval', progress_percent = 100, stage = 'awaiting_video_approval', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering')")
       .bind(String(saved.id), filename, now, projectId, userId).run();
     return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, description_file_id: descriptionResult?.id || null, description_file_name: descriptionResult?.name || null, size_bytes: Number(saved.size || file.size), visibility: "private" });
   } catch (error) {
