@@ -41,7 +41,7 @@ class Zonos3NarrationTests(unittest.TestCase):
         cache = self.root / "cache"
 
         def fake_run(command, **kwargs):
-            write_wav(Path(command[3]))
+            write_wav(Path(command[4]))
             embedding = Path(command[command.index("--save-speaker-embedding") + 1])
             embedding.parent.mkdir(parents=True, exist_ok=True)
             embedding.write_bytes(b"speaker-embedding" * 8)
@@ -81,7 +81,7 @@ class Zonos3NarrationTests(unittest.TestCase):
             chunk = command[command.index("--tts") + 1]
             self.assertLessEqual(len(chunk), 1200)
             calls.append(chunk)
-            write_wav(Path(command[3]))
+            write_wav(Path(command[4]))
             embedding = Path(command[command.index("--save-speaker-embedding") + 1])
             embedding.parent.mkdir(parents=True, exist_ok=True)
             embedding.write_bytes(b"speaker-embedding" * 8)
