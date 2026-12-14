@@ -39,9 +39,9 @@ export function buildCommentaryPrompt(request) {
     "Topic: " + request.topic,
     "Format: " + (isNews ? "vertical Shorts/Reels commentary" : "YouTube deep-dive commentary"),
     "Target duration: " + target + ".",
-    "Open with a specific pattern-interrupt hook in the first sentence; no greetings or generic introductions.",
+    "MANDATORY FOR EVERY COMMENTARY VIDEO: the first 3–5 seconds must deliver a strong, topic-specific spoken hook that stops scrolling. Use a verified surprising fact, sharp contrast, high-stakes question or intriguing moment; build curiosity without fabricated claims, misleading clickbait or revealing the full payoff immediately. No greeting, generic intro or slow setup.",
     isNews
-      ? "Make the first 2.5 seconds punchy. Use one clear angle, concise context, one useful insight and a memorable close. Keep the narration within the target length."
+      ? "Make the first 3–5 seconds especially punchy. Use one clear angle, concise context, one useful insight and a memorable close. Keep the narration within the target length."
       : "Build a clear argument: hook, verified context, key developments, analysis, counterpoint/uncertainty and a concise conclusion. Avoid padding.",
     "Use short speakable sentences and natural energetic delivery. No fake controversy, false certainty, fabricated quotes or clickbait that the facts do not support.",
     "Do not claim a match is live or a result is final unless that is explicitly supported by supplied notes.",
