@@ -1,0 +1,75 @@
+name: UNTRACED News CPU Render
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: News project ID
+        required: true
+        type: string
+      user_id:
+        description: Owner user ID
+        required: true
+        type: string
+      chat_id:
+        description: Private Telegram chat ID
+        required: true
+        type: string
+      payload:
+        description: Gzip/base64 News render payload
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  news-render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg, Marathi fonts and free TTS
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          python -m pip install --upgrade pip
+          python -m pip install requests edge-tts
+      - name: Decode approved News payload
+        env:
+          NEWS_PAYLOAD: ${{ inputs.payload }}
+        run: |
+          python - <<'PY'
+          import os, base64, gzip
+          value = os.environ["NEWS_PAYLOAD"]
+          if not value.startswith("gzip-base64:"):
+              raise SystemExit("Invalid News render payload encoding.")
+          raw = gzip.decompress(base64.b64decode(value.split(":",1)[1]))
+          if len(raw) > 200000:
+              raise SystemExit("News render payload exceeds 200 KB.")
+          open("news-payload.json","wb").write(raw)
+          PY
+      - name: Compile News render job
+        working-directory: render-runner
+        run: python -m py_compile news_job.py news_renderer.py
+      - name: Render and send private Telegram preview
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        working-directory: render-runner
+        run: python news_job.py ../news-payload.json
+      - name: Notify Telegram if News render failed
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          PROJECT_ID: ${{ inputs.project_id }}
+        run: |
+          python - <<'PY'
+          import os, urllib.parse, urllib.request
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          chat = os.environ.get("CHAT_ID", "")
+          if token and chat:
+              message = "🔴 UNTRACED NEWS RENDER FAILED\\nProject: " + os.environ.get("PROJECT_ID", "") + "\\nGitHub Actions log मध्ये नेमका error आहे. Script आणि checkpoints सुरक्षित आहेत; Story renderer वापरलेला नाही."
+              data = urllib.parse.urlencode({"chat_id": chat, "text": message}).encode()
+              urllib.request.urlopen("https://api.telegram.org/bot" + token + "/sendMessage", data=data, timeout=20).read()
+          PY
