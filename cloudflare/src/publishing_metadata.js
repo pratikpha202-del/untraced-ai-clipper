@@ -22,6 +22,7 @@ export function extractSourceAttributions(project = {}) {
       if (!url || !/^https:\/\//i.test(url) || !credit) continue;
       const key = url + "|" + credit; if (seen.has(key)) continue; seen.add(key);
       sources.push({ credit, url, title: String(item.title || item.description || "").trim() });
+      if (sources.length >= 25) return sources;
     }
   }
   return sources;
@@ -37,7 +38,9 @@ export function appendSourceAttribution(description, project = {}, max = 5000) {
   const base = String(description || "").trim();
   const block = buildSourceAttributionBlock(project);
   if (!block || base.includes("Sources & image credits:")) return base.slice(0, max);
-  return (base + block).slice(0, max);
+  const suffix = block.slice(0, max);
+  const prefix = base.slice(0, Math.max(0, max - suffix.length)).trimEnd();
+  return prefix + suffix;
 }
 export function buildMetadataPrompt(project) {
   const script = String(project?.files?.["scripts/narration.txt"] || "");
