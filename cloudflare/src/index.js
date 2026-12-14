@@ -1,4 +1,5 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
+import { handleNewsAssetUpload } from "./news_upload.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
@@ -590,6 +591,7 @@ export default {
       return Response.json({ ok: true, service: "UNTRACED Telegram Control", configured: Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_ALLOWED_USER_IDS && (env.GOOGLE_API_KEY || env.GROQ_API_KEY)) });
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/news/asset-upload") return handleNewsAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
