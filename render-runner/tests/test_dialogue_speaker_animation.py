@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app import _apply_dialogue_speaker_mouth_tracks
+from services.dialogue_animation import apply_dialogue_speaker_mouth_tracks
 
 
 class DialogueSpeakerAnimationTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class DialogueSpeakerAnimationTests(unittest.TestCase):
                 ],
             }],
         }
-        applied = _apply_dialogue_speaker_mouth_tracks(project, {
+        applied = apply_dialogue_speaker_mouth_tracks(project, {
             "dialogue_timeline": [{
                 "character_id": "friend", "start_seconds": 1.0, "end_seconds": 2.0,
             }],
