@@ -5,7 +5,7 @@ from pathlib import Path
 import requests
 import edge_tts
 from news_renderer import render_news_video, build_news_description
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path("news-work")
 ROOT.mkdir(exist_ok=True)
@@ -84,6 +84,55 @@ def build_avatar_animation(sheet_path: Path, audio_path: Path, output_dir: Path)
         pose.save(output_dir / f"frame{frame+1:05d}.png")
     return output_dir
 
+def create_original_news_graphics(topic: str, script: str) -> list[dict]:
+    """Create original title/story cards when no reusable footage is supplied."""
+    cards_dir = ROOT / "original_graphics"
+    cards_dir.mkdir(parents=True, exist_ok=True)
+    width, height = 1080, 1920
+    font_candidates = [
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    font_path = next((p for p in font_candidates if Path(p).is_file()), None)
+    if not font_path:
+        fail("A Unicode font for original News graphics is unavailable.")
+    title_font = ImageFont.truetype(font_path, 76)
+    body_font = ImageFont.truetype(font_path, 48)
+    small_font = ImageFont.truetype(font_path, 32)
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\\s+", script) if s.strip()] or [script]
+    groups = [sentences[i:i+2] for i in range(0, len(sentences), 2)]
+    panels = [["INDIA vs SRI LANKA", topic]] + groups
+    made = []
+    for index, lines in enumerate(panels[:8], 1):
+        image = Image.new("RGB", (width, height), (10, 13, 22))
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((48, 48, width-48, height-48), radius=42, outline=(190, 35, 45), width=8)
+        draw.text((90, 130), "UNTRACED NEWS", font=small_font, fill=(230, 185, 90))
+        draw.line((90, 205, width-90, 205), fill=(190, 35, 45), width=5)
+        y = 320
+        for line_no, raw in enumerate(lines):
+            value = str(raw)
+            max_chars = 24 if index == 1 else 30
+            wrapped = [value[k:k+max_chars] for k in range(0, len(value), max_chars)] or [value]
+            for part in wrapped:
+                draw.text((90, y), part, font=title_font if index == 1 and y < 500 else body_font,
+                          fill=(248, 248, 245), spacing=16, stroke_width=1, stroke_fill=(10, 13, 22))
+                y += 104
+                if y > 1420:
+                    break
+            if y > 1420:
+                break
+        # Original abstract pitch motif; no team logos, player likenesses or broadcast frames.
+        draw.ellipse((350, 1500, 730, 1880), outline=(65, 100, 95), width=8)
+        draw.line((540, 1540, 540, 1840), fill=(65, 100, 95), width=7)
+        draw.text((90, 1760), f"REPORT  •  {index:02d}", font=small_font, fill=(230, 185, 90))
+        path = cards_dir / f"original_news_card_{index:02d}.png"
+        image.save(path, "PNG", optimize=True)
+        made.append({"path": str(path), "rights": "owned", "credit": "UNTRACED original graphic"})
+    return made
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         fail("Payload file argument missing.")
@@ -93,14 +142,17 @@ def main() -> None:
     presenter_url = str(data.get("presenter_url") or "").strip()
     if not script:
         fail("Approved Marathi narration script is missing.")
-    if not sources:
-        fail("No verified real News footage/photo sources were attached. Add a JSON source manifest with HTTPS URLs and rights (licensed, public_domain, owned, or written_permission).")
     local_sources = []
+    if not sources:
+        print("No external media supplied; generating original graphics only (no broadcast footage or X media).")
+        local_sources = create_original_news_graphics(str(data.get("topic", "")), script)
     for index, source in enumerate(sources):
         if not isinstance(source, dict):
             fail(f"Source {index + 1} manifest entry is invalid.")
         url = str(source.get("url") or source.get("source_url") or "").strip()
         rights = str(source.get("rights") or "").strip().lower()
+        if rights == "owned" and not url and source.get("path"):
+            continue
         editorial_basis = str(source.get("editorial_basis") or "").strip()
         credit = str(source.get("credit") or "").strip()
         post_url = str(source.get("post_url") or "").strip()
