@@ -54,3 +54,19 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         working-directory: render-runner
         run: python news_job.py ../news-payload.json
+      - name: Notify Telegram if News render failed
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          PROJECT_ID: ${{ inputs.project_id }}
+        run: |
+          python - <<'PY'
+          import os, urllib.parse, urllib.request
+          token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+          chat = os.environ.get("CHAT_ID", "")
+          if token and chat:
+              message = "🔴 UNTRACED NEWS RENDER FAILED\\nProject: " + os.environ.get("PROJECT_ID", "") + "\\nGitHub Actions log मध्ये नेमका error आहे. Script आणि checkpoints सुरक्षित आहेत; Story renderer वापरलेला नाही."
+              data = urllib.parse.urlencode({"chat_id": chat, "text": message}).encode()
+              urllib.request.urlopen("https://api.telegram.org/bot" + token + "/sendMessage", data=data, timeout=20).read()
+          PY
