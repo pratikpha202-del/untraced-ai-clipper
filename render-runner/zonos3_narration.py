@@ -108,21 +108,24 @@ class Zonos3CpuNarrator:
         # Keep every text argument comfortably below Linux's per-argument
         # limit. Long approved scripts are synthesized in sequential chunks
         # and concatenated as PCM WAV, preserving the same voice reference.
-        words = spoken_text.split()
+        # Hard-cap the actual argument even when the input contains a single
+        # extremely long token with no whitespace. Linux limits each argv
+        # string by bytes, so a fixed 1200-character cap is safely below it
+        # even for four-byte UTF-8 characters.
         chunks: list[str] = []
-        current: list[str] = []
-        current_length = 0
-        for word in words:
-            added = len(word) + (1 if current else 0)
-            if current and current_length + added > 1200:
-                chunks.append(" ".join(current))
-                current = [word]
-                current_length = len(word)
+        remaining = spoken_text
+        while remaining:
+            if len(remaining) <= 1200:
+                chunk = remaining.strip()
+                remaining = ""
             else:
-                current.append(word)
-                current_length += added
-        if current:
-            chunks.append(" ".join(current))
+                split_at = remaining.rfind(" ", 0, 1201)
+                if split_at <= 0:
+                    split_at = 1200
+                chunk = remaining[:split_at].strip()
+                remaining = remaining[split_at:].lstrip()
+            if chunk:
+                chunks.append(chunk)
         if not chunks:
             raise Zonos3TtsError("Approved narration text is empty.")
 
