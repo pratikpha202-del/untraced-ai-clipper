@@ -10,6 +10,11 @@ from news_renderer import NewsRenderError, validate_news_sources, render_news_vi
 
 
 class NewsRendererTests(unittest.TestCase):
+    def test_news_job_entrypoint_compiles(self):
+        import py_compile
+        job = Path(__file__).resolve().parents[1] / "news_job.py"
+        py_compile.compile(str(job), doraise=True)
+
     def test_rejects_unlicensed_visuals(self):
         with tempfile.TemporaryDirectory() as tmp:
             media = Path(tmp) / "clip.mp4"
