@@ -114,7 +114,19 @@ jobs:
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0019_commentary_projects.sql
       - name: Apply News progress and error tracking schema
         if: steps.gate.outputs.ready == 'true'
-        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0023_commentary_progress.sql
+        run: |
+          for column in progress_percent stage last_error; do
+            if npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="SELECT name FROM pragma_table_info('commentary_projects') WHERE name='$column';" | grep -q "$column"; then
+              echo "News column $column already exists."
+            else
+              case "$column" in
+                progress_percent) sql="ALTER TABLE commentary_projects ADD COLUMN progress_percent INTEGER NOT NULL DEFAULT 0;" ;;
+                stage) sql="ALTER TABLE commentary_projects ADD COLUMN stage TEXT NOT NULL DEFAULT 'script_saved';" ;;
+                last_error) sql="ALTER TABLE commentary_projects ADD COLUMN last_error TEXT;" ;;
+              esac
+              npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="$sql"
+            fi
+          done
       - name: Apply global Studio project lock schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0020_studio_project_lock.sql
