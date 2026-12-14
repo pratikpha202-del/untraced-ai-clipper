@@ -24,6 +24,7 @@ from services.video_renderer import render_slideshow
 from animation_assets import safe_asset_destination, download_private_drive_character_asset, build_private_character_asset_map, attach_private_character_manifests
 from brand_end_card import append_brand_end_card
 from final_video_qc import run_final_video_qc
+from services.dialogue_animation import apply_dialogue_speaker_mouth_tracks
 from untraced_2d_engine.engine import encode_video, render_project, _ffmpeg_subprocess_env
 from untraced_2d_engine.procedural_art import build_image_less_project
 from untraced_2d_engine.telegram_project_compiler import (
@@ -73,58 +74,6 @@ def _probe_media_duration_seconds(path: Path) -> float:
     if duration <= 0:
         raise ValueError("Rendered narration/dialogue audio has no positive duration.")
     return duration
-
-
-def _apply_dialogue_speaker_mouth_tracks(animation_project: dict[str, Any], voice: dict[str, Any]) -> int:
-    """Apply each character's own measured dialogue interval to that character's mouth rig."""
-    segments = voice.get("dialogue_timeline") if isinstance(voice, dict) else None
-    if not isinstance(segments, list) or not segments:
-        return 0
-    elapsed = 0.0
-    applied = 0
-    for scene in animation_project.get("scenes") or []:
-        try:
-            duration = float(scene.get("duration") or 0)
-        except (TypeError, ValueError):
-            duration = 0.0
-        if duration <= 0:
-            continue
-        for sprite in scene.get("sprites") or []:
-            character_id = str(sprite.get("character_id") or "")
-            definition = (animation_project.get("characters") or {}).get(character_id) or {}
-            rig = definition.get("rig") or []
-            mouth = next((part for part in rig if isinstance(part, dict)
-                          and str(part.get("id", "")).lower() in {"mouth", "lips"}), None)
-            states = mouth.get("states") if isinstance(mouth, dict) else None
-            if not isinstance(states, dict) or not {"closed", "open"}.issubset(states):
-                continue
-            events = []
-            for segment in segments:
-                if not isinstance(segment, dict) or str(segment.get("character_id") or "") != character_id:
-                    continue
-                try:
-                    start = float(segment.get("start_seconds"))
-                    end = float(segment.get("end_seconds") or (start + float(segment.get("estimated_duration_seconds") or 0)))
-                except (TypeError, ValueError):
-                    continue
-                local_start = max(0.0, start - elapsed)
-                local_end = min(duration, end - elapsed)
-                if local_end <= local_start:
-                    continue
-                span = local_end - local_start
-                half_state = "half" if "half" in states else "open"
-                events.append({"time": round(local_start, 4), "state": half_state})
-                if span > 0.16:
-                    events.append({"time": round(local_start + min(0.08, span / 3), 4), "state": "open"})
-                    events.append({"time": round(local_end - min(0.08, span / 3), 4), "state": half_state})
-                events.append({"time": round(local_end, 4), "state": "closed"})
-            if events:
-                sprite.setdefault("part_states", {})["mouth"] = sorted(
-                    events, key=lambda item: item["time"]
-                )
-                applied += len(events)
-        elapsed += duration
-    return applied
 
 
 def _render_owned_2d(
@@ -214,7 +163,7 @@ def _render_owned_2d(
         narration = _telegram_file(token, narration_file_id, narration_target)
     dialogue_timeline = (voice_config or {}).get("dialogue_timeline") or []
     if dialogue_timeline:
-        applied = _apply_dialogue_speaker_mouth_tracks(render_project_data, voice_config or {})
+        applied = apply_dialogue_speaker_mouth_tracks(render_project_data, voice_config or {})
         print(
             "Speaker-specific mouth animation applied to "
             + str(applied) + " dialogue timing events.", flush=True,
