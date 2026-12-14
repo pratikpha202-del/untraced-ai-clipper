@@ -141,6 +141,14 @@ jobs:
               npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="$sql"
             fi
           done
+      - name: Expand News cancellation and video approval statuses
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          if npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="SELECT sql FROM sqlite_master WHERE type='table' AND name='commentary_projects';" | grep -q cancel_requested; then
+            echo "News lifecycle status constraint already supports cancellation."
+          else
+            npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0025_commentary_status_lifecycle.sql
+          fi
       - name: Apply global Studio project lock schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0020_studio_project_lock.sql
