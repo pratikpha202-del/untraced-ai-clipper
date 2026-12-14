@@ -51,7 +51,7 @@ class Zonos3NarrationTests(unittest.TestCase):
             reference_audio=self.reference,
             cache_dir=cache,
         )
-        with patch("render_runner.zonos3_narration.subprocess.run", side_effect=fake_run) as run:
+        with patch("zonos3_narration.subprocess.run", side_effect=fake_run) as run:
             result = narrator.synthesize("नमस्कार मित्रांनो", "mr", output)
 
         command = run.call_args.args[0]
@@ -71,7 +71,7 @@ class Zonos3NarrationTests(unittest.TestCase):
             reference_audio=self.reference,
             cache_dir=self.root / "cache",
         )
-        with patch("render_runner.zonos3_narration.subprocess.run") as run:
+        with patch("zonos3_narration.subprocess.run") as run:
             with self.assertRaisesRegex(Zonos3TtsError, "language"):
                 narrator.synthesize("Hello", "xx", self.root / "out.wav")
         run.assert_not_called()
