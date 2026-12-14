@@ -179,3 +179,13 @@ Still required before the active horror project can pass the owned 2D render gat
 
 Never claim the current story is rendered until a valid 9:16 MP4 passes final
 video QC and its preview is delivered through the existing approval workflow.
+
+## Production integration hardening (2026-12)
+
+The owned Story renderer now carries each validated dialogue line's `speaker_id` through the animation plan and scene compositor. Dialogue speakers are guaranteed to be included in the scene cast; group shots receive distinct ground-plane positions and the active speaker is emphasized. Scene dialogue and speaker labels are passed into the existing subtitle renderer so subtitles are enabled by default.
+
+Character dialogue TTS is scheduled using measured WAV durations. If a generated line would overlap the preceding character line, it is shifted to start after the previous line plus a short pause. The dialogue track ducks the narration bus through FFmpeg sidechain compression, and the final scene is extended to the real mixed-audio duration. Per-speaker mouth-state events are applied to the matching character rig and split correctly across scene boundaries.
+
+Character Bible location IDs and fixed visual details are preserved in the scene plan. The private-asset authoring path and CPU-only procedural renderer reuse one environment plate for all shots in the same locked location; camera movement and scene action can vary without randomly redesigning the set.
+
+Final MP4 QC checks for solid black edge bars and uses a tighter audio/video duration tolerance to catch clipped speech. These checks are deterministic CPU-only checks; they do not claim to replace semantic visual review of character identity or acting.
