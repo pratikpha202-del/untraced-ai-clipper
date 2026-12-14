@@ -105,43 +105,90 @@ class Zonos3CpuNarrator:
         output.unlink(missing_ok=True)
         self.embedding_path.unlink(missing_ok=True)
 
-        words = len(spoken_text.split())
-        estimated_seconds = max(10.0, words / 2.3)
-        if estimated_seconds > 600:
-            raise Zonos3TtsError("ZONOS3-Mini supports up to 10 minutes per narration generation.")
-        max_rows = min(9000, max(300, int(estimated_seconds * 15 + 90)))
-        command = [
-            str(self.cli_path),
-            str(self.backbone_path),
-            "--tts", spoken_text,
-            str(output),
-            "--clone", str(self.reference_audio),
-            "--save-speaker-embedding", str(self.embedding_path),
-            "--cpu",
-            "--seed", str(self.seed),
-            "--max", str(max_rows),
-        ]
+        # Keep every text argument comfortably below Linux's per-argument
+        # limit. Long approved scripts are synthesized in sequential chunks
+        # and concatenated as PCM WAV, preserving the same voice reference.
+        words = spoken_text.split()
+        chunks: list[str] = []
+        current: list[str] = []
+        current_length = 0
+        for word in words:
+            added = len(word) + (1 if current else 0)
+            if current and current_length + added > 1200:
+                chunks.append(" ".join(current))
+                current = [word]
+                current_length = len(word)
+            else:
+                current.append(word)
+                current_length += added
+        if current:
+            chunks.append(" ".join(current))
+        if not chunks:
+            raise Zonos3TtsError("Approved narration text is empty.")
+
         env = os.environ.copy()
         env.setdefault("OMP_NUM_THREADS", "2")
         env.setdefault("MKL_NUM_THREADS", "2")
+        part_files: list[Path] = []
         try:
-            result = subprocess.run(
-                command,
-                check=True,
-                capture_output=True,
-                text=True,
-                timeout=self.timeout_seconds,
-                env=env,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise Zonos3TtsError(
-                f"ZONOS3 CPU narration exceeded {self.timeout_seconds} seconds."
-            ) from exc
-        except FileNotFoundError as exc:
-            raise Zonos3TtsError(f"ZONOS3 CPU CLI could not be started: {exc}") from exc
-        except subprocess.CalledProcessError as exc:
-            detail = (exc.stderr or exc.stdout or str(exc)).strip()
-            raise Zonos3TtsError(f"ZONOS3 CPU synthesis failed: {detail[-1800:]}") from exc
+            for index, chunk in enumerate(chunks):
+                estimated_seconds = max(10.0, len(chunk.split()) / 2.3)
+                max_rows = min(9000, max(300, int(estimated_seconds * 15 + 90)))
+                part = self.cache_dir / f"owner-narration-part-{index:04d}.wav"
+                part.unlink(missing_ok=True)
+                command = [
+                    str(self.cli_path),
+                    str(self.backbone_path),
+                    "--tts", chunk,
+                    str(part),
+                    "--clone", str(self.reference_audio),
+                    "--save-speaker-embedding", str(self.embedding_path),
+                    "--cpu",
+                    "--seed", str(self.seed),
+                    "--max", str(max_rows),
+                ]
+                try:
+                    subprocess.run(
+                        command,
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        timeout=self.timeout_seconds,
+                        env=env,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    raise Zonos3TtsError(
+                        f"ZONOS3 CPU narration chunk {index + 1}/{len(chunks)} exceeded {self.timeout_seconds} seconds."
+                    ) from exc
+                except FileNotFoundError as exc:
+                    raise Zonos3TtsError(f"ZONOS3 CPU CLI could not be started: {exc}") from exc
+                except subprocess.CalledProcessError as exc:
+                    detail = (exc.stderr or exc.stdout or str(exc)).strip()
+                    raise Zonos3TtsError(f"ZONOS3 CPU synthesis failed in chunk {index + 1}: {detail[-1800:]}") from exc
+                _validate_wav(part)
+                part_files.append(part)
+
+            # Concatenate validated mono PCM16 WAV frames without re-encoding.
+            with wave.open(str(part_files[0]), "rb") as first:
+                params = first.getparams()
+                if (params.nchannels, params.sampwidth, params.framerate, params.comptype) != (1, 2, 44100, "NONE"):
+                    raise Zonos3TtsError("ZONOS3 chunk WAV format is incompatible with the required mono PCM16 output.")
+                frames = [first.readframes(first.getnframes())]
+            for part in part_files[1:]:
+                with wave.open(str(part), "rb") as audio:
+                    other = audio.getparams()
+                    if (other.nchannels, other.sampwidth, other.framerate, other.comptype) != (1, 2, 44100, "NONE"):
+                        raise Zonos3TtsError("ZONOS3 chunk WAV formats do not match.")
+                    frames.append(audio.readframes(audio.getnframes()))
+            with wave.open(str(output), "wb") as merged:
+                merged.setnchannels(1)
+                merged.setsampwidth(2)
+                merged.setframerate(44100)
+                for frame_data in frames:
+                    merged.writeframesraw(frame_data)
+        finally:
+            for part in part_files:
+                part.unlink(missing_ok=True)
 
         metadata = _validate_wav(output)
         if not self.embedding_path.is_file() or self.embedding_path.stat().st_size < 64:
