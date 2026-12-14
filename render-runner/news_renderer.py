@@ -1,12 +1,6 @@
-"""Independent CPU renderer for News/Deep commentary projects.
-
-This module deliberately does not import or call the Story/owned-2D animation
-engine. Inputs must already be curated, locally available media files. The
-caller is responsible for recording source/licence evidence before rendering.
-"""
+"""Independent CPU renderer for News/Deep commentary projects."""
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 from pathlib import Path
@@ -18,7 +12,6 @@ ALLOWED_ASPECTS = {"9:16", "16:9", "4:5"}
 
 
 def build_news_description(topic: str, script: str, sources: list[dict]) -> str:
-    """Create a copy-ready video description with the exact source/post credits."""
     clean_topic = re.sub(r"\s+", " ", str(topic or "UNTRACED News")).strip()
     clean_script = re.sub(r"\s+", " ", str(script or "")).strip()
     lines = [clean_topic, "", clean_script[:700], "", "Sources & image credits:"]
@@ -38,7 +31,6 @@ class NewsRenderError(ValueError):
 
 
 def validate_news_sources(sources: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Require provenance and explicit usage rights for every real-world visual."""
     validated = []
     for index, item in enumerate(sources):
         if not isinstance(item, dict):
@@ -54,13 +46,9 @@ def validate_news_sources(sources: Iterable[dict[str, Any]]) -> list[dict[str, A
             if (item.get("editorial_basis") != "india_current_events_reporting_review_required"
                     or not str(item.get("credit") or "").strip()
                     or not str(item.get("post_url") or "").startswith("https://")):
-                raise NewsRenderError(
-                    f"News source {index + 1} editorial-reporting entry requires a declared basis, visible credit, and original post URL."
-                )
+                raise NewsRenderError(f"News source {index + 1} editorial-reporting entry requires a declared basis, visible credit, and original post URL.")
         elif rights not in {"owned", "licensed", "public_domain", "written_permission"}:
-            raise NewsRenderError(
-                f"News source {index + 1} has no verified reuse permission; refusing to render it."
-            )
+            raise NewsRenderError(f"News source {index + 1} has no verified reuse permission; refusing to render it.")
         media = Path(path)
         if media.suffix.lower() not in IMAGE_SUFFIXES | VIDEO_SUFFIXES:
             raise NewsRenderError(f"Unsupported News visual format: {media.suffix}")
@@ -90,46 +78,48 @@ def _probe_duration(audio_path: Path) -> float:
 def render_news_video(
     sources: Iterable[dict[str, Any]],
     narration_path: str | Path,
-    subtitle_path: str | Path,
+    subtitle_path: str | Path | None,
     output_path: str | Path,
     *,
     aspect: str = "9:16",
     presenter_path: str | Path | None = None,
     presenter_frames_dir: str | Path | None = None,
+    scorecard_path: str | Path | None = None,
+    background_music_path: str | Path | None = None,
+    crowd_audio_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Compose licensed footage/stills, optional transparent presenter, narration and subtitles.
-
-    Still images receive a slow crop/zoom via FFmpeg's zoompan filter. Video
-    sources are looped only to cover their assigned narration segment. The
-    presenter is an optional transparent PNG overlay; no synthetic presenter is
-    fabricated when the real approved avatar asset is unavailable.
-    """
+    """Render visuals and narration. Burned-in subtitles are intentionally disabled."""
     if aspect not in ALLOWED_ASPECTS:
         raise NewsRenderError("News aspect must be 9:16, 16:9 or 4:5.")
     media = validate_news_sources(sources)
     narration = Path(narration_path).resolve()
-    subtitles = Path(subtitle_path).resolve()
     output = Path(output_path).resolve()
     if not narration.is_file() or narration.stat().st_size <= 44:
         raise NewsRenderError("Approved Marathi narration audio is missing or empty.")
-    if not subtitles.is_file() or subtitles.stat().st_size == 0:
-        raise NewsRenderError("Marathi subtitle file is missing or empty.")
     presenter = Path(presenter_path).resolve() if presenter_path else None
     presenter_frames = Path(presenter_frames_dir).resolve() if presenter_frames_dir else None
+    scorecard = Path(scorecard_path).resolve() if scorecard_path else None
+    music = Path(background_music_path).resolve() if background_music_path else None
+    crowd = Path(crowd_audio_path).resolve() if crowd_audio_path else None
     if presenter is not None and (not presenter.is_file() or presenter.suffix.lower() != ".png"):
         raise NewsRenderError("Presenter overlay must be an existing transparent PNG asset.")
     if presenter_frames is not None and (not presenter_frames.is_dir() or not list(presenter_frames.glob("frame*.png"))):
         raise NewsRenderError("Presenter animation requires a directory of transparent PNG frames.")
     if presenter is not None and presenter_frames is not None:
         raise NewsRenderError("Use either a static presenter PNG or an animated presenter frame sequence, not both.")
+    if scorecard is not None and not scorecard.is_file():
+        raise NewsRenderError("Scorecard graphic is missing.")
+    if music is not None and not music.is_file():
+        raise NewsRenderError("Background music file is missing.")
+    if crowd is not None and not crowd.is_file():
+        raise NewsRenderError("Stadium crowd audio file is missing.")
 
     duration = _probe_duration(narration)
     dimensions = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
     width, height = dimensions[aspect]
     segment = duration / len(media)
     command = ["ffmpeg", "-hide_banner", "-y"]
-    filters = []
-    video_labels = []
+    filters, video_labels = [], []
     for index, item in enumerate(media):
         source = Path(item["path"])
         if source.suffix.lower() in IMAGE_SUFFIXES:
@@ -149,28 +139,48 @@ def render_news_video(
             )
         video_labels.append(f"[v{index}]")
     filters.append("".join(video_labels) + f"concat=n={len(media)}:v=1:a=0[base]")
-    current = "base"
-    next_input = len(media)
+    current, next_input = "base", len(media)
     if presenter is not None or presenter_frames is not None:
         if presenter_frames is not None:
             command += ["-framerate", "30", "-start_number", "1", "-i", str(presenter_frames / "frame%05d.png")]
         else:
             command += ["-loop", "1", "-i", str(presenter)]
         filters.append(
-            f"[{next_input}:v]scale=-2:{int(height * 0.48)},format=rgba,colorchannelmixer=aa=0.98[avatar];"
-            f"[{current}][avatar]overlay=x=W-w-40:y=H-h-30:shortest=1[with_avatar]"
+            f"[{next_input}:v]scale=-2:{int(height * 0.48)},format=rgba,"
+            f"colorchannelmixer=aa=0.98[avatar];[{current}][avatar]"
+            "overlay=x=W-w-40:y=H-h-30:shortest=1[with_avatar]"
         )
-        current = "with_avatar"
-        next_input += 1
-    subtitle_escaped = str(subtitles).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
-    filters.append(
-        f"[{current}]subtitles='{subtitle_escaped}':force_style='FontName=Noto Sans Devanagari,"
-        "FontSize=22,Outline=2,Shadow=1,Alignment=2,MarginV=70'[captioned]"
-    )
-    final_video_label = "captioned"
+        current, next_input = "with_avatar", next_input + 1
+    if scorecard is not None:
+        command += ["-loop", "1", "-i", str(scorecard)]
+        filters.append(
+            f"[{next_input}:v]scale={int(width * 0.72)}:-1,format=rgba[scorecard];"
+            f"[{current}][scorecard]overlay=x=(W-w)/2:y=H-h-90:shortest=1[with_scorecard]"
+        )
+        current, next_input = "with_scorecard", next_input + 1
+    narration_input = next_input
+    command += ["-i", str(narration)]
+    audio_inputs = [f"[{narration_input}:a]"]
+    audio_filters = [f"[{narration_input}:a]volume=1.0[voice]"]
+    audio_labels = ["[voice]"]
+    audio_index = narration_input + 1
+    if music is not None:
+        command += ["-stream_loop", "-1", "-i", str(music)]
+        audio_filters.append(f"[{audio_index}:a]volume=0.13[music]")
+        audio_labels.append("[music]")
+        audio_index += 1
+    if crowd is not None:
+        command += ["-stream_loop", "-1", "-i", str(crowd)]
+        audio_filters.append(f"[{audio_index}:a]volume=0.10[crowd]")
+        audio_labels.append("[crowd]")
+    if len(audio_labels) > 1:
+        audio_filters.append("".join(audio_labels) + f"amix=inputs={len(audio_labels)}:duration=first:dropout_transition=2[aout]")
+        filters.extend(audio_filters)
+        audio_label = "[aout]"
+    else:
+        audio_label = f"{narration_input}:a:0"
     command += [
-        "-i", str(narration), "-filter_complex", ";".join(filters),
-        "-map", f"[{final_video_label}]", "-map", f"{next_input}:a:0",
+        "-filter_complex", ";".join(filters), "-map", f"[{current}]", "-map", audio_label,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
         "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-t", f"{duration:.4f}", "-movflags", "+faststart", str(output),
@@ -180,14 +190,12 @@ def render_news_video(
     if not output.is_file() or output.stat().st_size <= 1024:
         raise NewsRenderError("FFmpeg did not produce a valid News MP4.")
     return {
-        "ok": True,
-        "renderer": "news_cpu_ffmpeg",
-        "aspect": aspect,
-        "duration_seconds": round(duration, 2),
-        "source_count": len(media),
+        "ok": True, "renderer": "news_cpu_ffmpeg", "aspect": aspect,
+        "duration_seconds": round(duration, 2), "source_count": len(media),
         "presenter_overlay": bool(presenter or presenter_frames),
         "presenter_lip_sync": bool(presenter_frames),
-        "source_credits_burned_in": False,
+        "burned_in_subtitles": False, "scorecard_overlay": bool(scorecard),
+        "background_music": bool(music), "stadium_crowd_audio": bool(crowd), "source_credits_burned_in": False,
         "output_path": str(output),
         "source_manifest": [
             {key: item.get(key) for key in ("source_url", "post_url", "rights", "editorial_basis", "credit", "path")}

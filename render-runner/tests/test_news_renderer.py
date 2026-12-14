@@ -97,8 +97,11 @@ class NewsRendererTests(unittest.TestCase):
             self.assertEqual(result["renderer"], "news_cpu_ffmpeg")
             self.assertFalse(result["presenter_overlay"])
             self.assertFalse(result["source_credits_burned_in"])
+            self.assertFalse(result["burned_in_subtitles"])
+            self.assertFalse(result["stadium_crowd_audio"])
             ffmpeg_command = mocked.call_args_list[-1].args[0]
             self.assertIn("libx264", ffmpeg_command)
+            self.assertFalse(any("subtitles=" in str(part) for part in ffmpeg_command))
             self.assertIn("news.mp4", ffmpeg_command[-1])
 
     def test_rejects_invalid_aspect(self):

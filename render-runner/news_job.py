@@ -1,4 +1,4 @@
-"""News-only job entrypoint: fetch licensed media, create Marathi voice/subtitles, render and Telegram-preview."""
+"""News-only job entrypoint: fetch approved media, create Marathi voice, render and Telegram-preview."""
 from __future__ import annotations
 import json, math, os, re, subprocess, sys, urllib.parse, wave
 from pathlib import Path
@@ -85,53 +85,65 @@ def build_avatar_animation(sheet_path: Path, audio_path: Path, output_dir: Path)
     return output_dir
 
 def create_original_news_graphics(topic: str, script: str) -> list[dict]:
-    """Create original title/story cards when no reusable footage is supplied."""
+    """Create original cricket-stadium illustrations instead of black text-only cards."""
     cards_dir = ROOT / "original_graphics"
     cards_dir.mkdir(parents=True, exist_ok=True)
     width, height = 1080, 1920
     font_candidates = [
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansDevanagariUI-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf",
     ]
     font_path = next((p for p in font_candidates if Path(p).is_file()), None)
-    if not font_path:
-        fail("A Unicode font for original News graphics is unavailable.")
-    title_font = ImageFont.truetype(font_path, 76)
-    body_font = ImageFont.truetype(font_path, 48)
-    small_font = ImageFont.truetype(font_path, 32)
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\\s+", script) if s.strip()] or [script]
-    groups = [sentences[i:i+2] for i in range(0, len(sentences), 2)]
-    panels = [["INDIA vs SRI LANKA", topic]] + groups
     made = []
-    for index, lines in enumerate(panels[:8], 1):
-        image = Image.new("RGB", (width, height), (10, 13, 22))
+    for index in range(1, 9):
+        image = Image.new("RGB", (width, height))
+        pixels = image.load()
+        for y in range(height):
+            t = y / max(1, height - 1)
+            color = (int(7 + 5*t), int(15 + 25*t), int(32 + 17*t))
+            for x in range(width):
+                pixels[x, y] = color
         draw = ImageDraw.Draw(image)
-        draw.rounded_rectangle((48, 48, width-48, height-48), radius=42, outline=(190, 35, 45), width=8)
-        draw.text((90, 130), "UNTRACED NEWS", font=small_font, fill=(230, 185, 90))
-        draw.line((90, 205, width-90, 205), fill=(190, 35, 45), width=5)
-        y = 320
-        for line_no, raw in enumerate(lines):
-            value = str(raw)
-            max_chars = 24 if index == 1 else 30
-            wrapped = [value[k:k+max_chars] for k in range(0, len(value), max_chars)] or [value]
-            for part in wrapped:
-                draw.text((90, y), part, font=title_font if index == 1 and y < 500 else body_font,
-                          fill=(248, 248, 245), spacing=16, stroke_width=1, stroke_fill=(10, 13, 22))
-                y += 104
-                if y > 1420:
-                    break
-            if y > 1420:
-                break
-        # Original abstract pitch motif; no team logos, player likenesses or broadcast frames.
-        draw.ellipse((350, 1500, 730, 1880), outline=(65, 100, 95), width=8)
-        draw.line((540, 1540, 540, 1840), fill=(65, 100, 95), width=7)
-        draw.text((90, 1760), f"REPORT  •  {index:02d}", font=small_font, fill=(230, 185, 90))
-        path = cards_dir / f"original_news_card_{index:02d}.png"
+        draw.ellipse((-240, 420, 1320, 1640), fill=(19, 47, 53), outline=(75, 105, 98), width=18)
+        draw.arc((-160, 470, 1240, 1320), 185, 355, fill=(180, 145, 82), width=12)
+        for row in range(5):
+            yy = 610 + row*92
+            for col in range(22):
+                xx = 35 + col*49 + (row % 2)*20
+                radius = 4 + ((row+col+index) % 3)
+                shade = (130 + (col*7)%90, 110 + (row*13)%100, 75 + (col*5)%80)
+                draw.ellipse((xx-radius, yy-radius, xx+radius, yy+radius), fill=shade)
+        for cx in (105, 975):
+            draw.ellipse((cx-110, 190, cx+110, 410), fill=(34, 57, 77))
+            draw.ellipse((cx-70, 230, cx+70, 370), fill=(90, 111, 130))
+            for lamp in range(4):
+                lx = cx-27 + lamp*18
+                draw.ellipse((lx-7, 285, lx+7, 315), fill=(255, 239, 183))
+        draw.ellipse((-100, 900, 1180, 2050), fill=(34, 105, 74), outline=(145, 160, 112), width=10)
+        draw.polygon([(400, 1100), (680, 1100), (850, 1920), (230, 1920)], fill=(174, 139, 91))
+        draw.line((540, 1120, 540, 1900), fill=(230, 210, 166), width=5)
+        draw.line((450, 1460, 630, 1460), fill=(245, 235, 210), width=8)
+        for sx in (510, 540, 570):
+            draw.line((sx, 1400, sx, 1460), fill=(245, 235, 210), width=10)
+        shift = (index % 3) * 28
+        draw.ellipse((690+shift, 1080, 790+shift, 1180), fill=(12, 18, 26))
+        draw.line((735+shift, 1170, 700+shift, 1430), fill=(12, 18, 26), width=48)
+        draw.line((720+shift, 1230, 600+shift, 1320), fill=(12, 18, 26), width=30)
+        draw.line((735+shift, 1240, 830+shift, 1150), fill=(12, 18, 26), width=28)
+        draw.line((830+shift, 1150, 900+shift, 930), fill=(193, 165, 112), width=20)
+        draw.line((700+shift, 1420, 640+shift, 1660), fill=(12, 18, 26), width=35)
+        draw.line((710+shift, 1420, 820+shift, 1640), fill=(12, 18, 26), width=35)
+        bx, by = 250 + (index*83)%500, 820 + (index*47)%250
+        draw.line((bx-150, by+100, bx, by), fill=(236, 192, 105), width=8)
+        draw.ellipse((bx-18, by-18, bx+18, by+18), fill=(235, 72, 62))
+        if font_path and index == 1:
+            title_font = ImageFont.truetype(font_path, 50)
+            draw.rounded_rectangle((60, 90, 1020, 290), radius=34, fill=(5, 12, 24), outline=(220, 170, 78), width=5)
+            draw.text((95, 125), "INDIA'S RECORD CHASE", font=title_font, fill=(255, 226, 160))
+        path = cards_dir / f"original_cricket_visual_{index:02d}.png"
         image.save(path, "PNG", optimize=True)
-        made.append({"path": str(path), "rights": "owned", "credit": "UNTRACED original graphic"})
+        made.append({"path": str(path), "rights": "owned", "credit": "UNTRACED original cricket illustration"})
     return made
-
 
 def main() -> None:
     if len(sys.argv) != 2:
@@ -180,24 +192,52 @@ def main() -> None:
     import asyncio
     asyncio.run(edge_tts.Communicate(script, voice).save(str(audio)))
     duration = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio)], text=True).strip())
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", script) if s.strip()]
-    if not sentences:
-        sentences = [script]
-    weights = [max(1, len(s.split())) for s in sentences]
-    total = sum(weights); cursor = 0.0; blocks = []
-    for i, (sentence, weight) in enumerate(zip(sentences, weights), 1):
-        end = duration if i == len(sentences) else cursor + duration * weight / total
-        blocks.append(f"{i}\n{stamp(cursor)} --> {stamp(end)}\n{sentence}\n")
-        cursor = end
-    subtitles = ROOT / "captions.srt"
-    subtitles.write_text("\n".join(blocks), encoding="utf-8")
     if presenter_url:
         presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
     description = ROOT / "UNTRACED_NEWS_DESCRIPTION.txt"
     description.write_text(build_news_description(str(data.get("topic", "")), script, local_sources), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
-    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16",
-                               presenter_frames_dir=presenter_frames)
+    # A compact, original scorecard graphic replaces subtitle text overlays.
+    score_font_path = next((p for p in [
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ] if Path(p).is_file()), None)
+    if not score_font_path:
+        fail("A font for the cricket scorecard is unavailable.")
+    scorecard = ROOT / "cricket_scorecard.png"
+    score_img = Image.new("RGBA", (900, 240), (8, 15, 28, 238))
+    score_draw = ImageDraw.Draw(score_img)
+    score_draw.rounded_rectangle((4, 4, 896, 236), radius=28, fill=(8, 15, 28, 238),
+                                 outline=(224, 174, 74, 255), width=5)
+    score_draw.text((34, 20), "SRI LANKA  340", font=ImageFont.truetype(score_font_path, 30),
+                    fill=(236, 196, 105, 255))
+    score_draw.text((34, 78), "INDIA  345/4", font=ImageFont.truetype(score_font_path, 58),
+                    fill=(255, 255, 255, 255))
+    score_draw.text((610, 95), "TARGET 341", font=ImageFont.truetype(score_font_path, 26),
+                    fill=(220, 230, 240, 255))
+    score_img.save(scorecard, "PNG")
+    music_path = None
+    music_url = str(data.get("background_music_url") or "").strip()
+    if music_url:
+        music_path = ROOT / "background_music"
+        music_suffix = Path(urllib.parse.urlparse(music_url).path).suffix.lower()
+        if music_suffix not in {".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
+            music_suffix = ".mp3"
+        music_path = music_path.with_suffix(music_suffix)
+        download(music_url, music_path, limit=20 * 1024 * 1024)
+    crowd_path = None
+    crowd_url = str(data.get("stadium_crowd_url") or "").strip()
+    if crowd_url:
+        crowd_suffix = Path(urllib.parse.urlparse(crowd_url).path).suffix.lower()
+        if crowd_suffix not in {".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
+            crowd_suffix = ".mp3"
+        crowd_path = ROOT / ("stadium_crowd" + crowd_suffix)
+        download(crowd_url, crowd_path, limit=20 * 1024 * 1024)
+    result = render_news_video(local_sources, audio, None, output, aspect="9:16",
+                               presenter_frames_dir=presenter_frames,
+                               scorecard_path=scorecard,
+                               background_music_path=music_path,
+                               crowd_audio_path=crowd_path)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
