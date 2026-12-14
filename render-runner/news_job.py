@@ -192,17 +192,6 @@ def main() -> None:
     import asyncio
     asyncio.run(edge_tts.Communicate(script, voice).save(str(audio)))
     duration = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio)], text=True).strip())
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", script) if s.strip()]
-    if not sentences:
-        sentences = [script]
-    weights = [max(1, len(s.split())) for s in sentences]
-    total = sum(weights); cursor = 0.0; blocks = []
-    for i, (sentence, weight) in enumerate(zip(sentences, weights), 1):
-        end = duration if i == len(sentences) else cursor + duration * weight / total
-        blocks.append(f"{i}\n{stamp(cursor)} --> {stamp(end)}\n{sentence}\n")
-        cursor = end
-    subtitles = ROOT / "captions.srt"
-    subtitles.write_text("\n".join(blocks), encoding="utf-8")
     if presenter_url:
         presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
     description = ROOT / "UNTRACED_NEWS_DESCRIPTION.txt"
@@ -227,9 +216,28 @@ def main() -> None:
     score_draw.text((430, 108), "TARGET 341", font=ImageFont.truetype(score_font_path, 28),
                     fill=(220, 230, 240, 255))
     score_img.save(scorecard, "PNG")
+    music_path = None
+    music_url = str(data.get("background_music_url") or "").strip()
+    if music_url:
+        music_path = ROOT / "background_music"
+        music_suffix = Path(urllib.parse.urlparse(music_url).path).suffix.lower()
+        if music_suffix not in {".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
+            music_suffix = ".mp3"
+        music_path = music_path.with_suffix(music_suffix)
+        download(music_url, music_path, limit=20 * 1024 * 1024)
+    crowd_path = None
+    crowd_url = str(data.get("stadium_crowd_url") or "").strip()
+    if crowd_url:
+        crowd_suffix = Path(urllib.parse.urlparse(crowd_url).path).suffix.lower()
+        if crowd_suffix not in {".mp3", ".wav", ".m4a", ".aac", ".ogg"}:
+            crowd_suffix = ".mp3"
+        crowd_path = ROOT / ("stadium_crowd" + crowd_suffix)
+        download(crowd_url, crowd_path, limit=20 * 1024 * 1024)
     result = render_news_video(local_sources, audio, None, output, aspect="9:16",
                                presenter_frames_dir=presenter_frames,
-                               scorecard_path=scorecard)
+                               scorecard_path=scorecard,
+                               background_music_path=music_path,
+                               crowd_audio_path=crowd_path)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
