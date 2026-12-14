@@ -86,6 +86,7 @@ def render_news_video(
     presenter_frames_dir: str | Path | None = None,
     scorecard_path: str | Path | None = None,
     background_music_path: str | Path | None = None,
+    crowd_audio_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Render visuals and narration. Burned-in subtitles are intentionally disabled."""
     if aspect not in ALLOWED_ASPECTS:
@@ -99,6 +100,7 @@ def render_news_video(
     presenter_frames = Path(presenter_frames_dir).resolve() if presenter_frames_dir else None
     scorecard = Path(scorecard_path).resolve() if scorecard_path else None
     music = Path(background_music_path).resolve() if background_music_path else None
+    crowd = Path(crowd_audio_path).resolve() if crowd_audio_path else None
     if presenter is not None and (not presenter.is_file() or presenter.suffix.lower() != ".png"):
         raise NewsRenderError("Presenter overlay must be an existing transparent PNG asset.")
     if presenter_frames is not None and (not presenter_frames.is_dir() or not list(presenter_frames.glob("frame*.png"))):
@@ -109,6 +111,8 @@ def render_news_video(
         raise NewsRenderError("Scorecard graphic is missing.")
     if music is not None and not music.is_file():
         raise NewsRenderError("Background music file is missing.")
+    if crowd is not None and not crowd.is_file():
+        raise NewsRenderError("Stadium crowd audio file is missing.")
 
     duration = _probe_duration(narration)
     dimensions = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
@@ -156,15 +160,25 @@ def render_news_video(
         current, next_input = "with_scorecard", next_input + 1
     narration_input = next_input
     command += ["-i", str(narration)]
-    audio_label = f"{narration_input}:a:0"
+    audio_inputs = [f"[{narration_input}:a]"]
+    audio_filters = [f"[{narration_input}:a]volume=1.0[voice]"]
+    audio_labels = ["[voice]"]
+    audio_index = narration_input + 1
     if music is not None:
-        music_input = narration_input + 1
         command += ["-stream_loop", "-1", "-i", str(music)]
-        filters.append(
-            f"[{narration_input}:a]volume=1.0[voice];[{music_input}:a]volume=0.13[music];"
-            "[voice][music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
-        )
+        audio_filters.append(f"[{audio_index}:a]volume=0.13[music]")
+        audio_labels.append("[music]")
+        audio_index += 1
+    if crowd is not None:
+        command += ["-stream_loop", "-1", "-i", str(crowd)]
+        audio_filters.append(f"[{audio_index}:a]volume=0.10[crowd]")
+        audio_labels.append("[crowd]")
+    if len(audio_labels) > 1:
+        audio_filters.append("".join(audio_labels) + f"amix=inputs={len(audio_labels)}:duration=first:dropout_transition=2[aout]")
+        filters.extend(audio_filters)
         audio_label = "[aout]"
+    else:
+        audio_label = f"{narration_input}:a:0"
     command += [
         "-filter_complex", ";".join(filters), "-map", f"[{current}]", "-map", audio_label,
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
@@ -181,7 +195,7 @@ def render_news_video(
         "presenter_overlay": bool(presenter or presenter_frames),
         "presenter_lip_sync": bool(presenter_frames),
         "burned_in_subtitles": False, "scorecard_overlay": bool(scorecard),
-        "background_music": bool(music), "source_credits_burned_in": False,
+        "background_music": bool(music), "stadium_crowd_audio": bool(crowd), "source_credits_burned_in": False,
         "output_path": str(output),
         "source_manifest": [
             {key: item.get(key) for key in ("source_url", "post_url", "rights", "editorial_basis", "credit", "path")}
