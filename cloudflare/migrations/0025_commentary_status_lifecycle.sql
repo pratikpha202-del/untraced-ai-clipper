@@ -1,8 +1,5 @@
 -- Expand News lifecycle statuses without losing existing projects or Drive checkpoints.
 -- SQLite requires rebuilding the table to change its CHECK constraint.
-PRAGMA foreign_keys=OFF;
-BEGIN TRANSACTION;
-
 ALTER TABLE commentary_projects RENAME TO commentary_projects_legacy;
 
 CREATE TABLE commentary_projects (
@@ -50,5 +47,3 @@ DROP TABLE commentary_projects_legacy;
 CREATE INDEX IF NOT EXISTS idx_commentary_projects_user_status
   ON commentary_projects(user_id, status, updated_at);
 
-COMMIT;
-PRAGMA foreign_keys=ON;
