@@ -378,10 +378,16 @@ def main() -> dict:
             print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
         if os.environ.get("UNTRACED_PERSONAL_VOICE_REQUIRED", "true").strip().lower() in {"1", "true", "yes", "on"}:
-            reference_audio = _download_private_drive_voice_reference(
-                str(project.get("project_id") or ""), user_id,
-                root / "UNTRACED_voice_reference_90s.wav",
-            )
+            reference_audio = Path(os.environ.get(
+                "ZONOS3_REFERENCE_AUDIO", "models/UNTRACED_voice_reference.wav"
+            )).expanduser().resolve()
+            if not reference_audio.is_file():
+                reference_audio = _download_private_drive_voice_reference(
+                    str(project.get("project_id") or ""), user_id,
+                    root / "UNTRACED_voice_reference_90s.wav",
+                )
+            if reference_audio.stat().st_size <= 44:
+                raise RuntimeError("Private owner voice reference is empty.")
             zonos_root = Path(os.environ.get("ZONOS3_ROOT", "models/zonos3"))
             zonos_ggml = zonos_root / "servers" / "ggml"
             narration_output = root / "narration_owner_voice.wav"
