@@ -330,7 +330,10 @@ def compile_owned_scene_project(
             authored_scale = float(placement.get("scale", 1.0))
             sprites.append({
                 "character_id": character_id,
-                "x": float(placement.get("x", staging.get(character_id, 540))),
+                "x": float(
+                    staging.get(character_id, placement.get("x", 540))
+                    if len(scene["character_ids"]) > 1 else placement.get("x", 540)
+                ),
                 "y": float(placement.get("y", 1080)),
                 "scale": authored_scale * shot_scale * group_scale,
                 "speaker_active": character_id == speaker_id,
