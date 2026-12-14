@@ -137,11 +137,16 @@ class DialogueTtsTests(unittest.TestCase):
             write_wav(narration, 2)
             write_wav(dialogue, 2)
             def fake_ffmpeg(command, **kwargs):
-                write_wav(output, 2)
-            with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
-                result = mix_narration_and_dialogue(narration, dialogue, output)
+                write_wav(output, 3)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[2.0, 3.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    result = mix_narration_and_dialogue(narration, dialogue, output)
             self.assertEqual(result, output.resolve())
-            self.assertIn("duration=first", run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1])
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("sidechaincompress", filters)
+            self.assertIn("duration=longest", filters)
+            self.assertIn("-t", run.call_args.args[0])
+            self.assertNotIn("duration=first", filters)
 
 
 if __name__ == "__main__":
