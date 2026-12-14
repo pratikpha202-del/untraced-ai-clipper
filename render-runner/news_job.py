@@ -4,7 +4,7 @@ import json, math, os, re, subprocess, sys, urllib.parse, wave
 from pathlib import Path
 import requests
 import edge_tts
-from news_renderer import render_news_video
+from news_renderer import render_news_video, build_news_description
 from PIL import Image
 
 ROOT = Path("news-work")
@@ -83,22 +83,6 @@ def build_avatar_animation(sheet_path: Path, audio_path: Path, output_dir: Path)
             pose = normalized[3]
         pose.save(output_dir / f"frame{frame+1:05d}.png")
     return output_dir
-
-def build_news_description(topic: str, script: str, sources: list[dict]) -> str:
-    """Create a copy-ready video description with the exact source/post credits."""
-    clean_topic = re.sub(r"\s+", " ", str(topic or "UNTRACED News")).strip()
-    clean_script = re.sub(r"\s+", " ", str(script or "")).strip()
-    lines = [clean_topic, "", clean_script[:700], "", "Sources & image credits:"]
-    for index, source in enumerate(sources, 1):
-        credit = re.sub(r"[\r\n]+", " ", str(source.get("credit") or "Source credit unavailable")).strip()
-        post_url = str(source.get("post_url") or source.get("source_url") or "").strip()
-        title = re.sub(r"[\r\n]+", " ", str(source.get("title") or "")).strip()
-        if post_url.startswith("https://") and credit:
-            lines.append(f"{index}. {credit}" + (f" — {title}" if title else ""))
-            lines.append(post_url)
-    lines.extend(["", "Video: UNTRACED News", "Source links are provided for attribution and verification."])
-    return "\n".join(lines).strip() + "\n"
-
 
 def main() -> None:
     if len(sys.argv) != 2:
