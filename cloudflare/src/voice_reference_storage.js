@@ -4,7 +4,7 @@ const REFERENCE_FILENAME = "UNTRACED_voice_reference_90s.wav";
 
 export async function handleRenderVoiceReferenceDownload(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!expected || !supplied || supplied !== expected) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -14,7 +14,7 @@ export async function handleRenderVoiceReferenceDownload(request, env) {
   const url = new URL(request.url);
   const projectId = String(url.searchParams.get("project_id") || "");
   const userId = String(url.searchParams.get("user_id") || "");
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d+$/.test(userId)) {
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d+$/.test(userId)) {
     return Response.json({ error: "Invalid project or user." }, { status: 400 });
   }
 
@@ -45,7 +45,7 @@ export async function handleRenderVoiceReferenceDownload(request, env) {
     if (folders.length === 0) return Response.json({ error: "Voice reference was not found in UNTRACED private Drive." }, { status: 404 });
     if (folders.length !== 1) return Response.json({ error: "Multiple UNTRACED private Drive folders found; refusing ambiguous voice lookup." }, { status: 409 });
 
-    const escapedName = REFERENCE_FILENAME.replace(/\\\\/g, "\\\\\\\\").replace(/'/g, "\\\\'");
+    const escapedName = REFERENCE_FILENAME.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     const fileQuery = "'" + String(folders[0].id) + "' in parents and name = '" + escapedName + "' and trashed = false";
     const fileResponse = await driveApiFetch(
       env, userId,
