@@ -259,6 +259,7 @@ jobs:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
           UNTRACED_PERSONAL_VOICE_REQUIRED: "true"
           ZONOS3_ROOT: models/zonos3
+          ZONOS3_REFERENCE_AUDIO: models/UNTRACED_voice_reference.wav
           ZONOS3_CLI_PATH: models/zonos3/servers/ggml/build/zonos3-cli
           ZONOS3_BACKBONE_PATH: models/zonos3/servers/ggml/gguf/backbone-ptq.gguf
         run: python render-runner/github_actions_render.py
