@@ -17,6 +17,7 @@ import { createOrInspectWorkflow, inspectAndReleaseTerminalWorkflowLock } from "
 import { classifyImageRecoveryStatus } from "./image_recovery_supervisor.js";
 import { getOrCreateFlowBrowserSession } from "./flow_browser_session.js";
 import { releaseStudioProjectLock } from "./studio_project_lock.js";
+import { handleRenderVoiceReferenceDownload } from "./voice_reference_storage.js";
 export { TelegramUpdateWorkflow };
 
 async function hasAvailableFreeTextProvider(env) {
@@ -609,6 +610,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioUpload(request, env);
     if (request.method === "GET" && url.pathname === "/render-dialogue-audio") return handleRenderDialogueAudioDownload(request, env);
+    if (request.method === "GET" && url.pathname === "/render-voice-reference") return handleRenderVoiceReferenceDownload(request, env);
     if (request.method === "GET" && url.pathname === "/render-scene-image") {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
