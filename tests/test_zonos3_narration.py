@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+import sys
 import wave
 from pathlib import Path
 from unittest.mock import patch
 
-from render_runner.zonos3_narration import Zonos3CpuNarrator, Zonos3TtsError, render_owner_narration
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "render-runner"))
+from zonos3_narration import Zonos3CpuNarrator, Zonos3TtsError, render_owner_narration
 
 
 def write_wav(path: Path, *, rate: int = 44100, channels: int = 1, width: int = 2) -> None:
