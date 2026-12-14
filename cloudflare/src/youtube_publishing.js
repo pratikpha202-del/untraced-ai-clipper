@@ -221,6 +221,56 @@ async function findOrCreatePrivateChildFolder(env, userId, parentId, childName) 
   return String(folder.id);
 }
 
+export async function uploadPrivateDriveVoiceReference(env, userId, bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength <= 44 || bytes.byteLength > 20 * 1024 * 1024) {
+    throw new Error("Voice reference WAV must be larger than a WAV header and no larger than 20 MB.");
+  }
+  if (String.fromCharCode(...bytes.slice(0, 4)) !== "RIFF" ||
+      String.fromCharCode(...bytes.slice(8, 12)) !== "WAVE") {
+    throw new Error("Please send a WAV audio file (PCM WAV), not an OGG voice note or MP3.");
+  }
+  const folderId = await findOrCreatePrivateFolder(env, userId);
+  const filename = "UNTRACED_voice_reference_90s.wav";
+  const digestBytes = await crypto.subtle.digest("SHA-256", bytes);
+  const digest = [...new Uint8Array(digestBytes)].map((value) => value.toString(16).padStart(2, "0")).join("");
+  const query = "'" + folderId + "' in parents and name = '" + filename + "' and trashed = false";
+  const lookup = await driveApiFetch(env, userId,
+    "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ q: query, spaces: "drive", pageSize: "10", fields: "files(id,name,size,mimeType)" }).toString()
+  );
+  const found = await lookup.json().catch(() => ({}));
+  if (!lookup.ok) throw new Error("Private Drive voice-reference lookup failed: " + String(found.error?.message || lookup.status));
+  const matches = found.files || [];
+  if (matches.length > 1) throw new Error("Multiple voice-reference WAV files exist in private Drive; refusing ambiguous replacement.");
+  let saved;
+  if (matches.length === 1) {
+    const update = await driveApiFetch(env, userId,
+      "https://www.googleapis.com/upload/drive/v3/files/" + encodeURIComponent(String(matches[0].id)) + "?uploadType=media&fields=id,name,size,mimeType",
+      { method: "PATCH", headers: { "content-type": "audio/wav" }, body: bytes }
+    );
+    saved = await update.json().catch(() => ({}));
+    if (!update.ok || !saved.id) throw new Error("Private Drive voice-reference replacement failed: " + String(saved.error?.message || update.status));
+  } else {
+    const metadata = { name: filename, mimeType: "audio/wav", parents: [folderId], appProperties: { untraced_asset_type: "owner_voice_reference", untraced_sha256: digest } };
+    const multipart = new FormData();
+    multipart.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+    multipart.append("file", new Blob([bytes], { type: "audio/wav" }), filename);
+    const upload = await driveApiFetch(env, userId,
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType",
+      { method: "POST", body: multipart }
+    );
+    saved = await upload.json().catch(() => ({}));
+    if (!upload.ok || !saved.id) throw new Error("Private Drive voice-reference upload failed: " + String(saved.error?.message || upload.status));
+  }
+  const verify = await driveApiFetch(env, userId,
+    "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(String(saved.id)) + "?fields=id,name,size,mimeType"
+  );
+  const checked = await verify.json().catch(() => ({}));
+  if (!verify.ok || !checked.id || checked.name !== filename || Number(checked.size || 0) !== bytes.byteLength) {
+    throw new Error("Private Drive voice reference upload could not be verified.");
+  }
+  return { drive_file_id: String(checked.id), drive_file_name: filename, size_bytes: Number(checked.size), sha256: digest, visibility: "private" };
+}
+
 export async function uploadPrivateDriveCharacterAsset(env, userId, projectId, characterId, assetType, assetName, bytes, mimeType) {
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength || bytes.byteLength > 15 * 1024 * 1024) {
     throw new Error("Character asset must be a non-empty file no larger than 15 MB.");
