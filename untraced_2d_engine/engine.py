@@ -1285,6 +1285,53 @@ def _apply_reference_grade(frame: Image.Image, grade: dict[str, Any] | None) -> 
     return image.convert("RGBA")
 
 
+
+def _apply_untraced_watermark(frame: Image.Image, project_root: Path | None = None) -> Image.Image:
+    """Apply one fixed, subtle top-right UNTRACED brand watermark to every rendered frame.
+
+    A transparent PNG can be supplied by the deployment through UNTRACED_LOGO_PATH.
+    If that asset is not mounted, retain a typographic brand mark rather than silently
+    producing an unbranded video. The logo file is never synthesized or modified.
+    """
+    from PIL import ImageDraw, ImageFont
+    result = frame.convert("RGBA")
+    width, height = result.size
+    logo_setting = os.getenv("UNTRACED_LOGO_PATH", "").strip()
+    logo_path = Path(logo_setting).expanduser() if logo_setting else None
+    if logo_path and not logo_path.is_absolute() and project_root is not None:
+        logo_path = (project_root / logo_path).resolve()
+        if project_root.resolve() not in logo_path.parents:
+            raise EngineError("UNTRACED logo path must stay inside the project folder")
+    margin = max(18, round(width * 0.035))
+    max_width = max(90, round(width * 0.19))
+    if logo_path and logo_path.is_file():
+        with Image.open(logo_path) as source:
+            logo = source.convert("RGBA")
+        if logo.width > max_width:
+            scaled_h = max(1, round(logo.height * max_width / logo.width))
+            logo = logo.resize((max_width, scaled_h), Image.Resampling.LANCZOS)
+        alpha = logo.getchannel("A").point(lambda value: round(value * 0.62))
+        logo.putalpha(alpha)
+        result.alpha_composite(logo, (width - margin - logo.width, margin))
+    else:
+        draw = ImageDraw.Draw(result, "RGBA")
+        label = "UNTRACED"
+        font_size = max(15, round(width * 0.022))
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", font_size)
+        except OSError:
+            font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), label, font=font)
+        x = width - margin - (bbox[2] - bbox[0])
+        y = margin
+        pad_x, pad_y = max(7, width // 180), max(4, width // 360)
+        draw.rounded_rectangle((x-pad_x, y-pad_y, width-margin+pad_x, y+(bbox[3]-bbox[1])+pad_y),
+                               radius=max(5, width//180), fill=(5, 8, 18, 105),
+                               outline=(218, 170, 82, 125), width=max(1, width//900))
+        draw.text((x, y-bbox[1]), label, font=font, fill=(255, 255, 255, 165),
+                  stroke_width=0)
+    return result
+
 def _apply_reference_profile(project: dict[str, Any], profile_name: str | None) -> dict[str, Any]:
     """Apply saved style defaults without changing script, dialogue, assets or character IDs."""
     if profile_name is None:
@@ -1774,6 +1821,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _draw_dialogue_subtitle(frame, scene, root, timestamp, project.get("language") or project.get("language_code"))
                 frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
+                frame = _apply_untraced_watermark(frame, root)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path, compress_level=1); paths.append(frame_path)
                 if (
