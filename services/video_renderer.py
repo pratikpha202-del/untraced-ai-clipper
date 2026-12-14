@@ -137,9 +137,13 @@ def render_slideshow(
     with tempfile.TemporaryDirectory(prefix="untraced_render_") as temp_dir:
         concat_file = Path(temp_dir) / "images.txt"
         lines = []
-        for image in images:
-            _apply_untraced_watermark_to_image(image)
+        branded_images = []
         for index, image in enumerate(images):
+            branded = Path(temp_dir) / f"branded_{index:05d}{image.suffix or '.png'}"
+            branded.write_bytes(image.read_bytes())
+            _apply_untraced_watermark_to_image(branded)
+            branded_images.append(branded)
+        for index, image in enumerate(branded_images):
             escaped = str(image).replace("'", "'\\''")
             lines.append(f"file '{escaped}'")
             duration = float(scene_durations[index]) if scene_durations is not None else seconds_per_image
