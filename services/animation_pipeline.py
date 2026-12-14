@@ -130,7 +130,7 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
             "transition_duration_seconds": transition_duration,
             "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
             "dialogue": str(scene.get("dialogue", "")).strip(),
-            "subtitle": bool(scene.get("subtitle", False)),
+            "subtitle": bool(scene.get("subtitle", True)),
             "speaker": str(scene.get("speaker") or primary_dialogue.get("speaker_name") or "").strip(),
             "world_theme": str(scene.get("world_theme", "")).strip(),
             "background_description": str(scene.get("background_description", "")).strip(),
