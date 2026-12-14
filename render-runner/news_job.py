@@ -264,7 +264,18 @@ def main() -> None:
     chat_id = str(data["chat_id"])
     with output.open("rb") as video:
         response = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
-            data={"chat_id": chat_id, "caption": f"UNTRACED NEWS | {data.get('topic','')}"[:900]},
+            data={
+                "chat_id": chat_id,
+                "caption": f"UNTRACED NEWS | {data.get('topic','')}"[:900],
+                "reply_markup": json.dumps({
+                    "inline_keyboard": [[
+                        {"text": "✅ APPROVE", "callback_data": "news_video_approve:" + str(data["project_id"])},
+                        {"text": "❌ REJECT / CANCEL", "callback_data": "news_video_reject:" + str(data["project_id"])},
+                    ], [
+                        {"text": "🔁 REGENERATE", "callback_data": "news_video_regenerate:" + str(data["project_id"])}
+                    ]]
+                })
+            },
             files={"video": ("UNTRACED_NEWS.mp4", video, "video/mp4")}, timeout=180)
     response.raise_for_status()
     body = response.json()
