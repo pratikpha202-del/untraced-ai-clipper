@@ -210,6 +210,34 @@ class AutomaticSceneAuthoringTests(unittest.TestCase):
             self.assertEqual(len(result["animation_drive_assets"]), 18)
             self.assertFalse(animation["automatic_scene_authoring"]["slideshow_fallback"])
 
+            # A location lock must reuse the same background plate across different shots.
+            location_project = json.loads(json.dumps(project))
+            location_project["production"]["character_bible"]["locations"] = [{
+                "id": "LOC_01", "name": "Vasant College rooftop",
+                "fixed_visual_details": "Concrete college rooftop, iron railing, library wall, cool moonlight.",
+            }]
+            for item in location_project["production"]["scenes"]:
+                item["location"] = "LOC_01"
+            second_scene = dict(location_project["production"]["scenes"][0])
+            second_scene.update({
+                "scene": 2,
+                "visual_description": "Mira examines a notebook beside the same rooftop railing",
+                "narration_beat": "Mira opens the notebook.",
+                "action": "Mira opens the notebook carefully",
+            })
+            location_project["production"]["scenes"].append(second_scene)
+            location_result = prepare_automatic_owned_animation(
+                location_project, worker_url="https://worker.example", token="test-token",
+                session=FakeSession(assets),
+            )
+            location_scenes = location_result["animation_project"]["scenes"]
+            self.assertEqual(len(location_scenes), 2)
+            self.assertEqual(location_scenes[0]["background"], location_scenes[1]["background"])
+            self.assertEqual(
+                len([key for key in location_result["generated_backgrounds"] if key.startswith("backgrounds/")]),
+                1,
+            )
+
             # Quota-free mode must still prefer the already-saved, hash-checkpointed
             # private rig pack, and must not require a scene image checkpoint.
             quota_project = json.loads(json.dumps(project))
