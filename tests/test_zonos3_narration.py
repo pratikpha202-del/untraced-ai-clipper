@@ -7,7 +7,9 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "render-runner"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "render-runner"))
 from zonos3_narration import Zonos3CpuNarrator, Zonos3TtsError, render_owner_narration
 
 
