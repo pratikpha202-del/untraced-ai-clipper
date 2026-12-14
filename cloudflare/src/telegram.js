@@ -4781,6 +4781,7 @@ async function handleCallback(env, callback) {
       let binary = "";
       for (let offset = 0; offset < compressed.length; offset += 0x8000) binary += String.fromCharCode(...compressed.subarray(offset, offset + 0x8000));
       const payload = "gzip-base64:" + btoa(binary);
+      if (payload.length > 65000) throw new Error("Compressed News payload exceeds GitHub Actions input limit.");
       const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/news-cpu-render.yml/dispatches", {
         method: "POST",
         headers: {
