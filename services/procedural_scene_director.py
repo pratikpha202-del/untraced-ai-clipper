@@ -335,7 +335,7 @@ def compile_owned_scene_project(
                     if len(scene["character_ids"]) > 1 else placement.get("x", 540)
                 ),
                 "y": float(placement.get("y", 1080)),
-                "scale": authored_scale * shot_scale * group_scale,
+                "scale": authored_scale * shot_scale * group_scale * (1.04 if character_id == speaker_id else 0.96 if speaker_id else 1.0),
                 "speaker_active": character_id == speaker_id,
                 "part_motion": part_motion,
                 "part_states": part_states,
