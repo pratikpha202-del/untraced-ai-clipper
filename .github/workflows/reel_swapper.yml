@@ -19,11 +19,15 @@ on:
         required: true
         type: string
       lang:
-        description: Subtitle/content language metadata
+        description: User-selected content language
         required: true
-        default: mr
         type: choice
         options: [mr, hi, en]
+      duration_seconds:
+        description: User-selected maximum output duration in seconds
+        required: true
+        type: choice
+        options: ["15", "30", "60"]
 permissions:
   contents: read
 concurrency:
@@ -59,7 +63,7 @@ jobs:
         run: |
           python - <<'PY'
           from services.reel_repurpose import create_reel_output
-          print(create_reel_output("/tmp/source_reel.mp4", "/tmp/untraced_reel_9x16.mp4"))
+          print(create_reel_output("/tmp/source_reel.mp4", "/tmp/untraced_reel_9x16.mp4", int("${{ inputs.duration_seconds }}")) )
           PY
       - name: Save output to private Google Drive
         env:
