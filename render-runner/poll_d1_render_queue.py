@@ -79,18 +79,28 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
     entrypoint = model_dir / "run.py"
     if not entrypoint.is_file():
         import shutil
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import hf_hub_download, snapshot_download
 
-        print("Mithi Edge model cache is incomplete; downloading pinned CPU model.", flush=True)
+        revision = "7daa03162a35644293950c8db367d9690e9552ee"
+        print("Mithi Edge model cache is incomplete; repairing pinned CPU model.", flush=True)
         shutil.rmtree(model_dir, ignore_errors=True)
+        model_dir.mkdir(parents=True, exist_ok=True)
         snapshot_download(
             repo_id="Oomni/mithi-v1-edge",
-            revision="7daa03162a35644293950c8db367d9690e9552ee",
+            revision=revision,
             local_dir=str(model_dir),
             allow_patterns=["run.py", "config.json", "*.safetensors", "indic_encoder/*", "LICENSE"],
         )
-    if not entrypoint.is_file():
-        raise RuntimeError("Pinned Mithi Edge download did not provide models/mithi-v1-edge/run.py")
+        if not entrypoint.is_file():
+            print("Snapshot omitted run.py; downloading the pinned entrypoint directly.", flush=True)
+            hf_hub_download(
+                repo_id="Oomni/mithi-v1-edge",
+                filename="run.py",
+                revision=revision,
+                local_dir=str(model_dir),
+            )
+    if not entrypoint.is_file() or entrypoint.stat().st_size < 1000:
+        raise RuntimeError("Pinned Mithi Edge download did not provide a valid models/mithi-v1-edge/run.py")
     print("Mithi Edge CPU runtime and run.py verified.", flush=True)
     return True
 
