@@ -112,6 +112,9 @@ jobs:
       - name: Apply News and Deep commentary schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0019_commentary_projects.sql
+      - name: Apply News progress and error tracking schema
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0023_commentary_progress.sql
       - name: Apply global Studio project lock schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0020_studio_project_lock.sql
