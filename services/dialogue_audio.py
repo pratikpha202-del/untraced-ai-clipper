@@ -160,9 +160,26 @@ class DialogueAudioPipeline:
                          "-c:a", "pcm_s16le", str(normalized_clip)],
                         check=True, capture_output=True, text=True, env=child_env,
                     )
+                with wave.open(str(normalized_clip), "rb") as normalized_audio:
+                    clip_duration = normalized_audio.getnframes() / sample_rate
+                line["actual_duration_seconds"] = round(clip_duration, 4)
                 normalized_clips.append((line, normalized_clip))
 
-            total_frames = max(1, round(duration * sample_rate))
+            # TTS runtimes vary by speaker and sentence. Reconcile the estimated
+            # plan with measured WAV durations so two character voices never collide.
+            scheduled_end = 0.0
+            effective_duration = duration
+            for line, _ in normalized_clips:
+                requested_start = float(line["start_seconds"])
+                start = max(requested_start, scheduled_end + 0.30 if scheduled_end else requested_start)
+                line["requested_start_seconds"] = requested_start
+                line["start_seconds"] = round(start, 4)
+                line["end_seconds"] = round(start + line["actual_duration_seconds"], 4)
+                line["schedule_adjustment_seconds"] = round(start - requested_start, 4)
+                scheduled_end = float(line["end_seconds"])
+                effective_duration = max(effective_duration, scheduled_end)
+
+            total_frames = max(1, round(effective_duration * sample_rate))
             mixed = array.array("h", [0]) * total_frames
             for line, clip in normalized_clips:
                 offset = min(total_frames, round(line["start_seconds"] * sample_rate))
@@ -195,7 +212,7 @@ class DialogueAudioPipeline:
         return {
             "status": "dialogue_audio_rendered",
             "output_file": str(target),
-            "duration_seconds": duration,
+            "duration_seconds": round(effective_duration, 4),
             "sample_rate": sample_rate,
             "channels": 1,
             "line_count": len(normalized),
@@ -205,6 +222,9 @@ class DialogueAudioPipeline:
                     "language": line["language"],
                     "voice_id": line["voice_id"],
                     "start_seconds": line["start_seconds"],
+                    "end_seconds": line["end_seconds"],
+                    "actual_duration_seconds": line["actual_duration_seconds"],
+                    "schedule_adjustment_seconds": line["schedule_adjustment_seconds"],
                     "text": line["text"],
                 }
                 for line in normalized
