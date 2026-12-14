@@ -1,0 +1,100 @@
+"""News-only job entrypoint: fetch licensed media, create Marathi voice/subtitles, render and Telegram-preview."""
+from __future__ import annotations
+import json, os, re, subprocess, sys, urllib.parse
+from pathlib import Path
+import requests
+import edge_tts
+from news_renderer import render_news_video
+
+ROOT = Path("news-work")
+ROOT.mkdir(exist_ok=True)
+
+def fail(message: str) -> None:
+    print("NEWS_RENDER_ERROR: " + message, file=sys.stderr)
+    raise SystemExit(2)
+
+def download(url: str, target: Path, limit: int = 45 * 1024 * 1024) -> None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        fail("Every media URL must use HTTPS.")
+    with requests.get(url, stream=True, timeout=45) as response:
+        response.raise_for_status()
+        total = 0
+        with target.open("wb") as handle:
+            for chunk in response.iter_content(1024 * 256):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > limit:
+                    fail("A downloaded News asset exceeded the 45 MB limit.")
+                handle.write(chunk)
+    if not target.exists() or target.stat().st_size < 128:
+        fail("A News asset download was empty.")
+
+def stamp(seconds: float) -> str:
+    ms = max(0, int(seconds * 1000))
+    h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
+    return f"{h:02}:{m:02}:{s:02},{ms:03}"
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        fail("Payload file argument missing.")
+    data = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    script = str(data.get("script") or "").strip()
+    sources = data.get("sources") or []
+    presenter_url = str(data.get("presenter_url") or "").strip()
+    if not script:
+        fail("Approved Marathi narration script is missing.")
+    if not sources:
+        fail("No verified real News footage/photo sources were attached. Add a JSON source manifest with HTTPS URLs and rights (licensed, public_domain, owned, or written_permission).")
+    if not presenter_url:
+        fail("Approved UNTRACED 2D presenter PNG is not attached yet. Real face footage will not be used as a substitute.")
+    local_sources = []
+    for index, source in enumerate(sources):
+        if not isinstance(source, dict):
+            fail(f"Source {index + 1} manifest entry is invalid.")
+        url = str(source.get("url") or source.get("source_url") or "").strip()
+        rights = str(source.get("rights") or "").strip().lower()
+        if rights not in {"licensed", "public_domain", "owned", "written_permission"}:
+            fail(f"Source {index + 1} has no explicit reuse rights.")
+        suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
+        if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
+            suffix = ".mp4" if str(source.get("media_type", "")).lower() == "video" else ".jpg"
+        target = ROOT / f"source_{index+1}{suffix}"
+        download(url, target)
+        local_sources.append({"path": str(target), "source_url": url, "rights": rights, "credit": source.get("credit", "")})
+    presenter = ROOT / "presenter.png"
+    download(presenter_url, presenter)
+    if presenter.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
+        fail("Presenter asset must be a PNG with transparent background.")
+    audio = ROOT / "narration.mp3"
+    voice = "mr-IN-AarohiNeural" if str(data.get("language", "Marathi")).lower().startswith("mar") else "hi-IN-SwaraNeural"
+    import asyncio
+    asyncio.run(edge_tts.Communicate(script, voice).save(str(audio)))
+    duration = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", str(audio)], text=True).strip())
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?।])\s+", script) if s.strip()]
+    if not sentences:
+        sentences = [script]
+    weights = [max(1, len(s.split())) for s in sentences]
+    total = sum(weights); cursor = 0.0; blocks = []
+    for i, (sentence, weight) in enumerate(zip(sentences, weights), 1):
+        end = duration if i == len(sentences) else cursor + duration * weight / total
+        blocks.append(f"{i}\n{stamp(cursor)} --> {stamp(end)}\n{sentence}\n")
+        cursor = end
+    subtitles = ROOT / "captions.srt"
+    subtitles.write_text("\n".join(blocks), encoding="utf-8")
+    output = ROOT / "UNTRACED_NEWS_9x16.mp4"
+    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_path=presenter)
+    token = os.environ["TELEGRAM_BOT_TOKEN"]
+    chat_id = str(data["chat_id"])
+    with output.open("rb") as video:
+        response = requests.post(f"https://api.telegram.org/bot{token}/sendVideo",
+            data={"chat_id": chat_id, "caption": f"UNTRACED NEWS | {data.get('topic','')}"[:900]},
+            files={"video": ("UNTRACED_NEWS.mp4", video, "video/mp4")}, timeout=180)
+    response.raise_for_status()
+    body = response.json()
+    if not body.get("ok"):
+        fail("Telegram preview delivery failed: " + str(body.get("description", "unknown error")))
+    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True}))
+if __name__ == "__main__":
+    main()
