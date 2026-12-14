@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack,
+  PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, extractSourceAttributions, buildSourceAttributionBlock,
   metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval
 } from "../src/publishing_metadata.js";
 
@@ -68,4 +68,29 @@ test("YouTube publishing is blocked until a separate final user approval is reco
   assert.equal(hasExplicitPublishApproval(project, "99999"), false);
   project.status = "awaiting_metadata_approval";
   assert.equal(hasExplicitPublishApproval(project, "12345"), false);
+});
+
+
+test("source records are carried into all platform descriptions and captions automatically", () => {
+  const project = { topic: "India match", source_attribution: { sources: [
+    { credit: "@BCCI", post_url: "https://x.com/BCCI/status/123", title: "Official match photo" },
+    { credit: "ICC Media", source_url: "https://example.org/photo.jpg" }
+  ] } };
+  assert.equal(extractSourceAttributions(project).length, 2);
+  assert.match(buildSourceAttributionBlock(project), /Sources & image credits:/);
+  assert.match(buildMetadataPrompt(project), /https:\/\/x.com\/BCCI\/status\/123/);
+  const pack = parseMetadataPack(JSON.stringify(sample()), project);
+  for (const item of PLATFORM_METADATA) {
+    assert.match(pack[item.key].description, /@BCCI/);
+    assert.match(pack[item.key].description, /https:\/\/x.com\/BCCI\/status\/123/);
+    assert.match(pack[item.key].caption, /Sources & image credits:/);
+  }
+});
+
+test("metadata source attribution ignores incomplete or non-HTTPS source entries", () => {
+  const project = { sources: [
+    { credit: "@account", url: "http://x.com/post" }, { url: "https://x.com/post" },
+    { credit: "@valid", post_url: "https://x.com/valid/status/1" }
+  ] };
+  assert.deepEqual(extractSourceAttributions(project), [{ credit: "@valid", url: "https://x.com/valid/status/1", title: "" }]);
 });
