@@ -129,7 +129,18 @@ jobs:
           done
       - name: Apply News private Drive output schema
         if: steps.gate.outputs.ready == 'true'
-        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0024_commentary_drive_output.sql
+        run: |
+          for column in drive_file_id drive_file_name; do
+            if npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="SELECT name FROM pragma_table_info('commentary_projects') WHERE name='$column';" | grep -q "$column"; then
+              echo "News Drive column $column already exists."
+            else
+              case "$column" in
+                drive_file_id) sql="ALTER TABLE commentary_projects ADD COLUMN drive_file_id TEXT;" ;;
+                drive_file_name) sql="ALTER TABLE commentary_projects ADD COLUMN drive_file_name TEXT;" ;;
+              esac
+              npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="$sql"
+            fi
+          done
       - name: Apply global Studio project lock schema
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0020_studio_project_lock.sql
