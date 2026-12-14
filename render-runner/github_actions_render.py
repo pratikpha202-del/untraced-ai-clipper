@@ -353,6 +353,7 @@ def main() -> dict:
                     voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
                     animation_drive_assets, str(project.get("project_id") or ""), user_id,
                     generated_backgrounds,
+                    voice_config=voice,
                     progress_callback=lambda stage, status: _notify_master_render_event(
                         "stage", str(project.get("project_id") or ""), user_id,
                         stage=stage, stage_status=status, aspect=aspect
