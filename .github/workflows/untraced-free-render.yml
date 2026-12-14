@@ -185,13 +185,16 @@ jobs:
           for attempt in $(seq 1 20); do
             status="$(curl -sS -o /dev/null -w "%{http_code}" \
               -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
+              -H "Accept-Language: en-US,en;q=0.9" \
+              -H 'sec-ch-ua: "Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"' \
+              -H "sec-ch-ua-mobile: ?0" \
+              -H 'sec-ch-ua-platform: "Linux"' \
+              -H "Sec-Fetch-Site: none" \
+              -H "Sec-Fetch-Mode: cors" \
+              -H "Sec-Fetch-Dest: empty" \
               "$UNTRACED_WORKER_URL/render-voice-reference" || true)"
             if [ "$status" = "401" ]; then
               echo "Private voice-reference route is deployed."
-              exit 0
-            fi
-            if [ "$status" != "404" ] && [ "$status" != "000" ] && [ -n "$status" ]; then
-              echo "Voice-reference route responded with HTTP $status; continuing."
               exit 0
             fi
             echo "Waiting for Worker deployment ($attempt/20)..."
