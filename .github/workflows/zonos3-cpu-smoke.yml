@@ -47,7 +47,7 @@ jobs:
         run: |
           cd models/zonos3/servers/ggml
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j2
+          cmake --build build -j2 --target zonos3-cli
           test -x build/zonos3-cli
       - name: Download CPU inference weights
         run: |
