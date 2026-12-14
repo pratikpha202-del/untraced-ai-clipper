@@ -1,0 +1,26 @@
+name: UNTRACED Diagnose Project Ownership
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/diagnose-project-ownership.yml"
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Read-only D1 ownership diagnosis
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT project_id, CASE WHEN user_id = '8986741059' THEN 'MATCH' ELSE 'MISMATCH' END AS d1_owner_check, CASE WHEN json_extract(project_json, '$.owner_user_id') = '8986741059' THEN 'MATCH' ELSE 'MISMATCH' END AS json_owner_check FROM projects WHERE project_id = '20261214T140355Z-5-93309425';"
