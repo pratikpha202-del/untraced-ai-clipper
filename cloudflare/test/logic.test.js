@@ -37,7 +37,7 @@ test("builds the existing target-duration prompt", () => {
 
 test("script prompt requires a topic-specific hook and continuous narration without spoken chapters", () => {
   const prompt = buildScriptPrompt("Abandoned places", "Hindi", 8);
-  assert.match(prompt, /topic-specific hook/i);
+  assert.match(prompt, /topic-specific spoken hook/i);
   assert.match(prompt, /continuous narration/i);
   assert.match(prompt, /NEVER speak chapter\/part\/section numbers or labels/i);
   assert.match(prompt, /Do not print section headings/i);
@@ -45,9 +45,9 @@ test("script prompt requires a topic-specific hook and continuous narration with
 
 test("script prompt requires spoken UNTRACED branding and a natural subscribe sign-off", () => {
   const prompt = buildScriptPrompt("Abandoned places", "Marathi", 8);
-  assert.match(prompt, /spoken UNTRACED channel sign-off/i);
-  assert.match(prompt, /channel name UNTRACED/i);
-  assert.match(prompt, /subscribe\/follow invitation/i);
+  assert.match(prompt, /short, natural SPOKEN CTA and UNTRACED sign-off/i);
+  assert.match(prompt, /Say UNTRACED exactly once/i);
+  assert.match(prompt, /YouTube long = Like, Subscribe, and turn on notifications/i);
   assert.match(prompt, /exactly once/i);
 });
 
