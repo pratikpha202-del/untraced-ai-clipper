@@ -94,7 +94,7 @@ def main() -> None:
     if not sources:
         fail("No verified real News footage/photo sources were attached. Add a JSON source manifest with HTTPS URLs and rights (licensed, public_domain, owned, or written_permission).")
     if not presenter_url:
-        fail("Approved UNTRACED 2D presenter PNG is not attached yet. Real face footage will not be used as a substitute.")
+        fail("Approved UNTRACED 2D presenter sprite sheet is not attached yet. Real face footage will not be used as a substitute.")
     local_sources = []
     for index, source in enumerate(sources):
         if not isinstance(source, dict):
