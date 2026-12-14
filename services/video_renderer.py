@@ -44,6 +44,40 @@ def aspect_dimensions(aspect: str) -> tuple[int, int]:
         raise ValueError("aspect must be '16:9', '9:16', or '4:5'.") from exc
 
 
+
+def _apply_untraced_watermark_to_image(image_path: Path) -> None:
+    """Burn the standard fixed-position UNTRACED watermark into a rendered still."""
+    from PIL import Image, ImageDraw, ImageFont
+    with Image.open(image_path) as source:
+        frame = source.convert("RGBA")
+    width, height = frame.size
+    margin = max(18, round(width * 0.035))
+    max_width = max(90, round(width * 0.19))
+    logo_setting = os.getenv("UNTRACED_LOGO_PATH", "").strip()
+    logo_path = Path(logo_setting).expanduser() if logo_setting else None
+    if logo_path and logo_path.is_file():
+        with Image.open(logo_path) as source:
+            logo = source.convert("RGBA")
+        if logo.width > max_width:
+            logo = logo.resize((max_width, max(1, round(logo.height * max_width / logo.width))), Image.Resampling.LANCZOS)
+        logo.putalpha(logo.getchannel("A").point(lambda value: round(value * 0.62)))
+        frame.alpha_composite(logo, (width - margin - logo.width, margin))
+    else:
+        draw = ImageDraw.Draw(frame, "RGBA")
+        label = "UNTRACED"
+        try:
+            font = ImageFont.truetype("DejaVuSans-Bold.ttf", max(15, round(width * 0.022)))
+        except OSError:
+            font = ImageFont.load_default()
+        bbox = draw.textbbox((0, 0), label, font=font)
+        x, y = width - margin - (bbox[2] - bbox[0]), margin
+        pad_x, pad_y = max(7, width // 180), max(4, width // 360)
+        draw.rounded_rectangle((x-pad_x, y-pad_y, width-margin+pad_x, y+(bbox[3]-bbox[1])+pad_y),
+                               radius=max(5, width//180), fill=(5, 8, 18, 105),
+                               outline=(218, 170, 82, 125), width=max(1, width//900))
+        draw.text((x, y-bbox[1]), label, font=font, fill=(255, 255, 255, 165))
+    frame.convert("RGB").save(image_path, quality=95)
+
 def render_slideshow(
     image_paths: list[str],
     narration_path: str,
@@ -103,6 +137,8 @@ def render_slideshow(
     with tempfile.TemporaryDirectory(prefix="untraced_render_") as temp_dir:
         concat_file = Path(temp_dir) / "images.txt"
         lines = []
+        for image in images:
+            _apply_untraced_watermark_to_image(image)
         for index, image in enumerate(images):
             escaped = str(image).replace("'", "'\\''")
             lines.append(f"file '{escaped}'")
