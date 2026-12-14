@@ -49,6 +49,9 @@ jobs:
               raise SystemExit("News render payload exceeds 200 KB.")
           open("news-payload.json","wb").write(raw)
           PY
+      - name: Compile News render job
+        working-directory: render-runner
+        run: python -m py_compile news_job.py news_renderer.py
       - name: Render and send private Telegram preview
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
