@@ -3900,7 +3900,7 @@ async function handleMessage(env, update) {
   if (command === "/rig") { await queueCharacterRigGeneration(env, chatId, userId); return; }
   if (command === "/newsrender") {
     const row = await env.DB.prepare(
-      "SELECT project_id, mode, topic, source_notes, language, duration_seconds, script, status FROM commentary_projects WHERE user_id = ? AND mode = 'news' AND status IN ('approved','failed') ORDER BY updated_at DESC LIMIT 1"
+      "SELECT project_id, mode, topic, source_notes, language, duration_seconds, script, status, stage FROM commentary_projects WHERE user_id = ? AND mode = 'news' AND (status IN ('approved','failed') OR (status = 'render_queued' AND stage = 'news_render_queued')) ORDER BY updated_at DESC LIMIT 1"
     ).bind(userId).first();
     if (!row) {
       await sendText(env, chatId, "No approved News project is ready to resume. Approve a News script first.");
@@ -3908,7 +3908,7 @@ async function handleMessage(env, update) {
     }
     try {
       const claimed = await env.DB.prepare(
-        "UPDATE commentary_projects SET status = 'render_queued', progress_percent = 12, stage = 'news_render_dispatching', last_error = NULL, updated_at = ? WHERE project_id = ? AND status IN ('approved','failed')"
+        "UPDATE commentary_projects SET status = 'render_queued', progress_percent = 12, stage = 'news_render_dispatching', last_error = NULL, updated_at = ? WHERE project_id = ? AND (status IN ('approved','failed') OR (status = 'render_queued' AND stage = 'news_render_queued'))"
       ).bind(new Date().toISOString(), row.project_id).run();
       if (!Number(claimed?.meta?.changes || 0)) throw new Error("News project is already queued or running.");
       const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
