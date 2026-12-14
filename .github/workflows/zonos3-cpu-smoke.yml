@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: zonos3-cpu-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  group: zonos3-cpu-smoke-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   cpu-smoke:
