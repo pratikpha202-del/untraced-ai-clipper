@@ -10,19 +10,19 @@ class FfmpegEncodingOptionsTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(
                 ffmpeg_encoding_options(),
-                ["-preset", "veryfast", "-crf", "20", "-threads", "0"],
+                ["-preset", "superfast", "-crf", "23", "-threads", "0"],
             )
 
     def test_allows_explicit_quality_speed_tradeoff(self):
         with patch.dict(os.environ, {"UNTRACED_FFMPEG_PRESET": "fast"}):
             self.assertEqual(
                 ffmpeg_encoding_options(),
-                ["-preset", "fast", "-crf", "20", "-threads", "0"],
+                ["-preset", "fast", "-crf", "23", "-threads", "0"],
             )
 
     def test_rejects_unsafe_or_unknown_preset_values(self):
         with patch.dict(os.environ, {"UNTRACED_FFMPEG_PRESET": "not-a-preset; rm -rf /"}):
-            self.assertEqual(ffmpeg_encoding_options()[1], "veryfast")
+            self.assertEqual(ffmpeg_encoding_options()[1], "superfast")
 
 
 if __name__ == "__main__":
