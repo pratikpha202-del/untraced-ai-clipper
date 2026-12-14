@@ -95,26 +95,34 @@ def main() -> None:
         fail("Approved Marathi narration script is missing.")
     if not sources:
         fail("No verified real News footage/photo sources were attached. Add a JSON source manifest with HTTPS URLs and rights (licensed, public_domain, owned, or written_permission).")
-    if not presenter_url:
-        fail("Approved UNTRACED 2D presenter sprite sheet is not attached yet. Real face footage will not be used as a substitute.")
     local_sources = []
     for index, source in enumerate(sources):
         if not isinstance(source, dict):
             fail(f"Source {index + 1} manifest entry is invalid.")
         url = str(source.get("url") or source.get("source_url") or "").strip()
         rights = str(source.get("rights") or "").strip().lower()
-        if rights not in {"licensed", "public_domain", "owned", "written_permission"}:
-            fail(f"Source {index + 1} has no explicit reuse rights.")
+        editorial_basis = str(source.get("editorial_basis") or "").strip()
+        credit = str(source.get("credit") or "").strip()
+        post_url = str(source.get("post_url") or "").strip()
+        if rights == "editorial_reporting":
+            if editorial_basis != "india_current_events_reporting_review_required" or not credit or not post_url.startswith("https://"):
+                fail(f"Source {index + 1} needs an explicit editorial-reporting basis, visible credit, and original X/post URL.")
+        elif rights not in {"licensed", "public_domain", "owned", "written_permission"}:
+            fail(f"Source {index + 1} has no explicit reuse rights or declared editorial-reporting basis.")
         suffix = Path(urllib.parse.urlparse(url).path).suffix.lower()
         if suffix not in {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".m4v", ".webm", ".mkv"}:
             suffix = ".mp4" if str(source.get("media_type", "")).lower() == "video" else ".jpg"
         target = ROOT / f"source_{index+1}{suffix}"
         download(url, target)
-        local_sources.append({"path": str(target), "source_url": url, "rights": rights, "credit": source.get("credit", "")})
-    presenter = ROOT / "presenter_sprite_sheet.png"
-    download(presenter_url, presenter)
-    if presenter.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-        fail("Presenter sprite sheet must be a PNG with transparent background.")
+        local_sources.append({"path": str(target), "source_url": url, "rights": rights,
+                              "credit": credit, "post_url": post_url,
+                              "editorial_basis": editorial_basis})
+    presenter_frames = None
+    if presenter_url:
+        presenter = ROOT / "presenter_sprite_sheet.png"
+        download(presenter_url, presenter)
+        if presenter.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
+            fail("Presenter sprite sheet must be a PNG with transparent background.")
     audio = ROOT / "narration.mp3"
     voice = "mr-IN-AarohiNeural" if str(data.get("language", "Marathi")).lower().startswith("mar") else "hi-IN-SwaraNeural"
     import asyncio
@@ -131,9 +139,23 @@ def main() -> None:
         cursor = end
     subtitles = ROOT / "captions.srt"
     subtitles.write_text("\n".join(blocks), encoding="utf-8")
-    presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
+    if presenter_url:
+        presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
+    credit_blocks = []
+    credit_cursor = 0.0
+    segment_duration = duration / len(local_sources)
+    for index, item in enumerate(local_sources, 1):
+        credit = str(item.get("credit") or "Source credit unavailable").replace("\n", " ").strip()
+        post_url = str(item.get("post_url") or item.get("source_url") or "").replace("\n", " ").strip()
+        end = duration if index == len(local_sources) else credit_cursor + segment_duration
+        credit_blocks.append(f"{index}\n{stamp(credit_cursor)} --> {stamp(end)}\nSource: {credit} | {post_url}\n")
+        credit_cursor = end
+    source_credits = ROOT / "source_credits.srt"
+    source_credits.write_text("\n".join(credit_blocks), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
-    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_frames_dir=presenter_frames)
+    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16",
+                               presenter_frames_dir=presenter_frames,
+                               source_credit_path=source_credits)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
@@ -163,6 +185,6 @@ def main() -> None:
     body = response.json()
     if not body.get("ok"):
         fail("Telegram preview delivery failed: " + str(body.get("description", "unknown error")))
-    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"]}))
+    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"], "source_credits_burned_in": True, "presenter_lip_sync": bool(presenter_frames)}))
 if __name__ == "__main__":
     main()
