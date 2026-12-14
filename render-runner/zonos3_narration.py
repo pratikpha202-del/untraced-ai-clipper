@@ -172,7 +172,7 @@ def render_owner_narration(
 ) -> dict[str, Any]:
     """Read the exact approved narration file and render it in the owner's voice."""
     files = project.get("files") or {}
-    narration = files.get("scripts/narration.txt")
+    narration = project.get("narration_text") or files.get("scripts/narration.txt")
     if not isinstance(narration, str) or not narration.strip():
         raise Zonos3TtsError("Approved scripts/narration.txt is missing from the render payload.")
     language = (project.get("script") or {}).get("language") or "mr"
