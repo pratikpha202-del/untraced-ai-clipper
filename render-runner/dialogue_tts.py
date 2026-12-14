@@ -140,13 +140,15 @@ def build_dialogue_plan(
             if dialogue_cursor >= duration:
                 raise ValueError("Character dialogue extends beyond the approved narration runtime.")
             speaker_id = line["speaker_id"]
+            estimated_speech_seconds = max(0.8, len(line["text"].split()) / 2.8)
             dialogue.append({
                 "character_id": speaker_id,
                 "language": language,
                 "text": line["text"],
                 "start_seconds": dialogue_cursor,
+                "end_seconds": round(dialogue_cursor + estimated_speech_seconds, 4),
+                "estimated_duration_seconds": round(estimated_speech_seconds, 4),
             })
-            estimated_speech_seconds = max(0.8, len(line["text"].split()) / 2.8)
             dialogue_cursor += estimated_speech_seconds + 0.5
     profiles = _dialogue_voice_profiles(characters, speaker_ids)
     return {
@@ -197,15 +199,20 @@ def mix_narration_and_dialogue(
     if not narration.is_file() or not dialogue.is_file():
         raise ValueError("Both narration and dialogue WAV files must exist before mixing.")
     output.parent.mkdir(parents=True, exist_ok=True)
+    narration_duration = _probe_audio_duration_seconds(narration)
+    dialogue_duration = _probe_audio_duration_seconds(dialogue)
+    mix_duration = max(narration_duration, dialogue_duration)
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(narration), "-i", str(dialogue),
         "-filter_complex",
-        "[0:a]aresample=24000,volume=0.82[narr];"
-        "[1:a]aresample=24000,volume=1.12[dlg];"
-        "[narr][dlg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"[0:a]aresample=24000,volume=0.82,apad,atrim=duration={mix_duration:.6f}[narr];"
+        f"[1:a]aresample=24000,volume=1.12,apad,atrim=duration={mix_duration:.6f},asplit=2[dlg][sidechain];"
+        "[narr][sidechain]sidechaincompress=threshold=0.02:ratio=12:attack=12:release=280[ducked];"
+        "[ducked][dlg]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
         "alimiter=limit=0.95[out]",
-        "-map", "[out]", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
+        "-map", "[out]", "-t", f"{mix_duration:.6f}",
+        "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
         str(output),
     ]
     subprocess.run(command, check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
