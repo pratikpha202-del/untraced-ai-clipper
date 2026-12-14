@@ -41,14 +41,16 @@ def stamp(seconds: float) -> str:
 def build_avatar_animation(sheet_path: Path, audio_path: Path, output_dir: Path) -> Path:
     """Split the 2x2 avatar sheet and drive only its mouth/blink poses from narration RMS."""
     with Image.open(sheet_path) as source:
+        if source.mode not in ("RGBA", "LA") or source.getchannel("A").getextrema()[0] == 255:
+            fail("Presenter sprite sheet must have a real transparent alpha channel.")
         sheet = source.convert("RGBA")
     width, height = sheet.size
     if width < 400 or height < 400:
         fail("The 2D presenter sprite sheet is too small.")
-    boxes = [(0, 0, width // 2, int(height * 0.49)),
-             (width // 2, 0, width, int(height * 0.49)),
-             (0, int(height * 0.49), width // 2, height),
-             (width // 2, int(height * 0.49), width, height)]
+    boxes = [(0, 0, width // 2, height // 2),
+             (width // 2, 0, width, height // 2),
+             (0, height // 2, width // 2, height),
+             (width // 2, height // 2, width, height)]
     poses = [sheet.crop(box) for box in boxes]
     canvas_w, canvas_h = max(p.width for p in poses), max(p.height for p in poses)
     normalized = []
