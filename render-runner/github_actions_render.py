@@ -174,7 +174,10 @@ def _prepare_narration_with_character_dialogue(
             flush=True,
         )
     mixed = root / "narration_with_dialogue.wav"
-    return mix_narration_and_dialogue(narration, dialogue_path, mixed)
+    return mix_narration_and_dialogue(
+        narration, dialogue_path, mixed,
+        dialogue_timeline=voice.get("dialogue_timeline") or [],
+    )
 
 
 def _notify_master_render_event(
