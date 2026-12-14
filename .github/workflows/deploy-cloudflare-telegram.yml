@@ -120,7 +120,12 @@ jobs:
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0021_reel_projects.sql
       - name: Apply selected Reel duration schema
         if: steps.gate.outputs.ready == 'true'
-        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0022_reel_duration.sql
+        run: |
+          if npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --command="SELECT name FROM pragma_table_info('reel_projects') WHERE name='duration_seconds';" | grep -q duration_seconds; then
+            echo "Reel duration column already exists."
+          else
+            npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0022_reel_duration.sql
+          fi
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc
