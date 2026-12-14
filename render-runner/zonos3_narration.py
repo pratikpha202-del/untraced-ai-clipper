@@ -130,6 +130,7 @@ class Zonos3CpuNarrator:
         env.setdefault("OMP_NUM_THREADS", "2")
         env.setdefault("MKL_NUM_THREADS", "2")
         part_files: list[Path] = []
+        stdout_tail = ""
         try:
             for index, chunk in enumerate(chunks):
                 estimated_seconds = max(10.0, len(chunk.split()) / 2.3)
@@ -148,7 +149,7 @@ class Zonos3CpuNarrator:
                     "--max", str(max_rows),
                 ]
                 try:
-                    subprocess.run(
+                    completed = subprocess.run(
                         command,
                         check=True,
                         capture_output=True,
@@ -156,6 +157,7 @@ class Zonos3CpuNarrator:
                         timeout=self.timeout_seconds,
                         env=env,
                     )
+                    stdout_tail = (completed.stdout or "")[-500:]
                 except subprocess.TimeoutExpired as exc:
                     raise Zonos3TtsError(
                         f"ZONOS3 CPU narration chunk {index + 1}/{len(chunks)} exceeded {self.timeout_seconds} seconds."
@@ -203,7 +205,7 @@ class Zonos3CpuNarrator:
             "speaker_embedding": str(self.embedding_path),
             "output_file": str(output),
             **metadata,
-            "stdout_tail": (result.stdout or "")[-500:],
+            "stdout_tail": stdout_tail,
         }
 
 
