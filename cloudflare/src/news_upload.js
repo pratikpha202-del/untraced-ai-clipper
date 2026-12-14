@@ -1,4 +1,5 @@
 import { deriveRenderUploadToken, driveApiFetch } from "./youtube_publishing.js";
+import { releaseStudioProjectLock } from "./studio_project_lock.js";
 
 export async function handleNewsAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
@@ -18,6 +19,13 @@ export async function handleNewsAssetUpload(request, env) {
     }
     const row = await env.DB.prepare("SELECT user_id, status FROM commentary_projects WHERE project_id = ?").bind(projectId).first();
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "News project not found or owner mismatch." }, { status: 404 });
+    if (String(row.status) === "cancel_requested") {
+      const stoppedAt = new Date().toISOString();
+      await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_at_runner_checkpoint', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
+        .bind(stoppedAt, projectId, userId).run();
+      await releaseStudioProjectLock(env.DB, projectId);
+      return Response.json({ error: "News render was cancelled at the runner checkpoint. Global Studio lock released." }, { status: 409 });
+    }
     if (!["render_queued", "rendering", "failed"].includes(String(row.status))) {
       return Response.json({ error: "News project is not in a renderable state." }, { status: 409 });
     }
@@ -96,6 +104,15 @@ export async function handleNewsRenderStatus(request, env) {
     const message = String(body.error || "News CPU render failed.").slice(0, 500);
     if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId)) {
       return Response.json({ error: "Invalid News project or owner." }, { status: 400 });
+    }
+    const current = await env.DB.prepare("SELECT status FROM commentary_projects WHERE project_id = ? AND user_id = ? AND mode = 'news'").bind(projectId, userId).first();
+    if (current?.status === "cancel_requested") {
+      const stoppedAt = new Date().toISOString();
+      const result = await env.DB.prepare(
+        "UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_after_runner_failure', last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'"
+      ).bind(stoppedAt, projectId, userId).run();
+      if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, projectId);
+      return Response.json({ ok: true, cancelled: true, lock_released: Number(result?.meta?.changes || 0) > 0 });
     }
     const result = await env.DB.prepare(
       "UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND mode = 'news' AND status IN ('render_queued','rendering')"
