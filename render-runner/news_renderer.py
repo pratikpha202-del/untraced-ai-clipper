@@ -70,6 +70,7 @@ def render_news_video(
     aspect: str = "9:16",
     presenter_path: str | Path | None = None,
     presenter_frames_dir: str | Path | None = None,
+    source_credit_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compose licensed footage/stills, optional transparent presenter, narration and subtitles.
 
@@ -90,6 +91,9 @@ def render_news_video(
         raise NewsRenderError("Marathi subtitle file is missing or empty.")
     presenter = Path(presenter_path).resolve() if presenter_path else None
     presenter_frames = Path(presenter_frames_dir).resolve() if presenter_frames_dir else None
+    source_credits = Path(source_credit_path).resolve() if source_credit_path else None
+    if source_credits is not None and (not source_credits.is_file() or source_credits.stat().st_size == 0):
+        raise NewsRenderError("Source attribution subtitle file is missing or empty.")
     if presenter is not None and (not presenter.is_file() or presenter.suffix.lower() != ".png"):
         raise NewsRenderError("Presenter overlay must be an existing transparent PNG asset.")
     if presenter_frames is not None and (not presenter_frames.is_dir() or not list(presenter_frames.glob("frame*.png"))):
@@ -141,9 +145,17 @@ def render_news_video(
         f"[{current}]subtitles='{subtitle_escaped}':force_style='FontName=Noto Sans Devanagari,"
         "FontSize=22,Outline=2,Shadow=1,Alignment=2,MarginV=70'[captioned]"
     )
+    final_video_label = "captioned"
+    if source_credits is not None:
+        credits_escaped = str(source_credits).replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+        filters.append(
+            f"[captioned]subtitles='{credits_escaped}':force_style='FontName=Arial,"
+            "FontSize=13,Outline=2,Shadow=1,Alignment=8,MarginV=28'[credited]"
+        )
+        final_video_label = "credited"
     command += [
         "-i", str(narration), "-filter_complex", ";".join(filters),
-        "-map", "[captioned]", "-map", f"{next_input}:a:0",
+        "-map", f"[{final_video_label}]", "-map", f"{next_input}:a:0",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
         "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "192k",
         "-t", f"{duration:.4f}", "-movflags", "+faststart", str(output),
@@ -162,7 +174,7 @@ def render_news_video(
         "presenter_lip_sync": bool(presenter_frames),
         "output_path": str(output),
         "source_manifest": [
-            {key: item.get(key) for key in ("source_url", "rights", "credit", "path")}
+            {key: item.get(key) for key in ("source_url", "post_url", "rights", "editorial_basis", "credit", "path")}
             for item in media
         ],
     }
