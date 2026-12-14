@@ -15,9 +15,9 @@ _ALLOWED_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "med
 
 def ffmpeg_encoding_options() -> list[str]:
     """Return safe, tunable H.264 options; default to faster encoding at the same CRF."""
-    requested = os.getenv("UNTRACED_FFMPEG_PRESET", "veryfast").strip().lower()
-    preset = requested if requested in _ALLOWED_PRESETS else "veryfast"
-    return ["-preset", preset, "-crf", "20", "-threads", "0"]
+    requested = os.getenv("UNTRACED_FFMPEG_PRESET", "superfast").strip().lower()
+    preset = requested if requested in _ALLOWED_PRESETS else "superfast"
+    return ["-preset", preset, "-crf", "23", "-threads", "0"]
 
 
 def build_video_filter(width: int, height: int) -> str:
@@ -27,7 +27,7 @@ def build_video_filter(width: int, height: int) -> str:
     return (
         f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
         f"crop={width}:{height},setsar=1,"
-        "fps=30,format=yuv420p"
+        "fps=24,format=yuv420p"
     )
 
 
