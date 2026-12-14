@@ -1,4 +1,7 @@
 import tempfile
+import json
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -63,6 +66,45 @@ class NewsRendererTests(unittest.TestCase):
     def test_rejects_invalid_aspect(self):
         with self.assertRaisesRegex(NewsRenderError, "aspect"):
             render_news_video([], "narration.wav", "captions.srt", "out.mp4", aspect="1:1")
+
+
+    def test_real_ffmpeg_smoke_render_with_generated_test_assets(self):
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            self.skipTest("FFmpeg tools are not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            visual = root / "test_pattern.mp4"
+            audio = root / "narration.wav"
+            subtitle = root / "captions.srt"
+            output = root / "news_smoke.mp4"
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "testsrc=size=320x240:rate=24",
+                "-t", "2", "-pix_fmt", "yuv420p", str(visual)
+            ], check=True, capture_output=True)
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-c:a", "pcm_s16le", str(audio)
+            ], check=True, capture_output=True)
+            subtitle.write_text(
+                "1\n00:00:00,000 --> 00:00:01,800\nनमस्कार\n",
+                encoding="utf-8"
+            )
+            result = render_news_video(
+                [{"path": str(visual), "source_url": "https://example.test/generated-fixture",
+                  "rights": "owned", "credit": "Synthetic CI fixture"}],
+                audio, subtitle, output, aspect="9:16"
+            )
+            self.assertTrue(result["ok"])
+            self.assertGreater(output.stat().st_size, 1024)
+            probe = subprocess.run([
+                "ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height",
+                "-of", "json", str(output)
+            ], check=True, capture_output=True, text=True)
+            streams = json.loads(probe.stdout)["streams"]
+            video_stream = next(stream for stream in streams if stream["codec_name"] == "h264")
+            self.assertEqual((video_stream["width"], video_stream["height"]), (1080, 1920))
 
 
 if __name__ == "__main__":
