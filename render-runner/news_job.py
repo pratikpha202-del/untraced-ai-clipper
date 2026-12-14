@@ -1,4 +1,4 @@
-"""News-only job entrypoint: fetch licensed media, create Marathi voice/subtitles, render and Telegram-preview."""
+"""News-only job entrypoint: fetch approved media, create Marathi voice, render and Telegram-preview."""
 from __future__ import annotations
 import json, math, os, re, subprocess, sys, urllib.parse, wave
 from pathlib import Path
@@ -205,15 +205,15 @@ def main() -> None:
     if not score_font_path:
         fail("A font for the cricket scorecard is unavailable.")
     scorecard = ROOT / "cricket_scorecard.png"
-    score_img = Image.new("RGBA", (900, 220), (8, 15, 28, 238))
+    score_img = Image.new("RGBA", (900, 240), (8, 15, 28, 238))
     score_draw = ImageDraw.Draw(score_img)
-    score_draw.rounded_rectangle((4, 4, 896, 216), radius=28, fill=(8, 15, 28, 238),
+    score_draw.rounded_rectangle((4, 4, 896, 236), radius=28, fill=(8, 15, 28, 238),
                                  outline=(224, 174, 74, 255), width=5)
-    score_draw.text((34, 28), "INDIA  |  RUN CHASE", font=ImageFont.truetype(score_font_path, 34),
+     score_draw.text((34, 20), "SRI LANKA  340", font=ImageFont.truetype(score_font_path, 30),
                     fill=(236, 196, 105, 255))
-    score_draw.text((34, 92), "345/4", font=ImageFont.truetype(score_font_path, 72),
+    score_draw.text((34, 78), "INDIA  345/4", font=ImageFont.truetype(score_font_path, 58),
                     fill=(255, 255, 255, 255))
-    score_draw.text((430, 108), "TARGET 341", font=ImageFont.truetype(score_font_path, 28),
+    score_draw.text((610, 95), "TARGET 341", font=ImageFont.truetype(score_font_path, 26),
                     fill=(220, 230, 240, 255))
     score_img.save(scorecard, "PNG")
     music_path = None
