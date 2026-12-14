@@ -4,6 +4,7 @@ on:
     branches: [main, "feat/news-cpu-renderer"]
     paths:
       - "render-runner/news_renderer.py"
+      - "render-runner/news_job.py"
       - "render-runner/tests/test_news_renderer.py"
       - ".github/workflows/news-cpu-renderer-tests.yml"
   pull_request:
@@ -28,6 +29,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core
+      - name: Compile News render job
+        working-directory: render-runner
+        run: python -m py_compile news_job.py news_renderer.py
       - name: Run isolated News renderer tests
         working-directory: render-runner
         run: python -m unittest discover -s tests -p "test_news_renderer.py" -v
