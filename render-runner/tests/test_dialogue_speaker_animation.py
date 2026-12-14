@@ -55,7 +55,7 @@ class DialogueSpeakerAnimationTests(unittest.TestCase):
                 {"duration": 2.0, "sprites": [{"character_id": "hero", "part_states": {}}]},
             ],
         }
-        _apply_dialogue_speaker_mouth_tracks(project, {"dialogue_timeline": [{
+        apply_dialogue_speaker_mouth_tracks(project, {"dialogue_timeline": [{
             "character_id": "hero", "start_seconds": 1.5, "end_seconds": 2.5,
         }]})
         first = project["scenes"][0]["sprites"][0]["part_states"]["mouth"]
