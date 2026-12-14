@@ -134,6 +134,9 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
             "speaker": str(scene.get("speaker") or primary_dialogue.get("speaker_name") or "").strip(),
             "world_theme": str(scene.get("world_theme", "")).strip(),
             "background_description": str(scene.get("background_description", "")).strip(),
+            "location_id": str(scene.get("location_id", "")).strip(),
+            "location_name": str(scene.get("location_name", "")).strip(),
+            "environment_lock": str(scene.get("environment_lock", "")).strip(),
             "shot_type": str(scene.get("shot_type", "")).strip(),
         })
     return {
