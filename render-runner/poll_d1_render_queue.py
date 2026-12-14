@@ -239,10 +239,39 @@ def can_auto_author_owned_animation(production: dict) -> bool:
     )
 
 
-def is_render_queue_status_eligible(status: str, render_status: str, stale_render: bool = False) -> bool:
-    """Reclaim queued work, or a rendering claim older than the 10-minute stale-claim window."""
+def has_missing_required_render_variant(variants: dict | None) -> bool:
+    """A stale approval render is incomplete when either required aspect is missing."""
+    if not isinstance(variants, dict):
+        return True
+    return any(
+        not isinstance(variants.get(aspect), dict)
+        or not str((variants.get(aspect) or {}).get("drive_file_id") or "").strip()
+        for aspect in ("9:16", "16:9")
+    )
+
+
+def pending_render_variants(existing_variants: dict | None) -> dict[str, dict]:
+    """Mark required outputs pending while retaining any prior Drive checkpoints."""
+    existing = existing_variants if isinstance(existing_variants, dict) else {}
+    return {
+        aspect: {
+            **(existing.get(aspect) if isinstance(existing.get(aspect), dict) else {}),
+            "status": "pending",
+        }
+        for aspect in ("9:16", "16:9", "4:5")
+    }
+
+
+def is_render_queue_status_eligible(
+    status: str, render_status: str, stale_render: bool = False,
+    variants: dict | None = None,
+) -> bool:
+    """Reclaim queued work or stale renders missing at least one required variant."""
     return (status == "images_ready" and render_status in ("", "queued", "failed")) or status == "video_rejected" or (
-        status == "awaiting_video_approval" and (render_status == "queued" or (render_status == "rendering" and stale_render))
+        status == "awaiting_video_approval" and (
+            render_status == "queued"
+            or (render_status == "rendering" and stale_render and has_missing_required_render_variant(variants))
+        )
     )
 
 
@@ -423,8 +452,10 @@ def main() -> None:
                                   p.status = 'awaiting_video_approval'
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           )
                       )
@@ -434,8 +465,10 @@ def main() -> None:
                               OR (
                                   json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           ))
                       OR (p.status = 'video_rejected'
@@ -466,8 +499,10 @@ def main() -> None:
                                   p.status = 'awaiting_video_approval'
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           )
                       )
@@ -493,8 +528,10 @@ def main() -> None:
                                   p.status = 'awaiting_video_approval'
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           )
                       )
@@ -516,8 +553,10 @@ def main() -> None:
                                   p.status = 'awaiting_video_approval'
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           )
                       )
@@ -718,15 +757,14 @@ def main() -> None:
     else:
         project["status"] = "awaiting_video_approval"
         project["updated_at"] = now
+        existing_variants = render_state.get("variants") if isinstance(render_state.get("variants"), dict) else {}
+        pending_variants = pending_render_variants(existing_variants)
         project["render"] = {
+            **render_state,
             "status": "rendering",
             "runner": "GitHub Actions scheduled D1 queue",
             "started_at": now,
-            "variants": {
-                "9:16": {"status": "pending"},
-                "16:9": {"status": "pending"},
-                "4:5": {"status": "pending"},
-            },
+            "variants": pending_variants,
         }
         claimed = d1_query(
             base,
@@ -890,6 +928,7 @@ def main() -> None:
             )
         else:
             project["render"] = {
+                **(project.get("render") or {}),
                 "status": "failed",
                 "runner": "GitHub Actions scheduled D1 queue",
                 "error": str(exc)[:500],
