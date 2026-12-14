@@ -96,6 +96,7 @@ class NewsRendererTests(unittest.TestCase):
             self.assertTrue(result["ok"])
             self.assertEqual(result["renderer"], "news_cpu_ffmpeg")
             self.assertFalse(result["presenter_overlay"])
+            self.assertFalse(result["source_credits_burned_in"])
             ffmpeg_command = mocked.call_args_list[-1].args[0]
             self.assertIn("libx264", ffmpeg_command)
             self.assertIn("news.mp4", ffmpeg_command[-1])
