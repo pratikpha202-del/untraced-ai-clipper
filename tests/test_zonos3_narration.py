@@ -41,7 +41,7 @@ class Zonos3NarrationTests(unittest.TestCase):
         cache = self.root / "cache"
 
         def fake_run(command, **kwargs):
-            write_wav(output)
+            write_wav(Path(command[3]))
             embedding = Path(command[command.index("--save-speaker-embedding") + 1])
             embedding.parent.mkdir(parents=True, exist_ok=True)
             embedding.write_bytes(b"speaker-embedding" * 8)
@@ -59,12 +59,43 @@ class Zonos3NarrationTests(unittest.TestCase):
         command = run.call_args.args[0]
         self.assertIn("--cpu", command)
         self.assertIn("--clone", command)
+        self.assertLessEqual(len(command[command.index("--tts") + 1]), 1200)
         self.assertEqual(command[command.index("--clone") + 1], str(self.reference.resolve()))
         self.assertEqual(result["provider"], "ZONOS3-Mini GGML CPU")
         self.assertEqual(result["sample_rate"], 44100)
         self.assertEqual(result["channels"], 1)
         self.assertGreater(result["duration_seconds"], 0)
         self.assertTrue(Path(result["speaker_embedding"]).is_file())
+
+    def test_long_narration_is_chunked_and_merged_without_large_cli_argument(self):
+        output = self.root / "long-narration.wav"
+        narrator = Zonos3CpuNarrator(
+            cli_path=self.cli,
+            backbone_path=self.backbone,
+            reference_audio=self.reference,
+            cache_dir=self.root / "long-cache",
+        )
+        calls = []
+
+        def fake_run(command, **kwargs):
+            chunk = command[command.index("--tts") + 1]
+            self.assertLessEqual(len(chunk), 1200)
+            calls.append(chunk)
+            write_wav(Path(command[3]))
+            embedding = Path(command[command.index("--save-speaker-embedding") + 1])
+            embedding.parent.mkdir(parents=True, exist_ok=True)
+            embedding.write_bytes(b"speaker-embedding" * 8)
+            return type("Completed", (), {"stdout": "ok", "stderr": ""})()
+
+        long_text = " ".join(["हा मोठा narration मजकूर आहे."] * 180)
+        with patch("zonos3_narration.subprocess.run", side_effect=fake_run):
+            result = narrator.synthesize(long_text, "mr", output)
+
+        self.assertGreater(len(calls), 1)
+        self.assertEqual(" ".join(calls).split(), long_text.split())
+        self.assertEqual(result["status"], "ready")
+        self.assertTrue(output.is_file())
+        self.assertEqual(list((self.root / "long-cache").glob("owner-narration-part-*.wav")), [])
 
     def test_rejects_unsupported_language_before_model_call(self):
         narrator = Zonos3CpuNarrator(
