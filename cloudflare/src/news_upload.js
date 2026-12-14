@@ -2,7 +2,7 @@ import { deriveRenderUploadToken, driveApiFetch } from "./youtube_publishing.js"
 
 export async function handleNewsAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
-  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer[ \t]+/i, "");
   if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
   if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
   try {
