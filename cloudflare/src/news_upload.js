@@ -62,3 +62,25 @@ export async function handleNewsAssetUpload(request, env) {
     return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
   }
 }
+
+export async function handleNewsRenderStatus(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  try {
+    const body = await request.json();
+    const projectId = String(body.project_id || "");
+    const userId = String(body.user_id || "");
+    const message = String(body.error || "News CPU render failed.").slice(0, 500);
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId)) {
+      return Response.json({ error: "Invalid News project or owner." }, { status: 400 });
+    }
+    const result = await env.DB.prepare(
+      "UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND mode = 'news' AND status IN ('render_queued','rendering')"
+    ).bind(message, new Date().toISOString(), projectId, userId).run();
+    return Response.json({ ok: true, updated: Number(result?.meta?.changes || 0) });
+  } catch (error) {
+    console.error("News render status callback failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 400) }, { status: 500 });
+  }
+}
