@@ -1,10 +1,11 @@
 """News-only job entrypoint: fetch licensed media, create Marathi voice/subtitles, render and Telegram-preview."""
 from __future__ import annotations
-import json, os, re, subprocess, sys, urllib.parse
+import json, math, os, re, subprocess, sys, urllib.parse, wave
 from pathlib import Path
 import requests
 import edge_tts
 from news_renderer import render_news_video
+from PIL import Image
 
 ROOT = Path("news-work")
 ROOT.mkdir(exist_ok=True)
@@ -36,6 +37,51 @@ def stamp(seconds: float) -> str:
     h, ms = divmod(ms, 3600000); m, ms = divmod(ms, 60000); s, ms = divmod(ms, 1000)
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
+
+def build_avatar_animation(sheet_path: Path, audio_path: Path, output_dir: Path) -> Path:
+    """Split the 2x2 avatar sheet and drive only its mouth/blink poses from narration RMS."""
+    with Image.open(sheet_path) as source:
+        sheet = source.convert("RGBA")
+    width, height = sheet.size
+    if width < 400 or height < 400:
+        fail("The 2D presenter sprite sheet is too small.")
+    boxes = [(0, 0, width // 2, int(height * 0.49)),
+             (width // 2, 0, width, int(height * 0.49)),
+             (0, int(height * 0.49), width // 2, height),
+             (width // 2, int(height * 0.49), width, height)]
+    poses = [sheet.crop(box) for box in boxes]
+    canvas_w, canvas_h = max(p.width for p in poses), max(p.height for p in poses)
+    normalized = []
+    for pose in poses:
+        canvas = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+        canvas.alpha_composite(pose, ((canvas_w-pose.width)//2, (canvas_h-pose.height)//2))
+        normalized.append(canvas)
+    pcm = ROOT / "narration_lipsync.wav"
+    subprocess.run(["ffmpeg","-hide_banner","-y","-i",str(audio_path),"-ac","1","-ar","16000","-f","wav",str(pcm)],
+                   check=True, capture_output=True, text=True)
+    with wave.open(str(pcm), "rb") as wav:
+        rate = wav.getframerate()
+        raw = wav.readframes(wav.getnframes())
+    import array
+    samples = array.array("h")
+    samples.frombytes(raw)
+    if not samples:
+        fail("Could not read narration samples for presenter lip-sync.")
+    fps, window = 30, max(1, rate // 30)
+    rms_values = []
+    for start in range(0, len(samples), window):
+        chunk = samples[start:start+window]
+        rms_values.append(math.sqrt(sum(int(v)*int(v) for v in chunk)/len(chunk))/32768.0 if chunk else 0.0)
+    ordered = sorted(rms_values)
+    threshold = max(0.012, ordered[len(ordered)//2] * 0.72)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for frame, rms in enumerate(rms_values):
+        pose = normalized[2] if rms >= threshold*1.65 else normalized[1] if rms >= threshold*0.82 else normalized[0]
+        if frame % (fps*3+17) in (0,1) and pose is normalized[0]:
+            pose = normalized[3]
+        pose.save(output_dir / f"frame{frame+1:05d}.png")
+    return output_dir
+
 def main() -> None:
     if len(sys.argv) != 2:
         fail("Payload file argument missing.")
@@ -63,10 +109,10 @@ def main() -> None:
         target = ROOT / f"source_{index+1}{suffix}"
         download(url, target)
         local_sources.append({"path": str(target), "source_url": url, "rights": rights, "credit": source.get("credit", "")})
-    presenter = ROOT / "presenter.png"
+    presenter = ROOT / "presenter_sprite_sheet.png"
     download(presenter_url, presenter)
     if presenter.read_bytes()[:8] != b"\x89PNG\r\n\x1a\n":
-        fail("Presenter asset must be a PNG with transparent background.")
+        fail("Presenter sprite sheet must be a PNG with transparent background.")
     audio = ROOT / "narration.mp3"
     voice = "mr-IN-AarohiNeural" if str(data.get("language", "Marathi")).lower().startswith("mar") else "hi-IN-SwaraNeural"
     import asyncio
@@ -83,8 +129,9 @@ def main() -> None:
         cursor = end
     subtitles = ROOT / "captions.srt"
     subtitles.write_text("\n".join(blocks), encoding="utf-8")
+    presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
-    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_path=presenter)
+    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_frames_dir=presenter_frames)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("RENDER_RUNNER_URL", "")).rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
