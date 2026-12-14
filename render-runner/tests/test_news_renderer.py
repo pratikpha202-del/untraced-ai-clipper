@@ -29,6 +29,28 @@ class NewsRendererTests(unittest.TestCase):
             with self.assertRaisesRegex(NewsRenderError, "source_url"):
                 validate_news_sources([{"path": str(media), "rights": "licensed"}])
 
+    def test_accepts_editorial_reporting_with_visible_attribution_and_basis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / "photo.jpg"
+            media.write_bytes(b"image")
+            result = validate_news_sources([{
+                "path": str(media), "source_url": "https://pbs.twimg.com/media/example.jpg",
+                "rights": "editorial_reporting", "editorial_basis": "india_current_events_reporting_review_required",
+                "credit": "Official team account", "post_url": "https://x.com/example/status/123"
+            }])
+            self.assertEqual(result[0]["rights"], "editorial_reporting")
+            self.assertEqual(result[0]["post_url"], "https://x.com/example/status/123")
+
+    def test_rejects_editorial_reporting_without_post_credit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            media = Path(tmp) / "photo.jpg"
+            media.write_bytes(b"image")
+            with self.assertRaisesRegex(NewsRenderError, "no verified reuse permission"):
+                validate_news_sources([{
+                    "path": str(media), "source_url": "https://pbs.twimg.com/media/example.jpg",
+                    "rights": "editorial_reporting"
+                }])
+
     def test_accepts_explicitly_licensed_source(self):
         with tempfile.TemporaryDirectory() as tmp:
             media = Path(tmp) / "clip.mp4"
