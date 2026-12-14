@@ -2,20 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildCommentaryPrompt, parseCommentaryCommand, validateCommentaryScript } from "../src/commentary.js";
 
-test("parses /news as Marathi-first short commentary", () => {
+test("parses /news without choosing a language or duration automatically", () => {
   const request = parseCommentaryCommand("/news India vs Australia | 340/10, Kohli 136 | Marathi");
   assert.equal(request.mode, "news");
   assert.equal(request.topic, "India vs Australia");
-  assert.equal(request.language, "Marathi");
+  assert.equal(request.language, null);
   assert.equal(request.sourceNotes, "340/10, Kohli 136");
-  assert.equal(request.durationSeconds, 40);
+  assert.equal(request.durationSeconds, null);
 });
 
-test("parses /deep with the default Marathi language", () => {
+test("parses /deep without choosing a language or duration automatically", () => {
   const request = parseCommentaryCommand("/deep Why India's middle order collapsed");
   assert.equal(request.mode, "deep");
-  assert.equal(request.language, "Marathi");
-  assert.equal(request.durationSeconds, 180);
+  assert.equal(request.language, null);
+  assert.equal(request.durationSeconds, null);
 });
 
 test("rejects missing topics with a useful usage message", () => {
@@ -24,16 +24,16 @@ test("rejects missing topics with a useful usage message", () => {
 
 test("prompt requires a fast, fact-safe hook and prohibits invented cricket facts", () => {
   const prompt = buildCommentaryPrompt({
-    mode: "news", topic: "India match", language: "Marathi", sourceNotes: ""
+    mode: "news", topic: "India match", language: "Marathi", durationSeconds: 40, sourceNotes: ""
   });
   assert.match(prompt, /first 2\.5 seconds/i);
   assert.match(prompt, /Do not invent scores/i);
-  assert.match(prompt, /35–45 seconds/);
+  assert.match(prompt, /40 seconds/);
 });
 
 test("validates the requested commentary word-count band", () => {
-  assert.equal(validateCommentaryScript(Array(80).fill("word").join(" "), "news").words, 80);
-  assert.throws(() => validateCommentaryScript("too short", "news"), /outside the news target/);
+  assert.equal(validateCommentaryScript(Array(80).fill("word").join(" "), "news", 40).words, 80);
+  assert.throws(() => validateCommentaryScript("too short", "news", 40), /outside the news target/);
 });
 
 test("D1 migration creates isolated commentary projects and status index", async () => {
