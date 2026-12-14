@@ -94,18 +94,44 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         character_ids = scene.get("character_ids", [])
         if not isinstance(character_ids, list):
             raise AnimationPlanError(f"{scene_id}.character_ids must be a list")
+        dialogue_lines = scene.get("dialogues", [])
+        if not isinstance(dialogue_lines, list):
+            raise AnimationPlanError(f"{scene_id}.dialogues must be a list")
+        normalized_dialogues = []
+        for line_index, line in enumerate(dialogue_lines, 1):
+            if not isinstance(line, dict):
+                raise AnimationPlanError(f"{scene_id}.dialogues[{line_index}] must be an object")
+            speaker_id = str(line.get("speaker_id", "")).strip()
+            spoken_text = str(line.get("text", "")).strip()
+            if not speaker_id or speaker_id not in normalized_characters:
+                raise AnimationPlanError(f"{scene_id}.dialogues[{line_index}] references an unknown speaker_id")
+            if not spoken_text:
+                raise AnimationPlanError(f"{scene_id}.dialogues[{line_index}] text must not be empty")
+            if speaker_id not in character_ids:
+                character_ids.append(speaker_id)
+            normalized_dialogues.append({
+                "speaker_id": speaker_id,
+                "speaker_name": str(line.get("speaker_name", speaker_id)).strip() or speaker_id,
+                "text": spoken_text,
+                "emotion": str(line.get("emotion", "neutral")).strip() or "neutral",
+                "delivery": str(line.get("delivery", "")).strip(),
+                "lip_sync_required": line.get("lip_sync_required") is not False,
+            })
         unknown = sorted(set(character_ids) - set(normalized_characters))
         if unknown:
             raise AnimationPlanError(f"{scene_id} references unknown characters: {', '.join(unknown)}")
+        primary_dialogue = normalized_dialogues[0] if normalized_dialogues else {}
         normalized_scenes.append({
             "id": scene_id, "duration_seconds": duration, **values,
             "character_ids": list(dict.fromkeys(character_ids)),
+            "speaker_id": str(scene.get("speaker_id") or primary_dialogue.get("speaker_id") or "").strip(),
+            "dialogues": normalized_dialogues,
             "transition_in": transition_in,
             "transition_duration_seconds": transition_duration,
             "continuity_notes": str(scene.get("continuity_notes", "")).strip(),
             "dialogue": str(scene.get("dialogue", "")).strip(),
             "subtitle": bool(scene.get("subtitle", False)),
-            "speaker": str(scene.get("speaker", "")).strip(),
+            "speaker": str(scene.get("speaker") or primary_dialogue.get("speaker_name") or "").strip(),
             "world_theme": str(scene.get("world_theme", "")).strip(),
             "background_description": str(scene.get("background_description", "")).strip(),
             "shot_type": str(scene.get("shot_type", "")).strip(),
