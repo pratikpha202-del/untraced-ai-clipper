@@ -129,9 +129,18 @@ class Zonos3CpuNarrator:
         if not chunks:
             raise Zonos3TtsError("Approved narration text is empty.")
 
-        env = os.environ.copy()
-        env.setdefault("OMP_NUM_THREADS", "2")
-        env.setdefault("MKL_NUM_THREADS", "2")
+        # GitHub Actions can expose a very large environment (including
+        # workflow payloads and runner metadata). Passing all of it to execve
+        # can exceed Linux ARG_MAX even when each --tts chunk is small.
+        # The native CPU CLI only needs its runtime search paths and thread
+        # settings; deliberately pass a compact environment.
+        env = {
+            key: os.environ[key]
+            for key in ("PATH", "HOME", "LD_LIBRARY_PATH", "TMPDIR", "LANG", "LC_ALL")
+            if os.environ.get(key)
+        }
+        env["OMP_NUM_THREADS"] = os.environ.get("OMP_NUM_THREADS", "2")
+        env["MKL_NUM_THREADS"] = os.environ.get("MKL_NUM_THREADS", "2")
         part_files: list[Path] = []
         stdout_tail = ""
         try:
