@@ -4678,7 +4678,7 @@ async function handleCallback(env, callback) {
       try {
         const request = { mode: row.mode, topic: row.topic, language: row.language, sourceNotes: row.source_notes || "", durationSeconds: Number(row.duration_seconds || (row.mode === "news" ? 40 : 180)) };
         const generated = await generateWithFallback(env, buildCommentaryPrompt(request), {
-          minWords: row.mode === "news" ? 50 : 220,
+          minWords: Math.max(30, Math.floor(Number(row.duration_seconds || (row.mode === "news" ? 40 : 180)) * 2.3 * 0.6)),
           maxOutputTokens: row.mode === "news" ? 900 : 2200,
           maxAutoWaitMs: 0,
           maxRetryRounds: 1
