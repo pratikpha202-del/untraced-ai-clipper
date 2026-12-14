@@ -24,7 +24,7 @@ import { resolveSceneImageReferencePolicy } from "./scene_image_reference_policy
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
-import { handleReelSwapperUpdate } from "./reel_swapper.js";
+import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
@@ -4634,6 +4634,7 @@ async function handleCallback(env, callback) {
     await answerCallback(env, callbackId, "Complete the current setup step first.");
     return;
   }
+  if (await handleReelSetupCallback(env, callback)) return;
   if (callbackData.startsWith("reel_approve:") || callbackData.startsWith("reel_reject:")) {
     const approved = callbackData.startsWith("reel_approve:");
     const projectId = callbackData.slice(approved ? "reel_approve:".length : "reel_reject:".length);
