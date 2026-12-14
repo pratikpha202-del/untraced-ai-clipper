@@ -40,10 +40,10 @@ export function summarizeCharacterAssetInventory(files, characterId = "CHAR_PRAT
   };
 }
 
-async function reply(env, chatId, text) {
+async function reply(env, chatId, text, reply_markup) {
   const response = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", {
     method: "POST", headers: {"content-type":"application/json"},
-    body: JSON.stringify({chat_id:chatId,text})
+    body: JSON.stringify({chat_id:chatId,text,...(reply_markup?{reply_markup}:{})})
   });
   if (!response.ok) throw new Error("Telegram reply failed: " + response.status);
 }
@@ -106,7 +106,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
       for(const part of inventory.rigParts) lines.push("• "+part.name+(part.count>1?" (duplicate files: "+part.count+")":""));
       if(inventory.duplicatePartNames.length) lines.push("", "⚠️ Duplicate part labels: "+inventory.duplicatePartNames.join(", "));
       lines.push("", "ही फक्त inventory तपासणी आहे. कोणतीही file बदललेली, delete किंवा generate केलेली नाही.");
-      await reply(env,chatId,lines.join("\\n").slice(0,3900));
+      await reply(env,chatId,lines.join("\n").slice(0,3900));
       return true;
     }
     if(setcharacter){
@@ -156,7 +156,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
         const state={kind:"reels",step:"awaiting_video",chat_id:chatId};
         await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
           .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-        await reply(env,chatId,"🎬 UNTRACED REELS SETUP\\nआता source video पाठव. Video मिळाल्यावर भाषा आणि duration निवडायला विचारेन.");
+        await reply(env,chatId,"🎬 UNTRACED REELS SETUP\nआता source video पाठव. Video मिळाल्यावर भाषा आणि duration निवडायला विचारेन.");
       }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
       return true;
     }
@@ -164,7 +164,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
     const state={kind:"reels",step:"language",file_id:String(media.file_id),chat_id:chatId};
     await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
       .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-    await reply(env,chatId,"🎬 UNTRACED REELS SETUP\\n1/2 — Choose language:",{inline_keyboard:[[
+    await reply(env,chatId,"🎬 UNTRACED REELS SETUP\n1/2 — Choose language:",{inline_keyboard:[[
       {text:"मराठी",callback_data:"reelsetup:language:mr"},
       {text:"हिन्दी",callback_data:"reelsetup:language:hi"},
       {text:"English",callback_data:"reelsetup:language:en"}
@@ -180,6 +180,7 @@ export async function handleReelSetupCallback(env,callback){
   const userId=String(callback?.from?.id||"");
   const chatId=Number(callback?.message?.chat?.id||userId);
   const key="reel-swapper:setup:"+userId;
+  if(!isAdmin(env,userId)){if(callback?.id) await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/answerCallbackQuery",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({callback_query_id:callback.id,text:"Admin only"})});return true;}
   const answer=async(text)=>{if(callback?.id) await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/answerCallbackQuery",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({callback_query_id:callback.id,text})});};
   const row=await env.DB.prepare("SELECT state_json,updated_at FROM telegram_wizard_states WHERE user_id=?").bind(key).first();
   let state=null;try{state=row?JSON.parse(row.state_json||"{}"):null;}catch{}
@@ -202,13 +203,13 @@ export async function handleReelSetupCallback(env,callback){
     await answer("Settings saved. Queueing Reel...");
     const projectId=crypto.randomUUID();
     const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
-    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\\nAnother project is active.\\nType: "+String(active.project_type||"project")+"\\nProject: "+String(active.project_id||"unknown")+"\\nNo second project was started.");return true;}
+    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is active.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nNo second project was started.");return true;}
     const now=new Date().toISOString();
     try{
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
         .bind(projectId,userId,String(chatId),String(state.file_id),state.lang,state.duration_seconds,now,now).run();
       await dispatch(env,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
-      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\\nLanguage: "+state.lang+"\\nMaximum duration: "+state.duration_seconds+" sec\\nCPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\\nProject: "+projectId);
+      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\nLanguage: "+state.lang+"\nMaximum duration: "+state.duration_seconds+" sec\nCPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\nProject: "+projectId);
     }catch(error){
       await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
       await releaseStudioProjectLock(env.DB,projectId);
