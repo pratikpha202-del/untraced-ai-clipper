@@ -140,13 +140,15 @@ def build_dialogue_plan(
             if dialogue_cursor >= duration:
                 raise ValueError("Character dialogue extends beyond the approved narration runtime.")
             speaker_id = line["speaker_id"]
+            estimated_speech_seconds = max(0.8, len(line["text"].split()) / 2.8)
             dialogue.append({
                 "character_id": speaker_id,
                 "language": language,
                 "text": line["text"],
                 "start_seconds": dialogue_cursor,
+                "end_seconds": round(dialogue_cursor + estimated_speech_seconds, 4),
+                "estimated_duration_seconds": round(estimated_speech_seconds, 4),
             })
-            estimated_speech_seconds = max(0.8, len(line["text"].split()) / 2.8)
             dialogue_cursor += estimated_speech_seconds + 0.5
     profiles = _dialogue_voice_profiles(characters, speaker_ids)
     return {
@@ -189,23 +191,39 @@ def mix_narration_and_dialogue(
     narration_file: str | Path,
     dialogue_file: str | Path,
     output_file: str | Path,
+    *,
+    dialogue_timeline: list[dict[str, Any]] | None = None,
 ) -> Path:
-    """Mix character dialogue over narration without changing the narration runtime."""
+    """Mix speech buses sequentially; narration is muted while a character speaks."""
     narration = Path(narration_file).resolve()
     dialogue = Path(dialogue_file).resolve()
     output = Path(output_file).resolve()
     if not narration.is_file() or not dialogue.is_file():
         raise ValueError("Both narration and dialogue WAV files must exist before mixing.")
     output.parent.mkdir(parents=True, exist_ok=True)
+    narration_duration = _probe_audio_duration_seconds(narration)
+    dialogue_duration = _probe_audio_duration_seconds(dialogue)
+    mix_duration = max(narration_duration, dialogue_duration)
+    mute_windows = []
+    for segment in dialogue_timeline or []:
+        try:
+            start = max(0.0, float(segment.get("start_seconds")))
+            end = min(mix_duration, float(segment.get("end_seconds")))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if end > start:
+            mute_windows.append(f"between(t\\,{start:.4f}\\,{end:.4f})")
+    narration_volume = "0.82" if not mute_windows else "if(" + "+".join(mute_windows) + "\\,0\\,0.82)"
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(narration), "-i", str(dialogue),
         "-filter_complex",
-        "[0:a]aresample=24000,volume=0.82[narr];"
-        "[1:a]aresample=24000,volume=1.12[dlg];"
-        "[narr][dlg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+        f"[0:a]aresample=24000,volume='{narration_volume}',apad,atrim=duration={mix_duration:.6f}[narr];"
+        f"[1:a]aresample=24000,volume=1.12,apad,atrim=duration={mix_duration:.6f}[dlg];"
+        "[narr][dlg]amix=inputs=2:duration=longest:dropout_transition=0:normalize=0,"
         "alimiter=limit=0.95[out]",
-        "-map", "[out]", "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
+        "-map", "[out]", "-t", f"{mix_duration:.6f}",
+        "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le",
         str(output),
     ]
     subprocess.run(command, check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())

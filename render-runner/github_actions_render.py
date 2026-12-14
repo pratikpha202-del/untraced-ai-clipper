@@ -19,7 +19,7 @@ from automatic_scene_authoring import (
     AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
 )
 from untraced_2d_engine.engine import _ffmpeg_subprocess_env
-from dialogue_tts import render_dialogue_track, mix_narration_and_dialogue
+from dialogue_tts import build_dialogue_plan, render_dialogue_track, mix_narration_and_dialogue
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
@@ -123,6 +123,18 @@ def _upload_private_drive_dialogue_audio(
     return body
 
 
+def _probe_audio_duration_seconds(path: Path) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env(),
+    )
+    duration = float(result.stdout.strip())
+    if duration <= 0:
+        raise RuntimeError("Rendered audio has no positive duration.")
+    return duration
+
+
 def _prepare_narration_with_character_dialogue(
     project: dict, voice: dict, narration: Path, root: Path, user_id: str
 ) -> Path:
@@ -138,6 +150,8 @@ def _prepare_narration_with_character_dialogue(
     dialogue_path = root / "character_dialogue.wav"
     if checkpoint.get("drive_file_id") and checkpoint.get("provider") == "Mithi v1 Edge":
         _download_private_drive_dialogue_audio(project_id, user_id, dialogue_path)
+        plan = build_dialogue_plan(project, narration_duration_seconds=_probe_audio_duration_seconds(narration))
+        voice["dialogue_timeline"] = plan.get("dialogue") or []
         print("Reused saved Mithi dialogue audio checkpoint from private Drive.", flush=True)
     else:
         model_dir = Path(os.environ.get("MITHI_EDGE_MODEL_DIR", "models/mithi-v1-edge"))
@@ -148,6 +162,8 @@ def _prepare_narration_with_character_dialogue(
         )
         if not result:
             return narration
+        voice["dialogue_timeline"] = result.get("segments") or []
+        voice["dialogue_duration_seconds"] = float(result["duration_seconds"])
         saved = _upload_private_drive_dialogue_audio(
             dialogue_path, project_id, user_id,
             int(result["line_count"]), float(result["duration_seconds"])
@@ -158,7 +174,10 @@ def _prepare_narration_with_character_dialogue(
             flush=True,
         )
     mixed = root / "narration_with_dialogue.wav"
-    return mix_narration_and_dialogue(narration, dialogue_path, mixed)
+    return mix_narration_and_dialogue(
+        narration, dialogue_path, mixed,
+        dialogue_timeline=voice.get("dialogue_timeline") or [],
+    )
 
 
 def _notify_master_render_event(
@@ -337,6 +356,7 @@ def main() -> dict:
                     voice["file_id"], root / f"owned_{aspect.replace(':', 'x')}", aspect,
                     animation_drive_assets, str(project.get("project_id") or ""), user_id,
                     generated_backgrounds,
+                    voice_config=voice,
                     progress_callback=lambda stage, status: _notify_master_render_event(
                         "stage", str(project.get("project_id") or ""), user_id,
                         stage=stage, stage_status=status, aspect=aspect

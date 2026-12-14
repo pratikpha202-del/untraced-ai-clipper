@@ -435,6 +435,10 @@ def prepare_automatic_owned_animation(
 
         background_paths: dict[str, str] = {}
         background_bytes: dict[str, bytes] = {}
+        # A stable location_id reuses one environment plate across all shots in
+        # that location. Different camera moves then create shot variety without
+        # changing the architecture, time-of-day palette or weather at random.
+        background_by_location: dict[str, tuple[str, bool]] = {}
         source_scenes = {
             "scene_" + str(int(item.get("scene") or index)).zfill(3): item
             for index, item in enumerate(scenes, start=1)
@@ -454,17 +458,37 @@ def prepare_automatic_owned_animation(
         for scene in plan.get("scenes", []):
             scene_id = str(scene.get("id") or "")
             world_theme = str(scene.get("world_theme") or plan.get("world_theme") or "modern_urban")
-            description = " ".join(
-                str(value or "") for value in (
+            location_id = str(scene.get("location_id") or "").strip()
+            location_key = location_id or scene_id
+            cached_background = background_by_location.get(location_key)
+            if cached_background:
+                relative, from_drive = cached_background
+                if from_drive:
+                    background_drive_count += 1
+                background_paths[scene_id] = relative
+                continue
+
+            if location_id:
+                # Use only the Character Bible's locked location description for
+                # the shared plate. Scene-specific actions belong in the foreground,
+                # not in a fresh architectural redesign on every cut.
+                description_parts = (
+                    project.get("title"), project.get("story_title"), project.get("era"),
+                    world_theme, scene.get("location_name"), scene.get("environment_lock"),
+                )
+            else:
+                description_parts = (
                     project.get("title"), project.get("story_title"), project.get("era"),
                     world_theme, scene.get("background_description"),
                     scene.get("visual_description"), scene.get("action"),
                     scene.get("emotion"), scene.get("camera"),
                 )
-            ).strip()
-            relative = "backgrounds/" + scene_id + ".png"
+            description = " ".join(str(value or "") for value in description_parts).strip()
+            safe_location = re.sub(r"[^A-Za-z0-9_-]+", "_", location_id)[:64] if location_id else scene_id
+            relative = "backgrounds/location_" + safe_location + ".png" if location_id else "backgrounds/" + scene_id + ".png"
             destination = safe_asset_destination(root, relative)
             source_scene = source_scenes.get(scene_id) or {}
+            from_drive = False
             try:
                 # Historical era lock: preserve the original Drive checkpoint, but
                 # do not feed a possibly modern-looking saved plate into this render.
@@ -475,11 +499,13 @@ def prepare_automatic_owned_animation(
                         source_scene, project, worker_url=worker_url, token=token,
                         session=session, destination=destination,
                     )
+                    from_drive = True
                     background_drive_count += 1
                 else:
                     build_procedural_background_plate(description, destination, scene_id)
             except Exception as exc:
                 raise AutomaticSceneAuthoringError("Background authoring failed for " + scene_id + ": " + str(exc)) from exc
+            background_by_location[location_key] = (relative, from_drive)
             background_paths[scene_id] = relative
             background_bytes[relative] = destination.read_bytes()
 

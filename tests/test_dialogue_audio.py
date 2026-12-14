@@ -18,6 +18,14 @@ def _write_wav(path: Path, value: int = 1000) -> None:
         audio.writeframes((value.to_bytes(2, "little", signed=True)) * 240)
 
 
+def _write_wav_seconds(path: Path, seconds: float, value: int = 1000) -> None:
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(24000)
+        audio.writeframes((value.to_bytes(2, "little", signed=True)) * int(24000 * seconds))
+
+
 class DialogueAudioPipelineTests(unittest.TestCase):
     def test_synthesizes_each_character_line_and_mixes_timeline(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -54,6 +62,29 @@ class DialogueAudioPipelineTests(unittest.TestCase):
                 samples = mixed.readframes(mixed.getnframes())
             self.assertEqual(int.from_bytes(samples[12000 * 2:12000 * 2 + 2], "little", signed=True), 1000)
             self.assertEqual(int.from_bytes(samples[42000 * 2:42000 * 2 + 2], "little", signed=True), 2000)
+
+    def test_measured_tts_durations_shift_overlapping_lines_and_extend_audio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            def synthesize(text, language, voice_id, output_path):
+                _write_wav_seconds(output_path, 1.0 if voice_id == "first" else 0.5)
+            with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"):
+                result = DialogueAudioPipeline(synthesize).render(
+                    [
+                        {"character_id": "a", "language": "mr", "text": "पहिली ओळ", "start_seconds": 0.5},
+                        {"character_id": "b", "language": "mr", "text": "दुसरी ओळ", "start_seconds": 0.8},
+                    ],
+                    voice_profiles={"a": "first", "b": "second"},
+                    output_file=root / "dialogue.wav",
+                    duration_seconds=1.0,
+                )
+            first, second = result["segments"]
+            self.assertAlmostEqual(first["end_seconds"], 1.5, places=2)
+            self.assertGreaterEqual(second["start_seconds"], first["end_seconds"] + 0.29)
+            self.assertAlmostEqual(second["end_seconds"], 2.3, places=2)
+            self.assertGreaterEqual(result["duration_seconds"], second["end_seconds"])
+            with wave.open(str(root / "dialogue.wav"), "rb") as mixed:
+                self.assertAlmostEqual(mixed.getnframes() / mixed.getframerate(), result["duration_seconds"], places=2)
 
     def test_missing_voice_profile_fails_before_synthesis(self):
         called = False

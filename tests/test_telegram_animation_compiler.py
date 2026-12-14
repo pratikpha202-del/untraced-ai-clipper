@@ -55,6 +55,49 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(result["source_timing"][0]["source_duration_seconds"], None)
         self.assertFalse(result["render_prerequisites"]["slideshow_fallback"])
 
+    def test_dialogue_speaker_is_added_to_scene_cast_and_preserved(self):
+        project = saved_project()
+        project["production"]["scenes"][0]["dialogues"] = [{
+            "speaker_id": "char_01", "speaker_name": "Aarav",
+            "text": "मला इथे काहीतरी विचित्र दिसतंय.", "emotion": "afraid",
+        }]
+        scene = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]["scenes"][0]
+        self.assertIn("char_01", scene["character_ids"])
+        self.assertEqual(scene["speaker_id"], "char_01")
+        self.assertEqual(scene["speaker"], "Aarav")
+        self.assertEqual(scene["dialogue"], "मला इथे काहीतरी विचित्र दिसतंय.")
+        self.assertEqual(scene["dialogues"][0]["emotion"], "afraid")
+
+    def test_location_bible_metadata_is_preserved_for_environment_locking(self):
+        project = saved_project()
+        project["production"]["character_bible"]["locations"] = [{
+            "id": "LOC_01", "name": "Vasant College rooftop",
+            "fixed_visual_details": "Concrete rooftop, iron railing, old library wall, night lighting.",
+        }]
+        project["production"]["scenes"] = [
+            {"scene": 1, "image_prompt": "Aarav on the rooftop", "narration_beat": "Aarav waits.", "location": "LOC_01"},
+            {"scene": 2, "image_prompt": "Aarav checks a notebook", "narration_beat": "Aarav opens the notebook.", "location": "LOC_01"},
+        ]
+        scenes = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]["scenes"]
+        self.assertEqual(scenes[0]["location_id"], "LOC_01")
+        self.assertEqual(scenes[1]["location_id"], "LOC_01")
+        self.assertEqual(scenes[0]["environment_lock"], scenes[1]["environment_lock"])
+        self.assertIn("Vasant College rooftop", scenes[0]["background_description"])
+
+    def test_unknown_dialogue_speaker_is_rejected(self):
+        project = saved_project()
+        project["production"]["scenes"][0]["dialogues"] = [{
+            "speaker_id": "missing_character", "text": "Hello",
+        }]
+        with self.assertRaisesRegex(TelegramAnimationCompileError, "unknown Character Bible speaker_id"):
+            compile_telegram_project_animation_plan(
+                project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+            )
+
     def test_multilingual_action_emotion_and_theme_mapping(self):
         project = saved_project()
         project["title"] = "प्राचीन भारतातील गुरुकुल"

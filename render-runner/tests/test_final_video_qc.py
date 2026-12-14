@@ -90,6 +90,25 @@ class FinalVideoQCTests(unittest.TestCase):
         image.save(buffer, format="PNG")
         return buffer.getvalue()
 
+    def test_frame_inspector_rejects_solid_right_black_pillar(self):
+        image = Image.new("RGB", (640, 360), (55, 75, 95))
+        from PIL import ImageDraw
+        draw = ImageDraw.Draw(image)
+        for y in range(0, 360, 10):
+            draw.line((0, y, 619, y), fill=(y % 255, 80, 100), width=10)
+        draw.rectangle((620, 0, 639, 359), fill=(0, 0, 0))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        with self.assertRaisesRegex(FinalVideoQCError, "solid black edge bar"):
+            inspect_frame_bytes(buffer.getvalue(), 1.0)
+
+    def test_probe_rejects_small_but_material_audio_video_cutoff(self):
+        report = probe()
+        report["streams"][0]["duration"] = "11.0"
+        report["streams"][1]["duration"] = "12.0"
+        with self.assertRaisesRegex(FinalVideoQCError, "possible clipped narration"):
+            validate_probe_report(report, "9:16")
+
     def test_temporal_comparison_detects_identical_frames(self):
         frame = self._png((40, 60, 80))
         result = compare_temporal_frames(frame, frame, 2.0)

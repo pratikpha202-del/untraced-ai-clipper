@@ -129,6 +129,22 @@ class DialogueTtsTests(unittest.TestCase):
             self.assertTrue(first.is_file())
             self.assertTrue(second.is_file())
 
+    def test_mix_without_dialogue_windows_keeps_narration_audible(self):
+        with tempfile.TemporaryDirectory() as temp:
+            narration = Path(temp) / "narration.wav"
+            dialogue = Path(temp) / "dialogue.wav"
+            output = Path(temp) / "mixed.wav"
+            write_wav(narration, 1)
+            write_wav(dialogue, 1)
+            def fake_ffmpeg(command, **kwargs):
+                write_wav(output, 1)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[1.0, 1.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    mix_narration_and_dialogue(narration, dialogue, output)
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("volume='0.82'", filters)
+            self.assertNotIn("between(t", filters)
+
     def test_mix_uses_narration_runtime_and_creates_output(self):
         with tempfile.TemporaryDirectory() as temp:
             narration = Path(temp) / "narration.wav"
@@ -137,11 +153,26 @@ class DialogueTtsTests(unittest.TestCase):
             write_wav(narration, 2)
             write_wav(dialogue, 2)
             def fake_ffmpeg(command, **kwargs):
-                write_wav(output, 2)
-            with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
-                result = mix_narration_and_dialogue(narration, dialogue, output)
+                write_wav(output, 3)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[2.0, 3.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    result = mix_narration_and_dialogue(
+                        narration, dialogue, output,
+                        dialogue_timeline=[
+                            {"start_seconds": 0.25, "end_seconds": 1.5},
+                            {"start_seconds": 1.8, "end_seconds": 2.5},
+                        ],
+                    )
             self.assertEqual(result, output.resolve())
-            self.assertIn("duration=first", run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1])
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("between(t", filters)
+            self.assertIn("0.2500", filters)
+            self.assertIn("1.5000", filters)
+            self.assertIn("volume=", filters)
+            self.assertIn("duration=longest", filters)
+            self.assertIn("-t", run.call_args.args[0])
+            self.assertNotIn("sidechaincompress", filters)
+            self.assertNotIn("duration=first", filters)
 
 
 if __name__ == "__main__":

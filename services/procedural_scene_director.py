@@ -220,6 +220,30 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
     return part_motion, part_states
 
 
+def _scene_staging_positions(character_ids: list[str], speaker_id: str = "") -> dict[str, float]:
+    """Place every cast member on a distinct ground-plane anchor; keep the speaker readable."""
+    ids = list(dict.fromkeys(str(value) for value in character_ids))
+    if not ids:
+        return {}
+    active = speaker_id if speaker_id in ids else ""
+    ordered = ([active] if active else []) + [item for item in ids if item != active]
+    count = len(ordered)
+    if count == 1:
+        offsets = [0]
+    elif count == 2:
+        offsets = [-185, 185]
+    else:
+        step = min(205, 820 / max(1, count - 1))
+        if active:
+            offsets = [0]
+            for index in range(1, count):
+                magnitude = ((index + 1) // 2) * step
+                offsets.append(-magnitude if index % 2 else magnitude)
+        else:
+            offsets = [(index - (count - 1) / 2) * step for index in range(count)]
+    return {character_id: round(540 + offsets[index], 2) for index, character_id in enumerate(ordered)}
+
+
 def compile_owned_scene_project(
     animation_plan: dict[str, Any],
     *,
@@ -293,17 +317,26 @@ def compile_owned_scene_project(
     scenes_out = []
     for scene in checked["scenes"]:
         sprites = []
+        speaker_id = str(scene.get("speaker_id") or "").strip()
+        staging = _scene_staging_positions(scene["character_ids"], speaker_id)
+        group_scale = 1.0 if len(scene["character_ids"]) <= 1 else max(0.72, 1.02 - 0.055 * (len(scene["character_ids"]) - 1))
+        shot_scale = {"wide": 0.84, "medium": 1.0, "close_up": 1.12}.get(scene.get("shot_type"), 1.0)
+        if len(scene["character_ids"]) > 1:
+            shot_scale = min(shot_scale, 0.92)
         for character_id in scene["character_ids"]:
             definition = character_rigs[character_id]
             part_motion, part_states = _character_motion(definition["rig"], scene)
             placement = definition.get("placement") or {}
-            shot_scale = {"wide": 0.84, "medium": 1.0, "close_up": 1.12}.get(scene.get("shot_type"), 1.0)
             authored_scale = float(placement.get("scale", 1.0))
             sprites.append({
                 "character_id": character_id,
-                "x": float(placement.get("x", 540)),
+                "x": float(
+                    staging.get(character_id, placement.get("x", 540))
+                    if len(scene["character_ids"]) > 1 else placement.get("x", 540)
+                ),
                 "y": float(placement.get("y", 1080)),
-                "scale": authored_scale * shot_scale,
+                "scale": authored_scale * shot_scale * group_scale * (1.04 if character_id == speaker_id else 0.96 if speaker_id else 1.0),
+                "speaker_active": character_id == speaker_id,
                 "part_motion": part_motion,
                 "part_states": part_states,
             })
@@ -321,6 +354,13 @@ def compile_owned_scene_project(
             "background": scene_backgrounds[scene["id"]], "sprites": sprites,
             "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
             "effects": effects,
+            "dialogue": scene.get("dialogue") or scene.get("narration", ""),
+            "subtitle": scene.get("subtitle", True),
+            "speaker": scene.get("speaker", ""),
+            "speaker_id": speaker_id,
+            "location_id": scene.get("location_id", ""),
+            "location_name": scene.get("location_name", ""),
+            "environment_lock": scene.get("environment_lock", ""),
             "world_theme": scene.get("world_theme", checked.get("world_theme", "modern_urban")),
             "shot_type": scene.get("shot_type", ""),
             "transition_in": scene["transition_in"],

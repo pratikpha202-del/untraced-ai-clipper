@@ -44,11 +44,16 @@ class DialogueTimelineMixerTests(unittest.TestCase):
             self.assertEqual(len(calls), 120)
             self.assertEqual(result["line_count"], 120)
             with wave.open(str(output), "rb") as audio:
-                self.assertEqual(audio.getnframes(), 48000)
+                actual_duration = audio.getnframes() / audio.getframerate()
+                self.assertAlmostEqual(actual_duration, result["duration_seconds"], places=2)
                 samples = array("h")
                 samples.frombytes(audio.readframes(audio.getnframes()))
+            self.assertEqual(result["segments"][0]["start_seconds"], 0.0)
+            self.assertGreaterEqual(
+                result["segments"][1]["start_seconds"],
+                result["segments"][0]["end_seconds"] + 0.29,
+            )
             self.assertEqual(samples[0], 10000)
-            self.assertGreater(samples[1200], 10000)
             self.assertLessEqual(max(samples), 32767)
 
 
