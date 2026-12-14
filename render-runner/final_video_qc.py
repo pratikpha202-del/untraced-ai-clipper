@@ -78,8 +78,8 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
     duration = _seconds(report.get("format", {}).get("duration"), "MP4 duration")
     video_duration = _stream_duration(video, duration, "video stream duration")
     audio_duration = _stream_duration(audio, duration, "audio stream duration")
-    if abs(video_duration - audio_duration) > max(3.0, duration * 0.08):
-        raise FinalVideoQCError("Audio and video durations differ beyond the safe tolerance.")
+    if abs(video_duration - audio_duration) > max(0.75, duration * 0.003):
+        raise FinalVideoQCError("Audio and video durations differ beyond the safe tolerance; possible clipped narration or padded video.")
     try:
         fps = float(Fraction(str(video.get("avg_frame_rate") or video.get("r_frame_rate") or "0/1")))
     except (ValueError, ZeroDivisionError):
@@ -117,10 +117,37 @@ def inspect_frame_bytes(data: bytes, timestamp: float) -> dict[str, Any]:
         raise FinalVideoQCError(f"Sampled frame at {timestamp:.2f}s has invalid dimensions.")
     if mean <= 0.5 and deviation <= 0.5:
         raise FinalVideoQCError(f"Sampled frame at {timestamp:.2f}s is effectively all black.")
+
+    # A uniform black strip touching an output edge is a common uncropped
+    # pillar/letterbox artifact. Check only a narrow edge band and compare it
+    # with the adjacent image so intentional dark scenes are not rejected.
+    band_x = max(6, round(width * 0.025))
+    band_y = max(6, round(height * 0.025))
+    edge_bars = []
+    for edge, crop_box, inner_box in (
+        ("left", (0, 0, band_x, height), (band_x, 0, min(width, band_x * 3), height)),
+        ("right", (width - band_x, 0, width, height), (max(0, width - band_x * 3), 0, width - band_x, height)),
+        ("top", (0, 0, width, band_y), (0, band_y, width, min(height, band_y * 3))),
+        ("bottom", (0, height - band_y, width, height), (0, max(0, height - band_y * 3), width, height - band_y)),
+    ):
+        edge = gray.crop(crop_box)
+        inner = gray.crop(inner_box)
+        edge_stats = ImageStat.Stat(edge)
+        inner_stats = ImageStat.Stat(inner)
+        edge_mean = float(edge_stats.mean[0])
+        edge_std = float(edge_stats.stddev[0])
+        inner_std = float(inner_stats.stddev[0])
+        if edge_mean <= 1.5 and edge_std <= 1.0 and inner_std >= 6.0:
+            edge_bars.append(edge)
+    if edge_bars:
+        raise FinalVideoQCError(
+            f"Sampled frame at {timestamp:.2f}s contains a solid black edge bar; crop/aspect framing must be fixed."
+        )
     return {
         "timestamp_seconds": round(timestamp, 3),
         "mean_luma": round(mean, 2),
         "luma_stddev": round(deviation, 2),
+        "edge_bar_check": "passed",
     }
 
 
