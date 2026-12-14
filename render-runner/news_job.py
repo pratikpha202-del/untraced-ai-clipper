@@ -197,16 +197,22 @@ def main() -> None:
     description.write_text(build_news_description(str(data.get("topic", "")), script, local_sources), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
     # A compact, original scorecard graphic replaces subtitle text overlays.
+    score_font_path = next((p for p in [
+        "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ] if Path(p).is_file()), None)
+    if not score_font_path:
+        fail("A font for the cricket scorecard is unavailable.")
     scorecard = ROOT / "cricket_scorecard.png"
     score_img = Image.new("RGBA", (900, 220), (8, 15, 28, 238))
     score_draw = ImageDraw.Draw(score_img)
     score_draw.rounded_rectangle((4, 4, 896, 216), radius=28, fill=(8, 15, 28, 238),
                                  outline=(224, 174, 74, 255), width=5)
-    score_draw.text((34, 28), "INDIA  |  RUN CHASE", font=ImageFont.truetype(font_path, 34),
+    score_draw.text((34, 28), "INDIA  |  RUN CHASE", font=ImageFont.truetype(score_font_path, 34),
                     fill=(236, 196, 105, 255))
-    score_draw.text((34, 92), "345/4", font=ImageFont.truetype(font_path, 72),
+    score_draw.text((34, 92), "345/4", font=ImageFont.truetype(score_font_path, 72),
                     fill=(255, 255, 255, 255))
-    score_draw.text((430, 108), "TARGET 341  •  FROM 340", font=ImageFont.truetype(font_path, 28),
+    score_draw.text((430, 108), "TARGET 341", font=ImageFont.truetype(score_font_path, 28),
                     fill=(220, 230, 240, 255))
     score_img.save(scorecard, "PNG")
     result = render_news_video(local_sources, audio, None, output, aspect="9:16",
