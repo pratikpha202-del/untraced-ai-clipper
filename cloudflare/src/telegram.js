@@ -4700,7 +4700,7 @@ async function handleCallback(env, callback) {
     const prefix = isRegen ? "commentary_regen:" : (action === "approved" ? "commentary_approve:" : "commentary_reject:");
     const projectId = callbackData.slice(prefix.length);
     const row = await env.DB.prepare(
-      "SELECT project_id, mode, topic, source_notes, language, duration_seconds, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
+      "SELECT project_id, mode, topic, source_notes, language, duration_seconds, script, status FROM commentary_projects WHERE project_id = ? AND user_id = ?"
     ).bind(projectId, userId).first();
     if (!row || row.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Script not found or already reviewed.");
@@ -4741,20 +4741,72 @@ async function handleCallback(env, callback) {
       return;
     }
     const reviewAt = new Date().toISOString();
+    const isNews = row.mode === "news";
+    const nextStage = action !== "approved" ? "script_rejected" : (isNews ? "news_render_dispatching" : "render_dispatch_not_connected");
     const updateResult = await env.DB.prepare(
       "UPDATE commentary_projects SET status = ?, progress_percent = ?, stage = ?, last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
-    ).bind(action, action === "approved" ? 10 : 0, action === "approved" ? "render_dispatch_not_connected" : "script_rejected", reviewAt, projectId, userId).run();
+    ).bind(action === "approved" && isNews ? "render_queued" : action, action === "approved" ? 12 : 0, nextStage, reviewAt, projectId, userId).run();
     if (!Number(updateResult?.meta?.changes || 0)) {
       await answerCallback(env, callbackId, "Script was already reviewed.");
       return;
     }
-    if (action === "rejected") await releaseStudioProjectLock(env.DB, projectId);
-    await answerCallback(env, callbackId, action === "approved" ? "Commentary script approved." : "Commentary script rejected.");
-    await sendText(env, chatId,
-      (action === "approved" ? "✅ SCRIPT APPROVED" : "❌ SCRIPT REJECTED") +
-      "\nMode: " + row.mode + "\nTopic: " + row.topic + "\nProject: " + projectId +
-      (action === "approved" ? "\nSaved for the CPU render stage. Render dispatch is not enabled yet; no video was started." : "\nNo render was started.")
-    );
+    if (action === "rejected") {
+      await releaseStudioProjectLock(env.DB, projectId);
+      await answerCallback(env, callbackId, "Commentary script rejected.");
+      await sendText(env, chatId, "❌ SCRIPT REJECTED\nTopic: " + row.topic + "\nNo render was started.");
+      return;
+    }
+    if (!isNews) {
+      await answerCallback(env, callbackId, "Deep script approved.");
+      await sendText(env, chatId, "✅ DEEP SCRIPT APPROVED\nTopic: " + row.topic + "\nDeep rendering remains a separate stage; no Story renderer was started.");
+      return;
+    }
+    try {
+      const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
+      const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+      const workflowRef = String(env.GITHUB_WORKFLOW_REF || "main");
+      if (!githubToken) throw new Error("Cloudflare Worker secret GITHUB_ACTIONS_TOKEN is missing.");
+      let sourceConfig = {};
+      try { sourceConfig = JSON.parse(String(row.source_notes || "{}")); } catch {}
+      const dispatchData = {
+        project_id: projectId, user_id: String(userId), chat_id: String(chatId),
+        topic: row.topic, language: row.language || "Marathi",
+        duration_seconds: Number(row.duration_seconds || 40), script: String(row.script || ""),
+        sources: Array.isArray(sourceConfig.sources) ? sourceConfig.sources : [],
+        presenter_url: String(sourceConfig.presenter_url || "")
+      };
+      const raw = JSON.stringify(dispatchData);
+      if (raw.length > 60000) throw new Error("News render payload exceeds GitHub Actions input limit.");
+      const compressed = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+      let binary = "";
+      for (let offset = 0; offset < compressed.length; offset += 0x8000) binary += String.fromCharCode(...compressed.subarray(offset, offset + 0x8000));
+      const payload = "gzip-base64:" + btoa(binary);
+      if (payload.length > 65000) throw new Error("Compressed News payload exceeds GitHub Actions input limit.");
+      const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/news-cpu-render.yml/dispatches", {
+        method: "POST",
+        headers: {
+          "accept": "application/vnd.github+json", "authorization": "Bearer " + githubToken,
+          "x-github-api-version": "2022-11-28", "content-type": "application/json",
+          "user-agent": "UNTRACED-Cloudflare-Worker"
+        },
+        body: JSON.stringify({ ref: workflowRef, inputs: { project_id: projectId, user_id: String(userId), chat_id: String(chatId), payload } })
+      });
+      if (!response.ok) throw new Error("GitHub Actions dispatch failed (" + response.status + "): " + (await response.text()).slice(0, 300));
+      await env.DB.prepare("UPDATE commentary_projects SET stage = 'news_render_queued', updated_at = ? WHERE project_id = ? AND status = 'render_queued'")
+        .bind(new Date().toISOString(), projectId).run();
+      await answerCallback(env, callbackId, "News render queued.");
+      await sendText(env, chatId,
+        "✅ NEWS SCRIPT APPROVED — CPU RENDER QUEUED\nTopic: " + row.topic +
+        "\nProject: " + projectId +
+        "\nSeparate News runner started. It will stop safely if licensed footage or the approved presenter asset is missing; Story rigs/renderer will not be used."
+      );
+    } catch (error) {
+      const message = String(error?.message || error).slice(0, 500);
+      await env.DB.prepare("UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_dispatch_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND status = 'render_queued'")
+        .bind(message, new Date().toISOString(), projectId).run();
+      await answerCallback(env, callbackId, "News render dispatch failed.");
+      await sendText(env, chatId, "🔴 NEWS RENDER DISPATCH FAILED\n" + message + "\nNo Story renderer was started.");
+    }
     return;
   }
   if (callbackData.startsWith("clean_confirm:")) {
