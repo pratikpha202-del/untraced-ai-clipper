@@ -1,5 +1,6 @@
 import sys
 import unittest
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -98,6 +99,12 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertFalse(is_render_queue_status_eligible(
             "awaiting_video_approval", "rendering", stale_render=True, variants=complete,
         ))
+
+    def test_all_stale_render_sql_predicates_allow_either_missing_variant(self):
+        source_path = Path(__file__).resolve().parents[1] / "poll_d1_render_queue.py"
+        source = source_path.read_text(encoding="utf-8")
+        stale_and_pair = r'''COALESCE\(json_extract\((?:p\.)?project_json, '\$\.render\.variants\."9:16"\.drive_file_id'\), ''\)\s*=\s*''\s+AND\s+COALESCE\(json_extract\((?:p\.)?project_json, '\$\.render\.variants\."16:9"\.drive_file_id'\)'''
+        self.assertIsNone(re.search(stale_and_pair, source))
 
     def test_retry_marks_variants_pending_without_discarding_existing_drive_checkpoint(self):
         pending = pending_render_variants({
