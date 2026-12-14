@@ -6,10 +6,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from news_renderer import NewsRenderError, validate_news_sources, render_news_video
+from news_renderer import NewsRenderError, validate_news_sources, render_news_video, build_news_description
 
 
 class NewsRendererTests(unittest.TestCase):
+    def test_news_description_includes_x_post_credit_and_url(self):
+        description = build_news_description("Match update", "India won the match.", [{
+            "credit": "Official team account", "post_url": "https://x.com/team/status/123",
+            "source_url": "https://pbs.twimg.com/media/photo.jpg"
+        }])
+        self.assertIn("Sources & image credits:", description)
+        self.assertIn("Official team account", description)
+        self.assertIn("https://x.com/team/status/123", description)
+        self.assertIn("India won the match.", description)
+
     def test_news_job_entrypoint_compiles(self):
         import py_compile
         job = Path(__file__).resolve().parents[1] / "news_job.py"

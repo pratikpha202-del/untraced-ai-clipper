@@ -4,7 +4,7 @@ import json, math, os, re, subprocess, sys, urllib.parse, wave
 from pathlib import Path
 import requests
 import edge_tts
-from news_renderer import render_news_video
+from news_renderer import render_news_video, build_news_description
 from PIL import Image
 
 ROOT = Path("news-work")
@@ -152,6 +152,8 @@ def main() -> None:
         credit_cursor = end
     source_credits = ROOT / "source_credits.srt"
     source_credits.write_text("\n".join(credit_blocks), encoding="utf-8")
+    description = ROOT / "UNTRACED_NEWS_DESCRIPTION.txt"
+    description.write_text(build_news_description(str(data.get("topic", "")), script, local_sources), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
     result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16",
                                presenter_frames_dir=presenter_frames,
@@ -168,7 +170,10 @@ def main() -> None:
             runner_base + "/news/asset-upload",
             headers={"Authorization": "Bearer " + upload_token},
             data={"project_id": str(data["project_id"]), "user_id": str(data["user_id"])},
-            files={"video": ("UNTRACED_NEWS.mp4", handle, "video/mp4")},
+            files={
+                "video": ("UNTRACED_NEWS.mp4", handle, "video/mp4"),
+                "description": ("UNTRACED_NEWS_DESCRIPTION.txt", description.open("rb"), "text/plain; charset=utf-8"),
+            },
             timeout=240,
         )
     upload_response.raise_for_status()
@@ -185,6 +190,6 @@ def main() -> None:
     body = response.json()
     if not body.get("ok"):
         fail("Telegram preview delivery failed: " + str(body.get("description", "unknown error")))
-    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"], "source_credits_burned_in": True, "presenter_lip_sync": bool(presenter_frames)}))
+    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"], "description_file_id": drive_result.get("description_file_id"), "description_file_name": drive_result.get("description_file_name"), "source_credits_burned_in": True, "presenter_lip_sync": bool(presenter_frames)}))
 if __name__ == "__main__":
     main()

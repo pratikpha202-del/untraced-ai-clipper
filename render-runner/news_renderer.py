@@ -7,6 +7,7 @@ caller is responsible for recording source/licence evidence before rendering.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, Iterable
@@ -14,6 +15,22 @@ from typing import Any, Iterable
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 ALLOWED_ASPECTS = {"9:16", "16:9", "4:5"}
+
+
+def build_news_description(topic: str, script: str, sources: list[dict]) -> str:
+    """Create a copy-ready video description with the exact source/post credits."""
+    clean_topic = re.sub(r"\s+", " ", str(topic or "UNTRACED News")).strip()
+    clean_script = re.sub(r"\s+", " ", str(script or "")).strip()
+    lines = [clean_topic, "", clean_script[:700], "", "Sources & image credits:"]
+    for index, source in enumerate(sources, 1):
+        credit = re.sub(r"[\r\n]+", " ", str(source.get("credit") or "Source credit unavailable")).strip()
+        post_url = str(source.get("post_url") or source.get("source_url") or "").strip()
+        title = re.sub(r"[\r\n]+", " ", str(source.get("title") or "")).strip()
+        if post_url.startswith("https://") and credit:
+            lines.append(f"{index}. {credit}" + (f" — {title}" if title else ""))
+            lines.append(post_url)
+    lines.extend(["", "Video: UNTRACED News", "Source links are provided for attribution and verification."])
+    return "\n".join(lines).strip() + "\n"
 
 
 class NewsRenderError(ValueError):
