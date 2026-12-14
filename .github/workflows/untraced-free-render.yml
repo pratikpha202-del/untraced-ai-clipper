@@ -239,7 +239,15 @@ jobs:
                   detail = response.json().get("error", response.status_code)
               except Exception:
                   detail = response.status_code
-              raise SystemExit("Private Drive personal voice reference unavailable: " + str(detail))
+              # A missing personal sample must not block an otherwise renderable
+              # project. Keep the approved narration and CPU dialogue track;
+              # only enable owner-voice cloning when the private sample exists.
+              if response.status_code == 404:
+                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                      output.write("ready=false\n")
+                  print("Owner voice sample not found; continuing with the project's approved narration. Upload a voice sample to enable owner-voice cloning on future renders.", flush=True)
+                  raise SystemExit(0)
+              raise SystemExit("Private Drive personal voice reference lookup failed (HTTP " + str(response.status_code) + "): " + str(detail))
           expected = response.headers.get("x-content-sha256", "")
           actual = hashlib.sha256(response.content).hexdigest()
           if expected and expected != actual:
@@ -293,7 +301,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          UNTRACED_PERSONAL_VOICE_REQUIRED: "true"
+          UNTRACED_PERSONAL_VOICE_REQUIRED: ${{ steps.owner-voice.outputs.ready == 'true' && 'true' || 'false' }}
           ZONOS3_ROOT: models/zonos3
           ZONOS3_REFERENCE_AUDIO: models/UNTRACED_voice_reference.wav
           ZONOS3_CLI_PATH: models/zonos3/servers/ggml/build/zonos3-cli
