@@ -85,6 +85,25 @@ def main() -> None:
     subtitles.write_text("\n".join(blocks), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
     result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_path=presenter)
+    # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
+    runner_base = str(os.environ.get("RENDER_RUNNER_URL", "")).rstrip("/")
+    oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
+    if not runner_base or not oauth_secret:
+        fail("Private Drive upload is not configured. Set RENDER_RUNNER_URL and GOOGLE_OAUTH_CLIENT_SECRET in GitHub Actions secrets.")
+    import hashlib
+    upload_token = hashlib.sha256(("UNTRACED_RENDER_UPLOAD_V2:" + oauth_secret).encode("utf-8")).hexdigest()
+    with output.open("rb") as handle:
+        upload_response = requests.post(
+            runner_base + "/news/asset-upload",
+            headers={"Authorization": "Bearer " + upload_token},
+            data={"project_id": str(data["project_id"]), "user_id": str(data["user_id"])},
+            files={"video": ("UNTRACED_NEWS.mp4", handle, "video/mp4")},
+            timeout=240,
+        )
+    upload_response.raise_for_status()
+    drive_result = upload_response.json()
+    if not drive_result.get("ok") or not drive_result.get("drive_file_id"):
+        fail("Private Google Drive upload did not return a verified file ID.")
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     chat_id = str(data["chat_id"])
     with output.open("rb") as video:
@@ -95,6 +114,6 @@ def main() -> None:
     body = response.json()
     if not body.get("ok"):
         fail("Telegram preview delivery failed: " + str(body.get("description", "unknown error")))
-    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True}))
+    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"]}))
 if __name__ == "__main__":
     main()
