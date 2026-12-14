@@ -34,7 +34,8 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Checkout pinned ZONOS3 native runtime
         run: |
-          git clone https://github.com/Zyphra/ZONOS3-Mini.git models/zonos3
+          git clone --filter=blob:none --no-checkout https://github.com/Zyphra/ZONOS3-Mini.git models/zonos3
+          git -C models/zonos3 fetch --depth 1 origin 77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74
           git -C models/zonos3 checkout 77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74
           git -C models/zonos3 submodule update --init --recursive
       - name: Restore ZONOS3 GGUF weights
@@ -72,4 +73,4 @@ jobs:
           ffprobe -v error -show_entries stream=sample_rate,channels -show_entries format=duration -of json zonos3-marathi-smoke.wav
       - name: Run ZONOS3 adapter unit tests
         run: |
-          python -m unittest tests.test_zonos3_narration -v
+          python tests/test_zonos3_narration.py -v
