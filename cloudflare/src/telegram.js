@@ -4294,11 +4294,20 @@ async function handleMessage(env, update) {
       ).bind(userId).first();
       if (commentary) {
         const cancelledAt = new Date().toISOString();
-        const result = await env.DB.prepare(
-          "UPDATE commentary_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')"
-        ).bind(cancelledAt, commentary.project_id, userId).run();
-        if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, commentary.project_id);
-        await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft remains in history; no render/publish was started.");
+        if (["render_queued", "rendering", "cancel_requested"].includes(String(commentary.status || ""))) {
+          const result = await env.DB.prepare(
+            "UPDATE commentary_projects SET status = 'cancel_requested', stage = 'cancel_requested', updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering','cancel_requested')"
+          ).bind(cancelledAt, commentary.project_id, userId).run();
+          await sendText(env, chatId, Number(result?.meta?.changes || 0)
+            ? "🛑 News render cancellation requested. The active CPU runner will be stopped at its next upload/checkpoint callback. The Global Studio lock stays held until the runner confirms it has stopped; do not start another project yet."
+            : "News cancellation is already being processed. The Global Studio lock remains held until the runner confirms stop.");
+        } else {
+          const result = await env.DB.prepare(
+            "UPDATE commentary_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')"
+          ).bind(cancelledAt, commentary.project_id, userId).run();
+          if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, commentary.project_id);
+          await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft and any existing Drive MP4 are preserved.");
+        }
         return;
       }
       const reel = await env.DB.prepare(
@@ -4706,7 +4715,7 @@ async function handleCallback(env, callback) {
       return;
     }
     if (action === "news_video_regenerate") {
-      if (!["awaiting_video_approval", "completed"].includes(String(row.status))) {
+      if (row.status !== "awaiting_video_approval") {
         await answerCallback(env, callbackId, "This News project cannot be regenerated from its current state.");
         return;
       }
