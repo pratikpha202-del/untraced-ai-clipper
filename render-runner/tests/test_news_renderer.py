@@ -45,7 +45,7 @@ class NewsRendererTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             media = Path(tmp) / "photo.jpg"
             media.write_bytes(b"image")
-            with self.assertRaisesRegex(NewsRenderError, "no verified reuse permission"):
+            with self.assertRaisesRegex(NewsRenderError, "requires a declared basis"):
                 validate_news_sources([{
                     "path": str(media), "source_url": "https://pbs.twimg.com/media/example.jpg",
                     "rights": "editorial_reporting"
