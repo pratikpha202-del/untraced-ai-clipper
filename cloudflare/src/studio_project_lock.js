@@ -1,5 +1,6 @@
 const TERMINAL_STORY = new Set(["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"]);
-const TERMINAL_COMMENTARY = new Set(["rejected", "cancelled", "completed", "published"]);
+const TERMINAL_COMMENTARY = new Set(["rejected", "cancelled", "completed", "published", "failed"]);
+const TERMINAL_REELS = new Set(["video_approved", "rejected", "cancelled", "failed"]);
 
 async function lockIsTerminal(db, row) {
   if (!row?.project_id) return true;
@@ -10,6 +11,10 @@ async function lockIsTerminal(db, row) {
   if (row.project_type === "news") {
     const project = await db.prepare("SELECT status FROM commentary_projects WHERE project_id = ?").bind(row.project_id).first();
     return project ? TERMINAL_COMMENTARY.has(String(project.status || "")) : false;
+  }
+  if (row.project_type === "reels") {
+    const project = await db.prepare("SELECT status FROM reel_projects WHERE project_id = ?").bind(row.project_id).first();
+    return project ? TERMINAL_REELS.has(String(project.status || "")) : false;
   }
   return false;
 }
@@ -35,6 +40,10 @@ export async function claimStudioProjectLock(db, projectType, projectId, userId)
     "SELECT project_id, topic, status FROM commentary_projects WHERE status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
   ).first();
   if (legacyNews) return { acquired: false, active: { project_type: "news", ...legacyNews } };
+  const legacyReel = await db.prepare(
+    "SELECT project_id, status FROM reel_projects WHERE status NOT IN ('video_approved','rejected','cancelled','failed') ORDER BY updated_at DESC LIMIT 1"
+  ).first();
+  if (legacyReel) return { acquired: false, active: { project_type: "reels", ...legacyReel } };
 
   const now = new Date().toISOString();
   const result = await db.prepare(
