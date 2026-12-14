@@ -13,6 +13,8 @@ from poll_d1_render_queue import (
     is_background_only_qc_eligible,
     is_render_queue_status_eligible,
     is_quota_free_background_recovery_eligible,
+    has_missing_required_render_variant,
+    pending_render_variants,
     validate_telegram_preview_delivery,
 )
 
@@ -78,6 +80,35 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
         self.assertTrue(is_render_queue_status_eligible("awaiting_video_approval", "rendering", stale_render=True))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "delivered_for_approval"))
+
+    def test_stale_partial_approval_render_is_reclaimed_when_one_variant_is_missing(self):
+        variants = {
+            "9:16": {"status": "uploaded", "drive_file_id": "existing-short"},
+            "16:9": {"status": "pending"},
+        }
+        self.assertTrue(has_missing_required_render_variant(variants))
+        self.assertTrue(is_render_queue_status_eligible(
+            "awaiting_video_approval", "rendering", stale_render=True, variants=variants,
+        ))
+        complete = {
+            "9:16": {"drive_file_id": "short"},
+            "16:9": {"drive_file_id": "long"},
+        }
+        self.assertFalse(has_missing_required_render_variant(complete))
+        self.assertFalse(is_render_queue_status_eligible(
+            "awaiting_video_approval", "rendering", stale_render=True, variants=complete,
+        ))
+
+    def test_retry_marks_variants_pending_without_discarding_existing_drive_checkpoint(self):
+        pending = pending_render_variants({
+            "9:16": {"status": "uploaded", "drive_file_id": "existing-short", "size_mb": 24},
+            "16:9": {"status": "pending"},
+        })
+        self.assertEqual(pending["9:16"]["status"], "pending")
+        self.assertEqual(pending["9:16"]["drive_file_id"], "existing-short")
+        self.assertEqual(pending["9:16"]["size_mb"], 24)
+        self.assertEqual(pending["16:9"]["status"], "pending")
+        self.assertNotIn("drive_file_id", pending["16:9"])
 
     def test_failed_images_ready_project_can_be_retried_without_reopening_active_or_delivered_jobs(self):
         self.assertTrue(is_render_queue_status_eligible("images_ready", "failed"))
