@@ -181,9 +181,9 @@ jobs:
       - name: Download private owner voice reference
         id: owner-voice
         env:
-          UNTRACED_RENDER_PAYLOAD: \${{ env.UNTRACED_RENDER_PAYLOAD }}
+          UNTRACED_RENDER_PAYLOAD: ${{ env.UNTRACED_RENDER_PAYLOAD }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          RENDER_RUNNER_TOKEN: \${{ env.RENDER_RUNNER_TOKEN }}
+          RENDER_RUNNER_TOKEN: ${{ env.RENDER_RUNNER_TOKEN }}
         run: |
           python - <<'PY'
           import hashlib, json, os
@@ -218,7 +218,7 @@ jobs:
           if target.stat().st_size <= 44:
               raise SystemExit("Private Drive personal voice reference is empty.")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-              output.write("ready=true\\n")
+              output.write("ready=true\n")
           print("Private owner voice reference downloaded and SHA-256 verified.")
           PY
       - name: Checkout ZONOS3 native CPU runtime
