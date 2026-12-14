@@ -6,10 +6,44 @@ export const PLATFORM_METADATA = [
   { key: "facebook_feed", label: "Facebook Feed", video: "4:5" }
 ];
 
+export function extractSourceAttributions(project = {}) {
+  const candidates = [project?.source_attribution?.sources, project?.source_manifest?.sources, project?.sources, project?.production?.source_manifest?.sources, project?.production?.source_attribution?.sources];
+  for (const key of ["sources/manifest.json", "source_manifest.json"]) {
+    const raw = project?.files?.[key];
+    if (raw) { try { candidates.push(JSON.parse(String(raw)).sources); } catch {} }
+  }
+  const seen = new Set(); const sources = [];
+  for (const list of candidates) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      const url = String(item.post_url || item.source_url || item.url || "").trim();
+      const credit = String(item.credit || item.attribution || item.publisher || item.account || "").trim();
+      if (!url || !/^https:\/\//i.test(url) || !credit) continue;
+      const key = url + "|" + credit; if (seen.has(key)) continue; seen.add(key);
+      sources.push({ credit, url, title: String(item.title || item.description || "").trim() });
+    }
+  }
+  return sources;
+}
+
+export function buildSourceAttributionBlock(project = {}) {
+  const sources = extractSourceAttributions(project);
+  if (!sources.length) return "";
+  return ["", "Sources & image credits:", ...sources.map((item, index) => (index + 1) + ". " + item.credit + (item.title ? " — " + item.title : "") + "\n" + item.url)].join("\n");
+}
+
+export function appendSourceAttribution(description, project = {}, max = 5000) {
+  const base = String(description || "").trim();
+  const block = buildSourceAttributionBlock(project);
+  if (!block || base.includes("Sources & image credits:")) return base.slice(0, max);
+  return (base + block).slice(0, max);
+}
 export function buildMetadataPrompt(project) {
   const script = String(project?.files?.["scripts/narration.txt"] || "");
   const topic = String(project?.topic || "Untitled story");
   const language = String(project?.script?.language || "English");
+  const sourceBlock = buildSourceAttributionBlock(project);
   return `Create a platform-specific publishing metadata pack for UNTRACED.
 Return ONLY valid JSON with exactly these five top-level keys:
 youtube_shorts, youtube_long, instagram_reels, facebook_reels, facebook_feed.
@@ -21,10 +55,13 @@ playlist (string).
 Content language: ${language}. Topic: ${topic}.
 Story script:
 ${script.slice(0, 12000)}
+Verified source and credit records (include exact credits and URLs in every platform description and caption; never invent sources):
+${sourceBlock || "No source records supplied. Do not invent credits or URLs."}
 
 Rules:
 - Keep every platform's copy distinct and tailored to its audience and format.
 - YouTube titles <= 100 characters. Instagram caption <= 2200 characters.
+- When source records are supplied, include the exact "Sources & image credits" section in every platform description and caption; preserve all URLs.
 - Facebook descriptions <= 5000 characters. Avoid misleading claims and invented facts.
 - Use a sensible YouTube category name; use empty string when not applicable.
 - made_for_kids must be false unless the script clearly targets children; never guess it is for children.
@@ -37,7 +74,7 @@ Rules:
 - Return JSON only, no markdown fences or extra keys.`;
 }
 
-export function parseMetadataPack(raw) {
+export function parseMetadataPack(raw, project = {}) {
   let value;
   try { value = JSON.parse(String(raw || "").trim()); }
   catch { throw new Error("AI returned invalid JSON for publishing metadata."); }
@@ -57,8 +94,8 @@ export function parseMetadataPack(raw) {
     const visibility = ["public", "unlisted", "private"].includes(entry.visibility) ? entry.visibility : "private";
     result[item.key] = {
       title: text("title", 100),
-      description: text("description", 5000),
-      caption: text("caption", item.key === "instagram_reels" ? 2200 : 5000),
+      description: appendSourceAttribution(text("description", 5000), project, 5000),
+      caption: appendSourceAttribution(text("caption", item.key === "instagram_reels" ? 2200 : 5000), project, item.key === "instagram_reels" ? 2200 : 5000),
       hashtags, tags,
       category: text("category", 80),
       made_for_kids: entry.made_for_kids === true,
