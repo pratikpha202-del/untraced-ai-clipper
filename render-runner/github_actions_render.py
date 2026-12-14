@@ -20,6 +20,7 @@ from automatic_scene_authoring import (
 )
 from untraced_2d_engine.engine import _ffmpeg_subprocess_env
 from dialogue_tts import build_dialogue_plan, render_dialogue_track, mix_narration_and_dialogue
+from zonos3_narration import render_owner_narration
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
 )
@@ -75,7 +76,17 @@ def _download_private_drive_dialogue_audio(project_id: str, user_id: str, target
         raise RuntimeError("Private Drive dialogue audio download is not configured.")
     response = requests.get(
         worker_url + "/render-dialogue-audio",
-        headers={"Authorization": "Bearer " + token},
+        headers={
+            "Authorization": "Bearer " + token,
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+            "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Linux"',
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        },
         params={"project_id": project_id, "user_id": user_id},
         timeout=(30, 300),
     )
@@ -93,6 +104,37 @@ def _download_private_drive_dialogue_audio(project_id: str, user_id: str, target
             raise RuntimeError("Saved private Drive dialogue audio failed SHA-256 verification.")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(response.content)
+    return target
+
+
+
+def _download_private_drive_voice_reference(project_id: str, user_id: str, target: Path) -> Path:
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not worker_url or not token:
+        raise RuntimeError("Private Drive voice-reference download is not configured.")
+    response = requests.get(
+        worker_url + "/render-voice-reference",
+        headers={"Authorization": "Bearer " + token},
+        params={"project_id": project_id, "user_id": user_id},
+        timeout=(30, 180),
+    )
+    if not response.ok or not response.content:
+        try:
+            detail = response.json().get("error", response.status_code)
+        except Exception:
+            detail = response.status_code
+        raise RuntimeError("Private Drive personal voice reference could not be loaded: " + str(detail))
+    expected = response.headers.get("x-content-sha256", "")
+    if expected:
+        import hashlib
+        actual = hashlib.sha256(response.content).hexdigest()
+        if actual != expected:
+            raise RuntimeError("Private Drive personal voice reference failed SHA-256 verification.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(response.content)
+    if target.stat().st_size <= 44:
+        raise RuntimeError("Private Drive personal voice reference is empty.")
     return target
 
 
@@ -345,6 +387,44 @@ def main() -> dict:
         else:
             print("Owned 2D animation manifest detected; slideshow renderer disabled for this project.", flush=True)
         audio = _telegram_file(token, voice["file_id"], root / "narration.wav")
+        if os.environ.get("UNTRACED_PERSONAL_VOICE_REQUIRED", "true").strip().lower() in {"1", "true", "yes", "on"}:
+            reference_audio = Path(os.environ.get(
+                "ZONOS3_REFERENCE_AUDIO", "models/UNTRACED_voice_reference.wav"
+            )).expanduser().resolve()
+            if not reference_audio.is_file():
+                reference_audio = _download_private_drive_voice_reference(
+                    str(project.get("project_id") or ""), user_id,
+                    root / "UNTRACED_voice_reference_90s.wav",
+                )
+            if reference_audio.stat().st_size <= 44:
+                raise RuntimeError("Private owner voice reference is empty.")
+            zonos_root = Path(os.environ.get("ZONOS3_ROOT", "models/zonos3"))
+            zonos_ggml = zonos_root / "servers" / "ggml"
+            narration_output = root / "narration_owner_voice.wav"
+            result = render_owner_narration(
+                project,
+                cli_path=Path(os.environ.get("ZONOS3_CLI_PATH", str(zonos_ggml / "build" / "zonos3-cli"))),
+                backbone_path=Path(os.environ.get("ZONOS3_BACKBONE_PATH", str(zonos_ggml / "gguf" / "backbone-ptq.gguf"))),
+                reference_audio=reference_audio,
+                output_file=narration_output,
+                cache_dir=root / "zonos3_voice_cache",
+                seed=int(os.environ.get("ZONOS3_SEED", "1")),
+            )
+            audio = narration_output
+            voice["duration_seconds"] = float(result["duration_seconds"])
+            voice["personal_voice"] = {
+                "status": "ready",
+                "provider": result["provider"],
+                "model_id": result["model_id"],
+                "language": result["language"],
+                "reference_sha256": result["reference_sha256"],
+                "duration_seconds": result["duration_seconds"],
+            }
+            print(
+                "Approved narration synthesized with the owner's private voice using CPU ZONOS3-Mini: "
+                + str(result["duration_seconds"]) + " seconds.",
+                flush=True,
+            )
         audio = _prepare_narration_with_character_dialogue(project, voice, audio, root, user_id)
         variants = []
         for aspect in aspects:

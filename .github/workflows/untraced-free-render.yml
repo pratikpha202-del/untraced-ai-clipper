@@ -178,10 +178,126 @@ jobs:
           fi
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Wait for the private voice-reference Worker route to deploy
+        env:
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+        run: |
+          for attempt in $(seq 1 20); do
+            status="$(curl -sS -o /dev/null -w "%{http_code}" \
+              -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
+              -H "Accept-Language: en-US,en;q=0.9" \
+              -H 'sec-ch-ua: "Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"' \
+              -H "sec-ch-ua-mobile: ?0" \
+              -H 'sec-ch-ua-platform: "Linux"' \
+              -H "Sec-Fetch-Site: none" \
+              -H "Sec-Fetch-Mode: cors" \
+              -H "Sec-Fetch-Dest: empty" \
+              "$UNTRACED_WORKER_URL/render-voice-reference" || true)"
+            if [ "$status" = "401" ]; then
+              echo "Private voice-reference route is deployed."
+              exit 0
+            fi
+            echo "Waiting for Worker deployment ($attempt/20)..."
+            sleep 15
+          done
+          echo "Private voice-reference route was not deployed within five minutes."
+          exit 1
+      - name: Download private owner voice reference
+        id: owner-voice
+        env:
+          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          import requests
+
+          payload = json.loads(os.environ["UNTRACED_RENDER_PAYLOAD"])
+          project = payload.get("project") or {}
+          project_id = str(project.get("project_id") or "")
+          user_id = str(project.get("owner_user_id") or payload.get("user_id") or "")
+          if not project_id or not user_id:
+              raise SystemExit("Personal voice lookup requires the render project and owner identity.")
+          response = requests.get(
+              os.environ["UNTRACED_WORKER_URL"].rstrip("/") + "/render-voice-reference",
+              headers={
+                  "Authorization": "Bearer " + os.environ["RENDER_RUNNER_TOKEN"],
+                  "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                  "Accept-Language": "en-US,en;q=0.9",
+                  "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+                  "sec-ch-ua-mobile": "?0",
+                  "sec-ch-ua-platform": '"Linux"',
+                  "Sec-Fetch-Site": "none",
+                  "Sec-Fetch-Mode": "cors",
+                  "Sec-Fetch-Dest": "empty",
+              },
+              params={"project_id": project_id, "user_id": user_id},
+              timeout=(30, 180),
+          )
+          if not response.ok or not response.content:
+              try:
+                  detail = response.json().get("error", response.status_code)
+              except Exception:
+                  detail = response.status_code
+              raise SystemExit("Private Drive personal voice reference unavailable: " + str(detail))
+          expected = response.headers.get("x-content-sha256", "")
+          actual = hashlib.sha256(response.content).hexdigest()
+          if expected and expected != actual:
+              raise SystemExit("Private Drive personal voice reference failed SHA-256 verification.")
+          target = Path("models/UNTRACED_voice_reference.wav")
+          target.parent.mkdir(parents=True, exist_ok=True)
+          target.write_bytes(response.content)
+          if target.stat().st_size <= 44:
+              raise SystemExit("Private Drive personal voice reference is empty.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("ready=true\n")
+          print("Private owner voice reference downloaded and SHA-256 verified.")
+          PY
+      - name: Checkout ZONOS3 native CPU runtime
+        if: steps.owner-voice.outputs.ready == 'true'
+        run: |
+          git clone --depth 1 https://github.com/Zyphra/ZONOS3-Mini.git models/zonos3
+          git -C models/zonos3 submodule update --init --recursive
+      - name: Restore cached ZONOS3 GGUF weights
+        if: steps.owner-voice.outputs.ready == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            models/zonos3/servers/ggml/gguf
+            models/zonos3/servers/ggml/build
+          key: untraced-zonos3-mini-77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74-cpu-v1
+      - name: Install native CPU build tools
+        if: steps.owner-voice.outputs.ready == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libssl-dev curl
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build ZONOS3 CPU CLI
+        if: steps.owner-voice.outputs.ready == 'true'
+        run: |
+          cd models/zonos3/servers/ggml
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j2 --target zonos3-cli
+          test -x build/zonos3-cli
+      - name: Download pinned ZONOS3 CPU voice-cloning weights
+        if: steps.owner-voice.outputs.ready == 'true'
+        run: |
+          python -m pip install --upgrade huggingface_hub
+          cd models/zonos3/servers/ggml
+          hf download Zyphra/ZONOS3-Mini gguf/backbone-ptq.gguf gguf/zac-keep2.gguf gguf/spk-encoder.gguf --local-dir .
+          test -s gguf/backbone-ptq.gguf
+          test -s gguf/zac-keep2.gguf
+          test -s gguf/spk-encoder.gguf
       - name: Render MP4 and send to Telegram for approval
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
+          UNTRACED_PERSONAL_VOICE_REQUIRED: "true"
+          ZONOS3_ROOT: models/zonos3
+          ZONOS3_REFERENCE_AUDIO: models/UNTRACED_voice_reference.wav
+          ZONOS3_CLI_PATH: models/zonos3/servers/ggml/build/zonos3-cli
+          ZONOS3_BACKBONE_PATH: models/zonos3/servers/ggml/gguf/backbone-ptq.gguf
         run: python render-runner/github_actions_render.py
       - name: Notify Telegram if cloud rendering fails
         if: failure()

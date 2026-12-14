@@ -8,6 +8,7 @@ import subprocess
 import sys
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -103,6 +104,127 @@ def ensure_mithi_edge_runtime(project: dict) -> bool:
         raise RuntimeError("Pinned Mithi Edge download did not provide a valid models/mithi-v1-edge/run.py")
     print("Mithi Edge CPU runtime and run.py verified.", flush=True)
     return True
+
+
+
+ZONOS3_RUNTIME_COMMIT = "77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74"
+
+
+def ensure_zonos3_cpu_runtime(project: dict) -> None:
+    """Fetch the owner's private voice sample and prepare the pinned native CPU runtime."""
+    project_id = str(project.get("project_id") or "")
+    user_id = str(project.get("owner_user_id") or "")
+    worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
+    token = os.environ.get("RENDER_RUNNER_TOKEN", "")
+    if not project_id or not user_id or not worker_url or not token:
+        raise RuntimeError("ZONOS3 owner voice requires a project owner, Worker URL and private render token.")
+
+    models_root = ROOT / "models"
+    models_root.mkdir(parents=True, exist_ok=True)
+    reference_audio = models_root / "UNTRACED_voice_reference.wav"
+    if not reference_audio.is_file():
+        query = urllib.parse.urlencode({"project_id": project_id, "user_id": user_id})
+        request = urllib.request.Request(
+            worker_url + "/render-voice-reference?" + query,
+            headers={
+                "Authorization": "Bearer " + token,
+                "Accept": "audio/wav",
+                "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                "Accept-Language": "en-US,en;q=0.9",
+                "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+                "sec-ch-ua-mobile": "?0",
+                "sec-ch-ua-platform": '"Linux"',
+                "Sec-Fetch-Site": "none",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                reference_bytes = response.read()
+                expected_sha = response.headers.get("x-content-sha256", "")
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError("Private Drive owner voice reference could not be downloaded: " + detail[:500]) from exc
+        if len(reference_bytes) <= 44 or len(reference_bytes) > 20 * 1024 * 1024:
+            raise RuntimeError("Private Drive owner voice reference is empty or exceeds the 20 MB limit.")
+        actual_sha = hashlib.sha256(reference_bytes).hexdigest()
+        if not expected_sha or actual_sha != expected_sha:
+            raise RuntimeError("Private Drive owner voice reference failed SHA-256 verification.")
+        reference_audio.write_bytes(reference_bytes)
+        print("Private Drive owner voice reference downloaded and SHA-256 verified.", flush=True)
+
+    zonos_root = models_root / "zonos3"
+    ggml_root = zonos_root / "servers" / "ggml"
+    cli_path = ggml_root / "build" / "zonos3-cli"
+    if not cli_path.is_file():
+        import shutil
+
+        repository_url = "https://github.com/Zyphra/ZONOS3-Mini.git"
+        if not (zonos_root / ".git").is_dir():
+            shutil.rmtree(zonos_root, ignore_errors=True)
+            subprocess.run(
+                ["git", "clone", "--filter=blob:none", "--no-checkout", repository_url, str(zonos_root)],
+                check=True, env=_mithi_subprocess_env(),
+            )
+        subprocess.run(
+            ["git", "-C", str(zonos_root), "fetch", "--depth", "1", "origin", ZONOS3_RUNTIME_COMMIT],
+            check=True, env=_mithi_subprocess_env(),
+        )
+        subprocess.run(
+            ["git", "-C", str(zonos_root), "checkout", ZONOS3_RUNTIME_COMMIT],
+            check=True, env=_mithi_subprocess_env(),
+        )
+        subprocess.run(
+            ["git", "-C", str(zonos_root), "submodule", "update", "--init", "--recursive"],
+            check=True, env=_mithi_subprocess_env(),
+        )
+        cargo_bin = Path.home() / ".cargo" / "bin"
+        if not (cargo_bin / "cargo").is_file():
+            subprocess.run(
+                ["bash", "-lc", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"],
+                check=True, env=_mithi_subprocess_env(),
+            )
+        os.environ["PATH"] = str(cargo_bin) + os.pathsep + os.environ.get("PATH", "")
+        subprocess.run(
+            ["cmake", "-B", "build", "-DCMAKE_BUILD_TYPE=Release"],
+            cwd=str(ggml_root), check=True, env=_mithi_subprocess_env(),
+        )
+        subprocess.run(
+            ["cmake", "--build", "build", "-j2", "--target", "zonos3-cli"],
+            cwd=str(ggml_root), check=True, env=_mithi_subprocess_env(),
+        )
+    if not cli_path.is_file() or not os.access(cli_path, os.X_OK):
+        raise RuntimeError("Pinned ZONOS3 native CPU CLI could not be built.")
+
+    gguf_dir = ggml_root / "gguf"
+    required_weights = [
+        gguf_dir / "backbone-ptq.gguf",
+        gguf_dir / "zac-keep2.gguf",
+        gguf_dir / "spk-encoder.gguf",
+    ]
+    if not all(path.is_file() and path.stat().st_size > 1_000_000 for path in required_weights):
+        subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--upgrade", "huggingface_hub"],
+            check=True, env=_mithi_subprocess_env(),
+        )
+        subprocess.run(
+            [
+                "hf", "download", "Zyphra/ZONOS3-Mini",
+                "gguf/backbone-ptq.gguf", "gguf/zac-keep2.gguf", "gguf/spk-encoder.gguf",
+                "--local-dir", ".",
+            ],
+            cwd=str(ggml_root), check=True, env=_mithi_subprocess_env(),
+        )
+    if not all(path.is_file() and path.stat().st_size > 1_000_000 for path in required_weights):
+        raise RuntimeError("ZONOS3 CPU GGUF backbone, decoder or speaker encoder is missing.")
+
+    os.environ["UNTRACED_PERSONAL_VOICE_REQUIRED"] = "true"
+    os.environ["ZONOS3_ROOT"] = str(zonos_root)
+    os.environ["ZONOS3_REFERENCE_AUDIO"] = str(reference_audio)
+    os.environ["ZONOS3_CLI_PATH"] = str(cli_path)
+    os.environ["ZONOS3_BACKBONE_PATH"] = str(required_weights[0])
+    print("Pinned ZONOS3 native CPU runtime, Marathi-capable weights and owner voice are ready.", flush=True)
 
 
 def request_json(url: str, token: str, method: str = "GET", payload: dict | None = None) -> dict:
@@ -355,6 +477,7 @@ def build_render_payload_project(project: dict) -> dict:
         "title": project.get("title"),
         "story_title": project.get("story_title"),
         "voice": {"file_id": voice.get("file_id")},
+        "narration_text": str((project.get("files") or {}).get("scripts/narration.txt") or ""),
         "production": production_payload,
     }
 
@@ -826,6 +949,7 @@ def main() -> None:
         # Dialogue projects require the pinned CPU-only Mithi runtime. Install lazily
         # so image-only projects do not pay the dependency/model download cost.
         ensure_mithi_edge_runtime(project)
+        ensure_zonos3_cpu_runtime(project)
         # Import from the render-runner directory without changing the repository files.
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
