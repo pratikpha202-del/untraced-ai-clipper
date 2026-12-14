@@ -56,9 +56,25 @@ export async function handleRenderVoiceReferenceDownload(request, env) {
     );
     const fileBody = await fileResponse.json().catch(() => ({}));
     if (!fileResponse.ok) throw new Error("Private Drive voice-reference lookup failed (HTTP " + fileResponse.status + ").");
-    const matches = fileBody.files || [];
-    if (matches.length === 0) return Response.json({ error: "Voice reference " + REFERENCE_FILENAME + " was not found in UNTRACED private Drive." }, { status: 404 });
-    if (matches.length !== 1) return Response.json({ error: "Duplicate voice-reference files found; refusing ambiguous lookup." }, { status: 409 });
+    let matches = fileBody.files || [];
+    // Older uploads may have been saved in Drive root or another folder.
+    // If the canonical private folder does not contain the exact file, search
+    // the owner's Drive for that exact filename before reporting it missing.
+    if (matches.length === 0) {
+      const globalQuery = "name = '" + escapedName + "' and trashed = false";
+      const globalResponse = await driveApiFetch(
+        env, userId,
+        "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({
+          q: globalQuery, spaces: "drive", pageSize: "10",
+          fields: "files(id,name,size,mimeType,modifiedTime)"
+        }).toString()
+      );
+      const globalBody = await globalResponse.json().catch(() => ({}));
+      if (!globalResponse.ok) throw new Error("Private Drive global voice-reference lookup failed (HTTP " + globalResponse.status + ").");
+      matches = globalBody.files || [];
+    }
+    if (matches.length === 0) return Response.json({ error: "Voice reference " + REFERENCE_FILENAME + " was not found anywhere in the connected Drive." }, { status: 404 });
+    if (matches.length !== 1) return Response.json({ error: "Multiple exact voice-reference files found; refusing ambiguous lookup." }, { status: 409 });
 
     const file = matches[0];
     const size = Number(file.size || 0);
