@@ -222,6 +222,9 @@ jobs:
               os.environ["UNTRACED_WORKER_URL"].rstrip("/") + "/render-voice-reference",
               headers={
                   "Authorization": "Bearer " + os.environ["RENDER_RUNNER_TOKEN"],
+                  # The Worker hashes raw WAV bytes; disable edge compression so
+                  # requests does not decompress before SHA-256 verification.
+                  "Accept-Encoding": "identity",
                   "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
                   "Accept-Language": "en-US,en;q=0.9",
                   "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
