@@ -254,7 +254,10 @@ def pending_render_variants(existing_variants: dict | None) -> dict[str, dict]:
     """Mark required outputs pending while retaining any prior Drive checkpoints."""
     existing = existing_variants if isinstance(existing_variants, dict) else {}
     return {
-        aspect: {**(existing.get(aspect) or {}), "status": "pending"}
+        aspect: {
+            **(existing.get(aspect) if isinstance(existing.get(aspect), dict) else {}),
+            "status": "pending",
+        }
         for aspect in ("9:16", "16:9", "4:5")
     }
 
