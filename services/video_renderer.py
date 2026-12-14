@@ -148,7 +148,7 @@ def render_slideshow(
             lines.append(f"file '{escaped}'")
             duration = float(scene_durations[index]) if scene_durations is not None else seconds_per_image
             lines.append(f"duration {duration}")
-        escaped_last = str(images[-1]).replace("'", "'\\''")
+        escaped_last = str(branded_images[-1]).replace("'", "'\\''")
         lines.append(f"file '{escaped_last}'")
         concat_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
