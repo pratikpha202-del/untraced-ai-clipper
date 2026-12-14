@@ -7,7 +7,7 @@ import {
 import { handleRenderVoiceReferenceDownload } from "./voice_reference_storage.js";
 
 function makeEnv(project) {
-  return {
+  const env = {
     GOOGLE_OAUTH_CLIENT_ID: "client-id",
     GOOGLE_OAUTH_CLIENT_SECRET: "client-secret",
     YOUTUBE_OAUTH_REDIRECT_URI: "https://worker.example/oauth/callback",
@@ -33,6 +33,7 @@ function makeEnv(project) {
     },
     __ciphertext: ""
   };
+  return env;
 }
 
 test("private owner voice reference download is owner-checked and SHA-256 verified", async () => {
