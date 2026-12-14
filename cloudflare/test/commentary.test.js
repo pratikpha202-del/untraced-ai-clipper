@@ -26,9 +26,11 @@ test("prompt requires a fast, fact-safe hook and prohibits invented cricket fact
   const prompt = buildCommentaryPrompt({
     mode: "news", topic: "India match", language: "Marathi", durationSeconds: 40, sourceNotes: ""
   });
-  assert.match(prompt, /first 2\.5 seconds/i);
+  assert.match(prompt, /first 3–5 seconds/i);
   assert.match(prompt, /Do not invent scores/i);
   assert.match(prompt, /40 seconds/);
+  assert.match(prompt, /MANDATORY SPOKEN END CTA/i);
+  assert.match(prompt, /same narrator TTS voice/i);
 });
 
 test("validates the requested commentary word-count band", () => {
