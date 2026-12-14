@@ -133,10 +133,10 @@ def main() -> None:
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
     result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16", presenter_frames_dir=presenter_frames)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
-    runner_base = str(os.environ.get("RENDER_RUNNER_URL", "")).rstrip("/")
+    runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
-    if not runner_base or not oauth_secret:
-        fail("Private Drive upload is not configured. Set RENDER_RUNNER_URL and GOOGLE_OAUTH_CLIENT_SECRET in GitHub Actions secrets.")
+    if not oauth_secret:
+        fail("Private Drive upload is not configured because the Google OAuth client secret is unavailable.")
     import hashlib
     upload_token = hashlib.sha256(("UNTRACED_RENDER_UPLOAD_V2:" + oauth_secret).encode("utf-8")).hexdigest()
     with output.open("rb") as handle:
