@@ -76,7 +76,17 @@ def _download_private_drive_dialogue_audio(project_id: str, user_id: str, target
         raise RuntimeError("Private Drive dialogue audio download is not configured.")
     response = requests.get(
         worker_url + "/render-dialogue-audio",
-        headers={"Authorization": "Bearer " + token},
+        headers={
+            "Authorization": "Bearer " + token,
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Accept-Language": "en-US,en;q=0.9",
+            "sec-ch-ua": '"Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"',
+            "sec-ch-ua-mobile": "?0",
+            "sec-ch-ua-platform": '"Linux"',
+            "Sec-Fetch-Site": "none",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Dest": "empty",
+        },
         params={"project_id": project_id, "user_id": user_id},
         timeout=(30, 300),
     )
