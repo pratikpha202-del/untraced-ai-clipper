@@ -1,5 +1,5 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
-import { handleNewsAssetUpload } from "./news_upload.js";
+import { handleNewsAssetUpload, handleNewsRenderStatus } from "./news_upload.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
@@ -592,6 +592,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/render-assets") return handleRenderAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/news/asset-upload") return handleNewsAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/news/render-status") return handleNewsRenderStatus(request, env);
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
