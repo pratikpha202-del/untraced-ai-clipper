@@ -180,7 +180,11 @@ async function callCloudflare(env, prompt, maxOutputTokens, jsonMode) {
 }
 
 async function readCooldown(env, provider) {
-  const row = await env.DB.prepare("SELECT cooldown_until FROM ai_provider_health WHERE provider = ?").bind(provider).first();
+  const row = await env.DB.prepare("SELECT cooldown_until, last_error FROM ai_provider_health WHERE provider = ?").bind(provider).first();
+  // A short Gemini completion is a content-quality failure, not provider
+  // unavailability. Ignore legacy cooldowns created by earlier versions for
+  // this exact condition so Gemini can be retried immediately.
+  if (provider === "gemini" && /gemini returned a short response/i.test(String(row?.last_error || ""))) return null;
   return row?.cooldown_until && Date.parse(row.cooldown_until) > Date.now() ? row.cooldown_until : null;
 }
 async function setProviderHealth(env, provider, cooldownUntil, status, message) {
@@ -246,7 +250,9 @@ export async function generateWithFallback(env, prompt, {
                 : await callCloudflare(env, prompt, maxOutputTokens, jsonMode);
         if (minWords > 0 && result.text.split(/\s+/).filter(Boolean).length < minWords) {
           const error = new Error(`${provider} returned a short response`);
-          error.provider = provider; error.httpStatus = 502; error.usage = result.usage;
+          // Do not cooldown a provider for a short/low-quality completion.
+          // Continue fallback rotation, but keep provider health available.
+          error.provider = provider; error.httpStatus = 200; error.usage = result.usage;
           throw error;
         }
         await setProviderHealth(env, provider, null, "success", "");
