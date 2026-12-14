@@ -69,6 +69,7 @@ def render_news_video(
     *,
     aspect: str = "9:16",
     presenter_path: str | Path | None = None,
+    presenter_frames_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Compose licensed footage/stills, optional transparent presenter, narration and subtitles.
 
@@ -88,8 +89,13 @@ def render_news_video(
     if not subtitles.is_file() or subtitles.stat().st_size == 0:
         raise NewsRenderError("Marathi subtitle file is missing or empty.")
     presenter = Path(presenter_path).resolve() if presenter_path else None
+    presenter_frames = Path(presenter_frames_dir).resolve() if presenter_frames_dir else None
     if presenter is not None and (not presenter.is_file() or presenter.suffix.lower() != ".png"):
         raise NewsRenderError("Presenter overlay must be an existing transparent PNG asset.")
+    if presenter_frames is not None and (not presenter_frames.is_dir() or not list(presenter_frames.glob("frame*.png"))):
+        raise NewsRenderError("Presenter animation requires a directory of transparent PNG frames.")
+    if presenter is not None and presenter_frames is not None:
+        raise NewsRenderError("Use either a static presenter PNG or an animated presenter frame sequence, not both.")
 
     duration = _probe_duration(narration)
     dimensions = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
@@ -119,8 +125,11 @@ def render_news_video(
     filters.append("".join(video_labels) + f"concat=n={len(media)}:v=1:a=0[base]")
     current = "base"
     next_input = len(media)
-    if presenter is not None:
-        command += ["-loop", "1", "-i", str(presenter)]
+    if presenter is not None or presenter_frames is not None:
+        if presenter_frames is not None:
+            command += ["-framerate", "30", "-start_number", "1", "-i", str(presenter_frames / "frame%05d.png")]
+        else:
+            command += ["-loop", "1", "-i", str(presenter)]
         filters.append(
             f"[{next_input}:v]scale=-2:{int(height * 0.48)},format=rgba,colorchannelmixer=aa=0.98[avatar];"
             f"[{current}][avatar]overlay=x=W-w-40:y=H-h-30:shortest=1[with_avatar]"
@@ -149,7 +158,8 @@ def render_news_video(
         "aspect": aspect,
         "duration_seconds": round(duration, 2),
         "source_count": len(media),
-        "presenter_overlay": bool(presenter),
+        "presenter_overlay": bool(presenter or presenter_frames),
+        "presenter_lip_sync": bool(presenter_frames),
         "output_path": str(output),
         "source_manifest": [
             {key: item.get(key) for key in ("source_url", "rights", "credit", "path")}

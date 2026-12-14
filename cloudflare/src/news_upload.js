@@ -1,0 +1,64 @@
+import { deriveRenderUploadToken, driveApiFetch } from "./youtube_publishing.js";
+
+export async function handleNewsAssetUpload(request, env) {
+  const expected = await deriveRenderUploadToken(env);
+  const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+  if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405 });
+  try {
+    const form = await request.formData();
+    const projectId = String(form.get("project_id") || "");
+    const userId = String(form.get("user_id") || "");
+    const file = form.get("video");
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
+      return Response.json({ error: "Invalid News project, owner, or MP4." }, { status: 400 });
+    }
+    if (Number(file.size || 0) <= 1024 || Number(file.size || 0) > 49 * 1024 * 1024) {
+      return Response.json({ error: "News MP4 must be larger than 1 KB and no larger than 49 MB." }, { status: 413 });
+    }
+    const row = await env.DB.prepare("SELECT user_id, status FROM commentary_projects WHERE project_id = ?").bind(projectId).first();
+    if (!row || String(row.user_id) !== userId) return Response.json({ error: "News project not found or owner mismatch." }, { status: 404 });
+    if (!["render_queued", "rendering", "failed"].includes(String(row.status))) {
+      return Response.json({ error: "News project is not in a renderable state." }, { status: 409 });
+    }
+    const folderQuery = "name = 'UNTRACED_PRIVATE_STORAGE' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    const folderResponse = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({ q: folderQuery, spaces: "drive", fields: "files(id,name)", pageSize: "10" }));
+    const folderBody = await folderResponse.json().catch(() => ({}));
+    if (!folderResponse.ok) throw new Error("Private Drive folder lookup failed: " + String(folderBody.error?.message || folderResponse.status));
+    if ((folderBody.files || []).length > 1) throw new Error("Multiple UNTRACED_PRIVATE_STORAGE folders found; refusing ambiguous upload.");
+    let folderId = folderBody.files?.[0]?.id;
+    if (!folderId) {
+      const created = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?fields=id,name", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "UNTRACED_PRIVATE_STORAGE", mimeType: "application/vnd.google-apps.folder" })
+      });
+      const folder = await created.json().catch(() => ({}));
+      if (!created.ok || !folder.id) throw new Error("Private Drive folder creation failed: " + String(folder.error?.message || created.status));
+      folderId = String(folder.id);
+    }
+    const bytes = await file.arrayBuffer();
+    const filename = "UNTRACED_NEWS_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_9x16.mp4";
+    const metadata = {
+      name: filename, mimeType: "video/mp4", parents: [folderId],
+      appProperties: { untraced_project_id: projectId, untraced_asset_type: "news_output", untraced_aspect: "9:16" }
+    };
+    const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+      method: "POST",
+      headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "video/mp4", "x-upload-content-length": String(bytes.byteLength) },
+      body: JSON.stringify(metadata)
+    });
+    if (!init.ok) throw new Error("Private News Drive upload initialization failed: " + (await init.text()).slice(0, 300));
+    const uploadUrl = init.headers.get("location");
+    if (!uploadUrl || !uploadUrl.startsWith("https://www.googleapis.com/upload/drive/v3/files")) throw new Error("Google Drive returned an invalid News upload URL.");
+    const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
+    const saved = await uploaded.json().catch(() => ({}));
+    if (!uploaded.ok || !saved.id) throw new Error("Private News Drive upload failed: " + String(saved.error?.message || uploaded.status));
+    const now = new Date().toISOString();
+    await env.DB.prepare("UPDATE commentary_projects SET status = 'rendered', progress_percent = 100, stage = 'drive_saved', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+      .bind(String(saved.id), filename, now, projectId, userId).run();
+    return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size), visibility: "private" });
+  } catch (error) {
+    console.error("Private News Drive upload failed", error);
+    return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
+  }
+}

@@ -34,7 +34,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-noto-core
           python -m pip install --upgrade pip
-          python -m pip install requests edge-tts
+          python -m pip install requests edge-tts pillow
       - name: Decode approved News payload
         env:
           NEWS_PAYLOAD: ${{ inputs.payload }}
@@ -55,6 +55,8 @@ jobs:
       - name: Render and send private Telegram preview
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          RENDER_RUNNER_URL: ${{ secrets.RENDER_RUNNER_URL }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
         working-directory: render-runner
         run: python news_job.py ../news-payload.json
       - name: Notify Telegram if News render failed
