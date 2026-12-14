@@ -212,3 +212,100 @@ test("Groq TPM retry hint from the production alert is parsed precisely", () => 
   const now = Date.parse("2026-12-11T00:00:00.000Z");
   assert.equal(cooldownFor(429, hint, now), "2026-12-11T00:00:04.050Z");
 });
+
+
+test("a short Gemini completion falls back without putting Gemini into cooldown", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map();
+  const db = {
+    prepare() {
+      return { bind(...values) {
+        return {
+          async first() {
+            const row = health.get(values[0]);
+            return row ? { cooldown_until: row.cooldown_until, last_error: row.last_error } : null;
+          },
+          async run() {
+            const [provider, cooldown_until, last_status, last_error, updated_at] = values;
+            health.set(provider, { cooldown_until, last_status, last_error, updated_at });
+            return {};
+          }
+        };
+      }};
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes("generativelanguage.googleapis.com")) {
+      return new Response(JSON.stringify({
+        candidates: [{ content: { parts: [{ text: "tiny" }] } }],
+        usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1, totalTokenCount: 3 }
+      }), { status: 200, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "This is a sufficiently long response from the backup provider." } }],
+      usage: { prompt_tokens: 4, completion_tokens: 10, total_tokens: 14 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback(
+      { DB: db, GOOGLE_API_KEY: "gemini-test", GROQ_API_KEY: "groq-test", AI_PROVIDER_ORDER: "gemini,groq" },
+      "Write a detailed response",
+      { minWords: 5, maxRetryRounds: 1 }
+    );
+    assert.equal(result.provider, "groq");
+    assert.equal(calls.length, 2);
+    assert.equal(health.get("gemini").cooldown_until, null);
+    assert.match(health.get("gemini").last_error, /short response/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("legacy Gemini cooldown from a short response is ignored", async () => {
+  const { generateWithFallback } = await import("../src/ai.js");
+  const health = new Map([["gemini", {
+    cooldown_until: new Date(Date.now() + 60000).toISOString(),
+    last_error: "gemini returned a short response"
+  }]]);
+  const db = {
+    prepare() {
+      return { bind(...values) {
+        return {
+          async first() {
+            const row = health.get(values[0]);
+            return row ? { cooldown_until: row.cooldown_until, last_error: row.last_error } : null;
+          },
+          async run() {
+            const [provider, cooldown_until, last_status, last_error, updated_at] = values;
+            health.set(provider, { cooldown_until, last_status, last_error, updated_at });
+            return {};
+          }
+        };
+      }};
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  let geminiCalls = 0;
+  globalThis.fetch = async () => {
+    geminiCalls += 1;
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "A recovered Gemini response with enough useful words." }] } }],
+      usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 8, totalTokenCount: 10 }
+    }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  try {
+    const result = await generateWithFallback(
+      { DB: db, GOOGLE_API_KEY: "gemini-test", AI_PROVIDER_ORDER: "gemini" },
+      "Write a detailed response",
+      { minWords: 5, maxRetryRounds: 1 }
+    );
+    assert.equal(result.provider, "gemini");
+    assert.equal(geminiCalls, 1);
+    assert.equal(health.get("gemini").cooldown_until, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
