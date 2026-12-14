@@ -587,23 +587,61 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
     if not isinstance(characters, dict):
         raise ValueError("characters must be an object keyed by stable character ID.")
     compiled_scenes = []
+    location_backgrounds: dict[str, dict[str, Any]] = {}
     for index, source in enumerate(project["scenes"], 1):
         if not isinstance(source, dict):
             raise ValueError(f"scene {index} must be an object.")
         scene = dict(source)
         scene_id = str(scene.get("id") or f"scene_{index:03d}")
         description = " ".join(str(project.get(key, "")) for key in ("title", "story_title", "era", "world_theme")) + " " + " ".join(str(scene.get(key, "")) for key in ("visual_description", "narration", "dialogue", "action", "background_description", "era", "story_title", "world_theme"))
-        world_theme = _detect_world_theme(description)
+        location_id = str(scene.get("location_id") or "").strip()
+        location_key = location_id or scene_id
+        cached_environment = location_backgrounds.get(location_key)
+        if cached_environment:
+            world_theme = cached_environment["world_theme"]
+            background_name = cached_environment["background"]
+            scene["background"] = background_name
+            scene["background_layers"] = cached_environment["background_layers"]
+            environment = cached_environment["environment"]
+            scene["environment"] = environment
+            scene["weather_effects"] = weather_effects(environment)
+            scene["color_design"] = cached_environment["color_design"]
+        else:
+            if location_id:
+                # Environment art is based on the Character Bible's stable location
+                # description, not per-shot actions that can randomly change the set.
+                environment_description = " ".join(str(value or "") for value in (
+                    project.get("title"), project.get("story_title"), project.get("era"),
+                    project.get("world_theme"), scene.get("location_name"),
+                    scene.get("environment_lock"),
+                ))
+            else:
+                environment_description = description
+            world_theme = _detect_world_theme(environment_description)
+            background_name = (
+                f"image_less/location_{re.sub(r'[^A-Za-z0-9_-]+', '_', location_id)[:64]}_background.png"
+                if location_id else f"image_less/{scene_id}_background.png"
+            )
+            _background(environment_description, root / background_name, scene_id)
+            scene["background"] = background_name
+            background_layers = _write_parallax_layers(environment_description, root, scene_id, world_theme)
+            scene["background_layers"] = background_layers
+            environment = derive_environment(
+                environment_description, float(scene.get("duration") or scene.get("duration_seconds") or 6)
+            )
+            scene["environment"] = environment
+            scene["weather_effects"] = weather_effects(environment)
+            apply_environment_to_background(root / background_name, environment)
+            color_design = resolve_character_palette("", environment_description)
+            scene["color_design"] = color_design
+            location_backgrounds[location_key] = {
+                "world_theme": world_theme,
+                "background": background_name,
+                "background_layers": background_layers,
+                "environment": environment,
+                "color_design": color_design,
+            }
         scene["world_theme"] = world_theme
-        background_name = f"image_less/{scene_id}_background.png"
-        _background(description, root / background_name, scene_id)
-        scene["background"] = background_name
-        scene["background_layers"] = _write_parallax_layers(description, root, scene_id, world_theme)
-        environment = derive_environment(description, float(scene.get("duration") or scene.get("duration_seconds") or 6))
-        scene["environment"] = environment
-        scene["weather_effects"] = weather_effects(environment)
-        apply_environment_to_background(root / background_name, environment)
-        scene["color_design"] = resolve_character_palette("", description)
         character_ids = scene.get("character_ids") or list(characters.keys())[:1]
         sprites = []
         for character_index, character_id in enumerate(character_ids):
