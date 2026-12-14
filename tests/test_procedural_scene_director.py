@@ -85,6 +85,28 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         scales = [scene["sprites"][0]["scale"] for scene in result["scenes"]]
         self.assertEqual(scales, [0.84, 1.0, 1.12])
 
+    def test_multiple_characters_get_distinct_positions_and_active_speaker_label(self):
+        source = plan()
+        source["characters"]["friend"] = dict(source["characters"]["hero"])
+        source["scenes"][0]["character_ids"] = ["hero", "friend"]
+        source["scenes"][0]["speaker_id"] = "friend"
+        source["scenes"][0]["speaker"] = "Mira"
+        source["scenes"][0]["dialogue"] = "मला काहीतरी दिसलं."
+        prepared = rig()
+        prepared["friend"] = prepared["hero"]
+        result = compile_owned_scene_project(
+            source, scene_backgrounds={"scene_001": "backgrounds/bedroom.png"},
+            character_rigs=prepared,
+        )
+        scene = result["scenes"][0]
+        sprites = {item["character_id"]: item for item in scene["sprites"]}
+        self.assertNotEqual(sprites["hero"]["x"], sprites["friend"]["x"])
+        self.assertTrue(sprites["friend"]["speaker_active"])
+        self.assertFalse(sprites["hero"]["speaker_active"])
+        self.assertEqual(scene["dialogue"], "मला काहीतरी दिसलं.")
+        self.assertEqual(scene["speaker"], "Mira")
+        self.assertTrue(scene["subtitle"])
+
     def test_complete_head_layer_can_supply_hair_and_ik_chains_are_preserved(self):
         prepared = rig()
         prepared["hero"]["rig"] = [
