@@ -53,10 +53,32 @@ export async function handleNewsAssetUpload(request, env) {
     const uploaded = await fetch(uploadUrl, { method: "PUT", headers: { "content-type": "video/mp4" }, body: bytes });
     const saved = await uploaded.json().catch(() => ({}));
     if (!uploaded.ok || !saved.id) throw new Error("Private News Drive upload failed: " + String(saved.error?.message || uploaded.status));
+    let descriptionResult = null;
+    const descriptionFile = form.get("description");
+    if (descriptionFile && typeof descriptionFile.arrayBuffer === "function") {
+      if (Number(descriptionFile.size || 0) <= 0 || Number(descriptionFile.size || 0) > 256 * 1024) {
+        throw new Error("News description must be non-empty and no larger than 256 KB.");
+      }
+      const descriptionMetadata = {
+        name: "UNTRACED_NEWS_" + projectId.replace(/[^A-Za-z0-9_-]/g, "_") + "_DESCRIPTION.txt",
+        mimeType: "text/plain", parents: [folderId],
+        appProperties: { untraced_project_id: projectId, untraced_asset_type: "news_description" }
+      };
+      const multipart = new FormData();
+      multipart.append("metadata", new Blob([JSON.stringify(descriptionMetadata)], { type: "application/json; charset=UTF-8" }));
+      multipart.append("file", new Blob([await descriptionFile.arrayBuffer()], { type: "text/plain" }), descriptionMetadata.name);
+      const descriptionUpload = await driveApiFetch(env, userId,
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,mimeType",
+        { method: "POST", body: multipart });
+      descriptionResult = await descriptionUpload.json().catch(() => ({}));
+      if (!descriptionUpload.ok || !descriptionResult.id) {
+        throw new Error("Private News description upload failed: " + String(descriptionResult.error?.message || descriptionUpload.status));
+      }
+    }
     const now = new Date().toISOString();
     await env.DB.prepare("UPDATE commentary_projects SET status = 'rendered', progress_percent = 100, stage = 'drive_saved', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
       .bind(String(saved.id), filename, now, projectId, userId).run();
-    return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size), visibility: "private" });
+    return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, description_file_id: descriptionResult?.id || null, description_file_name: descriptionResult?.name || null, size_bytes: Number(saved.size || file.size), visibility: "private" });
   } catch (error) {
     console.error("Private News Drive upload failed", error);
     return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
