@@ -10,7 +10,7 @@ export async function handleNewsAssetUpload(request, env) {
     const projectId = String(form.get("project_id") || "");
     const userId = String(form.get("user_id") || "");
     const file = form.get("video");
-    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
+    if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid News project, owner, or MP4." }, { status: 400 });
     }
     if (Number(file.size || 0) <= 1024 || Number(file.size || 0) > 49 * 1024 * 1024) {
