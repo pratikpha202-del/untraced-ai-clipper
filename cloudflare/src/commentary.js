@@ -45,7 +45,8 @@ export function buildCommentaryPrompt(request) {
       : "Build a clear argument: hook, verified context, key developments, analysis, counterpoint/uncertainty and a concise conclusion. Avoid padding.",
     "Use short speakable sentences and natural energetic delivery. No fake controversy, false certainty, fabricated quotes or clickbait that the facts do not support.",
     "Do not claim a match is live or a result is final unless that is explicitly supported by supplied notes.",
-    "Output ONLY the narration text. Do not include headings, timestamps, camera directions, subtitle instructions, visual prompts, sound effects, markdown or a subscribe CTA.",
+    "MANDATORY SPOKEN END CTA: Finish with a concise, natural CTA that is actually included in the narration and therefore spoken by the same narrator TTS voice (never visual-only). For YouTube long videos say Like, Subscribe and turn on notifications; for YouTube Shorts say Like and Subscribe; for Instagram/Facebook Reels say Follow, Like and Share; for Facebook teasers say Follow and watch the full story on YouTube. Localize naturally into the requested language. Put it after the final takeaway, never before the story payoff. Include UNTRACED channel sign-off exactly once when this is a UNTRACED channel video.",
+    "Output ONLY the narration text. Do not include headings, timestamps, camera directions, subtitle instructions, visual prompts, sound effects or markdown.",
     suppliedEvidence
   ].join("\n");
 }
