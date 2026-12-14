@@ -127,7 +127,7 @@ def render_news_video(
     next_input = len(media)
     if presenter is not None or presenter_frames is not None:
         if presenter_frames is not None:
-            command += ["-framerate", "30", "-i", str(presenter_frames / "frame%05d.png")]
+            command += ["-framerate", "30", "-start_number", "1", "-i", str(presenter_frames / "frame%05d.png")]
         else:
             command += ["-loop", "1", "-i", str(presenter)]
         filters.append(
