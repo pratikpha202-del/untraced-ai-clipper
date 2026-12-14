@@ -582,7 +582,7 @@ async function startPublishingMetadataReview(env, chatId, project) {
       maxAutoWaitMs: 60000,
       jsonMode: true
     });
-    const platforms = parseMetadataPack(generated.text);
+    const platforms = parseMetadataPack(generated.text, project);
     project.metadata = {
       status: "awaiting_approval",
       platforms,
