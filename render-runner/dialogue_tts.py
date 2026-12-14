@@ -213,7 +213,7 @@ def mix_narration_and_dialogue(
             continue
         if end > start:
             mute_windows.append(f"between(t\\,{start:.4f}\\,{end:.4f})")
-    narration_volume = "0" if not mute_windows else "if(" + "+".join(mute_windows) + "\\,0\\,0.82)"
+    narration_volume = "0.82" if not mute_windows else "if(" + "+".join(mute_windows) + "\\,0\\,0.82)"
     command = [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-i", str(narration), "-i", str(dialogue),
