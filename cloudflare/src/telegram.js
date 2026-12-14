@@ -3870,7 +3870,7 @@ async function handleMessage(env, update) {
     }
     const now = new Date().toISOString();
     const result = await env.DB.prepare(
-      "UPDATE commentary_projects SET status = 'approved', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
+      "UPDATE commentary_projects SET status = 'approved', progress_percent = 10, stage = 'render_dispatch_not_connected', last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
     ).bind(now, row.project_id, userId).run();
     if (!Number(result?.meta?.changes || 0)) {
       await sendText(env, chatId, "This script was already reviewed or is no longer pending.");
@@ -3898,6 +3898,30 @@ async function handleMessage(env, update) {
     return;
   }
   if (command === "/rig") { await queueCharacterRigGeneration(env, chatId, userId); return; }
+  if (command === "/newsstatus") {
+    const row = await env.DB.prepare(
+      "SELECT project_id, mode, topic, status, progress_percent, stage, last_error, updated_at FROM commentary_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1"
+    ).bind(userId).first();
+    if (!row) {
+      await sendText(env, chatId, "📰 NEWS STATUS\\nNo News/Deep project found yet.");
+      return;
+    }
+    const percent = Math.max(0, Math.min(100, Number(row.progress_percent || 0)));
+    const state = row.status === "failed" ? "🔴 ERROR" :
+      row.status === "rendered" ? "🟢 VIDEO READY" :
+      row.status === "rendering" ? "🔵 RENDERING" :
+      row.status === "render_queued" ? "🟡 QUEUED" :
+      row.status === "approved" ? "🟠 APPROVED — RENDER NOT STARTED" :
+      row.status === "awaiting_approval" ? "🟡 WAITING FOR SCRIPT APPROVAL" : String(row.status || "UNKNOWN").toUpperCase();
+    await sendText(env, chatId, [
+      "📰 UNTRACED NEWS STATUS", state,
+      "Topic: " + row.topic, "Project: " + row.project_id,
+      "Progress: " + percent + "%", "Stage: " + String(row.stage || row.status),
+      "Last update: " + String(row.updated_at || "unknown"),
+      row.last_error ? "ERROR: " + String(row.last_error).slice(0, 700) : "Error: none recorded"
+    ].join("\\n"));
+    return;
+  }
   if (command === "/status") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
@@ -4626,8 +4650,17 @@ async function handleCallback(env, callback) {
           .bind(projectId, userId, request.mode, request.topic, request.sourceNotes, request.language, checked.durationSeconds, generated.text, checked.words, generated.provider || null, generated.usage?.model || null, now, now).run();
         await sendText(env, chatId, "🟢 " + request.mode.toUpperCase() + " SCRIPT READY\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nDuration target: " + seconds + " sec\nWords: " + checked.words + "\nProvider: " + (generated.provider || "unknown") + "\nStatus: awaiting approval\n\n" + generated.text + "\n\nApprove the script to continue.", { inline_keyboard: [[{ text: "✅ Approve script", callback_data: "commentary_approve:" + projectId }, { text: "🔄 Regenerate", callback_data: "commentary_regen:" + projectId }], [{ text: "❌ Reject", callback_data: "commentary_reject:" + projectId }]] });
       } catch (error) {
+        const failedAt = new Date().toISOString();
+        const message = String(error?.message || error).slice(0, 700);
+        try {
+          await env.DB.prepare(
+            "INSERT INTO commentary_projects (project_id, user_id, mode, topic, source_notes, language, duration_seconds, script, word_count, status, progress_percent, stage, last_error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', 0, 'failed', 0, 'script_generation_failed', ?, ?, ?)"
+          ).bind(projectId, userId, request.mode, request.topic, request.sourceNotes, request.language, seconds, message, failedAt, failedAt).run();
+        } catch (saveError) {
+          console.error("Could not persist News generation failure", saveError);
+        }
         await releaseStudioProjectLock(env.DB, projectId);
-        await sendText(env, chatId, "🔴 Commentary generation failed. No draft was saved.\n" + String(error?.message || error).slice(0, 350));
+        await sendText(env, chatId, "🔴 Commentary generation failed.\\nProgress: 0%\\nError saved. Use /newsstatus to inspect it.\\n" + message.slice(0, 350));
       }
       return;
     }
@@ -4707,9 +4740,10 @@ async function handleCallback(env, callback) {
       }
       return;
     }
+    const reviewAt = new Date().toISOString();
     const updateResult = await env.DB.prepare(
-      "UPDATE commentary_projects SET status = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
-    ).bind(action, new Date().toISOString(), projectId, userId).run();
+      "UPDATE commentary_projects SET status = ?, progress_percent = ?, stage = ?, last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'awaiting_approval'"
+    ).bind(action, action === "approved" ? 10 : 0, action === "approved" ? "render_dispatch_not_connected" : "script_rejected", reviewAt, projectId, userId).run();
     if (!Number(updateResult?.meta?.changes || 0)) {
       await answerCallback(env, callbackId, "Script was already reviewed.");
       return;
