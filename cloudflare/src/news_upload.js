@@ -84,8 +84,18 @@ export async function handleNewsAssetUpload(request, env) {
       }
     }
     const now = new Date().toISOString();
-    await env.DB.prepare("UPDATE commentary_projects SET status = 'awaiting_video_approval', progress_percent = 100, stage = 'awaiting_video_approval', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering')")
+    const transitioned = await env.DB.prepare("UPDATE commentary_projects SET status = 'awaiting_video_approval', progress_percent = 100, stage = 'awaiting_video_approval', last_error = NULL, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering')")
       .bind(String(saved.id), filename, now, projectId, userId).run();
+    if (!Number(transitioned?.meta?.changes || 0)) {
+      const latest = await env.DB.prepare("SELECT status FROM commentary_projects WHERE project_id = ? AND user_id = ?").bind(projectId, userId).first();
+      if (latest?.status === "cancel_requested") {
+        await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_at_upload_checkpoint', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
+          .bind(new Date().toISOString(), projectId, userId).run();
+        await releaseStudioProjectLock(env.DB, projectId);
+        return Response.json({ error: "News render cancelled at upload checkpoint. Existing Drive file is preserved; Global Studio lock released." }, { status: 409 });
+      }
+      return Response.json({ error: "News project state changed before final-video approval could be created." }, { status: 409 });
+    }
     return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, description_file_id: descriptionResult?.id || null, description_file_name: descriptionResult?.name || null, size_bytes: Number(saved.size || file.size), visibility: "private" });
   } catch (error) {
     console.error("Private News Drive upload failed", error);
