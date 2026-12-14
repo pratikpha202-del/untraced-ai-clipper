@@ -6,29 +6,30 @@ export function parseCommentaryCommand(text) {
   const parts = raw.split("|").map((part) => part.trim()).filter(Boolean);
   const topic = parts.shift() || "";
   const languageCandidate = parts.length ? parts[parts.length - 1].toLowerCase() : "";
-  const language = ["marathi", "hindi", "english"].includes(languageCandidate)
-    ? parts.pop().replace(/^./, (char) => char.toUpperCase())
-    : "Marathi";
+  if (["marathi", "hindi", "english"].includes(languageCandidate)) parts.pop();
   const sourceNotes = parts.join(" | ");
   if (!topic) {
     return {
-      mode, topic: "", language, sourceNotes,
-      durationSeconds: mode === "news" ? 40 : 180,
+      mode, topic: "", language: null, sourceNotes,
+      durationSeconds: null,
       error: mode === "news"
         ? "Usage: /news topic or match | verified stats/source notes | Marathi"
         : "Usage: /deep topic | verified stats/source notes | Marathi"
     };
   }
   return {
-    mode, topic, language, sourceNotes,
-    durationSeconds: mode === "news" ? 40 : 180,
+    mode, topic, language: null, sourceNotes,
+    durationSeconds: null,
     error: null
   };
 }
 
 export function buildCommentaryPrompt(request) {
   const isNews = request.mode === "news";
-  const target = isNews ? "35–45 seconds (about 85–105 spoken words)" : "2–4 minutes (about 300–520 spoken words)";
+  const seconds = Math.max(15, Number(request.durationSeconds || (isNews ? 40 : 180)));
+  const target = isNews
+    ? seconds + " seconds (about " + Math.round(seconds * 2.3 * 0.85) + "–" + Math.round(seconds * 2.3 * 1.15) + " spoken words)"
+    : Math.round(seconds / 60) + " minutes (about " + Math.round(seconds * 2.3 * 0.85) + "–" + Math.round(seconds * 2.3 * 1.15) + " spoken words)";
   const suppliedEvidence = request.sourceNotes
     ? "\nUSER-SUPPLIED FACTS / SOURCE NOTES (use carefully; do not add unsupported stats):\n" + request.sourceNotes
     : "\nNo verified stats or source notes were supplied. Do not invent scores, player stats, dates, quotes, injuries, rankings or breaking-news claims. Keep factual claims general and clearly qualify uncertainty.";
@@ -49,12 +50,13 @@ export function buildCommentaryPrompt(request) {
   ].join("\n");
 }
 
-export function validateCommentaryScript(script, mode) {
+export function validateCommentaryScript(script, mode, durationSeconds) {
   const words = String(script || "").trim().split(/\s+/).filter(Boolean).length;
-  const minimum = mode === "news" ? 50 : 220;
-  const maximum = mode === "news" ? 140 : 700;
+  const seconds = Math.max(15, Number(durationSeconds || (mode === "news" ? 40 : 180)));
+  const minimum = Math.max(30, Math.floor(seconds * 2.3 * 0.6));
+  const maximum = Math.ceil(seconds * 2.3 * 1.5);
   if (words < minimum || words > maximum) {
     throw new Error("Commentary script length is outside the " + mode + " target (" + words + " words; expected " + minimum + "–" + maximum + ").");
   }
-  return { words, durationSeconds: mode === "news" ? 40 : 180 };
+  return { words, durationSeconds: seconds };
 }
