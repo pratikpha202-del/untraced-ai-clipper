@@ -31,7 +31,14 @@ def validate_news_sources(sources: Iterable[dict[str, Any]]) -> list[dict[str, A
         rights = str(item.get("rights") or "").strip().lower()
         if not path or not source_url:
             raise NewsRenderError(f"News source {index + 1} requires a local path and source_url.")
-        if rights not in {"owned", "licensed", "public_domain", "written_permission"}:
+        if rights == "editorial_reporting":
+            if (item.get("editorial_basis") != "india_current_events_reporting_review_required"
+                    or not str(item.get("credit") or "").strip()
+                    or not str(item.get("post_url") or "").startswith("https://")):
+                raise NewsRenderError(
+                    f"News source {index + 1} editorial-reporting entry requires a declared basis, visible credit, and original post URL."
+                )
+        elif rights not in {"owned", "licensed", "public_domain", "written_permission"}:
             raise NewsRenderError(
                 f"News source {index + 1} has no verified reuse permission; refusing to render it."
             )
