@@ -6,8 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-from news_renderer import NewsRenderError, validate_news_sources, render_news_video
-from news_job import build_news_description
+from news_renderer import NewsRenderError, validate_news_sources, render_news_video, build_news_description
 
 
 class NewsRendererTests(unittest.TestCase):
