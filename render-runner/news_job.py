@@ -209,7 +209,7 @@ def main() -> None:
     score_draw = ImageDraw.Draw(score_img)
     score_draw.rounded_rectangle((4, 4, 896, 236), radius=28, fill=(8, 15, 28, 238),
                                  outline=(224, 174, 74, 255), width=5)
-     score_draw.text((34, 20), "SRI LANKA  340", font=ImageFont.truetype(score_font_path, 30),
+    score_draw.text((34, 20), "SRI LANKA  340", font=ImageFont.truetype(score_font_path, 30),
                     fill=(236, 196, 105, 255))
     score_draw.text((34, 78), "INDIA  345/4", font=ImageFont.truetype(score_font_path, 58),
                     fill=(255, 255, 255, 255))
