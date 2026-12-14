@@ -570,8 +570,10 @@ def main() -> None:
                           p.status = 'awaiting_video_approval'
                           AND json_extract(p.project_json, '$.render.status') = 'rendering'
                           AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
-                          AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                          AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                          AND (
+                                  COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                  OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                              )
                       )
                       OR (
                           p.status = 'metadata_approved'
@@ -789,8 +791,10 @@ def main() -> None:
                               OR (
                                   json_extract(project_json, '$.render.status') = 'rendering'
                                   AND datetime(updated_at) <= datetime('now', '-10 minutes')
-                                  AND COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                  AND COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  AND (
+                                      COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
+                                      OR COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                  )
                               )
                           )))
                RETURNING project_id""",
