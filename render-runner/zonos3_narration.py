@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import shutil
 import subprocess
 import wave
 from pathlib import Path
@@ -108,7 +107,9 @@ class Zonos3CpuNarrator:
 
         words = len(spoken_text.split())
         estimated_seconds = max(10.0, words / 2.3)
-        max_rows = min(30000, max(300, int(estimated_seconds * 15 + 90)))
+        if estimated_seconds > 600:
+            raise Zonos3TtsError("ZONOS3-Mini supports up to 10 minutes per narration generation.")
+        max_rows = min(9000, max(300, int(estimated_seconds * 15 + 90)))
         command = [
             str(self.cli_path),
             str(self.backbone_path),
