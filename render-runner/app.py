@@ -63,6 +63,70 @@ def _authorized(value: str | None) -> bool:
 
 
 
+def _probe_media_duration_seconds(path: Path) -> float:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env(),
+    )
+    duration = float(result.stdout.strip())
+    if duration <= 0:
+        raise ValueError("Rendered narration/dialogue audio has no positive duration.")
+    return duration
+
+
+def _apply_dialogue_speaker_mouth_tracks(animation_project: dict[str, Any], voice: dict[str, Any]) -> int:
+    """Apply each character's own measured dialogue interval to that character's mouth rig."""
+    segments = voice.get("dialogue_timeline") if isinstance(voice, dict) else None
+    if not isinstance(segments, list) or not segments:
+        return 0
+    elapsed = 0.0
+    applied = 0
+    for scene in animation_project.get("scenes") or []:
+        try:
+            duration = float(scene.get("duration") or 0)
+        except (TypeError, ValueError):
+            duration = 0.0
+        if duration <= 0:
+            continue
+        for sprite in scene.get("sprites") or []:
+            character_id = str(sprite.get("character_id") or "")
+            definition = (animation_project.get("characters") or {}).get(character_id) or {}
+            rig = definition.get("rig") or []
+            mouth = next((part for part in rig if isinstance(part, dict)
+                          and str(part.get("id", "")).lower() in {"mouth", "lips"}), None)
+            states = mouth.get("states") if isinstance(mouth, dict) else None
+            if not isinstance(states, dict) or not {"closed", "open"}.issubset(states):
+                continue
+            events = []
+            for segment in segments:
+                if not isinstance(segment, dict) or str(segment.get("character_id") or "") != character_id:
+                    continue
+                try:
+                    start = float(segment.get("start_seconds"))
+                    end = float(segment.get("end_seconds") or (start + float(segment.get("estimated_duration_seconds") or 0)))
+                except (TypeError, ValueError):
+                    continue
+                local_start = max(0.0, start - elapsed)
+                local_end = min(duration, end - elapsed)
+                if local_end <= local_start:
+                    continue
+                span = local_end - local_start
+                half_state = "half" if "half" in states else "open"
+                events.append({"time": round(local_start, 4), "state": half_state})
+                if span > 0.16:
+                    events.append({"time": round(local_start + min(0.08, span / 3), 4), "state": "open"})
+                    events.append({"time": round(local_end - min(0.08, span / 3), 4), "state": half_state})
+                events.append({"time": round(local_end, 4), "state": "closed"})
+            if events:
+                sprite.setdefault("part_states", {})["mouth"] = sorted(
+                    events, key=lambda item: item["time"]
+                )
+                applied += len(events)
+        elapsed += duration
+    return applied
+
+
 def _render_owned_2d(
     token: str, animation_project: dict[str, Any], asset_file_ids: dict[str, str],
     narration_file_id: str, root: Path, aspect: str,
@@ -148,15 +212,23 @@ def _render_owned_2d(
         narration = narration_target
     else:
         narration = _telegram_file(token, narration_file_id, narration_target)
-    try:
-        apply_configured_phoneme_alignment(
-            render_project_data, voice_config or {}, narration,
+    dialogue_timeline = (voice_config or {}).get("dialogue_timeline") or []
+    if dialogue_timeline:
+        applied = _apply_dialogue_speaker_mouth_tracks(render_project_data, voice_config or {})
+        print(
+            "Speaker-specific mouth animation applied to "
+            + str(applied) + " dialogue timing events.", flush=True,
         )
-    except AutomaticLipSyncError as exc:
-        raise RuntimeError("Configured phoneme lip-sync could not be completed: " + str(exc)) from exc
-    # When no phoneme aligner is configured, use the CPU-only narration envelope
-    # against a real closed/half/open mouth rig. Never animate a flattened sprite.
-    if not render_project_data.get("audio_lipsync"):
+    else:
+        try:
+            apply_configured_phoneme_alignment(
+                render_project_data, voice_config or {}, narration,
+            )
+        except AutomaticLipSyncError as exc:
+            raise RuntimeError("Configured phoneme lip-sync could not be completed: " + str(exc)) from exc
+    # When no speaker-specific dialogue timing or phoneme aligner is configured,
+    # use the CPU-only narration envelope only for an explicitly safe target.
+    if not dialogue_timeline and not render_project_data.get("audio_lipsync"):
         target = select_amplitude_lipsync_target(render_project_data, voice_config or {})
         if target is not None:
             render_project_data["audio_lipsync"] = {
@@ -187,6 +259,16 @@ def _render_owned_2d(
                 "CPU narration-envelope lip-sync skipped: set voice.speaker_character_id "
                 "when multiple eligible character mouth rigs exist.", flush=True,
             )
+    # Character dialogue can run slightly longer than its initial word-count estimate.
+    # Extend the final held shot to the real mixed-audio duration instead of truncating speech.
+    audio_duration = _probe_media_duration_seconds(narration)
+    scenes_for_timing = render_project_data.get("scenes") or []
+    visual_duration = sum(float(scene.get("duration") or 0) for scene in scenes_for_timing)
+    if scenes_for_timing and audio_duration > visual_duration + 0.04:
+        extension = audio_duration - visual_duration
+        scenes_for_timing[-1]["duration"] = round(float(scenes_for_timing[-1]["duration"]) + extension, 4)
+        print("Extended final scene by " + f"{extension:.2f}s" + " to preserve the complete dialogue tail.", flush=True)
+
     project_path = root / "animation_project.json"
     project_path.write_text(json.dumps(render_project_data, ensure_ascii=False), encoding="utf-8")
     frames = root / "animation_frames"
