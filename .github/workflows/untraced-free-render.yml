@@ -238,7 +238,9 @@ jobs:
         if: steps.owner-voice.outputs.ready == 'true'
         uses: actions/cache@v4
         with:
-          path: models/zonos3/servers/ggml/gguf
+          path: |
+            models/zonos3/servers/ggml/gguf
+            models/zonos3/servers/ggml/build
           key: untraced-zonos3-mini-ptq-20261214-v1
       - name: Install native CPU build tools
         if: steps.owner-voice.outputs.ready == 'true'
@@ -252,7 +254,7 @@ jobs:
         run: |
           cd models/zonos3/servers/ggml
           cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build -j2
+          cmake --build build -j2 --target zonos3-cli
           test -x build/zonos3-cli
       - name: Download pinned ZONOS3 CPU voice-cloning weights
         if: steps.owner-voice.outputs.ready == 'true'
