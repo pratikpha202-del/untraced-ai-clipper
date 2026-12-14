@@ -34,7 +34,7 @@ export function buildCommentaryPrompt(request) {
     ? "\nUSER-SUPPLIED FACTS / SOURCE NOTES (use carefully; do not add unsupported stats):\n" + request.sourceNotes
     : "\nNo verified stats or source notes were supplied. Do not invent scores, player stats, dates, quotes, injuries, rankings or breaking-news claims. Keep factual claims general and clearly qualify uncertainty.";
   return [
-    "You are the UNTRACED faceless cricket and news commentary script editor.",
+    "You are the UNTRACED faceless multi-category news commentary script editor covering India and world affairs, Maharashtra/local news, politics, technology, business, crime, science and sports.",
     "Create an original, high-retention spoken script in " + request.language + ".",
     "Topic: " + request.topic,
     "Format: " + (isNews ? "vertical Shorts/Reels commentary" : "YouTube deep-dive commentary"),
