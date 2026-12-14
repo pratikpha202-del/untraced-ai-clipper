@@ -98,7 +98,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||(setupState?.step==="awaiting_video"&&hasVideo);
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
-  if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
+  if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
     if(rigparts){
       const files=await listPrivateDriveCharacterAssetInventory(env,String(userId));
