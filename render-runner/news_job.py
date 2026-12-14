@@ -141,23 +141,11 @@ def main() -> None:
     subtitles.write_text("\n".join(blocks), encoding="utf-8")
     if presenter_url:
         presenter_frames = build_avatar_animation(presenter, audio, ROOT / "presenter_frames")
-    credit_blocks = []
-    credit_cursor = 0.0
-    segment_duration = duration / len(local_sources)
-    for index, item in enumerate(local_sources, 1):
-        credit = str(item.get("credit") or "Source credit unavailable").replace("\n", " ").strip()
-        post_url = str(item.get("post_url") or item.get("source_url") or "").replace("\n", " ").strip()
-        end = duration if index == len(local_sources) else credit_cursor + segment_duration
-        credit_blocks.append(f"{index}\n{stamp(credit_cursor)} --> {stamp(end)}\nSource: {credit} | {post_url}\n")
-        credit_cursor = end
-    source_credits = ROOT / "source_credits.srt"
-    source_credits.write_text("\n".join(credit_blocks), encoding="utf-8")
     description = ROOT / "UNTRACED_NEWS_DESCRIPTION.txt"
     description.write_text(build_news_description(str(data.get("topic", "")), script, local_sources), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
     result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16",
-                               presenter_frames_dir=presenter_frames,
-                               source_credit_path=source_credits)
+                               presenter_frames_dir=presenter_frames)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
@@ -190,6 +178,6 @@ def main() -> None:
     body = response.json()
     if not body.get("ok"):
         fail("Telegram preview delivery failed: " + str(body.get("description", "unknown error")))
-    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"], "description_file_id": drive_result.get("description_file_id"), "description_file_name": drive_result.get("description_file_name"), "source_credits_burned_in": True, "presenter_lip_sync": bool(presenter_frames)}))
+    print(json.dumps({"ok": True, "project_id": data.get("project_id"), "renderer": result["renderer"], "duration_seconds": result["duration_seconds"], "telegram_preview": True, "drive_saved": True, "drive_file_id": drive_result["drive_file_id"], "drive_file_name": drive_result["drive_file_name"], "description_file_id": drive_result.get("description_file_id"), "description_file_name": drive_result.get("description_file_name"), "source_credits_burned_in": False, "presenter_lip_sync": bool(presenter_frames)}))
 if __name__ == "__main__":
     main()
