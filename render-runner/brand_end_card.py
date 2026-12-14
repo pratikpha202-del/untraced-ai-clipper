@@ -246,8 +246,8 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", "-loop", "1", "-i", str(card),
         "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-        "-t", "2.8", "-r", "30", "-vf", f"scale={width}:{height},setsar=1,format=yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+        "-t", "2.8", "-r", "24", "-vf", f"scale={width}:{height},setsar=1,format=yuv420p",
+        "-c:v", "libx264", "-preset", "superfast", "-crf", "25", "-threads", "0",
         "-c:a", "aac", "-b:a", "128k", "-shortest", str(outro)
     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     # Normalize source audio to stereo; if the story has no audio stream, add silence
@@ -275,13 +275,13 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
     subprocess.run([
         "ffmpeg", "-hide_banner", "-y", *inputs,
         "-filter_complex",
-        f"[0:v]scale={width}:{height},fps=30,format=yuv420p,setsar=1[v0];"
-        "[1:v]fps=30,format=yuv420p,setsar=1[v1];"
+        f"[0:v]scale={width}:{height},fps=24,format=yuv420p,setsar=1[v0];"
+        "[1:v]fps=24,format=yuv420p,setsar=1[v1];"
         + source_audio +
         "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];"
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
-        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
-        "-crf", "24", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "superfast",
+        "-crf", "25", "-threads", "0", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
         str(destination)
     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     if not destination.is_file() or destination.stat().st_size == 0:
