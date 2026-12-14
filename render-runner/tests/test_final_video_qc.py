@@ -93,7 +93,10 @@ class FinalVideoQCTests(unittest.TestCase):
     def test_frame_inspector_rejects_solid_right_black_pillar(self):
         image = Image.new("RGB", (640, 360), (55, 75, 95))
         from PIL import ImageDraw
-        ImageDraw.Draw(image).rectangle((620, 0, 639, 359), fill=(0, 0, 0))
+        draw = ImageDraw.Draw(image)
+        for y in range(0, 360, 10):
+            draw.line((0, y, 619, y), fill=(y % 255, 80, 100), width=10)
+        draw.rectangle((620, 0, 639, 359), fill=(0, 0, 0))
         buffer = BytesIO()
         image.save(buffer, format="PNG")
         with self.assertRaisesRegex(FinalVideoQCError, "solid black edge bar"):
