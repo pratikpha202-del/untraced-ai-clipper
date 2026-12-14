@@ -713,25 +713,42 @@ export function buildCharacterDialogueTtsPrompt(language, turn) {
 export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
-  const chunks = splitForSpeech(script);
+  // Shorter requests reduce upstream generation time and make transient 524s less likely.
+  const chunks = splitForSpeech(script, 1200);
   const pcmParts = [];
   for (let i = 0; i < chunks.length; i += 1) {
     await onProgress(`Generating narration audio part ${i + 1} of ${chunks.length}...`);
     const model = env.GEMINI_TTS_MODEL || "gemini-2.5-flash-preview-tts";
-    const requestId = crypto.randomUUID();
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: buildNarrationTtsPrompt(project.script?.language, chunks[i]) }] }],
-        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore" } } } }
-      })
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const requestBody = JSON.stringify({
+      contents: [{ parts: [{ text: buildNarrationTtsPrompt(project.script?.language, chunks[i]) }] }],
+      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: project.voice_profile?.narrator_voice || env.GEMINI_TTS_VOICE || "Kore" } } } }
     });
+    let response = null;
+    let lastNetworkError = null;
+    const retryableStatuses = new Set([429, 500, 502, 503, 504, 524]);
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      try {
+        response = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
+          body: requestBody
+        });
+        if (response.ok || !retryableStatuses.has(response.status) || attempt === 3) break;
+        await onProgress(`Narration service temporary HTTP ${response.status}; retrying part ${i + 1} (attempt ${attempt + 1}/3)...`);
+      } catch (error) {
+        lastNetworkError = error;
+        if (attempt === 3) throw new Error(`Gemini TTS network request failed after 3 attempts: ${error?.message || error}`);
+        await onProgress(`Narration network timeout; retrying part ${i + 1} (attempt ${attempt + 1}/3)...`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
+    }
+    if (!response) throw new Error(`Gemini TTS request failed: ${lastNetworkError?.message || "no response"}`);
     let body = {};
     try { body = await response.json(); } catch {}
     const usage = body?.usageMetadata || {};
     await recordUsage(env, {
-      request_id: requestId,
+      request_id: crypto.randomUUID(),
       user_id: String(project.owner_user_id || "system"),
       project_id: project.project_id || null,
       model: "gemini_tts:" + model,
@@ -742,7 +759,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
       total_tokens: Number(usage.totalTokenCount || 0),
       error_code: response.ok ? null : "http_" + response.status
     });
-    if (!response.ok) throw new Error(body?.error?.message || `Gemini TTS failed with HTTP ${response.status}`);
+    if (!response.ok) throw new Error(body?.error?.message || `Gemini TTS failed with HTTP ${response.status} after retries`);
     const part = body?.candidates?.[0]?.content?.parts?.find((item) => item.inlineData?.data);
     if (!part) throw new Error(`Gemini TTS returned no audio for part ${i + 1}. Check TTS model access/quota.`);
     const binary = atob(part.inlineData.data);
