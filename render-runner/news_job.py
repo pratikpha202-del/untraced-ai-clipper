@@ -196,8 +196,22 @@ def main() -> None:
     description = ROOT / "UNTRACED_NEWS_DESCRIPTION.txt"
     description.write_text(build_news_description(str(data.get("topic", "")), script, local_sources), encoding="utf-8")
     output = ROOT / "UNTRACED_NEWS_9x16.mp4"
-    result = render_news_video(local_sources, audio, subtitles, output, aspect="9:16",
-                               presenter_frames_dir=presenter_frames)
+    # A compact, original scorecard graphic replaces subtitle text overlays.
+    scorecard = ROOT / "cricket_scorecard.png"
+    score_img = Image.new("RGBA", (900, 220), (8, 15, 28, 238))
+    score_draw = ImageDraw.Draw(score_img)
+    score_draw.rounded_rectangle((4, 4, 896, 216), radius=28, fill=(8, 15, 28, 238),
+                                 outline=(224, 174, 74, 255), width=5)
+    score_draw.text((34, 28), "INDIA  |  RUN CHASE", font=ImageFont.truetype(font_path, 34),
+                    fill=(236, 196, 105, 255))
+    score_draw.text((34, 92), "345/4", font=ImageFont.truetype(font_path, 72),
+                    fill=(255, 255, 255, 255))
+    score_draw.text((430, 108), "TARGET 341  •  FROM 340", font=ImageFont.truetype(font_path, 28),
+                    fill=(220, 230, 240, 255))
+    score_img.save(scorecard, "PNG")
+    result = render_news_video(local_sources, audio, None, output, aspect="9:16",
+                               presenter_frames_dir=presenter_frames,
+                               scorecard_path=scorecard)
     # Save the finished MP4 into the owner's private Google Drive before Telegram delivery.
     runner_base = str(os.environ.get("NEWS_UPLOAD_WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev").rstrip("/")
     oauth_secret = str(os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", ""))
