@@ -174,7 +174,21 @@ def render_owner_narration(
     files = project.get("files") or {}
     narration = project.get("narration_text") or files.get("scripts/narration.txt")
     if not isinstance(narration, str) or not narration.strip():
-        raise Zonos3TtsError("Approved scripts/narration.txt is missing from the render payload.")
+        # The Telegram dispatch payload can omit the standalone narration file.
+        # Recover the already-approved narration from each scene's narration beat;
+        # character dialogue is synthesized separately by the dialogue pipeline.
+        production = project.get("production") or {}
+        scenes = production.get("scenes") or project.get("scenes") or []
+        beats = [
+            str(scene.get("narration_beat") or "").strip()
+            for scene in scenes
+            if isinstance(scene, dict) and str(scene.get("narration_beat") or "").strip()
+        ]
+        narration = "\\n\\n".join(beats)
+    if not isinstance(narration, str) or not narration.strip():
+        raise Zonos3TtsError(
+            "Approved narration text is missing: no scripts/narration.txt or scene narration beats were supplied."
+        )
     language = (project.get("script") or {}).get("language") or "mr"
     narrator = Zonos3CpuNarrator(
         cli_path=cli_path,
