@@ -51,6 +51,9 @@ test("Drive cleanup targets only this project's temporary scene/video assets and
   assert.equal(isTemporaryProjectDriveAsset({
     appProperties: { untraced_project_id: projectId, untraced_temporary: "true", untraced_aspect: "9:16" }
   }, projectId), true);
+  assert.equal(isTemporaryProjectDriveAsset({
+    appProperties: { untraced_project_id: projectId, untraced_asset_type: "reel_output", untraced_aspect: "9:16" }
+  }, projectId), true);
   for (const type of ["reference", "reference_preview", "rig_part", "manifest"]) {
     assert.equal(isTemporaryProjectDriveAsset({
       appProperties: { untraced_project_id: projectId, untraced_asset_type: type, untraced_temporary: "false" }
