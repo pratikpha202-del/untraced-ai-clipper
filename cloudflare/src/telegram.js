@@ -3947,6 +3947,7 @@ async function handleMessage(env, update) {
         "Projects to clear: " + preview.project_count + "\n" +
         "Temporary demo jobs: " + preview.demo_job_count + "\n" +
         "News/Deep drafts to clear: " + Number(preview.commentary_project_count || 0) + "\n" +
+        "Saved Telegram setup states to clear: " + Number(preview.wizard_state_count || 0) + "\n" +
         "Reusable character asset sets to preserve: " + preview.protected_assets + "\n" +
         "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\n" +
         "Published upload history: PRESERVED\n" + warning +
