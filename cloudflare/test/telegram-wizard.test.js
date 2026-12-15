@@ -54,22 +54,22 @@ test("start asks for topic and stores the single wizard message id", async () =>
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
   } finally { m.restore(); }
 });
-test("topic displays only language choices by editing the original message", async () => {
+test("topic displays language choices as a separate numbered stage message", async () => {
   const m = mockEnv();
   try {
     await beginWizard(m.env, 123, 456);
     await handleWizardText(m.env, 123, 456, "Haunted railway station");
     const state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "language");
-    const edit = m.calls.find(x => x.method === "editMessageText");
-    assert.equal(edit.body.message_id, 100);
-    assert.match(edit.body.text, /Choose video language/);
-    const buttons = edit.body.reply_markup.inline_keyboard.flat();
+    const sent = m.calls.filter(x => x.method === "sendMessage").at(-1);
+    assert.match(sent.body.text, /Choose video language/);
+    const buttons = sent.body.reply_markup.inline_keyboard.flat();
     assert.deepEqual(buttons.map(x => x.callback_data), ["wiz:language:Marathi", "wiz:language:Hindi", "wiz:language:English"]);
-    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
+    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 2);
+    assert.ok(m.calls.some(x => x.method === "editMessageReplyMarkup"));
   } finally { m.restore(); }
 });
-test("Story wizard goes from language and duration directly to confirmation; Reels are separate", async () => {
+test("Story wizard shows the 2/3 duration step before 3/3 confirmation; Reels are separate", async () => {
   const m = mockEnv();
   try {
     await beginWizard(m.env, 123, 456);
@@ -77,19 +77,19 @@ test("Story wizard goes from language and duration directly to confirmation; Ree
     await choose(m, "language", "Marathi");
     let state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "duration");
-    let last = m.calls.filter(x => x.method === "editMessageText").at(-1);
-    assert.match(last.body.text, /Choose video duration/);
+    let last = m.calls.filter(x => x.method === "sendMessage").at(-1);
+    assert.match(last.body.text, /2\/3 — Choose video duration/);
     assert.deepEqual(last.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
       ["wiz:duration:2-3", "wiz:duration:5-7", "wiz:duration:7-15"]);
     await choose(m, "duration", "5-7");
     state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "confirm");
-    last = m.calls.filter(x => x.method === "editMessageText").at(-1);
-    assert.match(last.body.text, /YouTube long-video duration/);
+    last = m.calls.filter(x => x.method === "sendMessage").at(-1);
+    assert.match(last.body.text, /3\/3 — Confirm your story settings/);
     assert.match(last.body.text, /Reels are created separately in Reels Studio/);
     assert.deepEqual(last.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
       ["wiz:confirm:yes", "wiz:back:topic"]);
-    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
+    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 4);
   } finally { m.restore(); }
 });
 test("repeated tap from an earlier step does not create another wizard response", async () => {
@@ -98,10 +98,10 @@ test("repeated tap from an earlier step does not create another wizard response"
     await beginWizard(m.env, 123, 456);
     await handleWizardText(m.env, 123, 456, "Haunted station");
     await choose(m, "language", "English");
-    const editsBefore = m.calls.filter(x => x.method === "editMessageText").length;
+    const sendsBefore = m.calls.filter(x => x.method === "sendMessage").length;
     await choose(m, "language", "English");
-    assert.equal(m.calls.filter(x => x.method === "editMessageText").length, editsBefore);
-    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
+    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, sendsBefore);
+    assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 3);
   } finally { m.restore(); }
 });
 test("numeric text without an active wizard is not interpreted as a bot command", async () => {
