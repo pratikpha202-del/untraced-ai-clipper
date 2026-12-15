@@ -16,7 +16,7 @@ import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } 
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
-import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
+import { PLATFORM_METADATA, platformMetadataForProject, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
@@ -32,6 +32,17 @@ const TELEGRAM_API = "https://api.telegram.org";
 const imageCheckpointReady = (scene) => Boolean(
   scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
 );
+
+function requiredRenderAspects(project = {}) {
+  const configured = project?.output_profile?.required_aspects;
+  if (Array.isArray(configured)) {
+    const valid = [...new Set(configured.map(String).filter((value) => ["9:16", "16:9", "4:5"].includes(value)))];
+    if (valid.length) return valid;
+  }
+  // Existing projects retain their historic paired short + long output contract.
+  return ["9:16", "16:9"];
+}
+
 
 export function buildBackgroundOnlyImagePrompt(scene, bible = {}) {
   const names = (bible.characters || []).flatMap((item) => [item?.name, item?.id, item?.character_id])
@@ -802,7 +813,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   project.owner_user_id = String(userId);
   if (!existingProject) {
     project.content_mode = "story_long_form";
-    project.output_profile = { kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube" };
+    project.output_profile = { kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube", required_aspects: ["16:9"], derived_short_outputs: false };
   }
   if (!existingProject) {
     const lock = await claimStudioProjectLock(env.DB, "story", project.project_id, userId);
@@ -3182,7 +3193,10 @@ export async function dispatchApprovedRender(env, update) {
   }
 
   const renderRevision = Number(project.render?.revision || 1);
+  const renderAspects = requiredRenderAspects(project);
   const compactProject = {
+    content_mode: project.content_mode || "",
+    output_profile: project.output_profile || null,
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
     script_version: scriptVersion,
@@ -3293,7 +3307,7 @@ export async function dispatchApprovedRender(env, update) {
     project: compactProject,
     chat_id: chatId,
     callback_ref: refRow.ref,
-    aspects: ["9:16", "16:9", "4:5"]
+    aspects: renderAspects
   };
   const payloadJson = JSON.stringify(payload);
   // GitHub workflow_dispatch limits each input to 65,535 characters. Compress
@@ -3331,11 +3345,9 @@ export async function dispatchApprovedRender(env, update) {
     revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
     queued_at: new Date().toISOString(),
-    variants: {
-      "9:16": { status: "pending", revision: renderRevision },
-      "16:9": { status: "pending", revision: renderRevision },
-      "4:5": { status: "private_only", revision: renderRevision }
-    }
+    variants: Object.fromEntries(renderAspects.map((aspect) => [
+      aspect, { ...(project.render?.variants?.[aspect] || {}), status: "pending", revision: renderRevision }
+    ]))
   };
   await saveProject(env, project);
   await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
@@ -5279,22 +5291,23 @@ async function handleCallback(env, callback) {
         telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""),
         telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0)
       };
-      const shortApproved = project.render.variants["9:16"]?.status === "approved" &&
-        Number(project.render.variants["9:16"]?.revision || 0) === activeRevision;
-      const longApproved = project.render.variants["16:9"]?.status === "approved" &&
-        Number(project.render.variants["16:9"]?.revision || 0) === activeRevision;
-      if (shortApproved && longApproved) {
+      const requiredAspects = requiredRenderAspects(project);
+      const allRequiredApproved = requiredAspects.every((requiredAspect) =>
+        project.render.variants[requiredAspect]?.status === "approved" &&
+        Number(project.render.variants[requiredAspect]?.revision || 0) === activeRevision
+      );
+      if (allRequiredApproved) {
         project.status = "video_approved";
         project.render.status = "approved";
-        project.render.approval_scope = "two_video_outputs";
+        project.render.approval_scope = requiredAspects.length === 1 ? "single_video_output" : "multiple_video_outputs";
         project.render.approved_at = approvedAt;
       }
       await saveProject(env, project);
-      if (shortApproved && longApproved) await releaseStudioProjectLock(env.DB, project.project_id);
+      if (allRequiredApproved) await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
-      await sendText(env, chatId, shortApproved && longApproved
-        ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
-        : "✅ " + (aspect === "9:16" ? "Short/Reel" : "YouTube Long") + " approved. The other video still needs its own approval. No publishing until both approvals match revision " + activeRevision + ".");
+      await sendText(env, chatId, allRequiredApproved
+        ? "✅ All required video outputs approved for the same revision. Publishing remains gated by the separate publishing checks."
+        : "✅ " + aspect + " approved. The remaining required output(s) still need approval for revision " + activeRevision + ".");
     } else {
       const cancelledAt = new Date().toISOString();
       project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: cancelledAt };
