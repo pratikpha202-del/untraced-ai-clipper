@@ -159,7 +159,7 @@ class DialogueTtsTests(unittest.TestCase):
                     result = mix_narration_and_dialogue(
                         narration, dialogue, output,
                         dialogue_timeline=[
-                            {"start_seconds": 0.25, "end_seconds": 1.5},
+                            {"start_seconds": 0.25, "end_seconds": 1.5, "mute_end_seconds": 1.75},
                             {"start_seconds": 1.8, "end_seconds": 2.5},
                         ],
                     )
@@ -167,7 +167,38 @@ class DialogueTtsTests(unittest.TestCase):
             filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
             self.assertIn("between(t", filters)
             self.assertIn("0.2500", filters)
-            self.assertIn("1.5000", filters)
+            self.assertIn("1.7500", filters)
+            self.assertIn("2.5000", filters)
+            self.assertIn("volume=", filters)
+            self.assertIn("duration=longest", filters)
+            self.assertIn("-t", run.call_args.args[0])
+            self.assertNotIn("sidechaincompress", filters)
+            self.assertNotIn("duration=first", filters)
+
+    def test_mix_uses_narration_runtime_and_creates_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            narration = Path(temp) / "narration.wav"
+            dialogue = Path(temp) / "dialogue.wav"
+            output = Path(temp) / "mixed.wav"
+            write_wav(narration, 2)
+            write_wav(dialogue, 2)
+            def fake_ffmpeg(command, **kwargs):
+                write_wav(output, 3)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[2.0, 3.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    result = mix_narration_and_dialogue(
+                        narration, dialogue, output,
+                        dialogue_timeline=[
+                            {"start_seconds": 0.25, "end_seconds": 1.5, "mute_end_seconds": 1.75},
+                            {"start_seconds": 1.8, "end_seconds": 2.5},
+                        ],
+                    )
+            self.assertEqual(result, output.resolve())
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("between(t", filters)
+            self.assertIn("0.2500", filters)
+            self.assertIn("1.7500", filters)
+            self.assertIn("2.5000", filters)
             self.assertIn("volume=", filters)
             self.assertIn("duration=longest", filters)
             self.assertIn("-t", run.call_args.args[0])
@@ -177,3 +208,53 @@ class DialogueTtsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_cached_dialogue_plan_mutes_narrator_until_scene_end(self):
+        plan = build_dialogue_plan(sample_project())
+        first = plan["dialogue"][0]
+        self.assertEqual(first["scene_end_seconds"], 5.0)
+        with tempfile.TemporaryDirectory() as temp:
+            narration = Path(temp) / "narration.wav"
+            dialogue = Path(temp) / "dialogue.wav"
+            output = Path(temp) / "mixed.wav"
+            write_wav(narration, 10)
+            write_wav(dialogue, 10)
+            def fake_ffmpeg(command, **kwargs):
+                write_wav(output, 10)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[10.0, 10.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    mix_narration_and_dialogue(
+                        narration, dialogue, output,
+                        dialogue_timeline=[{**first, "mute_end_seconds": first["scene_end_seconds"]}],
+                    )
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("between(t", filters)
+            self.assertIn("0.2500", filters)
+            self.assertIn("5.0000", filters)
+
+
+    unittest.main()
+
+    def test_cached_dialogue_plan_mutes_narrator_until_scene_end(self):
+        plan = build_dialogue_plan(sample_project())
+        first = plan["dialogue"][0]
+        self.assertEqual(first["scene_end_seconds"], 5.0)
+        with tempfile.TemporaryDirectory() as temp:
+            narration = Path(temp) / "narration.wav"
+            dialogue = Path(temp) / "dialogue.wav"
+            output = Path(temp) / "mixed.wav"
+            write_wav(narration, 10)
+            write_wav(dialogue, 10)
+            def fake_ffmpeg(command, **kwargs):
+                write_wav(output, 10)
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[10.0, 10.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    mix_narration_and_dialogue(
+                        narration, dialogue, output,
+                        dialogue_timeline=[{**first, "mute_end_seconds": first["scene_end_seconds"]}],
+                    )
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("between(t", filters)
+            self.assertIn("0.2500", filters)
+            self.assertIn("5.0000", filters)
+
