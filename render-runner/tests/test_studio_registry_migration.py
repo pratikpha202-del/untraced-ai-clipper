@@ -14,6 +14,7 @@ class StudioRegistryMigrationTests(unittest.TestCase):
             "0001_create_projects.sql",
             "0019_commentary_projects.sql",
             "0023_commentary_progress.sql",
+            "0024_commentary_drive_output.sql",
             "0025_commentary_status_lifecycle.sql",
             "0021_reel_projects.sql",
             "0022_reel_duration.sql",
