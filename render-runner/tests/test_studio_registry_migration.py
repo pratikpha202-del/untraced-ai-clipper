@@ -96,6 +96,11 @@ class StudioRegistryMigrationTests(unittest.TestCase):
             "INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at,error) VALUES (?,?,?,?,?,?,?,?,?,?)",
             ("reel-lock", "u1", "123", "rendering", "source-file", "mr", 30, now, now, ""),
         )
+        self.db.execute(
+            "INSERT INTO projects (project_id,user_id,topic,status,created_at,updated_at,project_json) VALUES (?,?,?,?,?,?,?)",
+            ("reel-created-lock", "u1", "Topic Reel", "script_awaiting_approval", now, now,
+             '{"content_mode":"reel_creator"}'),
+        )
         self.apply_registry()
         self.db.execute(
             "INSERT INTO studio_project_lock (lock_key,project_type,project_id,user_id,created_at,updated_at) VALUES ('active','story','story-lock','u1',?,?)",
@@ -106,13 +111,14 @@ class StudioRegistryMigrationTests(unittest.TestCase):
         )
         rows = self.db.execute("SELECT project_id,project_type FROM studio_project_locks ORDER BY project_id").fetchall()
         self.assertEqual({(row["project_id"], row["project_type"]) for row in rows}, {
-            ("story-lock", "story"), ("news-lock", "news"), ("reel-lock", "reels")
+            ("story-lock", "story"), ("news-lock", "news"), ("reel-lock", "reels"),
+            ("reel-created-lock", "reels")
         })
         self.db.execute(
             "INSERT INTO studio_project_locks (project_id,project_type,user_id,created_at,updated_at) VALUES (?,?,?,?,?)",
             ("new-story", "story", "u1", now, now),
         )
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM studio_project_locks").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM studio_project_locks").fetchone()[0], 5)
 
     def test_job_ledger_enforces_status_and_idempotency_key(self):
         self.apply_registry()
