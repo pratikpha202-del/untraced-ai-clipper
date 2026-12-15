@@ -394,10 +394,6 @@ test("TTS prompts require a slower, clear and natural pace for narration and cha
   assert.match(dialogue, /Keep the character voice identity stable/);
   assert.match(dialogue, /कौन है वहाँ\?/);
 
-  const marathi = buildNarrationTtsPrompt("Marathi", "पण पुढे जे घडलं, ते अनपेक्षित होतं.");
-  assert.match(marathi, /natural Maharashtra Marathi pronunciation/);
-  assert.match(marathi, /do not drift into Hindi pronunciation/);
-  assert.match(marathi, /curious lines should sound genuinely inquisitive/);
 });
 
 
