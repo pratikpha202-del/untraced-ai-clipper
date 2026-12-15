@@ -1,8 +1,17 @@
 name: UNTRACED Free Cloud Render
+run-name: UNTRACED Render ${{ inputs.project_id || github.run_number }}
 
 on:
   workflow_dispatch:
     inputs:
+      project_id:
+        description: Studio project ID for scoped cancellation
+        required: false
+        type: string
+      user_id:
+        description: Project owner ID
+        required: false
+        type: string
       payload:
         description: Legacy uncompressed render payload (backward compatibility)
         required: false
