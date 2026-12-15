@@ -4124,7 +4124,8 @@ async function handleMessage(env, update) {
       row.status === "approved" ? "🟠 APPROVED — RENDER NOT STARTED" :
       row.status === "awaiting_approval" ? "🟡 WAITING FOR SCRIPT APPROVAL" : String(row.status || "UNKNOWN").toUpperCase();
     await sendText(env, chatId, [
-      "📰 UNTRACED NEWS STATUS", state,
+      "📰 UNTRACED " + String(row.mode || "NEWS").toUpperCase() + " STATUS", state,
+      "Mode: " + String(row.mode || "news").toUpperCase(),
       "Topic: " + row.topic, "Project: " + row.project_id,
       "Progress: " + percent + "%", "Stage: " + String(row.stage || row.status),
       "Last update: " + String(row.updated_at || "unknown"),
@@ -4361,7 +4362,7 @@ async function handleMessage(env, update) {
     }
     return;
   }
-  if (["/health", "/errors", "/doctor"].includes(command)) {
+  if (["/health", "/errors", "/doctor", "/diagnose"].includes(command)) {
     if (!admin) {
       await sendText(env, chatId, "Admin access required for technical diagnostics.");
       return;
@@ -4394,13 +4395,35 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, output);
       return;
     }
+    let studioSummary = null;
+    if (dbOk && (command === "/doctor" || command === "/diagnose")) {
+      studioSummary = { registry: [], queueCount: 0, commentaryCount: 0, reelCount: 0, lookupErrors: [] };
+      const read = async (label, sql) => {
+        try { return await env.DB.prepare(sql).bind(userId).all(); }
+        catch (error) {
+          studioSummary.lookupErrors.push(label + " lookup failed: " + String(error?.message || error).slice(0, 140));
+          return { results: [] };
+        }
+      };
+      const [registry, queue, commentary, reels] = await Promise.all([
+        read("Studio registry", "SELECT studio_type, status, COUNT(*) AS count FROM studio_projects WHERE owner_user_id = ? GROUP BY studio_type, status ORDER BY studio_type, status"),
+        read("Job queue", "SELECT COUNT(*) AS count FROM studio_jobs WHERE owner_user_id = ? AND status IN ('queued','running','cancel_requested')"),
+        read("News/Deep", "SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?"),
+        read("Reels", "SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?")
+      ]);
+      studioSummary.registry = registry.results || [];
+      studioSummary.queueCount = Number(queue.results?.[0]?.count || 0);
+      studioSummary.commentaryCount = Number(commentary.results?.[0]?.count || 0);
+      studioSummary.reelCount = Number(reels.results?.[0]?.count || 0);
+    }
     await sendText(env, chatId, buildDiagnostics({
       project,
       dbOk,
       dbError,
       env,
       now: Date.now(),
-      detailed: command === "/doctor"
+      detailed: command === "/doctor" || command === "/diagnose",
+      studioSummary
     }));
     return;
   }
