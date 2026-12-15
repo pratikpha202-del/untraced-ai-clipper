@@ -3972,6 +3972,40 @@ async function handleMessage(env, update) {
     ].join("\n"));
     return;
   }
+  if (command === "/reelstatus") {
+    const row = await env.DB.prepare(
+      "SELECT project_id, status, source_file_id, drive_file_id, drive_file_name, error, created_at, updated_at FROM reel_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1"
+    ).bind(String(userId)).first();
+    if (!row) {
+      await sendText(env, chatId, "🎬 REEL STATUS\\nNo Reel project found yet. Send an Instagram Reel link or upload a video.");
+      return;
+    }
+    const status = String(row.status || "unknown").toLowerCase();
+    const stages = {
+      queued: { percent: 10, label: "🟡 QUEUED — runner is waiting to start" },
+      rendering: { percent: 55, label: "🔵 PROCESSING — source download / 9:16 render" },
+      awaiting_video_approval: { percent: 100, label: "🟢 PREVIEW READY — waiting for your approval" },
+      video_approved: { percent: 100, label: "✅ VIDEO APPROVED — publishing has not started" },
+      rejected: { percent: 100, label: "❌ REJECTED — project stopped" },
+      cancel_requested: { percent: 0, label: "🟠 CANCELLATION REQUESTED" },
+      cancelled: { percent: 0, label: "⚪ CANCELLED" },
+      failed: { percent: 0, label: "🔴 FAILED — action required" }
+    };
+    const stage = stages[status] || { percent: 0, label: status.toUpperCase() };
+    const lines = [
+      "🎬 UNTRACED REELS STATUS",
+      stage.label,
+      "Project: " + String(row.project_id),
+      "Progress: " + stage.percent + "% (stage estimate; not a frame-by-frame meter)",
+      "Source: " + (String(row.source_file_id || "").startsWith("http") ? "Instagram URL" : "Telegram video"),
+      "Private Drive: " + (row.drive_file_id ? "SAVED — " + String(row.drive_file_name || row.drive_file_id) : "Not saved yet"),
+      "Last update: " + String(row.updated_at || "unknown"),
+      status === "awaiting_video_approval" ? "Next: review the Telegram preview; do not approve until checked." : "",
+      row.error ? "🔴 ERROR: " + String(row.error).slice(0, 900) : "Error: none recorded"
+    ].filter(Boolean);
+    await sendText(env, chatId, lines.join("\\n"));
+    return;
+  }
   if (command === "/status") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
