@@ -38,7 +38,7 @@ async function sha(bytes) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function uploadRequest({ type = "reference", name = "character_reference", bytes = png(), mime = "image/png", token = TOKEN } = {}) {
+async function uploadRequest({ type = "reference", name = "character_reference", bytes = png(), mime = "image/png", token = TOKEN, generationMode = "" } = {}) {
   const form = new FormData();
   form.set("project_id", PROJECT_ID);
   form.set("user_id", USER_ID);
@@ -46,6 +46,7 @@ async function uploadRequest({ type = "reference", name = "character_reference",
   form.set("asset_type", type);
   form.set("asset_name", name);
   form.set("sha256", await sha(bytes));
+  if (generationMode) form.set("generation_mode", generationMode);
   form.set("file", new File([bytes], name + (type === "manifest" ? ".json" : ".png"), { type: mime }));
   return new Request("https://worker/internal/character-asset", {
     method: "POST", headers: { authorization: token ? "Bearer " + token : "" }, body: form
@@ -129,6 +130,23 @@ test("private Drive asset upload refuses any scene image before full QC approval
   );
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
+});
+
+test("owned CPU rig parts and manifest can be checkpointed before scene image QC", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved" },
+    images: { qc: { status: "in_progress" } },
+    production: {
+      character_bible: BIBLE,
+      scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }]
+    }
+  };
+  const response = await handleCharacterAssetUpload(
+    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], generationMode: "owned_cpu_anatomy_engine" }),
+    env(project)
+  );
+  assert.equal(response.status, 200);
 });
 
 test("canonical character reference checkpoint is reusable before scene images exist", async () => {
