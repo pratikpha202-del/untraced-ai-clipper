@@ -4308,8 +4308,9 @@ async function handleMessage(env, update) {
   if (command === "/publish") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
-      await sendText(env, chatId, "Publishing is not ready. Approve both video previews and all five platform metadata reviews first.");
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" ||
+        !allMetadataApproved(project.metadata?.platforms, project)) {
+      await sendText(env, chatId, "Publishing is not ready. Approve the required video output and its selected platform metadata first.");
       return;
     }
     const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
@@ -4318,15 +4319,17 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Both connections are required. Check /connections, then use /connectyoutube and /connectdrive for any missing account.");
       return;
     }
-    const shortsId = project.render?.variants?.["9:16"]?.drive_file_id;
-    const longId = project.render?.variants?.["16:9"]?.drive_file_id;
-    if (!shortsId || !longId) {
-      await sendText(env, chatId, "Private Google Drive copies of the approved YouTube videos are missing. Connect YouTube before rendering the project, then render the previews again.");
+    const targets = platformMetadataForProject(project)
+      .filter((item) => ["youtube_shorts", "youtube_long"].includes(item.key));
+    const missing = targets.filter((item) => !project.render?.variants?.[item.video]?.drive_file_id);
+    if (!targets.length || missing.length) {
+      await sendText(env, chatId, "Private Google Drive copy is missing for: " + (missing.map((item) => item.label).join(", ") || "selected YouTube output") + ". Check the render before publishing.");
       return;
     }
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
-    await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
+    const reviewLines = targets.map((item) => item.label + ": " + project.metadata.platforms[item.key].title + " (" + project.metadata.platforms[item.key].visibility + ")");
+    await sendText(env, chatId, "FINAL PUBLISH REVIEW\n" + reviewLines.join("\n") + "\n\nTap APPROVE PUBLISH to upload only these approved YouTube destinations. This action cannot be automatically undone.", {
       inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + refRow.ref }]]
     });
     return;
@@ -4334,8 +4337,8 @@ async function handleMessage(env, update) {
   if (command === "/repairrender") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package") {
-      await sendText(env, chatId, "Drive repair requires the already-approved project and all five metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || !allMetadataApproved(project.metadata?.platforms, project)) {
+      await sendText(env, chatId, "Drive repair requires the approved project and all selected metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
       return;
     }
     const [youtubeConnection, driveConnection] = await Promise.all([
@@ -4360,7 +4363,7 @@ async function handleMessage(env, update) {
       repair_previous_status: project.status
     };
     await saveProject(env, project);
-    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate only the required output format(s): " + requiredRenderAspects(project).join(", ") + ". Files will be saved privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
     return;
   }
   if (command === "/render") {
@@ -5115,7 +5118,7 @@ async function handleCallback(env, callback) {
   }
   if (action === "publish_confirm") {
     if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" ||
-        !allMetadataApproved(project.metadata?.platforms)) {
+        !allMetadataApproved(project.metadata?.platforms, project)) {
       await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
       return;
     }
@@ -5145,12 +5148,15 @@ async function handleCallback(env, callback) {
       return;
     }
     const variants = project.render?.variants || {};
-    const targets = [
-      { platform: "youtube_shorts", aspect: "9:16", metadata: project.metadata.platforms?.youtube_shorts },
-      { platform: "youtube_long", aspect: "16:9", metadata: project.metadata.platforms?.youtube_long }
-    ];
+    const targets = platformMetadataForProject(project)
+      .filter((item) => ["youtube_shorts", "youtube_long"].includes(item.key))
+      .map((item) => ({ platform: item.key, aspect: item.video, metadata: project.metadata.platforms?.[item.key] }));
+    if (!targets.length) {
+      await answerCallback(env, callbackId, "No supported YouTube destination is selected for this project.");
+      return;
+    }
     await answerCallback(env, callbackId, "YouTube publishing started. Keep this chat open for results.");
-    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
+    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting " + targets.length + " approved YouTube destination(s). Each destination is tracked separately to prevent duplicate retries.");
     let successes = 0;
     for (const target of targets) {
       const fileId = variants[target.aspect]?.drive_file_id;
@@ -5207,7 +5213,7 @@ async function handleCallback(env, callback) {
     await sendText(env, chatId, [
       "🎬 UNTRACED FINAL UPLOAD REPORT",
       "Story: " + String(project.topic || project.project_id),
-      "YouTube destinations published in this run: " + successes + "/2",
+      "YouTube destinations published in this run: " + successes + "/" + targets.length,
       "",
       "UPLOAD RESULTS (all recorded destinations)",
       ...(publishLines.length ? publishLines : ["No platform upload records found."]),
