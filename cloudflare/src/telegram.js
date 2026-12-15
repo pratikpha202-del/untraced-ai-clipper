@@ -886,7 +886,19 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     const { research_context, ...savedTrend } = trendMetadata;
     project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };
   }
-  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "all_platforms", publish_targets: ["youtube", "instagram", "facebook"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: distribution.shorts_count, facebook_reels: distribution.shorts_count }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications", instagram: "Follow, Like, and Share", facebook: "Follow, Share, and watch the full story on YouTube" }, note: "All-platform publishing is selected. Actual automatic publishing still requires connected platform accounts and publishing integration." };
+  if (distribution) project.distribution_plan = { ...distribution };
+  project.content_mode = "story_long_form";
+  project.output_profile = {
+    kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube_long_video",
+    required_aspects: ["16:9"], derived_short_outputs: false
+  };
+  project.distribution_plan = {
+    primary_platform: "youtube", brand: "UNTRACED", publish_mode: "youtube_long_only",
+    publish_targets: ["youtube"],
+    outputs: { youtube_long_video: true, youtube_shorts: false, instagram_reels: false, facebook_reels: false },
+    cta_rules: { youtube: "Like, Subscribe, and turn on notifications" },
+    note: "Story Studio creates YouTube Long only. Create vertical short-form videos separately in Reels Studio."
+  };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
