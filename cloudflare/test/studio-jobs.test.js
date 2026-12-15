@@ -30,11 +30,11 @@ function fakeDb() {
                 return result(1);
               }
               if (sql.startsWith("INSERT OR IGNORE INTO studio_jobs")) {
-                const [id, projectId, owner, type, stage, status, key, payload, attempts, maxAttempts, created, updated] = args;
+                const [id, projectId, owner, type, stage, key, payload, maxAttempts, created, updated] = args;
                 if ([...state.jobs.values()].some((j) => j.idempotency_key === key)) return result(0);
                 state.jobs.set(id, { job_id:id, project_id:projectId, owner_user_id:owner, studio_type:type,
-                  stage, status, idempotency_key:key, payload_json:payload, result_json:"{}",
-                  attempt_count:attempts, max_attempts:maxAttempts, lease_owner:null, lease_expires_at:null,
+                  stage, status:"queued", idempotency_key:key, payload_json:payload, result_json:"{}",
+                  attempt_count:0, max_attempts:maxAttempts, lease_owner:null, lease_expires_at:null,
                   heartbeat_at:null, cancel_requested_at:null, created_at:created, updated_at:updated });
                 return result(1);
               }
