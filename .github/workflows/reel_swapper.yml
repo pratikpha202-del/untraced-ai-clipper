@@ -1,4 +1,5 @@
 name: UNTRACED Reel Repurposing (CPU)
+run-name: UNTRACED Source Reel ${{ inputs.project_id }}
 on:
   workflow_dispatch:
     inputs:
