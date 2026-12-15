@@ -82,6 +82,20 @@ class StudioRegistryMigrationTests(unittest.TestCase):
         deep = self.db.execute("SELECT * FROM studio_projects WHERE project_id='deep-1'").fetchone()
         self.assertEqual(deep["studio_type"], "deep")
 
+        # A generated Reel must remain in Reels Studio through every project
+        # status/JSON update, not silently fall back to Story Studio.
+        self.db.execute("UPDATE studio_projects SET studio_type='story' WHERE project_id='reel-created-1'")
+        self.db.execute(
+            "UPDATE projects SET status=?,updated_at=?,project_json=? WHERE project_id=?",
+            ("production_pack_generating", "2026-12-15T02:00:00Z",
+             '{"content_mode":"reel_creator","production":{"status":"generating"}}', "reel-created-1"),
+        )
+        updated_reel = self.db.execute(
+            "SELECT * FROM studio_projects WHERE project_id='reel-created-1'"
+        ).fetchone()
+        self.assertEqual(updated_reel["studio_type"], "reels")
+        self.assertEqual(updated_reel["status"], "production_pack_generating")
+
     def test_per_project_lock_migration_preserves_active_projects_without_global_singleton(self):
         now = "2026-12-15T00:00:00Z"
         self.db.execute(
