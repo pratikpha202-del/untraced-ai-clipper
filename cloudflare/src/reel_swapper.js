@@ -260,7 +260,7 @@ export async function handleReelSetupCallback(env,callback){
     await answer("Settings saved. Queueing Reel...");
     const projectId=crypto.randomUUID();
     const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
-    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is active.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nNo second project was started.");return true;}
+    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED PROJECT LOCK\nThis Reel project is already active.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nNo second project was started.");return true;}
     const now=new Date().toISOString();
     try{
       const sourceFileId=state.file_id?String(state.file_id):"instagram:"+String(state.source_url||"");
