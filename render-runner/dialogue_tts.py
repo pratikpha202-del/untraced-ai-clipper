@@ -147,6 +147,7 @@ def build_dialogue_plan(
                 "text": line["text"],
                 "start_seconds": dialogue_cursor,
                 "end_seconds": round(dialogue_cursor + estimated_speech_seconds, 4),
+                "scene_end_seconds": round(end, 4),
                 "estimated_duration_seconds": round(estimated_speech_seconds, 4),
             })
             dialogue_cursor += estimated_speech_seconds + 0.5
@@ -208,7 +209,7 @@ def mix_narration_and_dialogue(
     for segment in dialogue_timeline or []:
         try:
             start = max(0.0, float(segment.get("start_seconds")))
-            end = min(mix_duration, float(segment.get("end_seconds")))
+            end = min(mix_duration, float(segment.get("mute_end_seconds", segment.get("end_seconds"))))
         except (TypeError, ValueError, AttributeError):
             continue
         if end > start:
