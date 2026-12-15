@@ -8,8 +8,7 @@ const STUDIO_ACTION_WORKFLOWS = new Set([
   ".github/workflows/untraced-free-render.yml",
   ".github/workflows/untraced-character-assets.yml",
   ".github/workflows/untraced-character-references.yml",
-  ".github/workflows/reel_swapper.yml",
-  ".github/workflows/untraced-free-d1-render-queue.yml"
+  ".github/workflows/reel_swapper.yml"
 ]);
 
 async function terminateProjectWorkflowInstances(env, userId) {
@@ -43,8 +42,10 @@ async function terminateProjectWorkflowInstances(env, userId) {
   return result;
 }
 
-async function cancelStudioGitHubRuns(env) {
+async function cancelStudioGitHubRuns(env, projectIds = []) {
   const result = { cancelled: 0, failures: [], skipped: false };
+  const targets = [...new Set((projectIds || []).map((value) => String(value || "").trim()).filter(Boolean))];
+  if (!targets.length) { result.skipped = true; return result; }
   const token = String(env?.GITHUB_ACTIONS_TOKEN || "");
   const repository = String(env?.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
   if (!token) { result.skipped = true; result.failures.push({ error: "GITHUB_ACTIONS_TOKEN is not configured; external Studio Actions cannot be cancelled immediately." }); return result; }
@@ -57,6 +58,10 @@ async function cancelStudioGitHubRuns(env) {
       const body = await response.json();
       for (const run of body.workflow_runs || []) {
         if (!STUDIO_ACTION_WORKFLOWS.has(String(run.path || ""))) continue;
+        // Never cancel another user's run. Workflow run-name includes the
+        // project ID; only runs tied to this cleanup's project set are targets.
+        const runLabel = String(run.display_title || run.name || "");
+        if (!targets.some((projectId) => runLabel.includes(projectId))) continue;
         const cancel = await fetch("https://api.github.com/repos/" + repository + "/actions/runs/" + Number(run.id) + "/cancel", {
           method: "POST", headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" }
         });
@@ -183,7 +188,10 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   await db.prepare("UPDATE reel_projects SET status = 'cancelled', updated_at = ? WHERE user_id = ? AND status NOT IN ('video_approved','rejected','cancelled','failed')").bind(consumedAt, userId).run();
 
   const workflowCancellation = await terminateProjectWorkflowInstances(env, userId);
-  const githubCancellation = await cancelStudioGitHubRuns(env);
+  const projectIds = [
+    ...(projects.results || []), ...(commentaryRows.results || []), ...(reelRows.results || [])
+  ].map((row) => String(row.project_id || "")).filter(Boolean);
+  const githubCancellation = await cancelStudioGitHubRuns(env, projectIds);
   for (const row of projects.results || []) {
     await requestProjectJobsCancellation(db, String(row.project_id), userId);
     await releaseStudioProjectLock(db, String(row.project_id));
