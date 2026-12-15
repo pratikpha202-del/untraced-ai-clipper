@@ -15,8 +15,12 @@ on:
         required: true
         type: string
       file_id:
-        description: Telegram source video file ID
-        required: true
+        description: Telegram source video file ID (empty when source_url is supplied)
+        required: false
+        type: string
+      source_url:
+        description: Public Instagram Reel URL (empty when file_id is supplied)
+        required: false
         type: string
       lang:
         description: Internal default; source audio is retained
@@ -50,12 +54,22 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           FILE_ID: ${{ inputs.file_id }}
+          SOURCE_URL: ${{ inputs.source_url }}
         run: |
           set -euo pipefail
-          test -n "$TELEGRAM_BOT_TOKEN"
-          info="$(curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getFile?file_id=$FILE_ID")"
-          path="$(python -c 'import json,sys; print(json.load(sys.stdin)["result"]["file_path"])' <<< "$info")"
-          curl -fL "https://api.telegram.org/file/bot$TELEGRAM_BOT_TOKEN/$path" -o /tmp/source_reel.mp4
+          if [ -n "$SOURCE_URL" ]; then
+            python -m pip install --disable-pip-version-check yt-dlp
+            yt-dlp --no-playlist --merge-output-format mp4 -o '/tmp/source_reel.%(ext)s' "$SOURCE_URL"
+            found="$(find /tmp -maxdepth 1 -type f -name 'source_reel.*' ! -name 'source_reel.mp4.part' | head -n 1)"
+            test -n "$found"
+            if [ "$found" != "/tmp/source_reel.mp4" ]; then mv "$found" /tmp/source_reel.mp4; fi
+          else
+            test -n "$TELEGRAM_BOT_TOKEN"
+            test -n "$FILE_ID"
+            info="$(curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getFile?file_id=$FILE_ID")"
+            path="$(python -c 'import json,sys; print(json.load(sys.stdin)["result"]["file_path"])' <<< "$info")"
+            curl -fL "https://api.telegram.org/file/bot$TELEGRAM_BOT_TOKEN/$path" -o /tmp/source_reel.mp4
+          fi
           test -s /tmp/source_reel.mp4
           size="$(stat -c%s /tmp/source_reel.mp4)"
           test "$size" -le 52428800
