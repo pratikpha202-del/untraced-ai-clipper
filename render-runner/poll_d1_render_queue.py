@@ -371,55 +371,88 @@ def can_auto_author_owned_animation(production: dict) -> bool:
     )
 
 
-def has_missing_required_render_variant(variants: dict | None) -> bool:
-    """A stale approval render is incomplete when either required aspect is missing."""
+def required_render_aspects(project: dict | None) -> list[str]:
+    """Return project-pinned approval formats; preserve paired outputs for legacy projects."""
+    profile = (project or {}).get("output_profile") or {}
+    configured = profile.get("required_aspects")
+    if isinstance(configured, list):
+        selected = list(dict.fromkeys(str(value) for value in configured if str(value) in {"9:16", "16:9", "4:5"}))
+        if selected:
+            return selected
+    return ["9:16", "16:9"]
+
+
+def render_aspects_for_project(project: dict | None) -> list[str]:
+    """Return formats to render; legacy projects retain their private 4:5 archive variant."""
+    required = required_render_aspects(project)
+    profile = (project or {}).get("output_profile") or {}
+    if not profile.get("required_aspects"):
+        return list(dict.fromkeys(required + ["4:5"]))
+    return required
+
+
+def has_missing_required_render_variant(
+    variants: dict | None, required_aspects: list[str] | None = None
+) -> bool:
+    """A stale approval render is incomplete when a project-required aspect is missing."""
     if not isinstance(variants, dict):
         return True
+    required = required_aspects or ["9:16", "16:9"]
     return any(
         not isinstance(variants.get(aspect), dict)
         or not str((variants.get(aspect) or {}).get("drive_file_id") or "").strip()
-        for aspect in ("9:16", "16:9")
+        for aspect in required
     )
 
 
-def pending_render_variants(existing_variants: dict | None) -> dict[str, dict]:
-    """Mark required outputs pending while retaining any prior Drive checkpoints."""
+def pending_render_variants(
+    existing_variants: dict | None, required_aspects: list[str] | None = None
+) -> dict[str, dict]:
+    """Mark this project's outputs pending while retaining saved Drive checkpoints."""
     existing = existing_variants if isinstance(existing_variants, dict) else {}
+    required = required_aspects or ["9:16", "16:9"]
+    aspects = list(dict.fromkeys(required + (["4:5"] if required == ["9:16", "16:9"] else [])))
     return {
         aspect: {
             **(existing.get(aspect) if isinstance(existing.get(aspect), dict) else {}),
             "status": "pending",
         }
-        for aspect in ("9:16", "16:9", "4:5")
+        for aspect in aspects
     }
 
 
 def is_render_queue_status_eligible(
     status: str, render_status: str, stale_render: bool = False,
-    variants: dict | None = None,
+    variants: dict | None = None, required_aspects: list[str] | None = None,
 ) -> bool:
-    """Reclaim queued work or stale renders missing at least one required variant."""
+    """Reclaim queued work or stale renders missing a project-required variant."""
     return (status == "images_ready" and render_status in ("", "queued", "failed")) or status == "video_rejected" or (
         status == "awaiting_video_approval" and (
             render_status == "queued"
-            or (render_status == "rendering" and stale_render and has_missing_required_render_variant(variants))
+            or (render_status == "rendering" and stale_render and has_missing_required_render_variant(variants, required_aspects))
         )
     )
 
 
-def validate_telegram_preview_delivery(previews: list[dict] | None) -> None:
-    """Require one vertical approval preview; allow the separately reviewed horizontal preview."""
+def validate_telegram_preview_delivery(
+    previews: list[dict] | None, required_aspects: list[str] | None = None
+) -> None:
+    """Require one review preview for every project-required aspect."""
+    required = required_aspects or ["9:16"]
     if not isinstance(previews, list) or not previews:
-        raise RuntimeError("Render runner did not deliver the required 9:16 Reel preview.")
+        raise RuntimeError("Render runner did not deliver the required approval preview(s).")
     aspects = [str(item.get("aspect") or "") for item in previews if isinstance(item, dict)]
     if len(aspects) != len(previews):
         raise RuntimeError("Render runner returned an invalid Telegram preview entry.")
     if len(aspects) != len(set(aspects)):
         raise RuntimeError("Render runner returned duplicate Telegram preview formats.")
-    if aspects.count("9:16") != 1:
-        raise RuntimeError("Render runner must deliver exactly one 9:16 Reel preview.")
+    for aspect in required:
+        if aspects.count(aspect) != 1:
+            raise RuntimeError("Render runner must deliver exactly one " + aspect + " preview.")
     if any(aspect not in {"9:16", "16:9"} for aspect in aspects):
         raise RuntimeError("Render runner returned an unsupported Telegram preview format.")
+    if any(aspect not in required for aspect in aspects):
+        raise RuntimeError("Render runner returned a preview outside the project output profile.")
 
 
 def build_render_payload_project(project: dict) -> dict:
