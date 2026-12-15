@@ -5067,7 +5067,7 @@ async function handleCallback(env, callback) {
       const lock = await claimStudioProjectLock(env.DB, "news", projectId, userId);
       if (!lock.acquired) {
         const active = lock.active || {};
-        await sendText(env, chatId, "⏳ UNTRACED PROJECT LOCK\nAnother project is active.\nType: " + String(active.project_type || "project") + "\nProject: " + String(active.project_id || "unknown") + "\nNo second project was started.");
+        await sendText(env, chatId, "⏳ UNTRACED PROJECT LOCK\nThis project ID is already active or owned by another user.\nProject: " + String(active.project_id || projectId) + "\nNo duplicate project was started.");
         return;
       }
       await sendText(env, chatId, "🟡 UNTRACED " + request.mode.toUpperCase() + "\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nTarget: " + seconds + " sec\nGenerating...");
