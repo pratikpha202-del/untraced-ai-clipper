@@ -1,4 +1,4 @@
-const TERMINAL_STORY = new Set(["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"]);
+const TERMINAL_STORY = new Set(["script_rejected", "rejected", "video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"]);
 const TERMINAL_COMMENTARY = new Set(["rejected", "cancelled", "completed", "published", "failed"]);
 const TERMINAL_REELS = new Set(["video_approved", "rejected", "cancelled", "failed"]);
 
