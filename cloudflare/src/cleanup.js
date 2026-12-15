@@ -220,17 +220,9 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   const workflowCancellation = await terminateProjectWorkflowInstances(env, userId);
   const projectIds = collectCleanupProjectIds(projects.results || [], commentaryRows.results || [], reelRows.results || [], registryRows.results || []);
   const githubCancellation = await cancelStudioGitHubRuns(env, projectIds);
-  for (const row of projects.results || []) {
-    await requestProjectJobsCancellation(db, String(row.project_id), userId);
-    await releaseStudioProjectLock(db, String(row.project_id));
-  }
-  for (const row of commentaryRows.results || []) {
-    await requestProjectJobsCancellation(db, String(row.project_id), userId);
-    await releaseStudioProjectLock(db, String(row.project_id));
-  }
-  for (const row of reelRows.results || []) {
-    await requestProjectJobsCancellation(db, String(row.project_id), userId);
-    await releaseStudioProjectLock(db, String(row.project_id));
+  for (const projectId of projectIds) {
+    await requestProjectJobsCancellation(db, projectId, userId);
+    await releaseStudioProjectLock(db, projectId);
   }
 
   // Delete project-specific outputs from both the private Drive root and
