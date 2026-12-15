@@ -116,7 +116,9 @@ BEGIN
   INSERT INTO studio_projects
     (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
   VALUES (
-    NEW.project_id, NEW.user_id, 'story', 'projects', NEW.status,
+    NEW.project_id, NEW.user_id,
+    CASE WHEN json_extract(NEW.project_json, '$.content_mode') = 'reel_creator' THEN 'reels' ELSE 'story' END,
+    'projects', NEW.status,
     COALESCE(json_extract(NEW.project_json, '$.production.status'),
              json_extract(NEW.project_json, '$.render.status'), NEW.status),
     MAX(0, MIN(100, COALESCE(CAST(json_extract(NEW.project_json, '$.telegram_status.percent') AS INTEGER), 0))),
@@ -124,7 +126,8 @@ BEGIN
     NEW.created_at, NEW.updated_at
   )
   ON CONFLICT(project_id) DO UPDATE SET
-    owner_user_id = excluded.owner_user_id, status = excluded.status, stage = excluded.stage,
+    owner_user_id = excluded.owner_user_id, studio_type = excluded.studio_type,
+    source_table = excluded.source_table, status = excluded.status, stage = excluded.stage,
     progress_percent = excluded.progress_percent, last_error = excluded.last_error,
     updated_at = excluded.updated_at;
 END;
