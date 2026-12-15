@@ -352,11 +352,14 @@ function calculateProductionProgress(project) {
   const promptsRatio = target > 0 ? Math.min(1, promptCount / target) : (production.scene_status === "ready" ? 1 : 0);
   const imagesRatio = target > 0 ? Math.min(1, imageCount / target) : 0;
   const variants = render.variants || {};
-  const shortReady = Boolean(variants["9:16"]?.drive_file_id || variants["9:16"]?.telegram_video_file_id);
-  const longReady = Boolean(variants["16:9"]?.drive_file_id || variants["16:9"]?.telegram_video_file_id);
+  const requiredAspects = requiredRenderAspects(project);
+  const readyAspectCount = requiredAspects.filter((aspect) =>
+    Boolean(variants[aspect]?.drive_file_id || variants[aspect]?.telegram_video_file_id)
+  ).length;
+  const outputReady = requiredAspects.length > 0 && readyAspectCount === requiredAspects.length;
   const renderStatus = String(render.status || "").toLowerCase();
   const renderStarted = ["queued", "rendering", "processing", "uploading", "awaiting_video_approval", "delivered_for_approval", "approved"].includes(renderStatus);
-  const delivered = renderStatus === "delivered_for_approval" || (shortReady && longReady);
+  const delivered = renderStatus === "delivered_for_approval" || outputReady;
   const points = (scriptDone ? 10 : 0) +
     (characterBibleDone ? 10 : 0) +
     (characterRefsDone ? 10 : 0) +
@@ -364,8 +367,7 @@ function calculateProductionProgress(project) {
     25 * promptsRatio +
     15 * imagesRatio +
     (renderStarted ? 5 : 0) +
-    (shortReady ? 2.5 : 0) +
-    (longReady ? 2.5 : 0) +
+    (requiredAspects.length ? 5 * readyAspectCount / requiredAspects.length : 0) +
     (delivered ? 10 : 0);
   const percent = Math.max(0, Math.min(100, Math.floor(points)));
   const mark = (done) => done ? "✅" : "⏳";
@@ -378,8 +380,8 @@ function calculateProductionProgress(project) {
     (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images structurally saved — " + imageCount + (target ? "/" + target : ""),
     "Visual QC — passed: " + qcPassedCount + ", deferred: " + qcDeferredCount + ", pending: " + qcPendingCount
       + " | Private Drive: " + driveImageCount + ", Telegram: " + telegramImageCount,
-    mark(renderStarted) + " Video rendering",
-    mark(delivered) + " Final MP4 delivery"
+    mark(renderStarted) + " Video rendering (" + requiredAspects.join(", ") + ")",
+    mark(delivered) + " Final MP4 delivery — " + readyAspectCount + "/" + requiredAspects.length + " required output(s)"
   ];
   return { percent, lines };
 }
@@ -4382,7 +4384,7 @@ async function handleMessage(env, update) {
   if (command === "/metadata") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }
+    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve the required video output(s) first. Current status: " + (project?.status || "no project")); return; }
     await startPublishingMetadataReview(env, chatId, project);
     return;
   }
@@ -5274,8 +5276,11 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {
-    const aspect = ({ "916": "9:16", "169": "16:9" })[variant];
-    if (!aspect) { await answerCallback(env, callbackId, "Only the Long 16:9 and Short 9:16 videos require approval."); return; }
+    const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
+    if (!aspect || !requiredRenderAspects(project).includes(aspect)) {
+      await answerCallback(env, callbackId, "This output format is not part of the approved project profile.");
+      return;
+    }
     if (project.status !== "awaiting_video_approval") {
       await answerCallback(env, callbackId, "This video revision is no longer awaiting review.");
       return;
