@@ -140,6 +140,11 @@ test("supports multiple story genres and requires hook-first opening without cha
   assert.match(prompt, /romance, comedy, action\/adventure, mystery, thriller, horror/i);
   assert.match(prompt, /NEVER default to horror/i);
   assert.match(prompt, /first spoken line must be a powerful, topic-specific 3–5 second hook/i);
+  assert.match(prompt, /core promise of the video title/i);
+  assert.match(prompt, /first audio line and drive the opening visual/i);
+  assert.match(prompt, /LANGUAGE AND GRAMMAR QA/i);
+  assert.match(prompt, /natural contemporary Marathi/i);
+  assert.match(prompt, /VOICE PERFORMANCE MAP/i);
   assert.match(prompt, /Do not add a channel-name sign-off or promotional branding/i);
   assert.doesNotMatch(prompt, /Say UNTRACED exactly once/i);
 });
