@@ -205,6 +205,35 @@ class DialogueTtsTests(unittest.TestCase):
             self.assertNotIn("sidechaincompress", filters)
             self.assertNotIn("duration=first", filters)
 
+    def test_cached_dialogue_plan_mutes_narrator_until_scene_end(self):
+        plan = build_dialogue_plan(sample_project())
+        first = plan["dialogue"][0]
+        self.assertEqual(first["scene_end_seconds"], 5.0)
+        with tempfile.TemporaryDirectory() as temp:
+            narration = Path(temp) / "narration.wav"
+            dialogue = Path(temp) / "dialogue.wav"
+            output = Path(temp) / "mixed.wav"
+            write_wav(narration, 10)
+            write_wav(dialogue, 10)
+
+            def fake_ffmpeg(command, **kwargs):
+                write_wav(output, 10)
+
+            with patch("dialogue_tts._probe_audio_duration_seconds", side_effect=[10.0, 10.0]):
+                with patch("dialogue_tts.subprocess.run", side_effect=fake_ffmpeg) as run:
+                    mix_narration_and_dialogue(
+                        narration, dialogue, output,
+                        dialogue_timeline=[{
+                            **first,
+                            "mute_end_seconds": first["scene_end_seconds"],
+                        }],
+                    )
+            filters = run.call_args.args[0][run.call_args.args[0].index("-filter_complex") + 1]
+            self.assertIn("between(t", filters)
+            self.assertIn("0.2500", filters)
+            self.assertIn("5.0000", filters)
+
+
 
 if __name__ == "__main__":
     unittest.main()
