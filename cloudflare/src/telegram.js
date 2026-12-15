@@ -4503,6 +4503,7 @@ async function handleMessage(env, update) {
       ).bind(userId).first();
       if (reel) {
         const cancelAt = new Date().toISOString();
+        await requestProjectJobsCancellation(env.DB, reel.project_id, String(userId));
         if (reel.status === "rendering") {
           await env.DB.prepare("UPDATE reel_projects SET status = 'cancel_requested', updated_at = ? WHERE project_id = ? AND status = 'rendering'")
             .bind(cancelAt, reel.project_id).run();
