@@ -377,6 +377,8 @@ test("TTS prompts require a slower, clear and natural pace for narration and cha
   assert.match(narration, /0\.9x normal conversation/);
   assert.match(narration, /Apply emotion to the meaning of each sentence/);
   assert.match(narration, /brief natural pauses after strong hooks/);
+  assert.match(narration, /Do not add channel names, studio names, brand slogans/);
+  assert.match(narration, /never speak the words UNTRACED or UNTRACED AI Studio/);
   assert.match(narration, /Do not rush, swallow endings, flatten syllables/);
   assert.match(narration, /Do not add, omit, paraphrase or reorder any spoken words/);
 
