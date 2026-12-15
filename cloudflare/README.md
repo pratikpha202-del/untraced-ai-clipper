@@ -65,3 +65,10 @@ Scene generation and final video still require live end-to-end acceptance; the s
 cd cloudflare
 npm test
 ```
+
+## Separate YouTube and Reels workflows
+
+- Story projects are the YouTube production path: the Story wizard's vertical output count refers to YouTube Shorts only; it does not create Instagram/Facebook Reels.
+- Source-video repurposing is a separate Reel project path started with `/reels`. It collects a source video or Instagram URL, then language and output duration, and creates a separate `reel_projects` record and GitHub Actions job.
+- Reel workflow inputs support `auto`, `mr`, `hi`, `en` and 15/30/60-second output choices. The source audio is retained by the repurposing renderer.
+- Story publishing and Reel preview/approval are independent; a Story project's YouTube output does not automatically create or publish Instagram/Facebook Reels.
