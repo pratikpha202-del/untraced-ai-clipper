@@ -172,17 +172,6 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
     await db.prepare(
       "UPDATE projects SET status = 'cleanup_cancelled', updated_at = ?, project_json = ? WHERE project_id = ? AND user_id = ?"
     ).bind(consumedAt, JSON.stringify(minimal), String(row.project_id), userId).run();
-    try {
-      const driveResult = await deletePrivateDriveProjectTemporaryAssets(
-        env, userId, String(row.project_id)
-      );
-      driveFilesDeleted += Number(driveResult.deleted || 0);
-    } catch (error) {
-      driveCleanupFailures.push({
-        project_id: String(row.project_id),
-        error: String(error?.message || error).slice(0, 220)
-      });
-    }
   }
 
   // Fence every project type before stopping external runners. A cancelled project
@@ -197,6 +186,17 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   for (const row of projects.results || []) await releaseStudioProjectLock(db, String(row.project_id));
   for (const row of commentaryRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
   for (const row of reelRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
+
+  // Delete project-specific Drive outputs only after every active runner has
+  // received its cancellation request, so a worker cannot race the cleanup.
+  for (const row of projects.results || []) {
+    try {
+      const driveResult = await deletePrivateDriveProjectTemporaryAssets(env, userId, String(row.project_id));
+      driveFilesDeleted += Number(driveResult.deleted || 0);
+    } catch (error) {
+      driveCleanupFailures.push({ project_id: String(row.project_id), error: String(error?.message || error).slice(0, 220) });
+    }
+  }
 
   await db.prepare("DELETE FROM callback_refs WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM scene_prompt_claims WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
