@@ -6,6 +6,14 @@ export const PLATFORM_METADATA = [
   { key: "facebook_feed", label: "Facebook Feed", video: "4:5" }
 ];
 
+export function platformMetadataForProject(project = {}) {
+  const profile = project?.output_profile || {};
+  if (project?.content_mode === "story_long_form" || profile.kind === "youtube_long_video") {
+    return PLATFORM_METADATA.filter((item) => item.key === "youtube_long");
+  }
+  return PLATFORM_METADATA;
+}
+
 export function extractSourceAttributions(project = {}) {
   const candidates = [project?.source_attribution?.sources, project?.source_manifest?.sources, project?.sources, project?.production?.source_manifest?.sources, project?.production?.source_attribution?.sources];
   for (const key of ["sources/manifest.json", "source_manifest.json"]) {
@@ -47,9 +55,14 @@ export function buildMetadataPrompt(project) {
   const topic = String(project?.topic || "Untitled story");
   const language = String(project?.script?.language || "English");
   const sourceBlock = buildSourceAttributionBlock(project);
+  const platforms = platformMetadataForProject(project);
+  const platformKeys = platforms.map((item) => item.key).join(", ");
+  const platformFormats = platforms.map((item) => item.key + " = " + item.label + " (" + item.video + ")").join("\n");
   return `Create a platform-specific publishing metadata pack for UNTRACED.
-Return ONLY valid JSON with exactly these five top-level keys:
-youtube_shorts, youtube_long, instagram_reels, facebook_reels, facebook_feed.
+Return ONLY valid JSON with exactly these ${platforms.length} top-level keys:
+${platformKeys}.
+Platform formats:
+${platformFormats}
 Each value must be an object with these fields:
 title (string), description (string), caption (string), hashtags (array of strings),
 tags (array of strings), category (string), made_for_kids (boolean),
@@ -82,7 +95,7 @@ export function parseMetadataPack(raw, project = {}) {
   try { value = JSON.parse(String(raw || "").trim()); }
   catch { throw new Error("AI returned invalid JSON for publishing metadata."); }
   const result = {};
-  for (const item of PLATFORM_METADATA) {
+  for (const item of platformMetadataForProject(project)) {
     const entry = value?.[item.key];
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new Error("Publishing metadata is missing " + item.label + ".");
@@ -139,8 +152,8 @@ export function metadataReviewKeyboard(ref, key) {
   ]] };
 }
 
-export function allMetadataApproved(metadata) {
-  return PLATFORM_METADATA.every(item => metadata?.[item.key]?.status === "approved");
+export function allMetadataApproved(metadata, project = {}) {
+  return platformMetadataForProject(project).every(item => metadata?.[item.key]?.status === "approved");
 }
 
 
@@ -148,7 +161,7 @@ export function hasExplicitPublishApproval(project, userId = "") {
   const approvedBy = String(project?.publish?.user_approved_by || "");
   return project?.status === "metadata_approved" &&
     project?.metadata?.status === "approved" &&
-    allMetadataApproved(project?.metadata?.platforms) &&
+    allMetadataApproved(project?.metadata?.platforms, project) &&
     Boolean(String(project?.publish?.user_approved_at || "").trim()) &&
     (!String(userId || "").trim() || approvedBy === String(userId));
 }
