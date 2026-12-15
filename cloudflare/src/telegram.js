@@ -825,7 +825,7 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     const lock = await claimStudioProjectLock(env.DB, "story", project.project_id, userId);
     if (!lock.acquired) {
       const active = lock.active || {};
-      await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is already active.\nType: " + String(active.project_type || "project") + "\nTopic/ID: " + String(active.topic || active.project_id || "unknown") + "\nStatus: " + String(active.status || "in progress") + "\n\nComplete or cancel that project first. No second project was started.");
+      await sendText(env, chatId, "⏳ UNTRACED PROJECT LOCK\nThis project ID is already active or owned by another user.\nProject: " + String(active.project_id || project.project_id) + "\nStatus: " + String(active.status || "in progress") + "\nNo duplicate project was started.");
       return { blocked: true, project_id: active.project_id || null, status: active.status || "active" };
     }
   }
