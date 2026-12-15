@@ -380,7 +380,7 @@ test("TTS prompts require a slower, clear and natural pace for narration and cha
   assert.match(narration, /Do not add channel names, studio names, brand slogans/);
   assert.match(narration, /never speak the words UNTRACED or UNTRACED AI Studio/);
   assert.match(narration, /Do not rush, swallow endings, flatten syllables/);
-  assert.match(narration, /Do not add, omit, paraphrase or reorder any spoken words/);
+  assert.match(narration, /Do not add, omit, paraphrase or reorder any other spoken words/);
 
   const marathi = buildNarrationTtsPrompt("Marathi", "पण पुढे जे घडलं, ते अनपेक्षित होतं.");
   assert.match(marathi, /natural Maharashtra Marathi pronunciation/);
