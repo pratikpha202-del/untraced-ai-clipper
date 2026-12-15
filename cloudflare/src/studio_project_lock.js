@@ -34,7 +34,7 @@ export async function claimStudioProjectLock(db, projectType, projectId, userId)
   const current = await db.prepare(
     "SELECT project_type, project_id, user_id, created_at, updated_at FROM studio_project_locks WHERE project_id = ?"
   ).bind(id).first();
-  if (current && String(current.user_id) !== owner) return { acquired: false, active: current };
+  if (current && (String(current.user_id) !== owner || String(current.project_type) !== type)) return { acquired: false, active: current };
   if (current && !(await lockIsTerminal(db, current))) return { acquired: true, active: current };
   if (current) {
     await db.prepare("DELETE FROM studio_project_locks WHERE project_id = ? AND user_id = ?")
