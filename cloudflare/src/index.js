@@ -793,7 +793,7 @@ export default {
     }
     // Cancellation is a control-plane action, not a production workflow. Handle it
     // directly like /status so a stuck/failed Durable Workflow cannot leave the
-    // user without a reply or keep the global Studio lock held.
+    // user without a reply or keep the project lock held.
     if (update.message && messageCommand === "/cancelproject") {
       const cancelChatId = update.message.chat.id;
       let acknowledgement = null;
