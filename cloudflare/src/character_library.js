@@ -199,10 +199,55 @@ export async function handleCharacterLibraryResolve(request, env) {
       checked_at: new Date().toISOString(), scope: "same_owner_private_drive_only"
     };
     const updatedAt = new Date().toISOString();
-    const saved = await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND project_json = ?")
+    let saved = await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND project_json = ?")
       .bind(updatedAt, JSON.stringify(project), projectId, currentRow.project_json).run();
     if (!Number(saved?.meta?.changes || 0)) {
-      return Response.json({ error: "project_changed_during_character_library_lookup" }, { status: 409, headers: noStore });
+      // The Drive inventory scan can take long enough for the production status
+      // webhook to update the same project. Re-read once and merge only the
+      // character-library fields, preserving all concurrent scene/status changes.
+      const latestRow = await env.DB.prepare(
+        "SELECT user_id, status, updated_at, project_json FROM projects WHERE project_id = ?"
+      ).bind(projectId).first();
+      if (!latestRow || String(latestRow.user_id) !== userId) {
+        return Response.json({ error: "project_changed_during_character_library_lookup" }, { status: 409, headers: noStore });
+      }
+      const latestProject = JSON.parse(latestRow.project_json || "{}");
+      const latestBible = latestProject.production?.character_bible || {};
+      const latestCharacters = Array.isArray(latestBible.characters) ? latestBible.characters : [];
+      const sameCharacterSet = latestCharacters.length === characters.length
+        && characters.every((target) => latestCharacters.some((candidate) =>
+          String(candidate.character_id || candidate.id || "") === String(target.character_id || target.id || "")));
+      const sameScript = latestProject.script?.status === "approved"
+        && String(latestProject.owner_user_id || "") === userId;
+      if (!sameCharacterSet || !sameScript) {
+        return Response.json({ error: "project_changed_during_character_library_lookup" }, { status: 409, headers: noStore });
+      }
+      const latestAssets = { ...(latestProject.production?.character_assets || {}) };
+      for (const [characterId, resolvedPack] of Object.entries(assets)) {
+        const latestPack = latestAssets[characterId] || {};
+        latestAssets[characterId] = {
+          ...resolvedPack,
+          ...latestPack,
+          reference: latestPack.reference || resolvedPack.reference,
+          reference_preview: latestPack.reference_preview || resolvedPack.reference_preview || null,
+          rig_parts: { ...(resolvedPack.rig_parts || {}), ...(latestPack.rig_parts || {}) },
+          manifest: latestPack.manifest || resolvedPack.manifest || null,
+          status: latestPack.status === "ready" ? "ready" : resolvedPack.status
+        };
+      }
+      latestProject.production = {
+        ...(latestProject.production || {}),
+        character_bible: bible,
+        character_assets: latestAssets,
+        character_library: project.production.character_library
+      };
+      const retryAt = new Date().toISOString();
+      saved = await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ? AND project_json = ?")
+        .bind(retryAt, JSON.stringify(latestProject), projectId, latestRow.project_json).run();
+      if (!Number(saved?.meta?.changes || 0)) {
+        return Response.json({ error: "project_changed_during_character_library_lookup" }, { status: 409, headers: noStore });
+      }
+      Object.assign(assets, latestAssets);
     }
     return Response.json({
       ok: true, project_id: projectId, character_assets: assets,
