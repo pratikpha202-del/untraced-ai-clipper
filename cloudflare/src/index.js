@@ -1,6 +1,7 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleNewsAssetUpload, handleNewsRenderStatus } from "./news_upload.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
@@ -607,6 +608,10 @@ export default {
         const terminal = row.status === "cancel_requested" ? "cancelled" : "failed";
         await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested')")
           .bind(terminal, String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
+        await finishCurrentStudioProjectJob(env.DB, projectId, userId,
+          terminal === "cancelled" ? "cancelled" : "failed",
+          { errorCode: "reel_workflow_failed", error: String(body.error || "Reel workflow failed").slice(0, 500) }
+        );
         await releaseStudioProjectLock(env.DB, projectId);
       }
       return Response.json({ ok: true, status: "failed" });
