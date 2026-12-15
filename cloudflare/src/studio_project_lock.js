@@ -13,8 +13,12 @@ async function lockIsTerminal(db, row) {
     return !project || TERMINAL_COMMENTARY.has(String(project.status || ""));
   }
   if (row.project_type === "reels") {
-    const project = await db.prepare("SELECT status FROM reel_projects WHERE project_id = ?").bind(row.project_id).first();
-    return !project || TERMINAL_REELS.has(String(project.status || ""));
+    const sourceVideoProject = await db.prepare("SELECT status FROM reel_projects WHERE project_id = ?").bind(row.project_id).first();
+    if (sourceVideoProject) return TERMINAL_REELS.has(String(sourceVideoProject.status || ""));
+    const generatedProject = await db.prepare(
+      "SELECT status, project_json FROM projects WHERE project_id = ? AND json_extract(project_json, '$.content_mode') = 'reel_creator'"
+    ).bind(row.project_id).first();
+    return !generatedProject || TERMINAL_STORY.has(String(generatedProject.status || ""));
   }
   return true;
 }
