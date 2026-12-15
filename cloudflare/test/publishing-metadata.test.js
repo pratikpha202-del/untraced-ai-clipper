@@ -120,3 +120,9 @@ test("Story long-form profile requests and validates only YouTube Long metadata"
   pack.youtube_long.status = "approved";
   assert.equal(allMetadataApproved(pack, project), true);
 });
+
+test("Reel Creator projects do not request YouTube Long or social publishing metadata", () => {
+  const project = { content_mode: "reel_creator", output_profile: { required_aspects: ["9:16"] } };
+  assert.deepEqual(platformMetadataForProject(project), []);
+  assert.equal(allMetadataApproved({}, project), true);
+});
