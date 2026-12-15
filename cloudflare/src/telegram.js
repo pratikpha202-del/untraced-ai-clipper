@@ -183,6 +183,7 @@ async function cancelLatestNewsProject(env, chatId, userId) {
   if (!row) return false;
   const cancelledAt = new Date().toISOString();
   const rendering = ["render_queued", "rendering", "cancel_requested"].includes(String(row.status || ""));
+  await requestProjectJobsCancellation(env.DB, row.project_id, String(userId));
   if (rendering) {
     await env.DB.prepare("UPDATE commentary_projects SET status = 'cancel_requested', stage = 'cancel_requested', updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering','cancel_requested')")
       .bind(cancelledAt, row.project_id, String(userId)).run();
@@ -190,6 +191,7 @@ async function cancelLatestNewsProject(env, chatId, userId) {
       const result = await cancelActiveNewsRenderRuns(env);
       await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_by_user', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
         .bind(new Date().toISOString(), row.project_id, String(userId)).run();
+      await finishCurrentStudioProjectJob(env.DB, row.project_id, String(userId), "cancelled", { errorCode: "project_cancelled" });
       await releaseStudioProjectLock(env.DB, row.project_id);
       await sendText(env, chatId, "🛑 " + String(row.mode || "News") + " render cancelled. GitHub runner jobs stopped: " + result.cancelled + ". Existing saved Drive files were not deleted.");
     } catch (error) {
