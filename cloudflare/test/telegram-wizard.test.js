@@ -69,7 +69,7 @@ test("topic displays only language choices by editing the original message", asy
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
   } finally { m.restore(); }
 });
-test("language, duration and reel count are shown one step at a time", async () => {
+test("Story wizard goes from language and duration directly to confirmation; Reels are separate", async () => {
   const m = mockEnv();
   try {
     await beginWizard(m.env, 123, 456);
@@ -83,16 +83,10 @@ test("language, duration and reel count are shown one step at a time", async () 
       ["wiz:duration:2-3", "wiz:duration:5-7", "wiz:duration:7-15"]);
     await choose(m, "duration", "5-7");
     state = JSON.parse(m.rows.get("456"));
-    assert.equal(state.step, "reels");
-    last = m.calls.filter(x => x.method === "editMessageText").at(-1);
-    assert.match(last.body.text, /How many shared Reels\/Shorts/);
-    assert.deepEqual(last.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
-      ["wiz:shorts_count:1", "wiz:shorts_count:3", "wiz:shorts_count:5"]);
-    await choose(m, "shorts_count", "3");
-    state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "confirm");
     last = m.calls.filter(x => x.method === "editMessageText").at(-1);
-    assert.match(last.body.text, /Publishing approval will be requested separately after the finished video is ready/);
+    assert.match(last.body.text, /YouTube long-video duration/);
+    assert.match(last.body.text, /Reels are created separately in Reels Studio/);
     assert.deepEqual(last.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
       ["wiz:confirm:yes", "wiz:back:topic"]);
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
@@ -118,7 +112,7 @@ test("numeric text without an active wizard is not interpreted as a bot command"
     assert.match(m.calls[0].body.text, /not a command/i);
   } finally { m.restore(); }
 });
-test("confirm passes the chosen duration and shared reels count to generation", async () => {
+test("Story confirmation sends only long-form settings and never requests a Reels count", async () => {
   const m = mockEnv();
   let generated;
   try {
@@ -126,15 +120,15 @@ test("confirm passes the chosen duration and shared reels count to generation", 
     await handleWizardText(m.env, 123, 456, "Haunted station");
     await choose(m, "language", "Hindi");
     await choose(m, "duration", "7-15");
-    await choose(m, "shorts_count", "5");
     await handleWizardCallback(m.env, {
       id: "cb-confirm", from: { id: 456 },
       message: { message_id: 100, chat: { id: 123 } }, data: "wiz:confirm:yes"
     }, async (...args) => { generated = args; });
-    assert.equal(generated[3].shorts_count, 5);
+    assert.match(generated[2], /^\/story Haunted station \| Hindi \| 7-15$/);
     assert.equal(generated[3].duration, "7-15");
     assert.equal(generated[3].language, "Hindi");
-    assert.equal(generated[3].publish_mode, "all_platforms");
+    assert.equal(generated[3].publish_mode, "youtube_long_only");
+    assert.equal(Object.hasOwn(generated[3], "shorts_count"), false);
     assert.equal(m.rows.has("456"), false);
   } finally { m.restore(); }
 });
