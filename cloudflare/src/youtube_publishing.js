@@ -1,3 +1,4 @@
+import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
@@ -746,6 +747,9 @@ export async function handleReelAssetUpload(request, env) {
       "UPDATE reel_projects SET status = 'awaiting_video_approval', drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'rendering'"
     ).bind(String(saved.id), filename, now, projectId, userId).run();
     if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project changed while uploading; Drive checkpoint preserved." }, { status: 409 });
+    await finishCurrentStudioProjectJob(env.DB, projectId, userId, "succeeded", {
+      drive_file_id: String(saved.id), drive_file_name: filename
+    });
     return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size), status: "awaiting_video_approval" });
   } catch (error) {
     console.error("Private Reel output upload failed", error);
