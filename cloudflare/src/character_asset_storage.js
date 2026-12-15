@@ -165,7 +165,9 @@ export function reconcileCharacterAssetDriveCheckpoints(project, projectId, char
     visibility: "private"
   });
   const referenceFile = find("reference", "character_reference", manifest.reference_sha256);
-  if (!checkpoint.reference?.drive_file_id && referenceFile) {
+  if ((!checkpoint.reference?.drive_file_id
+      || String(checkpoint.reference.sha256 || "").toLowerCase() !== String(manifest.reference_sha256 || "").toLowerCase())
+      && referenceFile) {
     checkpoint.reference = toRecord(referenceFile, "character_reference");
   }
   checkpoint.rig_parts = { ...(checkpoint.rig_parts || {}) };
