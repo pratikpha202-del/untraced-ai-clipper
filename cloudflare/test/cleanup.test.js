@@ -87,5 +87,11 @@ test("cleanup cancels only GitHub runs whose run name contains one of this user'
 
 
 test("cleanup includes both raw user ID and namespaced commentary wizard state key", () => {
-  assert.deepEqual(cleanupWizardStateKeys("12345"), ["12345", "commentary-setup:12345"]);
+  assert.deepEqual(cleanupWizardStateKeys("12345"), [
+    "12345",
+    "commentary-setup:12345",
+    "reel-swapper:char:12345",
+    "reel-swapper:voice:12345",
+    "reel-swapper:setup:12345"
+  ]);
 });
