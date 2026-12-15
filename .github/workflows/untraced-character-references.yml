@@ -1,4 +1,5 @@
 name: UNTRACED Pre-Scene Character References
+run-name: UNTRACED Character References ${{ inputs.project_id }}
 
 on:
   workflow_dispatch:
