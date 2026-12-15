@@ -24,7 +24,7 @@ export const AGENT_CATALOG = Object.freeze({
 const TASKS = Object.freeze({
   character: { agent: "character", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   character_references: { agent: "character_references", dependsOn: ["character"], timeout: "45 minutes", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
-  scene: { agent: "scene", dependsOn: ["character_references"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
+  scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   dialogue: { agent: "audio", dependsOn: ["scene", "voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   flow: { agent: "flow", dependsOn: ["scene", "dialogue"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
