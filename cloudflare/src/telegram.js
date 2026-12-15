@@ -4478,6 +4478,7 @@ async function handleMessage(env, update) {
     project.cancellation_reason = "user_requested";
     if (project.series?.enabled) project.series.status = "cancelled";
     if (project.production) project.production.status = "cancelled";
+    await requestProjectJobsCancellation(env.DB, project.project_id, String(userId));
     await env.DB.prepare("UPDATE projects SET status = ?, project_json = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cleanup_cancelled')")
       .bind("cancelled", JSON.stringify(project), project.cancelled_at, project.project_id, String(userId)).run();
     await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
