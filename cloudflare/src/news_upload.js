@@ -26,7 +26,7 @@ export async function handleNewsAssetUpload(request, env) {
         .bind(stoppedAt, projectId, userId).run();
       await finishCurrentStudioProjectJob(env.DB, projectId, userId, "cancelled", { errorCode: "project_cancelled" });
       await releaseStudioProjectLock(env.DB, projectId);
-      return Response.json({ error: "News render was cancelled at the runner checkpoint. Global Studio lock released." }, { status: 409 });
+      return Response.json({ error: "News render was cancelled at the runner checkpoint. project lock released." }, { status: 409 });
     }
     if (!["render_queued", "rendering", "failed"].includes(String(row.status))) {
       return Response.json({ error: "News project is not in a renderable state." }, { status: 409 });
@@ -95,7 +95,7 @@ export async function handleNewsAssetUpload(request, env) {
           .bind(new Date().toISOString(), projectId, userId).run();
         await finishCurrentStudioProjectJob(env.DB, projectId, userId, "cancelled", { errorCode: "project_cancelled", drive_file_id: String(saved.id) });
         await releaseStudioProjectLock(env.DB, projectId);
-        return Response.json({ error: "News render cancelled at upload checkpoint. Existing Drive file is preserved; Global Studio lock released." }, { status: 409 });
+        return Response.json({ error: "News render cancelled at upload checkpoint. Existing Drive file is preserved; project lock released." }, { status: 409 });
       }
       return Response.json({ error: "News project state changed before final-video approval could be created." }, { status: 409 });
     }
