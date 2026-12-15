@@ -193,7 +193,10 @@ def _prepare_narration_with_character_dialogue(
     if checkpoint.get("drive_file_id") and checkpoint.get("provider") == "Mithi v1 Edge":
         _download_private_drive_dialogue_audio(project_id, user_id, dialogue_path)
         plan = build_dialogue_plan(project, narration_duration_seconds=_probe_audio_duration_seconds(narration))
-        voice["dialogue_timeline"] = plan.get("dialogue") or []
+        voice["dialogue_timeline"] = [
+            {**segment, "mute_end_seconds": segment.get("scene_end_seconds", segment["end_seconds"])}
+            for segment in (plan.get("dialogue") or [])
+        ]
         print("Reused saved Mithi dialogue audio checkpoint from private Drive.", flush=True)
     else:
         model_dir = Path(os.environ.get("MITHI_EDGE_MODEL_DIR", "models/mithi-v1-edge"))
