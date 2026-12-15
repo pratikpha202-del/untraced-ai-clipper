@@ -392,11 +392,20 @@ export async function handleCharacterAssetUpload(request, env) {
         );
         checkpoint = reconciled.checkpoint;
         parts = checkpoint.rig_parts || {};
-        if (reconciled.referenceMissing || reconciled.missingParts.length) {
+        if (reconciled.missingParts.length) {
           return Response.json({
             error: "cannot_commit_manifest_before_all_rig_parts",
             reference_missing: reconciled.referenceMissing,
             missing_parts: reconciled.missingParts
+          }, { status: 409, headers: noStore });
+        }
+        if (reconciled.referenceMissing) {
+          return Response.json({
+            error: checkpoint.reference?.drive_file_id
+              ? "manifest_reference_hash_does_not_match_saved_reference"
+              : "cannot_commit_manifest_before_all_rig_parts",
+            reference_missing: true,
+            missing_parts: []
           }, { status: 409, headers: noStore });
         }
       }
