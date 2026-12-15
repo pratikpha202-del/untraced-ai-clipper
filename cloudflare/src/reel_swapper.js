@@ -105,9 +105,12 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   project.script = {
     file: "scripts/narration.txt", language: state.lang || "Marathi",
     target_minutes: durationSeconds / 60, target_duration: durationSeconds + " seconds",
+    request_brief: mode === "script" ? "Adapt supplied script into a short vertical Reel." : "Create a short vertical Reel from the supplied topic.",
+    request_interpreted_automatically: true,
     word_count: generated.wordCount, status: "awaiting_approval",
     generation_request_id: requestId, version: "reel-" + crypto.randomUUID(),
     revision: Math.max(1, Number(existingProject?.script?.revision || 0) + 1),
+    replaced_version: existingProject?.script?.version || null,
     generated_at: now, usage: generated.usage || {}, mode
   };
   project.files = { "scripts/narration.txt": generated.script };
@@ -145,10 +148,15 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
     const lock = await claimStudioProjectLock(env.DB, "reels", project.project_id, userId);
     if (!lock.acquired) throw new Error("This Reel project is already active.");
   }
-  const saved = await env.DB.prepare(
-    "INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, topic = excluded.topic, updated_at = excluded.updated_at, project_json = excluded.project_json WHERE user_id = excluded.user_id"
-  ).bind(project.project_id, String(userId), topic, project.status, project.created_at, now, JSON.stringify(project)).run();
-  if (saved?.success === false) throw new Error("Could not save the Reel Creator project.");
+  try {
+    const saved = await env.DB.prepare(
+      "INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, topic = excluded.topic, updated_at = excluded.updated_at, project_json = excluded.project_json WHERE user_id = excluded.user_id"
+    ).bind(project.project_id, String(userId), topic, project.status, project.created_at, now, JSON.stringify(project)).run();
+    if (saved?.success === false) throw new Error("Could not save the Reel Creator project.");
+  } catch (error) {
+    if (!existingProject) await releaseStudioProjectLock(env.DB, project.project_id);
+    throw error;
+  }
   if (existingProject) {
     await env.DB.prepare("DELETE FROM callback_refs WHERE project_id = ?").bind(project.project_id).run();
   }
