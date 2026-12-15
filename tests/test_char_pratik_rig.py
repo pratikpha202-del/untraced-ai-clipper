@@ -14,8 +14,9 @@ from services.char_pratik_rig import (
 
 class CharPratikRigValidationTests(unittest.TestCase):
     def _make_pack(self, root: Path):
+        assets = [{"id": name, "filename": f"{name}.png"} for name in REQUIRED_PARTS]
         (root / "manifest.json").write_text(
-            json.dumps({"identity": "CHAR_PRATIK", "parts": list(REQUIRED_PARTS)}),
+            json.dumps({"character_id": "CHAR_PRATIK", "identity_lock": True, "assets": assets}),
             encoding="utf-8",
         )
         for name in REQUIRED_PARTS:
@@ -59,8 +60,12 @@ class CharPratikRigValidationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_pack(root)
-            manifest = {"identity": "CHAR_PRATIK", "parts": list(REQUIRED_PARTS[:-1]) + ["eyes"]}
-            (root / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            assets = [{"id": name, "filename": f"{name}.png"} for name in REQUIRED_PARTS[:-1]]
+            assets.append({"id": "eyes", "filename": "eyes.png"})
+            (root / "manifest.json").write_text(
+                json.dumps({"character_id": "CHAR_PRATIK", "identity_lock": True, "assets": assets}),
+                encoding="utf-8",
+            )
             with self.assertRaisesRegex(RigPackError, "16 required parts"):
                 validate_rig_pack(root)
 
