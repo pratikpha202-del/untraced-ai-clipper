@@ -65,3 +65,39 @@ Scene generation and final video still require live end-to-end acceptance; the s
 cd cloudflare
 npm test
 ```
+
+
+## Studio architecture migration (in progress)
+
+UNTRACED is being organized into four distinct user-facing studios:
+
+- **Story Studio:** original stories and YouTube long-form videos only. Default output profile is 16:9. Reels/Shorts are not part of the Story wizard.
+- **Reels Studio:** independent short-form creation with three planned modes: Topic to Reel, Script to Reel, and Source Video to Reel. The existing `reel_swapper.yml` is only the Source Video repurposing path; it downloads an existing video and reframes it. It does not generate an original Reel from a topic or script.
+- **News & Deep Studio:** separate commentary workflows. Deep remains script-only until a dedicated renderer is implemented and verified.
+- **Asset Studio:** reusable, versioned characters, rigs, backgrounds, music and SFX. Shared assets must survive project cleanup.
+
+### Target Reel workflow
+
+Topic to Reel: topic -> AI short script -> user approval -> vertical 9:16 shot plan -> visuals/animation -> AI voice, captions and audio mix -> QC -> preview approval -> private Drive delivery.
+
+Script to Reel: supplied script -> validation and short-form adaptation -> user approval -> same vertical production path.
+
+Source Video to Reel: supplied video or supported source URL -> source inspection -> 9:16 repurposing -> QC -> preview approval. This remains separate from generated Reels.
+
+A Reel must be written and storyboarded for vertical viewing; changing only the aspect ratio of a long Story script is not sufficient. A future Long Video to Highlights feature may create separately edited short derivatives, but it is not the default Story output.
+
+### Migration principles
+
+1. Protect production/main and preserve all existing Drive character/rig assets.
+2. Add a central Project Registry and Job Queue with per-project/per-stage idempotency, leases, heartbeats and cancellation. Do not use one global lock to block unrelated projects unnecessarily.
+3. Keep legacy DB tables and commands as compatibility adapters until migration tests pass.
+4. Give every stage durable checkpoints, typed errors and bounded retries.
+5. Separate technical QC from user approval; critical failures block delivery, recoverable failures retry only the affected stage.
+6. Track immutable script, asset and render versions.
+7. Deploy only after unit, integration, cancellation, cleanup and live Telegram smoke tests pass.
+
+### Current migration slice
+
+- Story setup no longer asks for a shared Reels/Shorts count.
+- New Story projects are tagged as `content_mode: story_long_form` with a YouTube 16:9 output profile.
+- The generated Topic-to-Reel and Script-to-Reel engines are not implemented yet; do not route those requests into the existing source-video repurposing workflow.
