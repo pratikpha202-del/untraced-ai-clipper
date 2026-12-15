@@ -184,21 +184,27 @@ def build_cpu_procedural_character_pack(
     layout["rig_layout"]["anatomy_qc_guaranteed"] = False
 
     reference_path = root / "character_reference.png"
-    if _restore_checkpoint(
+    reference_restored = _restore_checkpoint(
         checkpoint=checkpoint, kind="reference", name="character_reference",
         destination=reference_path, asset_loader=asset_loader, require_alpha=False,
-    ):
+    )
+    if reference_restored:
         reused += 1
     elif not reference_path.exists():
         render_character_rig_preview(
             character_id, root, layout, reference_path, canvas_size=(512, 768)
         )
         generated += 1
-        if callable(on_asset):
-            on_asset("reference", "character_reference", reference_path, {
-                "filename": reference_path.name, "sha256": _sha(reference_path),
-                "width": 512, "height": 768,
-            })
+    # A pre-existing local preview is not proof of a Private Drive checkpoint.
+    # Upload every locally available reference unless it was explicitly restored
+    # from a verified Drive record; the manifest requires that canonical record.
+    if not reference_restored and callable(on_asset):
+        with Image.open(reference_path) as reference_image:
+            reference_width, reference_height = reference_image.size
+        on_asset("reference", "character_reference", reference_path, {
+            "filename": reference_path.name, "sha256": _sha(reference_path),
+            "width": reference_width, "height": reference_height,
+        })
 
     assets = []
     for part_id in REQUIRED_CHARACTER_ASSET_PARTS:
