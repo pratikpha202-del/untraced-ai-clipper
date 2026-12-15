@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCleanedProjectSnapshot, studioRunMatchesProject } from "../src/cleanup.js";
+import { buildCleanedProjectSnapshot, cleanupWizardStateKeys, studioRunMatchesProject } from "../src/cleanup.js";
 import { isTemporaryProjectDriveAsset } from "../src/youtube_publishing.js";
 
 test("cleanup snapshot removes project temporaries but preserves reusable character bible and rig asset references", () => {
@@ -83,4 +83,9 @@ test("cleanup cancels only GitHub runs whose run name contains one of this user'
   assert.equal(studioRunMatchesProject({
     display_title: "UNTRACED Render " + ownProject
   }, []), false);
+});
+
+
+test("cleanup includes both raw user ID and namespaced commentary wizard state key", () => {
+  assert.deepEqual(cleanupWizardStateKeys("12345"), ["12345", "commentary-setup:12345"]);
 });
