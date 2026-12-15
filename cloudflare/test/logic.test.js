@@ -133,3 +133,13 @@ test("later connected series parts continue from saved continuity without restar
   assert.match(prompt, /except when this is the final part/i);
   assert.doesNotMatch(prompt, /Write ONLY Part 1 now/i);
 });
+
+
+test("supports multiple story genres and requires hook-first opening without channel sign-off", () => {
+  const prompt = buildScriptPrompt("A young inventor changes her village", "Marathi", 6);
+  assert.match(prompt, /romance, comedy, action\/adventure, mystery, thriller, horror/i);
+  assert.match(prompt, /NEVER default to horror/i);
+  assert.match(prompt, /first spoken line must be a powerful, topic-specific 3–5 second hook/i);
+  assert.match(prompt, /Do not add a channel-name sign-off or promotional branding/i);
+  assert.doesNotMatch(prompt, /Say UNTRACED exactly once/i);
+});
