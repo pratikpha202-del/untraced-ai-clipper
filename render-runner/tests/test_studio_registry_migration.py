@@ -16,6 +16,7 @@ class StudioRegistryMigrationTests(unittest.TestCase):
             "0023_commentary_progress.sql",
             "0024_commentary_drive_output.sql",
             "0025_commentary_status_lifecycle.sql",
+            "0020_studio_project_lock.sql",
             "0021_reel_projects.sql",
             "0022_reel_duration.sql",
         ):
@@ -74,6 +75,38 @@ class StudioRegistryMigrationTests(unittest.TestCase):
         )
         deep = self.db.execute("SELECT * FROM studio_projects WHERE project_id='deep-1'").fetchone()
         self.assertEqual(deep["studio_type"], "deep")
+
+    def test_per_project_lock_migration_preserves_active_projects_without_global_singleton(self):
+        now = "2026-12-15T00:00:00Z"
+        self.db.execute(
+            "INSERT INTO projects (project_id,user_id,topic,status,created_at,updated_at,project_json) VALUES (?,?,?,?,?,?,?)",
+            ("story-lock", "u1", "Story", "images_ready", now, now, "{}"),
+        )
+        self.db.execute(
+            "INSERT INTO commentary_projects (project_id,user_id,mode,topic,duration_seconds,script,word_count,status,created_at,updated_at,progress_percent,stage,last_error) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("news-lock", "u1", "news", "News", 60, "Script", 90, "rendering", now, now, 10, "news_render", ""),
+        )
+        self.db.execute(
+            "INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at,error) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            ("reel-lock", "u1", "123", "rendering", "source-file", "mr", 30, now, now, ""),
+        )
+        self.apply_registry()
+        self.db.execute(
+            "INSERT INTO studio_project_lock (lock_key,project_type,project_id,user_id,created_at,updated_at) VALUES ('active','story','story-lock','u1',?,?)",
+            (now, now),
+        )
+        self.db.executescript(
+            (MIGRATIONS / "0027_per_project_studio_locks.sql").read_text(encoding="utf-8")
+        )
+        rows = self.db.execute("SELECT project_id,project_type FROM studio_project_locks ORDER BY project_id").fetchall()
+        self.assertEqual({(row["project_id"], row["project_type"]) for row in rows}, {
+            ("story-lock", "story"), ("news-lock", "news"), ("reel-lock", "reels")
+        })
+        self.db.execute(
+            "INSERT INTO studio_project_locks (project_id,project_type,user_id,created_at,updated_at) VALUES (?,?,?,?,?)",
+            ("new-story", "story", "u1", now, now),
+        )
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM studio_project_locks").fetchone()[0], 4)
 
     def test_job_ledger_enforces_status_and_idempotency_key(self):
         self.apply_registry()
