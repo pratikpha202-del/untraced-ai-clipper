@@ -1,4 +1,5 @@
 name: UNTRACED News CPU Render
+run-name: UNTRACED News Render ${{ inputs.project_id }}
 on:
   workflow_dispatch:
     inputs:
