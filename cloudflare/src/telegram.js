@@ -4368,8 +4368,7 @@ async function handleMessage(env, update) {
   }
   if (await handleMetadataEditText(env, chatId, userId, text)) return;
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
-  if (command === "/cancel") { if (await cancelLatestNewsProject(env, chatId, userId)) return; await cancelWizard(env, chatId, userId); return; }
-  if (command === "/cancelproject") {
+  if (command === "/cancel" || command === "/cancelproject") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || String(project.owner_user_id || "") !== String(userId) ||
@@ -4392,7 +4391,12 @@ async function handleMessage(env, update) {
         }
         return;
       }
-      if (!project || String(project.owner_user_id || "") !== String(userId)) {
+      if (!project) {
+        if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
+        await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
+        return;
+      }
+      if (String(project.owner_user_id || "") !== String(userId)) {
         await sendText(env, chatId, "Tumcha active project sapadla nahi. /status check kara.");
         return;
       }
