@@ -116,6 +116,13 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   };
   project.files = { "scripts/narration.txt": generated.script };
   project.series = { enabled: false, total_parts: 1, current_part: 1 };
+  project.distribution_plan = {
+    primary_platform: "instagram_reels",
+    outputs: { instagram_reels: true, facebook_reels: false, youtube_shorts: false, youtube_long_video: false },
+    cta_rules: { instagram: "Follow, like and share when it fits the topic." },
+    publishing_mode: "manual_approval_required",
+    note: "Generated Reel delivery only; no automatic platform publishing."
+  };
   project.reel_creator = {
     mode, source_script: mode === "script" ? String(state.source_script || "") : "",
     duration_seconds: durationSeconds, language_code: String(state.lang || "mr"), status: "script_awaiting_approval"
