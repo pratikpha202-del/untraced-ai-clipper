@@ -1309,9 +1309,8 @@ export async function generateApprovedSceneStage(env, update, step) {
   if (project.production?.story_blueprint?.status !== "ready") {
     throw new Error("Scene Agent cannot start before the approved-script Story Blueprint checkpoint is ready.");
   }
-  if (project.production.character_references?.status !== "ready") {
-    throw new Error("Scene Agent is blocked until every canonical character reference is verified in private Drive.");
-  }
+  // Scene prompts need the Character Bible and Story Blueprint, not completed rig files.
+  // Let prompt authoring overlap with CPU rig generation; image generation keeps its own rig-ready gate.
   const script = project.files?.["scripts/narration.txt"];
   const scriptVersion = await createScriptVersion(script);
   const target = Number(project.production?.target_scene_count || estimateSceneCount(script, 7, 135, project.voice?.duration_seconds));
