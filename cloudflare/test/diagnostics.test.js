@@ -30,3 +30,25 @@ test("diagnostics reports missing D1 and stale heartbeat", () => {
 test("returns an empty list when there is no project", () => {
   assert.deepEqual(collectProjectErrors(null), []);
 });
+
+test("detailed diagnostics report cross-Studio state when there is no Story project", () => {
+  const report = buildDiagnostics({
+    dbOk: true,
+    env: {},
+    project: null,
+    detailed: true,
+    studioSummary: {
+      registry: [{ studio_type: "story", status: "cleanup_cancelled", count: 3 }],
+      queueCount: 0,
+      commentaryCount: 0,
+      reelCount: 0,
+      lookupErrors: []
+    }
+  });
+  assert.match(report, /Story project: No saved project/);
+  assert.match(report, /STORY: 3 project\(s\) \[cleanup_cancelled\]/);
+  assert.match(report, /Active queue jobs: 0/);
+  assert.match(report, /News\/Deep records: 0/);
+  assert.match(report, /Reels records: 0/);
+  assert.match(report, /Checkpoint detail: unavailable/);
+});
