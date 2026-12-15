@@ -99,6 +99,7 @@ function env(project = { owner_user_id: USER_ID, script: { status: "approved" },
     { scene: 1, drive_file_id: "scene-drive-id", qc: { status: "passed" } }
   ];
   return {
+    __TEST_DRIVE_ASSET_INVENTORY: [],
     GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
     DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }) }; } }; } }
