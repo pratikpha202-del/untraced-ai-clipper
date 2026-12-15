@@ -26,6 +26,7 @@ import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
 import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
+import { enqueueStudioJob, startStudioJob, finishStudioJob, requestProjectJobsCancellation } from "./studio_jobs.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
@@ -3197,6 +3198,31 @@ export async function dispatchApprovedRender(env, update) {
 
   const renderRevision = Number(project.render?.revision || 1);
   const renderAspects = requiredRenderAspects(project);
+  const dispatchAttempt = project.render?.status === "failed"
+    ? Number(project.render?.dispatch_attempt || 0) + 1
+    : Math.max(1, Number(project.render?.dispatch_attempt || 1));
+  const renderWorkerId = "github-actions:" + String(project.project_id) + ":render";
+  const renderJob = await enqueueStudioJob(env.DB, {
+    projectId: project.project_id,
+    ownerUserId: project.owner_user_id,
+    studioType: "story",
+    stage: "render",
+    idempotencyKey: String(project.project_id) + ":render:r" + renderRevision + ":a" + dispatchAttempt,
+    payload: { revision: renderRevision, aspects: renderAspects, output_profile: project.output_profile || null }
+  });
+  if (!renderJob.created && ["queued", "running", "succeeded"].includes(String(renderJob.job.status))) {
+    return { skipped: true, reason: "render_job_already_registered", job_id: renderJob.job.job_id, status: renderJob.job.status };
+  }
+  const startedRenderJob = await startStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, 5400);
+  if (!startedRenderJob) throw new Error("The render job could not acquire its project-specific worker lease.");
+  project.render = {
+    ...(project.render || {}),
+    dispatch_attempt: dispatchAttempt,
+    job_id: renderJob.job.job_id,
+    job_worker_id: renderWorkerId,
+    job_idempotency_key: renderJob.job.idempotency_key
+  };
+  await saveProject(env, project);
   const compactProject = {
     content_mode: project.content_mode || "",
     output_profile: project.output_profile || null,
@@ -3335,6 +3361,7 @@ export async function dispatchApprovedRender(env, update) {
       };
     }
     await saveProject(env, project);
+    await finishStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, "failed", { errorCode: "payload_too_large", error: message });
     throw new Error(message);
   }
   for (let index = 0; index < chunkCount; index++) {
@@ -3379,6 +3406,10 @@ export async function dispatchApprovedRender(env, update) {
       error: String(error?.message || error).slice(0, 500),
       failed_at: new Date().toISOString()
     };
+    await finishStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, "failed", {
+      errorCode: "github_actions_dispatch_failed",
+      error: String(error?.message || error).slice(0, 500)
+    });
     if (project.production?.animation_auto_authoring?.enabled) {
       project.production.animation_auto_authoring = {
         ...project.production.animation_auto_authoring,
