@@ -202,7 +202,21 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
-    if((media||sourceUrl)&&setupRow&&env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+    if(media||sourceUrl){
+      if(!env.DB) throw new Error("D1 project setup storage is unavailable.");
+      const state=setupState?.kind==="reels"?{...setupState}:{kind:"reels",chat_id:chatId};
+      state.file_id=media?String(media.file_id):"";
+      state.source_url=media?"":sourceUrl;
+      state.step="language";
+      await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
+        .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
+      await reply(env,chatId,"🎬 REELS SOURCE RECEIVED\\n1/2 — Choose the source language:",{inline_keyboard:[[
+        {text:"मराठी",callback_data:"reelsetup:language:mr"},
+        {text:"हिंदी",callback_data:"reelsetup:language:hi"},
+        {text:"English",callback_data:"reelsetup:language:en"}
+      ]]});
+      return true;
+    }
     if(!media&&!sourceUrl){
       if(command(text)==="/reels"){
         if(!env.DB) throw new Error("D1 project setup storage is unavailable.");
@@ -220,10 +234,10 @@ export async function handleReelSwapperUpdate(env,message,userId){
     if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\\nAnother project is active.\\nType: "+String(active.project_type||"project")+"\\nNo second project was started.");return true;}
     const now=new Date().toISOString();
     try{
-      const sourceFileId=media?String(media.file_id):"instagram:"+sourceUrl;
+      const sourceFileId=state.file_id?String(state.file_id):"instagram:"+String(state.source_url||"");
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
-        .bind(projectId,userId,String(chatId),sourceFileId,"auto",180,now,now).run();
-      await dispatchTrackedReel(env,projectId,userId,{mode:"reels",project_id:projectId,user_id:userId,file_id:media?String(media.file_id):"",source_url:media?"":sourceUrl,chat_id:String(chatId),lang:"mr",duration_seconds:180});
+        .bind(projectId,userId,String(chatId),sourceFileId,state.lang,state.duration_seconds,now,now).run();
+      await dispatchTrackedReel(env,projectId,userId,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id||""),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
       await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\\nSource: "+(media?"Telegram video":"Instagram URL")+"\\nAvailable source audio आणि duration (180 sec पर्यंत) ठेवण्याचा प्रयत्न होईल.\\n9:16 preview private Drive मध्ये save होईल; publishing आधी तुझी approval आवश्यक आहे.\\nProject: "+projectId);
     }catch(error){
       await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
