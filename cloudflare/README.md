@@ -96,20 +96,22 @@ A Reel must be written and storyboarded for vertical viewing; changing only the 
 6. Track immutable script, asset and render versions.
 7. Deploy only after unit, integration, cancellation, cleanup and live Telegram smoke tests pass.
 
-### Current migration slice
+### Implemented Story/Reels separation
 
-- Story setup no longer asks for a shared Reels/Shorts count.
-- New Story projects are tagged as `content_mode: story_long_form` with a YouTube 16:9 output profile.
-- The generated Topic-to-Reel and Script-to-Reel engines are not implemented yet; do not route those requests into the existing source-video repurposing workflow.
+- Story setup creates YouTube Long stories only: `content_mode: story_long_form`, 16:9 output, no shared Shorts/Reels generation.
+- Reels are a separate Studio with three paths: Topic → Reel, Script → Reel, and Source Video → Reel.
+- Topic/Script modes create a short-form script in Marathi, Hindi or English for 15/30/60 seconds and require script approval before production.
+- Approved generated Reels reuse the production agents with a 9:16-only output profile. They are delivered to private Drive and require final preview approval; no automatic social publishing or YouTube metadata step is used.
+- Source-video repurposing remains separate and accepts its own language/duration settings.
 
 
-### Central Project Registry and job ledger (migration in progress)
+### Central Project Registry and job ledger
 
 - `studio_projects` mirrors Story, News/Deep and source-video Reel project status from the existing tables. The legacy project tables remain authoritative during migration.
 - `studio_jobs` records idempotent stage jobs, attempts, worker leases, heartbeats, cancellation requests and terminal results.
 - `studio_project_events` records the job lifecycle timeline.
 - `/studio` and `/projects` show the unified project dashboard; `/queue` shows queued/running/cancellation-requested jobs.
-- Story and News render dispatches, plus source-video Reel repurposing, now register jobs in the shared ledger. Runner callbacks close those jobs.
+- Story, News/Deep, source-video Reel repurposing and generated Reel renders register jobs in the shared ledger. Runner callbacks close those jobs.
 - Cleanup and project cancellation request cancellation for matching queued/running jobs.
 
 ### Per-project locks
@@ -123,4 +125,4 @@ New code uses `studio_project_locks`, keyed by project ID. Story, News, Deep and
 - Source-video Reels now ask for language and maximum duration before dispatch, and use the shared job ledger.
 - Reels Studio offers three distinct entry modes: Topic → Reel (AI writes a short script), Script → Reel (AI adapts supplied text), and Source Video → Reel (repurposes a supplied video/Instagram URL).
 - Topic/Script Reels create a reviewable short-form script project, then reuse the shared production agents with a required 9:16 output profile. They deliver to private Drive after final approval and do not enter YouTube metadata/publishing.
-- Full end-to-end Reels acceptance tests and live deployment verification are still required before treating the new modes as production-ready.
+- All four CI workflows pass, including Cloudflare Worker tests, Studio/Python tests, Owned Animation Director tests, and the FFmpeg render-runner Docker/health checks. D1 migrations 0026/0027 and Cloudflare Image/Telegram Worker deployment completed successfully. A real Telegram-to-private-Drive sample generation still needs a final live acceptance run.
