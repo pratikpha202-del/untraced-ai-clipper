@@ -69,7 +69,7 @@ test("topic displays only language choices by editing the original message", asy
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
   } finally { m.restore(); }
 });
-test("language, duration and reel count are shown one step at a time", async () => {
+test("language, duration and YouTube Shorts count are shown separately from social Reels", async () => {
   const m = mockEnv();
   try {
     await beginWizard(m.env, 123, 456);
@@ -134,7 +134,7 @@ test("confirm passes the chosen duration and shared reels count to generation", 
     assert.equal(generated[3].shorts_count, 5);
     assert.equal(generated[3].duration, "7-15");
     assert.equal(generated[3].language, "Hindi");
-    assert.equal(generated[3].publish_mode, "all_platforms");
+    assert.equal(generated[3].publish_mode, "youtube_only");
     assert.equal(m.rows.has("456"), false);
   } finally { m.restore(); }
 });
