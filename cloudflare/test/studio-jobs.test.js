@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   upsertStudioProject, enqueueStudioJob, claimNextStudioJob, heartbeatStudioJob,
-  finishStudioJob, requestProjectJobsCancellation, listStudioProjectJobs
+  finishStudioJob, requestProjectJobsCancellation, listStudioProjectJobs, startStudioJob
 } from "../src/studio_jobs.js";
 
 function fakeDb() {
@@ -97,6 +97,14 @@ function fakeDb() {
                 return j && j.lease_owner === args[1]
                   ? { project_id:j.project_id, owner_user_id:j.owner_user_id, stage:j.stage, status:j.status } : null;
               }
+              if (sql.startsWith("UPDATE studio_jobs") && sql.includes("WHERE job_id = ? AND status = 'queued'") && sql.includes("RETURNING *")) {
+                const [worker, leaseUntil, heartbeat, updated, id] = args;
+                const job = state.jobs.get(id);
+                if (!job || job.status !== "queued") return null;
+                job.status = "running"; job.lease_owner = worker; job.lease_expires_at = leaseUntil;
+                job.heartbeat_at = heartbeat; job.attempt_count++; job.updated_at = updated;
+                return { ...job };
+              }
               if (sql.startsWith("UPDATE studio_jobs") && sql.includes("RETURNING *")) {
                 const [worker, leaseUntil, heartbeat, updated, now1, now2] = args;
                 const job = [...state.jobs.values()].filter((j) => j.attempt_count < j.max_attempts &&
@@ -173,4 +181,14 @@ test("project cancellation cancels queued jobs and requests running workers to s
   const rows = await listStudioProjectJobs(db, "reel-1", "u3");
   assert.equal(rows.results.length, 2);
   assert.equal(rows.results.filter((j) => j.status === "cancelled").length, 1);
+});
+
+test("external render worker starts only the job it was assigned", async () => {
+  const db = fakeDb();
+  await upsertStudioProject(db, { projectId:"story-3", ownerUserId:"u3", studioType:"story", sourceTable:"projects", status:"images_ready" });
+  const queued = await enqueueStudioJob(db, { projectId:"story-3", ownerUserId:"u3", studioType:"story", stage:"render", idempotencyKey:"story-3:render:r1" });
+  const started = await startStudioJob(db, queued.job.job_id, "github-actions:story-3", 900);
+  assert.equal(started.status, "running");
+  assert.equal(started.lease_owner, "github-actions:story-3");
+  assert.equal(await startStudioJob(db, queued.job.job_id, "another-worker", 900), null);
 });
