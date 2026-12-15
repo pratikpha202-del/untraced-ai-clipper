@@ -131,3 +131,12 @@ test("terminal Reel states are pruned without affecting other Studio locks", asy
   const rows = await listStudioProjectLocks(db);
   assert.deepEqual(rows.map((row) => row.project_id), ["deep-1"]);
 });
+
+test("generated Reel projects use the projects table for terminal lock checks", async () => {
+  const db = fakeDb();
+  db.state.stories.set("reel-generated", { status: "script_awaiting_approval" });
+  await claimStudioProjectLock(db, "reels", "reel-generated", "u1");
+  assert.equal((await listStudioProjectLocks(db, "u1")).length, 1);
+  db.state.stories.set("reel-generated", { status: "completed" });
+  assert.equal((await listStudioProjectLocks(db, "u1")).length, 0);
+});
