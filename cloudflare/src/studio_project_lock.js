@@ -6,17 +6,20 @@ async function lockIsTerminal(db, row) {
   if (!row?.project_id) return true;
   if (row.project_type === "story") {
     const project = await db.prepare("SELECT status FROM projects WHERE project_id = ?").bind(row.project_id).first();
-    return project ? TERMINAL_STORY.has(String(project.status || "")) : false;
+    // A lock whose project row was deleted by cleanup is an orphan, not an active job.
+    return !project || TERMINAL_STORY.has(String(project.status || ""));
   }
   if (row.project_type === "news") {
     const project = await db.prepare("SELECT status FROM commentary_projects WHERE project_id = ?").bind(row.project_id).first();
-    return project ? TERMINAL_COMMENTARY.has(String(project.status || "")) : false;
+    return !project || TERMINAL_COMMENTARY.has(String(project.status || ""));
   }
   if (row.project_type === "reels") {
     const project = await db.prepare("SELECT status FROM reel_projects WHERE project_id = ?").bind(row.project_id).first();
-    return project ? TERMINAL_REELS.has(String(project.status || "")) : false;
+    return !project || TERMINAL_REELS.has(String(project.status || ""));
   }
-  return false;
+  // Unknown lock types cannot be safely assumed active forever. The lock schema only
+  // supports the three project types above; unknown records are stale and reclaimable.
+  return true;
 }
 
 export async function claimStudioProjectLock(db, projectType, projectId, userId) {
@@ -37,7 +40,7 @@ export async function claimStudioProjectLock(db, projectType, projectId, userId)
   ).first();
   if (legacyStory) return { acquired: false, active: { project_type: "story", ...legacyStory } };
   const legacyNews = await db.prepare(
-    "SELECT project_id, topic, status FROM commentary_projects WHERE status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
+    "SELECT project_id, topic, status FROM commentary_projects WHERE status NOT IN ('rejected','cancelled','completed','published','failed') ORDER BY updated_at DESC LIMIT 1"
   ).first();
   if (legacyNews) return { acquired: false, active: { project_type: "news", ...legacyNews } };
   const legacyReel = await db.prepare(
