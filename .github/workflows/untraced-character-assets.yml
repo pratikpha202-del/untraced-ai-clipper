@@ -1,4 +1,5 @@
 name: UNTRACED Character Reference and Rig Assets
+run-name: UNTRACED Character Assets ${{ inputs.project_id }}
 
 on:
   workflow_dispatch:
