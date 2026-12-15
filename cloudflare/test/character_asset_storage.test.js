@@ -132,21 +132,34 @@ test("private Drive asset upload refuses any scene image before full QC approval
   assert.equal((await response.json()).error, "project_scene_images_not_fully_qc_approved_in_private_drive");
 });
 
-test("owned CPU rig parts and manifest can be checkpointed before scene image QC", async () => {
+test("owned CPU rig parts can reuse checkpoints before scene image QC", async () => {
+  const part = REQUIRED_CHARACTER_RIG_PARTS[0];
+  const bytes = png();
+  const digest = await sha(bytes);
   const project = {
     owner_user_id: USER_ID,
     script: { status: "approved" },
     images: { qc: { status: "in_progress" } },
     production: {
       character_bible: BIBLE,
-      scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }]
+      scenes: [{ scene: 1, drive_file_id: "scene-drive-id", qc: { status: "pending" } }],
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "in_progress",
+          reference: { drive_file_id: "drive-reference", sha256: "a".repeat(64) },
+          rig_parts: { [part]: { drive_file_id: "drive-" + part, sha256: digest, asset_name: part } }
+        }
+      }
     }
   };
   const response = await handleCharacterAssetUpload(
-    await uploadRequest({ type: "rig_part", name: REQUIRED_CHARACTER_RIG_PARTS[0], generationMode: "owned_cpu_anatomy_engine" }),
+    await uploadRequest({ type: "rig_part", name: part, bytes, generationMode: "owned_cpu_anatomy_engine" }),
     env(project)
   );
   assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.reused, true);
+  assert.equal(result.drive_file_id, "drive-" + part);
 });
 
 test("canonical character reference checkpoint is reusable before scene images exist", async () => {
