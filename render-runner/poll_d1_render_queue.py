@@ -539,7 +539,7 @@ def main() -> None:
            FROM projects p
            WHERE p.status = 'metadata_approved'
              AND json_extract(p.project_json, '$.metadata.status') = 'approved'
-             AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+             AND json_extract(p.project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
              AND json_extract(p.project_json, '$.render.status') = 'approved'
              AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
              AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> ''
@@ -659,7 +659,7 @@ def main() -> None:
                           AND json_extract(p.project_json, '$.metadata.status') = 'approved'
                           AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
-                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''))
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(p.project_json, '$.output_profile.required_aspects'), '["9:16","16:9"]')) AS required_aspect WHERE COALESCE(json_extract(p.project_json, '$.render.variants."' || required_aspect.value || '".drive_file_id'), '') = '')))
                  )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
@@ -785,7 +785,7 @@ def main() -> None:
                           p.status = 'metadata_approved'
                           AND json_extract(p.project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
-                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
+                          AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(p.project_json, '$.output_profile.required_aspects'), '["9:16","16:9"]')) AS required_aspect WHERE COALESCE(json_extract(p.project_json, '$.render.variants."' || required_aspect.value || '".drive_file_id'), '') = ''))
                       )
                  )
                ORDER BY CASE
@@ -956,7 +956,7 @@ def main() -> None:
             base, database_id, cf_token,
             """UPDATE projects SET updated_at = ?, project_json = ?
                WHERE project_id = ? AND status = 'metadata_approved'
-                 AND json_extract(project_json, '$.render.approval_scope') = 'entire_package'
+                 AND json_extract(project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
                  AND COALESCE(json_extract(project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                  AND (json_extract(project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                RETURNING project_id""",
