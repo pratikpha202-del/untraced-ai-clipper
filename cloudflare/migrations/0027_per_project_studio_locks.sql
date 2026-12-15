@@ -23,7 +23,7 @@ WHERE lock_key = 'active';
 INSERT OR IGNORE INTO studio_project_locks (project_id, project_type, user_id, created_at, updated_at)
 SELECT project_id, 'story', user_id, created_at, updated_at
 FROM projects
-WHERE status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled');
+WHERE status NOT IN ('script_rejected','rejected','video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cancelled','cleanup_cancelled');
 
 INSERT OR IGNORE INTO studio_project_locks (project_id, project_type, user_id, created_at, updated_at)
 SELECT project_id, mode, user_id, created_at, updated_at
