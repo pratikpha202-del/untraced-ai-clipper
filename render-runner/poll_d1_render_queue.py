@@ -439,6 +439,7 @@ def validate_telegram_preview_delivery(
 ) -> None:
     """Require one review preview for every project-required aspect."""
     required = required_aspects or ["9:16"]
+    allowed = set(required if required_aspects is not None else ["9:16", "16:9"])
     if not isinstance(previews, list) or not previews:
         raise RuntimeError("Render runner did not deliver the required approval preview(s).")
     aspects = [str(item.get("aspect") or "") for item in previews if isinstance(item, dict)]
@@ -451,7 +452,7 @@ def validate_telegram_preview_delivery(
             raise RuntimeError("Render runner must deliver exactly one " + aspect + " preview.")
     if any(aspect not in {"9:16", "16:9"} for aspect in aspects):
         raise RuntimeError("Render runner returned an unsupported Telegram preview format.")
-    if any(aspect not in required for aspect in aspects):
+    if any(aspect not in allowed for aspect in aspects):
         raise RuntimeError("Render runner returned a preview outside the project output profile.")
 
 
