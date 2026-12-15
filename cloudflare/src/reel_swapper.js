@@ -123,12 +123,18 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
     status: "pending"
   }));
   project.production = {
-    ...(existingProject?.production || {}),
     target_scene_count: sceneCount,
     image_generation_mode: "full_scene",
     scene_status: "pending",
     scenes: [],
+    character_bible: null,
+    character_references: {},
+    character_assets: {},
     animation_auto_authoring: { enabled: true, engine: "own_2d" }
+  };
+  project.fixed_providers = {
+    images: "Cloudflare Workers AI",
+    voice: "Google AI Studio / Gemini TTS API"
   };
   project.render = null;
   project.images = {};
@@ -162,7 +168,7 @@ export async function regenerateReelCreatorScript(env, chatId, userId, project) 
     topic: project.topic,
     source_script: project.reel_creator?.source_script || "",
     lang: project.script?.language || "Marathi",
-    duration_seconds: Number(project.reel_creator?.duration_seconds || Math.round(Number(project.script?.target_minutes || 0.5) * 60)
+    duration_seconds: Number(project.reel_creator?.duration_seconds || Math.round(Number(project.script?.target_minutes || 0.5) * 60))
   };
   return createReelCreatorDraft(env, chatId, userId, state, project);
 }
