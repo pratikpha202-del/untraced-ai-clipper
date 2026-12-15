@@ -13,6 +13,7 @@ from untraced_2d_engine.character_auto_generation import (
 )
 from untraced_2d_engine.script_to_pipeline import parse_script
 from services.local_vlm_character_rig_qc import _normalize_check_value
+from untraced_2d_engine.procedural_character_pack import build_cpu_procedural_character_pack
 
 
 class AutomaticCharacterGenerationTests(unittest.TestCase):
@@ -344,6 +345,34 @@ class AutomaticCharacterGenerationTests(unittest.TestCase):
             self.assertEqual(calls, [])
             self.assertFalse(result["paid_services_allowed"])
             self.assertFalse(result["user_reference_required"])
+
+    def test_cpu_pack_uploads_existing_local_reference_when_it_is_not_a_drive_checkpoint(self):
+        profile = {
+            "character_id": "mira",
+            "display_name": "Mira",
+            "identity_lock": True,
+            "description": "young adult student with oval face, long dark hair and cream kurta",
+            "face": "oval face",
+            "hair": "long dark hair",
+            "outfit": "cream kurta",
+            "identity_anchors": ["silver hair clip"],
+        }
+        saved = []
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            reference = Image.new("RGBA", (512, 768), (240, 235, 220, 255))
+            reference.save(root / "character_reference.png", format="PNG")
+            result = build_cpu_procedural_character_pack(
+                profile,
+                root,
+                on_asset=lambda kind, name, path, info: saved.append((kind, name, info["sha256"])),
+            )
+            self.assertTrue(result["qc"]["complete"])
+            expected_sha = __import__("hashlib").sha256(
+                (root / "character_reference.png").read_bytes()
+            ).hexdigest()
+            self.assertIn(("reference", "character_reference", expected_sha), saved)
+            self.assertIn("manifest", [kind for kind, _, _ in saved])
 
     def test_generation_resumes_drive_checkpointed_parts_without_new_ai_calls(self):
         saved_bytes = {}
