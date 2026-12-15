@@ -425,9 +425,6 @@ class RenderQueuePayloadTests(unittest.TestCase):
             build_render_payload_project({"production": "not-an-object"})
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_story_long_form_profile_requires_only_horizontal_youtube_output(self):
         project = {
             "content_mode": "story_long_form",
@@ -465,3 +462,7 @@ if __name__ == "__main__":
         self.assertEqual(required_render_aspects({}), ["9:16", "16:9"])
         self.assertEqual(render_aspects_for_project({}), ["9:16", "16:9", "4:5"])
         self.assertIn("4:5", pending_render_variants({}))
+
+if __name__ == "__main__":
+    unittest.main()
+
