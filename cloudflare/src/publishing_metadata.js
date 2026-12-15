@@ -8,6 +8,7 @@ export const PLATFORM_METADATA = [
 
 export function platformMetadataForProject(project = {}) {
   const profile = project?.output_profile || {};
+  if (project?.content_mode === "reel_creator") return [];
   if (project?.content_mode === "story_long_form" || profile.kind === "youtube_long_video") {
     return PLATFORM_METADATA.filter((item) => item.key === "youtube_long");
   }
