@@ -16,7 +16,7 @@ import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } 
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
-import { PLATFORM_METADATA, platformMetadataForProject, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
+import { platformMetadataForProject, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
@@ -5245,7 +5245,6 @@ async function handleCallback(env, callback) {
     }
     metadata.status = "approved";
     metadata.approved_at = new Date().toISOString();
-    const metadataPlatforms = platformMetadataForProject(project);
     const complete = allMetadataApproved(project.metadata.platforms, project);
     if (complete) {
       project.metadata.status = "approved";
