@@ -4129,18 +4129,18 @@ async function handleMessage(env, update) {
     ).bind(String(userId)).all();
     const projects = rows.results || [];
     if (!projects.length) {
-      await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\\nNo projects are registered yet. Send /start to begin.");
+      await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\nNo projects are registered yet. Send /start to begin.");
       return;
     }
     const lines = projects.map((row, index) =>
       (index + 1) + ". " + String(row.studio_type || "studio").toUpperCase() + " — " + String(row.status || "unknown") +
-      "\\nStage: " + String(row.stage || "—") + " | " + Math.max(0, Math.min(100, Number(row.progress_percent || 0))) + "%" +
-      "\\nID: " + String(row.project_id) +
-      (row.current_job_id ? "\\nJob: " + String(row.current_job_id) : "") +
-      (row.last_error ? "\\nError: " + String(row.last_error).slice(0, 180) : "") +
-      "\\nUpdated: " + String(row.updated_at || "—")
+      "\nStage: " + String(row.stage || "—") + " | " + Math.max(0, Math.min(100, Number(row.progress_percent || 0))) + "%" +
+      "\nID: " + String(row.project_id) +
+      (row.current_job_id ? "\nJob: " + String(row.current_job_id) : "") +
+      (row.last_error ? "\nError: " + String(row.last_error).slice(0, 180) : "") +
+      "\nUpdated: " + String(row.updated_at || "—")
     );
-    await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\\n\\n" + lines.join("\\n\\n"));
+    await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\n\n" + lines.join("\n\n"));
     return;
   }
   if (command === "/queue") {
@@ -4149,17 +4149,17 @@ async function handleMessage(env, update) {
     ).bind(String(userId)).all();
     const jobs = rows.results || [];
     if (!jobs.length) {
-      await sendText(env, chatId, "UNTRACED JOB QUEUE\\nNo queued or running jobs.");
+      await sendText(env, chatId, "UNTRACED JOB QUEUE\nNo queued or running jobs.");
       return;
     }
     const lines = jobs.map((job, index) =>
       (index + 1) + ". " + String(job.studio_type).toUpperCase() + " / " + String(job.stage) + " — " + String(job.status) +
-      "\\nProject: " + String(job.project_id) +
-      "\\nAttempts: " + Number(job.attempt_count || 0) + "/" + Number(job.max_attempts || 0) +
-      (job.lease_expires_at ? "\\nLease until: " + String(job.lease_expires_at) : "") +
-      (job.error_message ? "\\nError: " + String(job.error_message).slice(0, 180) : "")
+      "\nProject: " + String(job.project_id) +
+      "\nAttempts: " + Number(job.attempt_count || 0) + "/" + Number(job.max_attempts || 0) +
+      (job.lease_expires_at ? "\nLease until: " + String(job.lease_expires_at) : "") +
+      (job.error_message ? "\nError: " + String(job.error_message).slice(0, 180) : "")
     );
-    await sendText(env, chatId, "UNTRACED JOB QUEUE\\n\\n" + lines.join("\\n\\n"));
+    await sendText(env, chatId, "UNTRACED JOB QUEUE\n\n" + lines.join("\n\n"));
     return;
   }
   if (command === "/status") {
