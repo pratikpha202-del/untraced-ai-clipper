@@ -40,8 +40,22 @@ export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = 
     "AI providers: " + ([env.GOOGLE_API_KEY, env.GROQ_API_KEY, env.OPENROUTER_API_KEY, env.SAMBANOVA_API_KEY].filter(Boolean).length) + "/4 configured",
     "Render runner: " + (env.GITHUB_ACTIONS_TOKEN ? "✅ GitHub Actions event-driven runner" : "🟠 dispatch token missing")
   ];
+  if (detailed && studioSummary) {
+    lines.push("", "Studio registry:");
+    const registry = Array.isArray(studioSummary.registry) ? studioSummary.registry : [];
+    if (!registry.length) lines.push("• No registered Studio projects.");
+    for (const item of registry) {
+      lines.push("• " + String(item.studio_type || "unknown").toUpperCase() + ": " +
+        Number(item.count || 0) + " project(s) [" + String(item.status || "unknown") + "]");
+    }
+    lines.push("Active queue jobs: " + Number(studioSummary.queueCount || 0));
+    lines.push("News/Deep records: " + Number(studioSummary.commentaryCount || 0));
+    lines.push("Reels records: " + Number(studioSummary.reelCount || 0));
+    for (const issue of (studioSummary.lookupErrors || [])) lines.push("⚠️ " + String(issue));
+  }
   if (!project) {
-    lines.push("", "Project: " + (dbOk ? "No saved project found for this Telegram account." : "Not checked because D1 is unavailable."));
+    lines.push("", "Story project: " + (dbOk ? "No saved project found for this Telegram account." : "Not checked because D1 is unavailable."));
+    if (detailed) lines.push("Checkpoint detail: unavailable because there is no saved Story project.");
     return lines.join("\n");
   }
   const saved = project.telegram_status || {};
