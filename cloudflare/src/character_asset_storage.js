@@ -374,8 +374,16 @@ export async function handleCharacterAssetUpload(request, env) {
     }
     if (isManifest) {
       let parts = checkpoint.rig_parts || {};
-      if (!checkpoint.reference?.drive_file_id
-          || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !parts[part]?.drive_file_id)) {
+      const manifestParts = Array.isArray(manifest.assets) ? manifest.assets : [];
+      const referenceCheckpointMatches = Boolean(checkpoint.reference?.drive_file_id)
+        && String(checkpoint.reference.sha256 || "").toLowerCase() === String(manifest.reference_sha256 || "").toLowerCase();
+      const rigCheckpointsMatch = manifestParts.length === REQUIRED_CHARACTER_RIG_PARTS.length
+        && REQUIRED_CHARACTER_RIG_PARTS.every((part) => {
+          const expected = manifestParts.find((item) => item?.id === part)?.sha256;
+          return Boolean(parts[part]?.drive_file_id)
+            && String(parts[part].sha256 || "").toLowerCase() === String(expected || "").toLowerCase();
+        });
+      if (!referenceCheckpointMatches || !rigCheckpointsMatch) {
         const inventory = Array.isArray(env.__TEST_DRIVE_ASSET_INVENTORY)
           ? env.__TEST_DRIVE_ASSET_INVENTORY
           : await listPrivateDriveCharacterAssetInventory(env, userId);
@@ -392,7 +400,7 @@ export async function handleCharacterAssetUpload(request, env) {
           }, { status: 409, headers: noStore });
         }
       }
-      if (manifest.reference_sha256 !== checkpoint.reference.sha256) {
+      if (String(manifest.reference_sha256 || "").toLowerCase() !== String(checkpoint.reference.sha256 || "").toLowerCase()) {
         return Response.json({ error: "manifest_reference_hash_does_not_match_saved_reference" }, { status: 409, headers: noStore });
       }
       for (const item of manifest.assets) {
