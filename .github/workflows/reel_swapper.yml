@@ -19,15 +19,15 @@ on:
         required: true
         type: string
       lang:
-        description: User-selected content language
+        description: Internal default; source audio is retained
         required: true
         type: choice
         options: [mr, hi, en]
       duration_seconds:
-        description: User-selected maximum output duration in seconds
+        description: Preserve source duration up to 180 seconds
         required: true
         type: choice
-        options: ["15", "30", "60"]
+        options: ["180"]
 permissions:
   contents: read
 concurrency:
