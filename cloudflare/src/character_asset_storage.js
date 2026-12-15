@@ -1,4 +1,4 @@
-import { deriveRenderUploadToken, downloadPrivateDriveImage, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, downloadPrivateDriveImage, listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset } from "./youtube_publishing.js";
 import { createScriptVersion, listDepartmentCheckpoints, saveDepartmentCheckpoint } from "./department_checkpoints.js";
 
 export const REQUIRED_CHARACTER_RIG_PARTS = [
@@ -136,6 +136,58 @@ function validatePng(bytes, requireAlpha) {
 function assetCheckpoint(project, characterId) {
   const assets = project.production?.character_assets || {};
   return assets[characterId] || { rig_parts: {} };
+}
+
+/**
+ * Reconcile manifest prerequisites against the user's actual private Drive
+ * inventory. D1's aggregate project_json may lag a just-completed asset upload
+ * if another status writer updated the same project concurrently.
+ */
+export function reconcileCharacterAssetDriveCheckpoints(project, projectId, characterId, manifest, driveFiles) {
+  const checkpoint = assetCheckpoint(project, characterId);
+  const files = Array.isArray(driveFiles) ? driveFiles : [];
+  const find = (assetType, assetName, expectedSha) => files.find((file) => {
+    const props = file?.appProperties || {};
+    return String(props.untraced_project_id || "") === String(projectId)
+      && String(props.untraced_character_id || "") === String(characterId)
+      && String(props.untraced_asset_type || "") === assetType
+      && String(props.untraced_asset_name || "") === assetName
+      && String(props.untraced_sha256 || "").toLowerCase() === String(expectedSha || "").toLowerCase()
+      && Boolean(file?.id);
+  });
+  const toRecord = (file, assetName) => ({
+    drive_file_id: String(file.id),
+    drive_file_name: String(file.name || ""),
+    size_bytes: Number(file.size || 0),
+    mime_type: String(file.mimeType || ""),
+    sha256: String(file.appProperties.untraced_sha256 || "").toLowerCase(),
+    asset_name: assetName,
+    visibility: "private"
+  });
+  const referenceFile = find("reference", "character_reference", manifest.reference_sha256);
+  if (!checkpoint.reference?.drive_file_id && referenceFile) {
+    checkpoint.reference = toRecord(referenceFile, "character_reference");
+  }
+  checkpoint.rig_parts = { ...(checkpoint.rig_parts || {}) };
+  const missingParts = [];
+  for (const item of Array.isArray(manifest.assets) ? manifest.assets : []) {
+    const part = String(item?.id || "");
+    const existing = checkpoint.rig_parts[part];
+    if (existing?.drive_file_id && String(existing.sha256 || "").toLowerCase() === String(item.sha256 || "").toLowerCase()) continue;
+    const file = find("rig_part", part, item.sha256);
+    if (file) checkpoint.rig_parts[part] = toRecord(file, part);
+    else missingParts.push(part);
+  }
+  project.production = {
+    ...(project.production || {}),
+    character_assets: { ...(project.production?.character_assets || {}), [characterId]: checkpoint }
+  };
+  return {
+    checkpoint,
+    referenceMissing: !checkpoint.reference?.drive_file_id
+      || String(checkpoint.reference.sha256 || "").toLowerCase() !== String(manifest.reference_sha256 || "").toLowerCase(),
+    missingParts
+  };
 }
 
 export async function handleCharacterAssetUpload(request, env) {
@@ -301,7 +353,7 @@ export async function handleCharacterAssetUpload(request, env) {
       return Response.json({ error: "character_not_in_saved_bible" }, { status: 404, headers: noStore });
     }
     project.production = { ...(project.production || {}), character_assets: { ...(project.production?.character_assets || {}) } };
-    const checkpoint = assetCheckpoint(project, characterId);
+    let checkpoint = assetCheckpoint(project, characterId);
     const existing = assetType === "reference" ? checkpoint.reference
       : assetType === "reference_preview" ? checkpoint.reference_preview
       : assetType === "manifest" ? checkpoint.manifest
@@ -319,10 +371,24 @@ export async function handleCharacterAssetUpload(request, env) {
       return Response.json({ error: "character_asset_checkpoint_conflict" }, { status: 409, headers: noStore });
     }
     if (isManifest) {
-      const parts = checkpoint.rig_parts || {};
+      let parts = checkpoint.rig_parts || {};
       if (!checkpoint.reference?.drive_file_id
           || REQUIRED_CHARACTER_RIG_PARTS.some((part) => !parts[part]?.drive_file_id)) {
-        return Response.json({ error: "cannot_commit_manifest_before_all_rig_parts" }, { status: 409, headers: noStore });
+        const inventory = Array.isArray(env.__TEST_DRIVE_ASSET_INVENTORY)
+          ? env.__TEST_DRIVE_ASSET_INVENTORY
+          : await listPrivateDriveCharacterAssetInventory(env, userId);
+        const reconciled = reconcileCharacterAssetDriveCheckpoints(
+          project, projectId, characterId, manifest, inventory
+        );
+        checkpoint = reconciled.checkpoint;
+        parts = checkpoint.rig_parts || {};
+        if (reconciled.referenceMissing || reconciled.missingParts.length) {
+          return Response.json({
+            error: "cannot_commit_manifest_before_all_rig_parts",
+            reference_missing: reconciled.referenceMissing,
+            missing_parts: reconciled.missingParts
+          }, { status: 409, headers: noStore });
+        }
       }
       if (manifest.reference_sha256 !== checkpoint.reference.sha256) {
         return Response.json({ error: "manifest_reference_hash_does_not_match_saved_reference" }, { status: 409, headers: noStore });
