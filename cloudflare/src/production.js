@@ -704,7 +704,11 @@ export function pcmToWav(pcm, sampleRate = 24000, channels = 1, bitsPerSample = 
 }
 
 export function buildNarrationTtsPrompt(language, text) {
-  return "Read this narration naturally in " + (language || "English") + " with a relaxed, clearly articulated, unhurried conversational storytelling pace. Speak noticeably slower than a typical fast TTS read (approximately 0.85x normal conversational speed). Do not rush or compress syllables; finish every word clearly. Use natural phrasing and breathing space, with gentle variation for suspense and emotion while keeping the overall pace calm and steady. Do not add or omit words:\n\n" + text;
+  const selectedLanguage = language || "English";
+  const languageDirection = /marathi/i.test(selectedLanguage)
+    ? "Use fluent, natural Maharashtra Marathi pronunciation. Preserve correct Marathi dental and retroflex consonants, vowel length, anusvara and conjunct consonants; do not drift into Hindi pronunciation or an artificial translated accent. Keep every Marathi word clear and grammatically faithful."
+    : "Use the selected language's natural pronunciation, stress and connected speech; do not impose another language's accent.";
+  return "Read this narration naturally in " + selectedLanguage + " as a professional cinematic storyteller. Keep a clear, warm, human conversational voice at an unhurried pace (about 0.9x normal conversation), with clean articulation and natural breaths. Do not rush, swallow endings, flatten syllables or sound robotic. Apply emotion to the meaning of each sentence: curious lines should sound genuinely inquisitive; discoveries should carry wonder; mystery should build controlled tension; important revelations should gain emphasis; emotional moments should soften; transitions should relax. Use brief natural pauses after strong hooks, questions and revelations, and vary pitch, intensity and rhythm without melodrama. Maintain consistent narrator identity and intelligibility. " + languageDirection + " Do not add, omit, paraphrase or reorder any spoken words.\n\n" + text;
 }
 
 export function buildCharacterDialogueTtsPrompt(language, turn) {
