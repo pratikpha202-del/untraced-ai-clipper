@@ -69,11 +69,12 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   const mode = state.mode === "script" ? "script" : "topic";
   const topic = String(state.topic || (state.source_script || "").split("\n")[0] || "Short-form Reel").slice(0, 180);
   const requestId = crypto.randomUUID();
+  const languageName = ({ mr: "Marathi", hi: "Hindi", en: "English" })[String(state.lang || "").toLowerCase()] || String(state.lang || "Marathi");
   let generated;
   try {
     generated = await generateReelScript(env, {
       mode, topic, sourceScript: state.source_script || "",
-      language: state.lang || "Marathi", durationSeconds: Number(state.duration_seconds || 30)
+      language: languageName, durationSeconds: Number(state.duration_seconds || 30)
     });
     await recordUsage(env, {
       request_id: requestId, user_id: userId, project_id: existingProject?.project_id || null,
@@ -103,7 +104,7 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   project.created_at = project.created_at || now;
   project.updated_at = now;
   project.script = {
-    file: "scripts/narration.txt", language: state.lang || "Marathi",
+    file: "scripts/narration.txt", language: languageName,
     target_minutes: durationSeconds / 60, target_duration: durationSeconds + " seconds",
     request_brief: mode === "script" ? "Adapt supplied script into a short vertical Reel." : "Create a short vertical Reel from the supplied topic.",
     request_interpreted_automatically: true,
@@ -117,7 +118,7 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   project.series = { enabled: false, total_parts: 1, current_part: 1 };
   project.reel_creator = {
     mode, source_script: mode === "script" ? String(state.source_script || "") : "",
-    duration_seconds: durationSeconds, status: "script_awaiting_approval"
+    duration_seconds: durationSeconds, language_code: String(state.lang || "mr"), status: "script_awaiting_approval"
   };
   project.scenes = (Array.isArray(project.scenes) ? project.scenes : []).slice(0, sceneCount).map((scene, index) => ({
     ...scene, scene: index + 1, filename: "scene_" + String(index + 1).padStart(3, "0") + ".png",
