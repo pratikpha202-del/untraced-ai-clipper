@@ -26,7 +26,7 @@ import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
 import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
-import { enqueueStudioJob, startStudioJob, finishStudioJob, requestProjectJobsCancellation } from "./studio_jobs.js";
+import { enqueueStudioJob, startStudioJob, finishStudioJob, finishCurrentStudioProjectJob, requestProjectJobsCancellation } from "./studio_jobs.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
@@ -4023,11 +4023,20 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "No approved News project is ready to resume. Approve a News script first.");
       return;
     }
+    let newsJob = null;
+    const newsWorkerId = "github-actions:news:" + String(row.project_id);
     try {
       const claimed = await env.DB.prepare(
         "UPDATE commentary_projects SET status = 'render_queued', progress_percent = 12, stage = 'news_render_dispatching', last_error = NULL, updated_at = ? WHERE project_id = ? AND (status IN ('approved','failed') OR (status = 'render_queued' AND stage = 'news_render_queued'))"
       ).bind(new Date().toISOString(), row.project_id).run();
       if (!Number(claimed?.meta?.changes || 0)) throw new Error("News project is already queued or running.");
+      newsJob = await enqueueStudioJob(env.DB, {
+        projectId: row.project_id, ownerUserId: String(userId), studioType: "news", stage: "news_render",
+        idempotencyKey: String(row.project_id) + ":news_render:" + crypto.randomUUID(),
+        payload: { language: row.language || "Marathi", duration_seconds: Number(row.duration_seconds || 40) }
+      });
+      const startedNewsJob = await startStudioJob(env.DB, newsJob.job.job_id, newsWorkerId, 5400);
+      if (!startedNewsJob) throw new Error("News render job could not acquire its worker lease.");
       const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
       if (!githubToken) throw new Error("Cloudflare Worker secret GITHUB_ACTIONS_TOKEN is missing.");
       const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
@@ -4061,6 +4070,11 @@ async function handleMessage(env, update) {
       const message = String(error?.message || error).slice(0, 500);
       await env.DB.prepare("UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_dispatch_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND status = 'render_queued'")
         .bind(message, new Date().toISOString(), row.project_id).run();
+      if (newsJob?.job?.job_id) {
+        await finishStudioJob(env.DB, newsJob.job.job_id, newsWorkerId, "failed", {
+          errorCode: "news_render_dispatch_failed", error: message
+        });
+      }
       await sendText(env, chatId, "🔴 NEWS RENDER DISPATCH FAILED\n" + message);
     }
     return;
