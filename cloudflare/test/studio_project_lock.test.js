@@ -62,6 +62,10 @@ test("Story, News, Deep and Reels projects acquire independent locks", async () 
   for (const [type,id] of [["story","story-1"],["news","news-1"],["deep","deep-1"],["reels","reel-1"]]) {
     assert.equal((await claimStudioProjectLock(db, type, id, "u1")).acquired, true);
   }
+  db.state.stories.set("story-1", { status: "images_ready" });
+  db.state.news.set("news-1", { status: "rendering" });
+  db.state.news.set("deep-1", { status: "awaiting_approval" });
+  db.state.reels.set("reel-1", { status: "rendering" });
   assert.equal(db.state.locks.size, 4);
   assert.equal((await listStudioProjectLocks(db, "u1")).length, 4);
 });
@@ -69,6 +73,7 @@ test("Story, News, Deep and Reels projects acquire independent locks", async () 
 test("the same project lock is idempotent but cannot be claimed by another owner", async () => {
   const db = fakeDb();
   const first = await claimStudioProjectLock(db, "story", "story-1", "u1");
+  db.state.stories.set("story-1", { status: "images_ready" });
   const again = await claimStudioProjectLock(db, "story", "story-1", "u1");
   const other = await claimStudioProjectLock(db, "story", "story-1", "u2");
   assert.equal(first.acquired, true);
