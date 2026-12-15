@@ -286,8 +286,14 @@ export async function handleCharacterAssetUpload(request, env) {
       && ["passed", "deferred"].includes(project.images?.qc?.status)
       && approvedScenes.every((scene) => scene.drive_file_id && ["passed", "deferred"].includes(scene.qc?.status));
     const earlyCpuRigStage = project.production?.character_asset_generation?.provider === "owned_cpu_anatomy_engine";
+    // The current owned CPU anatomy engine creates deterministic rig layers
+    // from the approved Character Bible before scene images exist. Permit only
+    // authenticated render-runner uploads explicitly tagged by that stage;
+    // external image-generation paths remain behind the scene-image gate.
+    const cpuRigCheckpoint = form.get("generation_mode") === "owned_cpu_anatomy_engine"
+      && ["rig_part", "manifest"].includes(assetType);
     if (assetType !== "reference" && assetType !== "reference_preview"
-        && !sceneImagesApproved && !earlyCpuRigStage) {
+        && !sceneImagesApproved && !earlyCpuRigStage && !cpuRigCheckpoint) {
       return Response.json({ error: "project_scene_images_not_fully_qc_approved_in_private_drive" }, { status: 409, headers: noStore });
     }
     const characters = project.production?.character_bible?.characters || [];
