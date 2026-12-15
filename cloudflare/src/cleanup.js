@@ -87,6 +87,12 @@ function changed(result) {
   return Number(result?.meta?.changes ?? result?.meta?.rows_written ?? 0) > 0;
 }
 
+export function collectCleanupProjectIds(...groups) {
+  return [...new Set(groups.flatMap((rows) => (rows || [])
+    .map((row) => String(row?.project_id || "").trim())
+    .filter(Boolean)))];
+}
+
 export function cleanupWizardStateKeys(userId) {
   const id = String(userId || "");
   return [
@@ -129,13 +135,14 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
   }
   const userId = String(adminUserId);
   const wizardKeys = cleanupWizardStateKeys(userId);
-  const [projects, demos, activePublishes, commentaryProjects, reelProjects, wizardStates] = await Promise.all([
+  const [projects, demos, activePublishes, commentaryProjects, reelProjects, wizardStates, registryProjects] = await Promise.all([
     db.prepare("SELECT project_id, project_json FROM projects WHERE user_id = ?").bind(userId).all(),
     db.prepare("SELECT COUNT(*) AS count FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).first(),
     db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first(),
     db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first(),
     db.prepare("SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?").bind(userId).first(),
-    db.prepare("SELECT COUNT(*) AS count FROM telegram_wizard_states WHERE user_id IN (?, ?, ?, ?, ?)").bind(...wizardKeys).first()
+    db.prepare("SELECT COUNT(*) AS count FROM telegram_wizard_states WHERE user_id IN (?, ?, ?, ?, ?)").bind(...wizardKeys).first(),
+    db.prepare("SELECT project_id FROM studio_projects WHERE owner_user_id = ?").bind(userId).all()
   ]);
   const projectRows = projects.results || [];
   const token = crypto.randomUUID();
@@ -146,7 +153,8 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
   ).bind(token, userId, String(chatId), expiresAt, createdAt).run();
   return {
     token,
-    project_count: projectRows.length,
+    project_count: collectCleanupProjectIds(projectRows, commentaryProjects?.results || [], reelProjects?.results || [], registryProjects?.results || []).length,
+    studio_registry_project_count: (registryProjects?.results || []).length,
     demo_job_count: Number(demos?.count || 0),
     commentary_project_count: Number(commentaryProjects?.count || 0),
     reel_project_count: Number(reelProjects?.count || 0),
@@ -205,13 +213,12 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   // cannot be resumed by the D1 render poller or accept a late upload callback.
   const commentaryRows = await db.prepare("SELECT project_id FROM commentary_projects WHERE user_id = ?").bind(userId).all();
   const reelRows = await db.prepare("SELECT project_id FROM reel_projects WHERE user_id = ?").bind(userId).all();
+  const registryRows = await db.prepare("SELECT project_id FROM studio_projects WHERE owner_user_id = ?").bind(userId).all();
   await db.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'admin_cleaned', updated_at = ? WHERE user_id = ?").bind(consumedAt, userId).run();
   await db.prepare("UPDATE reel_projects SET status = 'cancelled', updated_at = ? WHERE user_id = ? AND status NOT IN ('video_approved','rejected','cancelled','failed')").bind(consumedAt, userId).run();
 
   const workflowCancellation = await terminateProjectWorkflowInstances(env, userId);
-  const projectIds = [
-    ...(projects.results || []), ...(commentaryRows.results || []), ...(reelRows.results || [])
-  ].map((row) => String(row.project_id || "")).filter(Boolean);
+  const projectIds = collectCleanupProjectIds(projects.results || [], commentaryRows.results || [], reelRows.results || [], registryRows.results || []);
   const githubCancellation = await cancelStudioGitHubRuns(env, projectIds);
   for (const row of projects.results || []) {
     await requestProjectJobsCancellation(db, String(row.project_id), userId);
