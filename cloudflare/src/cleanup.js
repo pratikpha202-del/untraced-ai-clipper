@@ -60,8 +60,7 @@ async function cancelStudioGitHubRuns(env, projectIds = []) {
         if (!STUDIO_ACTION_WORKFLOWS.has(String(run.path || ""))) continue;
         // Never cancel another user's run. Workflow run-name includes the
         // project ID; only runs tied to this cleanup's project set are targets.
-        const runLabel = String(run.display_title || run.name || "");
-        if (!targets.some((projectId) => runLabel.includes(projectId))) continue;
+        if (!studioRunMatchesProject(run, targets)) continue;
         const cancel = await fetch("https://api.github.com/repos/" + repository + "/actions/runs/" + Number(run.id) + "/cancel", {
           method: "POST", headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" }
         });
@@ -75,6 +74,14 @@ async function cancelStudioGitHubRuns(env, projectIds = []) {
   return result;
 }
 
+
+export function studioRunMatchesProject(run, projectIds = []) {
+  const label = String(run?.display_title || run?.name || "");
+  return (projectIds || []).some((value) => {
+    const projectId = String(value || "").trim();
+    return projectId && label.includes(projectId);
+  });
+}
 
 function changed(result) {
   return Number(result?.meta?.changes ?? result?.meta?.rows_written ?? 0) > 0;
