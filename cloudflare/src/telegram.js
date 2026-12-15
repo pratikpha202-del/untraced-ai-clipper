@@ -801,6 +801,10 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
   if (!existingProject) {
+    project.content_mode = "story_long_form";
+    project.output_profile = { kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube" };
+  }
+  if (!existingProject) {
     const lock = await claimStudioProjectLock(env.DB, "story", project.project_id, userId);
     if (!lock.acquired) {
       const active = lock.active || {};
@@ -5084,7 +5088,7 @@ async function handleCallback(env, callback) {
       return;
     }
   }
-  const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
+  const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText) => createOrUpdateScript(env, chatId, userId, requestText));
   if (handled) return;
   const [action, ref, variant, revisionToken] = String(callback?.data || "").split(":");
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
