@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, extractSourceAttributions, buildSourceAttributionBlock,
-  metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval
+  metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval, platformMetadataForProject
 } from "../src/publishing_metadata.js";
 
 function sample() {
@@ -93,4 +93,30 @@ test("metadata source attribution ignores incomplete or non-HTTPS source entries
     { credit: "@valid", post_url: "https://x.com/valid/status/1" }
   ] };
   assert.deepEqual(extractSourceAttributions(project), [{ credit: "@valid", url: "https://x.com/valid/status/1", title: "" }]);
+});
+
+test("Story long-form profile requests and validates only YouTube Long metadata", () => {
+  const project = {
+    content_mode: "story_long_form",
+    output_profile: { kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube" },
+    topic: "A forgotten fort",
+    script: { language: "Marathi" },
+    files: { "scripts/narration.txt": "A forgotten fort appears at dawn." }
+  };
+  const selected = platformMetadataForProject(project);
+  assert.deepEqual(selected.map((item) => item.key), ["youtube_long"]);
+  const prompt = buildMetadataPrompt(project);
+  assert.match(prompt, /youtube_long/);
+  assert.doesNotMatch(prompt, /youtube_shorts|instagram_reels|facebook_reels|facebook_feed/);
+  const pack = parseMetadataPack(JSON.stringify({
+    youtube_long: {
+      title: "A Forgotten Fort", description: "Story", caption: "Watch the story",
+      hashtags: ["#history"], tags: ["history"], category: "Entertainment",
+      made_for_kids: false, visibility: "private", thumbnail_concept: "Fort at dawn", playlist: ""
+    }
+  }), project);
+  assert.deepEqual(Object.keys(pack), ["youtube_long"]);
+  assert.equal(allMetadataApproved(pack, project), false);
+  pack.youtube_long.status = "approved";
+  assert.equal(allMetadataApproved(pack, project), true);
 });
