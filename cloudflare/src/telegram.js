@@ -24,7 +24,7 @@ import { resolveSceneImageReferencePolicy } from "./scene_image_reference_policy
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
-import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
+import { handleReelSwapperUpdate, handleReelSetupCallback, regenerateReelCreatorScript } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 import { enqueueStudioJob, startStudioJob, finishStudioJob, finishCurrentStudioProjectJob, requestProjectJobsCancellation } from "./studio_jobs.js";
 const TELEGRAM_API = "https://api.telegram.org";
@@ -5519,6 +5519,10 @@ async function handleCallback(env, callback) {
       return;
     }
     await answerCallback(env, callbackId, "Regenerating and replacing the current script...");
+    if (project.content_mode === "reel_creator") {
+      await regenerateReelCreatorScript(env, chatId, userId, project);
+      return;
+    }
     const language = project.script?.language || "English";
     const duration = project.script?.target_duration || String(project.script?.target_minutes || 8);
     await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${duration}`, project);
