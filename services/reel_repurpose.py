@@ -20,7 +20,9 @@ def probe_duration(source: str) -> float:
     return duration
 
 
-def create_reel_output(source: str, output: str, max_duration: int = 180) -> str:
+def create_reel_output(
+    source: str, output: str, max_duration: int = 180, narration_audio: str | None = None
+) -> str:
     src = Path(source).resolve()
     dst = Path(output).resolve()
     if not src.is_file() or src.stat().st_size <= 0:
@@ -39,14 +41,26 @@ def create_reel_output(source: str, output: str, max_duration: int = 180) -> str
         "[blur][fit]overlay=(W-w)/2:(H-h)/2,"
         "setsar=1,fps=30,format=yuv420p[v]"
     )
-    command = [
-        "ffmpeg", "-hide_banner", "-y", "-i", str(src),
-        "-filter_complex", video_filter,
-        "-map", "[v]", "-map", "0:a?",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-        "-movflags", "+faststart", "-t", str(max_duration), str(dst),
-    ]
+    command = ["ffmpeg", "-hide_banner", "-y", "-i", str(src)]
+    if narration_audio:
+        narration = Path(narration_audio).resolve()
+        if not narration.is_file() or narration.stat().st_size <= 0:
+            raise FileNotFoundError("AI Reel narration audio is missing or empty.")
+        command.extend(["-i", str(narration)])
+        # Use source visuals only; never reuse source speech/audio in AI-voice mode.
+        command.extend([
+            "-filter_complex", video_filter, "-map", "[v]", "-map", "1:a:0",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+            "-shortest", "-movflags", "+faststart", "-t", str(max_duration), str(dst),
+        ])
+    else:
+        command.extend([
+            "-filter_complex", video_filter, "-map", "[v]", "-map", "0:a?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+            "-movflags", "+faststart", "-t", str(max_duration), str(dst),
+        ])
     subprocess.run(command, check=True, capture_output=True, text=True, timeout=900)
     if not dst.is_file() or dst.stat().st_size < 1024:
         raise RuntimeError("FFmpeg did not create a valid Reel MP4.")
