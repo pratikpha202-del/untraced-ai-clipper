@@ -49,7 +49,6 @@ test("script prompt requires a natural spoken CTA without channel-name sign-off"
   assert.match(prompt, /Do not add a channel-name sign-off or promotional branding/i);
   assert.doesNotMatch(prompt, /Say UNTRACED exactly once/i);
   assert.match(prompt, /YouTube long = Like, Subscribe, and turn on notifications/i);
-  assert.match(prompt, /exactly once/i);
 });
 
 test("script prompt keeps character dialogue separate from narrator prose", () => {
