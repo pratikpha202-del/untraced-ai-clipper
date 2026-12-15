@@ -355,47 +355,112 @@ export async function handleReelSwapperUpdate(env,message,userId){
   return true;
 }
 
-export async function handleReelSetupCallback(env,callback){
-  const data=String(callback?.data||"");
-  if(!data.startsWith("reelsetup:")) return false;
-  const userId=String(callback?.from?.id||"");
-  const chatId=Number(callback?.message?.chat?.id||userId);
-  const key="reel-swapper:setup:"+userId;
-  if(!isAdmin(env,userId)){if(callback?.id) await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/answerCallbackQuery",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({callback_query_id:callback.id,text:"Admin only"})});return true;}
-  const answer=async(text)=>{if(callback?.id) await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/answerCallbackQuery",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({callback_query_id:callback.id,text})});};
-  const row=await env.DB.prepare("SELECT state_json,updated_at FROM telegram_wizard_states WHERE user_id=?").bind(key).first();
-  let state=null;try{state=row?JSON.parse(row.state_json||"{}"):null;}catch{}
-  if(!state||state.kind!=="reels"){await answer("Setup expired. Send /reels again.");return true;}
-  const [,action,value]=data.split(":");
-  if(action==="language"&&state.step==="language"&&["mr","hi","en"].includes(value)){
-    state.lang=value;state.step="duration";
-    await env.DB.prepare("UPDATE telegram_wizard_states SET state_json=?,updated_at=? WHERE user_id=?").bind(JSON.stringify(state),new Date().toISOString(),key).run();
-    await answer("Language saved");
-    await reply(env,chatId,"Language saved. 2/2 — Choose maximum output duration:",{inline_keyboard:[[
-      {text:"15 sec",callback_data:"reelsetup:duration:15"},
-      {text:"30 sec",callback_data:"reelsetup:duration:30"},
-      {text:"60 sec",callback_data:"reelsetup:duration:60"}
-    ]]});
+export async function handleReelSetupCallback(env, callback) {
+  const data = String(callback?.data || "");
+  if (!["reelsetup:", "reelmode:", "reelcreate:"].some((prefix) => data.startsWith(prefix))) return false;
+  const userId = String(callback?.from?.id || "");
+  const chatId = Number(callback?.message?.chat?.id || userId);
+  const key = "reel-swapper:setup:" + userId;
+  if (!isAdmin(env, userId)) {
+    if (callback?.id) await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/answerCallbackQuery", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callback.id, text: "Admin only" })
+    });
     return true;
   }
-  if(action==="duration"&&state.step==="duration"&&["15","30","60"].includes(value)){
-    state.duration_seconds=Number(value);
+  const answer = async (text) => {
+    if (callback?.id) await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/answerCallbackQuery", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ callback_query_id: callback.id, text })
+    });
+  };
+  const row = await env.DB.prepare("SELECT state_json,updated_at FROM telegram_wizard_states WHERE user_id=?").bind(key).first();
+  let state = null;
+  try { state = row ? JSON.parse(row.state_json || "{}") : null; } catch {}
+
+  if (data.startsWith("reelmode:")) {
+    const mode = data.split(":")[1];
+    if (mode === "source") {
+      state = { kind: "reels", step: "awaiting_video", chat_id: chatId };
+      await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
+        .bind(key, JSON.stringify(state), new Date().toISOString()).run();
+      await answer("Source-video mode selected");
+      await reply(env, chatId, "🎬 SOURCE VIDEO TO REEL\nSend an Instagram Reel URL or Telegram video. I will ask language and duration before rendering.");
+      return true;
+    }
+    if (mode === "topic" || mode === "script") {
+      state = { kind: "reel_creator", mode, step: mode === "topic" ? "awaiting_topic" : "awaiting_script", chat_id: chatId };
+      await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
+        .bind(key, JSON.stringify(state), new Date().toISOString()).run();
+      await answer(mode === "topic" ? "Topic-to-Reel selected" : "Script-to-Reel selected");
+      await reply(env, chatId, mode === "topic"
+        ? "📝 TOPIC TO REEL\nSend one topic. I will write a hook-first short script for your approval."
+        : "📝 SCRIPT TO REEL\nPaste your script. I will adapt it to a 15, 30 or 60 second Reel for your approval.");
+      return true;
+    }
+    await answer("Unknown Reel mode");
+    return true;
+  }
+
+  const isCreator = data.startsWith("reelcreate:");
+  const prefix = isCreator ? "reelcreate:" : "reelsetup:";
+  const [, action, value] = data.split(":");
+  if (!state || (isCreator ? state.kind !== "reel_creator" : state.kind !== "reels")) {
+    await answer("Setup expired. Send /reels again.");
+    return true;
+  }
+
+  if (action === "language" && state.step === "language" && ["mr", "hi", "en"].includes(value)) {
+    state.lang = value;
+    state.step = "duration";
+    await env.DB.prepare("UPDATE telegram_wizard_states SET state_json=?,updated_at=? WHERE user_id=?")
+      .bind(JSON.stringify(state), new Date().toISOString(), key).run();
+    await answer("Language saved");
+    await reply(env, chatId, "Language saved. Choose maximum output duration:", { inline_keyboard: [[
+      { text: "15 sec", callback_data: prefix + "duration:15" },
+      { text: "30 sec", callback_data: prefix + "duration:30" },
+      { text: "60 sec", callback_data: prefix + "duration:60" }
+    ]] });
+    return true;
+  }
+
+  if (action === "duration" && state.step === "duration" && ["15", "30", "60"].includes(value)) {
+    state.duration_seconds = Number(value);
     await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id=?").bind(key).run();
-    await answer("Settings saved. Queueing Reel...");
-    const projectId=crypto.randomUUID();
-    const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
-    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED PROJECT LOCK\nThis Reel project is already active.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nNo second project was started.");return true;}
-    const now=new Date().toISOString();
-    try{
-      const sourceFileId=state.file_id?String(state.file_id):"instagram:"+String(state.source_url||"");
+    await answer("Settings saved");
+    if (isCreator) {
+      try {
+        const project = await createReelCreatorDraft(env, chatId, userId, state);
+        await reply(env, chatId, "✅ Reel script project created. Approve the script above to start vertical production.\nProject: " + project.project_id);
+      } catch (error) {
+        await reply(env, chatId, "🔴 Reel script generation failed: " + String(error?.message || error).slice(0, 300));
+      }
+      return true;
+    }
+
+    const projectId = crypto.randomUUID();
+    const lock = await claimStudioProjectLock(env.DB, "reels", projectId, userId);
+    if (!lock.acquired) {
+      await reply(env, chatId, "⏳ UNTRACED PROJECT LOCK\nThis Reel project could not acquire its own project lock. No duplicate project was started.");
+      return true;
+    }
+    const now = new Date().toISOString();
+    try {
+      const sourceFileId = state.file_id ? String(state.file_id) : "instagram:" + String(state.source_url || "");
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
-        .bind(projectId,userId,String(chatId),sourceFileId,state.lang,state.duration_seconds,now,now).run();
-      await dispatchTrackedReel(env,projectId,userId,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
-      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\nLanguage: "+state.lang+"\nMaximum duration: "+state.duration_seconds+" sec\nCPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\nProject: "+projectId);
-    }catch(error){
-      await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
-      await releaseStudioProjectLock(env.DB,projectId);
-      await reply(env,chatId,"🔴 Reel dispatch failed: "+String(error?.message||error).slice(0,300));
+        .bind(projectId, userId, String(chatId), sourceFileId, state.lang, state.duration_seconds, now, now).run();
+      await dispatchTrackedReel(env, projectId, userId, {
+        mode: "reels", project_id: projectId, user_id: userId,
+        file_id: String(state.file_id || ""), source_url: String(state.source_url || ""),
+        chat_id: String(chatId), lang: state.lang, duration_seconds: state.duration_seconds
+      });
+      await reply(env, chatId, "🎬 UNTRACED SOURCE REEL — project queued.\nLanguage: " + state.lang +
+        "\nMaximum duration: " + state.duration_seconds + " sec\nSource-video repurposing is running. Output will be saved privately to Google Drive; Telegram will receive a review preview. Nothing is published without approval.\nProject: " + projectId);
+    } catch (error) {
+      await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?")
+        .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId, userId).run();
+      await releaseStudioProjectLock(env.DB, projectId);
+      await reply(env, chatId, "🔴 Reel dispatch failed: " + String(error?.message || error).slice(0, 300));
     }
     return true;
   }
