@@ -4529,7 +4529,84 @@ async function handleMessage(env, update) {
   }
   if (await handleMetadataEditText(env, chatId, userId, text)) return;
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
-  if (command === "/cancel" || command === "/cancelproject") {
+  if (command === "/cancelproject") {
+    const requestedId = String(text || "").trim().split(/\s+/)[1] || "";
+    if (!requestedId) {
+      const latest = await env.DB.prepare(
+        "SELECT project_id, studio_type, status FROM studio_projects WHERE owner_user_id = ? AND status NOT IN ('completed','video_approved','metadata_approved','published','cancelled','rejected','failed','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(String(userId)).first();
+      await sendText(env, chatId, latest
+        ? "To cancel one project, send:\n/cancelproject " + String(latest.project_id) + "\n\nLatest active: " + String(latest.studio_type).toUpperCase() + " — " + String(latest.status)
+        : "No active Studio project was found.");
+      return;
+    }
+    const registry = await env.DB.prepare(
+      "SELECT project_id, studio_type, source_table, status FROM studio_projects WHERE project_id = ? AND owner_user_id = ?"
+    ).bind(requestedId, String(userId)).first();
+    if (!registry) {
+      await sendText(env, chatId, "Project not found in your Studio dashboard. Check /studio for the exact project ID.");
+      return;
+    }
+    const now = new Date().toISOString();
+    if (registry.source_table === "projects") {
+      const project = await getProject(env, requestedId);
+      if (!project) { await sendText(env, chatId, "Project record is missing; no assets were deleted."); return; }
+      if (["completed","video_approved","metadata_approved","published","cancelled","cleanup_cancelled"].includes(String(project.status))) {
+        await sendText(env, chatId, "This project is already complete or cancelled: " + String(project.status));
+        return;
+      }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      project.status = "cancelled";
+      project.cancelled_at = now;
+      project.cancelled_by = String(userId);
+      project.cancellation_reason = "user_cancelproject_command";
+      if (project.production) project.production.status = "cancelled";
+      if (project.render) project.render.status = "cancelled";
+      await saveProject(env, project);
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(requestedId).run();
+      await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+      await releaseStudioProjectLock(env.DB, requestedId);
+      await sendText(env, chatId, "🛑 Project cancelled: " + requestedId + "\nExisting Drive assets were preserved. No new production output will be accepted.");
+      return;
+    }
+    if (registry.source_table === "commentary_projects") {
+      const row = await env.DB.prepare("SELECT status FROM commentary_projects WHERE project_id = ? AND user_id = ?")
+        .bind(requestedId, String(userId)).first();
+      if (!row) { await sendText(env, chatId, "News/Deep project record not found."); return; }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      const running = ["render_queued","rendering","cancel_requested"].includes(String(row.status));
+      await env.DB.prepare("UPDATE commentary_projects SET status = ?, stage = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+        .bind(running ? "cancel_requested" : "cancelled", running ? "cancel_requested" : "cancelled_by_user", now, requestedId, String(userId)).run();
+      if (!running) {
+        await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+        await releaseStudioProjectLock(env.DB, requestedId);
+      }
+      await sendText(env, chatId, running
+        ? "🟠 Cancellation requested for " + String(registry.studio_type).toUpperCase() + " project " + requestedId + ". The runner will stop at its next checkpoint."
+        : "🛑 " + String(registry.studio_type).toUpperCase() + " project cancelled: " + requestedId);
+      return;
+    }
+    if (registry.source_table === "reel_projects") {
+      const row = await env.DB.prepare("SELECT status FROM reel_projects WHERE project_id = ? AND user_id = ?")
+        .bind(requestedId, String(userId)).first();
+      if (!row) { await sendText(env, chatId, "Source-video Reel project record not found."); return; }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      const running = ["rendering","cancel_requested"].includes(String(row.status));
+      await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+        .bind(running ? "cancel_requested" : "cancelled", running ? "Cancellation requested by user." : "", now, requestedId, String(userId)).run();
+      if (!running) {
+        await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+        await releaseStudioProjectLock(env.DB, requestedId);
+      }
+      await sendText(env, chatId, running
+        ? "🟠 Reel cancellation requested: " + requestedId + ". The runner will stop at its next checkpoint."
+        : "🛑 Reel project cancelled: " + requestedId);
+      return;
+    }
+    await sendText(env, chatId, "This project source is not supported by /cancelproject yet. No files were deleted.");
+    return;
+  }
+  if (command === "/cancel") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || String(project.owner_user_id || "") !== String(userId) ||
@@ -4581,7 +4658,8 @@ async function handleMessage(env, update) {
   }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - YouTube long-form story\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - Topic to Reel, Script to Reel, or Source Video to Reel\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - selected story project progress\n/studio or /projects - all studios in one dashboard\n/queue - queued/running jobs across studios\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory Studio creates YouTube long-form videos only. Create original short-form videos separately in Reels Studio; source-video repurposing is a different Reels mode. Publishing requires a separate approval. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup or latest Story
+/cancelproject PROJECT_ID - cancel one project across Studios\n/back - change topic\n/story topic | English | 8 - YouTube long-form story\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - Topic to Reel, Script to Reel, or Source Video to Reel\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - selected story project progress\n/studio or /projects - all studios in one dashboard\n/queue - queued/running jobs across studios\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory Studio creates YouTube long-form videos only. Create original short-form videos separately in Reels Studio; source-video repurposing is a different Reels mode. Publishing requires a separate approval. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
