@@ -1,6 +1,74 @@
 import { deletePrivateDriveProjectTemporaryAssets } from "./youtube_publishing.js";
+import { releaseStudioProjectLock } from "./studio_project_lock.js";
 
 const ACTIVE_PUBLISH_STATES = new Set(["uploading", "unknown"]);
+const STUDIO_ACTION_WORKFLOWS = new Set([
+  ".github/workflows/news-cpu-render.yml",
+  ".github/workflows/untraced-free-render.yml",
+  ".github/workflows/untraced-character-assets.yml",
+  ".github/workflows/untraced-character-references.yml",
+  ".github/workflows/reel_swapper.yml",
+  ".github/workflows/untraced-free-d1-render-queue.yml"
+]);
+
+async function terminateProjectWorkflowInstances(env, userId) {
+  const result = { terminated: 0, already_terminal: 0, failures: [] };
+  if (!env?.DB?.prepare || !env?.TELEGRAM_WORKFLOW) return result;
+  const rows = await env.DB.prepare(
+    "SELECT l.project_id, l.owner_id FROM production_workflow_locks l INNER JOIN projects p ON p.project_id = l.project_id WHERE p.user_id = ?"
+  ).bind(String(userId)).all();
+  for (const row of rows.results || []) {
+    const instanceId = String(row.owner_id || "");
+    if (!instanceId) continue;
+    try {
+      const instance = await env.TELEGRAM_WORKFLOW.get(instanceId);
+      const current = await instance.status();
+      if (["complete", "completed", "errored", "failed", "terminated", "cancelled", "canceled"].includes(String(current?.status || "").toLowerCase())) {
+        result.already_terminal += 1;
+      } else {
+        await instance.terminate();
+        const after = await instance.status();
+        if (!["terminated", "complete", "completed", "errored", "failed", "cancelled", "canceled"].includes(String(after?.status || "").toLowerCase())) {
+          throw new Error("Workflow did not confirm a terminal state.");
+        }
+        result.terminated += 1;
+      }
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ? AND owner_id = ?")
+        .bind(String(row.project_id), instanceId).run();
+    } catch (error) {
+      result.failures.push({ project_id: String(row.project_id), workflow_id: instanceId, error: String(error?.message || error).slice(0, 180) });
+    }
+  }
+  return result;
+}
+
+async function cancelStudioGitHubRuns(env) {
+  const result = { cancelled: 0, failures: [], skipped: false };
+  const token = String(env?.GITHUB_ACTIONS_TOKEN || "");
+  const repository = String(env?.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  if (!token) { result.skipped = true; result.failures.push({ error: "GITHUB_ACTIONS_TOKEN is not configured; external Studio Actions cannot be cancelled immediately." }); return result; }
+  for (const status of ["queued", "in_progress"]) {
+    const url = "https://api.github.com/repos/" + repository + "/actions/runs?status=" + status + "&per_page=100";
+    let response;
+    try {
+      response = await fetch(url, { headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" } });
+      if (!response.ok) throw new Error("GitHub run list returned " + response.status + ": " + (await response.text()).slice(0, 160));
+      const body = await response.json();
+      for (const run of body.workflow_runs || []) {
+        if (!STUDIO_ACTION_WORKFLOWS.has(String(run.path || ""))) continue;
+        const cancel = await fetch("https://api.github.com/repos/" + repository + "/actions/runs/" + Number(run.id) + "/cancel", {
+          method: "POST", headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" }
+        });
+        if (cancel.status === 202 || cancel.status === 409) result.cancelled += 1;
+        else result.failures.push({ run_id: Number(run.id), workflow: String(run.path || ""), error: "GitHub cancellation returned " + cancel.status });
+      }
+    } catch (error) {
+      result.failures.push({ status, error: String(error?.message || error).slice(0, 220) });
+    }
+  }
+  return result;
+}
+
 
 function changed(result) {
   return Number(result?.meta?.changes ?? result?.meta?.rows_written ?? 0) > 0;
@@ -36,11 +104,12 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     throw new Error("Admin cleanup requires the Admin account in its own private Telegram chat.");
   }
   const userId = String(adminUserId);
-  const [projects, demos, activePublishes, commentaryProjects] = await Promise.all([
+  const [projects, demos, activePublishes, commentaryProjects, reelProjects] = await Promise.all([
     db.prepare("SELECT project_id, project_json FROM projects WHERE user_id = ?").bind(userId).all(),
     db.prepare("SELECT COUNT(*) AS count FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).first(),
     db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first(),
-    db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first()
+    db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first(),
+    db.prepare("SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?").bind(userId).first()
   ]);
   const projectRows = projects.results || [];
   const token = crypto.randomUUID();
@@ -54,6 +123,7 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     project_count: projectRows.length,
     demo_job_count: Number(demos?.count || 0),
     commentary_project_count: Number(commentaryProjects?.count || 0),
+    reel_project_count: Number(reelProjects?.count || 0),
     active_publish_count: Number(activePublishes?.count || 0),
     expires_at: expiresAt,
     protected_assets: projectRows.reduce((count, row) => {
@@ -115,6 +185,19 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
     }
   }
 
+  // Fence every project type before stopping external runners. A cancelled project
+  // cannot be resumed by the D1 render poller or accept a late upload callback.
+  const commentaryRows = await db.prepare("SELECT project_id FROM commentary_projects WHERE user_id = ?").bind(userId).all();
+  const reelRows = await db.prepare("SELECT project_id FROM reel_projects WHERE user_id = ?").bind(userId).all();
+  await db.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'admin_cleaned', updated_at = ? WHERE user_id = ?").bind(consumedAt, userId).run();
+  await db.prepare("UPDATE reel_projects SET status = 'cancelled', updated_at = ? WHERE user_id = ? AND status NOT IN ('video_approved','rejected','cancelled','failed')").bind(consumedAt, userId).run();
+
+  const workflowCancellation = await terminateProjectWorkflowInstances(env, userId);
+  const githubCancellation = await cancelStudioGitHubRuns(env);
+  for (const row of projects.results || []) await releaseStudioProjectLock(db, String(row.project_id));
+  for (const row of commentaryRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
+  for (const row of reelRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
+
   await db.prepare("DELETE FROM callback_refs WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM scene_prompt_claims WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM comfyui_scene_jobs WHERE user_id = ?").bind(userId).run();
@@ -123,8 +206,8 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   // Keep existing lock rows as fencing records until their leases expire. Lock acquisition and heartbeats reject cancelled projects, so active workflows cannot revive them.
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
-  const commentaryRows = await db.prepare("SELECT project_id FROM commentary_projects WHERE user_id = ?").bind(userId).all();
   await db.prepare("DELETE FROM commentary_projects WHERE user_id = ?").bind(userId).run();
+  await db.prepare("DELETE FROM reel_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM user_latest_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM cleanup_confirmations WHERE expires_at <= ? OR consumed_at IS NOT NULL").bind(consumedAt).run();
   return {
@@ -134,6 +217,12 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
     reusable_character_asset_sets_preserved: preservedAssets,
     temporary_drive_files_deleted: driveFilesDeleted,
     drive_cleanup_failures: driveCleanupFailures,
+    reel_projects_cleared: (reelRows.results || []).length,
+    durable_workflows_terminated: workflowCancellation.terminated,
+    durable_workflows_already_terminal: workflowCancellation.already_terminal,
+    durable_workflow_cancel_failures: workflowCancellation.failures,
+    github_studio_runs_cancelled: githubCancellation.cancelled,
+    github_studio_cancel_failures: githubCancellation.failures,
     uncertain_or_inflight_publish_records_preserved: true
   };
 }
