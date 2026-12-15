@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCleanedProjectSnapshot } from "../src/cleanup.js";
+import { buildCleanedProjectSnapshot, studioRunMatchesProject } from "../src/cleanup.js";
 import { isTemporaryProjectDriveAsset } from "../src/youtube_publishing.js";
 
 test("cleanup snapshot removes project temporaries but preserves reusable character bible and rig asset references", () => {
@@ -59,4 +59,25 @@ test("Drive cleanup targets only this project's temporary scene/video assets and
   assert.equal(isTemporaryProjectDriveAsset({
     appProperties: { untraced_project_id: "another_project_123456", untraced_asset_type: "scene_image" }
   }, projectId), false);
+});
+
+
+test("cleanup cancels only GitHub runs whose run name contains one of this user's project IDs", () => {
+  const ownProject = "project_1234567890123456";
+  const otherProject = "project_9876543210987654";
+  assert.equal(studioRunMatchesProject({
+    display_title: "UNTRACED Render " + ownProject,
+    name: "UNTRACED Free Cloud Render"
+  }, [ownProject]), true);
+  assert.equal(studioRunMatchesProject({
+    display_title: "UNTRACED Render " + otherProject,
+    name: "UNTRACED Free Cloud Render"
+  }, [ownProject]), false);
+  assert.equal(studioRunMatchesProject({
+    display_title: "UNTRACED Free Cloud Render",
+    name: "UNTRACED Free Cloud Render"
+  }, [ownProject]), false);
+  assert.equal(studioRunMatchesProject({
+    display_title: "UNTRACED Render " + ownProject
+  }, []), false);
 });
