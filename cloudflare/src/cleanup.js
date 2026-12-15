@@ -89,7 +89,13 @@ function changed(result) {
 
 export function cleanupWizardStateKeys(userId) {
   const id = String(userId || "");
-  return [id, "commentary-setup:" + id];
+  return [
+    id,
+    "commentary-setup:" + id,
+    "reel-swapper:char:" + id,
+    "reel-swapper:voice:" + id,
+    "reel-swapper:setup:" + id
+  ];
 }
 
 function preservedCharacterData(project) {
@@ -122,14 +128,14 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     throw new Error("Admin cleanup requires the Admin account in its own private Telegram chat.");
   }
   const userId = String(adminUserId);
-  const [baseWizardKey, commentarySetupKey] = cleanupWizardStateKeys(userId);
+  const wizardKeys = cleanupWizardStateKeys(userId);
   const [projects, demos, activePublishes, commentaryProjects, reelProjects, wizardStates] = await Promise.all([
     db.prepare("SELECT project_id, project_json FROM projects WHERE user_id = ?").bind(userId).all(),
     db.prepare("SELECT COUNT(*) AS count FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).first(),
     db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first(),
     db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first(),
     db.prepare("SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?").bind(userId).first(),
-    db.prepare("SELECT COUNT(*) AS count FROM telegram_wizard_states WHERE user_id IN (?, ?)").bind(baseWizardKey, commentarySetupKey).first()
+    db.prepare("SELECT COUNT(*) AS count FROM telegram_wizard_states WHERE user_id IN (?, ?, ?, ?, ?)").bind(...wizardKeys).first()
   ]);
   const projectRows = projects.results || [];
   const token = crypto.randomUUID();
@@ -237,7 +243,7 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   await db.prepare("DELETE FROM comfyui_character_jobs WHERE user_id = ?").bind(userId).run();
   // Commentary setup state uses a namespaced key, not the raw Telegram user ID.
   // Clear both keys so abandoned /news and /deep setup wizards cannot survive /clean.
-  await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id IN (?, ?)").bind(...cleanupWizardStateKeys(userId)).run();
+  await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id IN (?, ?, ?, ?, ?)").bind(...cleanupWizardStateKeys(userId)).run();
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
   await db.prepare("DELETE FROM commentary_projects WHERE user_id = ?").bind(userId).run();
