@@ -42,6 +42,11 @@ class StudioRegistryMigrationTests(unittest.TestCase):
             ("news-1", "u1", "news", "News", 60, "Script", 90, "rendering", now, now, 70, "news_render", "retrying"),
         )
         self.db.execute(
+            "INSERT INTO projects (project_id,user_id,topic,status,created_at,updated_at,project_json) VALUES (?,?,?,?,?,?,?)",
+            ("reel-created-1", "u1", "Topic Reel", "script_awaiting_approval", now, now,
+             '{"content_mode":"reel_creator","reel_creator":{"mode":"topic"}}'),
+        )
+        self.db.execute(
             "INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at,error) VALUES (?,?,?,?,?,?,?,?,?,?)",
             ("reel-1", "u1", "123", "rendering", "source-file", "mr", 30, now, now, ""),
         )
@@ -54,6 +59,7 @@ class StudioRegistryMigrationTests(unittest.TestCase):
         self.assertEqual(rows["story-1"]["studio_type"], "story")
         self.assertEqual(rows["story-1"]["stage"], "rendering")
         self.assertEqual(rows["story-1"]["progress_percent"], 45)
+        self.assertEqual(rows["reel-created-1"]["studio_type"], "reels")
         self.assertEqual(rows["news-1"]["studio_type"], "news")
         self.assertEqual(rows["news-1"]["stage"], "news_render")
         self.assertEqual(rows["news-1"]["last_error"], "retrying")
