@@ -182,6 +182,15 @@ export async function finishStudioJob(db, jobId, workerId, status, result = {}) 
   return changes(updated) > 0;
 }
 
+export async function finishCurrentStudioProjectJob(db, projectId, ownerUserId, status, result = {}) {
+  if (!db?.prepare) return false;
+  const row = await db.prepare(
+    "SELECT j.job_id, j.lease_owner FROM studio_projects p JOIN studio_jobs j ON j.job_id = p.current_job_id WHERE p.project_id = ? AND p.owner_user_id = ?"
+  ).bind(String(projectId), String(ownerUserId)).first();
+  if (!row?.job_id || !row?.lease_owner) return false;
+  return finishStudioJob(db, row.job_id, row.lease_owner, status, result);
+}
+
 export async function requestProjectJobsCancellation(db, projectId, ownerUserId) {
   if (!db?.prepare) throw new Error("A D1 database is required.");
   const project = requiredText(projectId, "Project ID");
