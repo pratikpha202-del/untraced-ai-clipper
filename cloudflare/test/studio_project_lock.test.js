@@ -114,3 +114,19 @@ test("Reels can use the same exclusive lock and must explicitly release it", asy
   assert.equal(result.active.project_type, "reels");
   assert.equal(await releaseStudioProjectLock(db, "reels-1"), true);
 });
+
+test("orphaned News lock is reclaimed after its project row was removed by cleanup", async () => {
+  const db = fakeDb();
+  db.state.lock = { project_type: "news", project_id: "2531f8a9-f40c-4ac4-8f4f-55885de68612", user_id: "u1" };
+  assert.equal(await inspectStudioProjectLock(db), null);
+  assert.equal(db.state.lock, null);
+  const next = await claimStudioProjectLock(db, "story", "fresh-story", "u1");
+  assert.equal(next.acquired, true);
+});
+
+test("failed legacy News projects do not block a new project", async () => {
+  const db = fakeDb();
+  db.state.news.set("failed-news", { project_id: "failed-news", topic: "Failed", status: "failed" });
+  const result = await claimStudioProjectLock(db, "story", "fresh-story", "u1");
+  assert.equal(result.acquired, true);
+});
