@@ -729,7 +729,7 @@ async function getLatestProject(env, userId) {
       .bind(ownerId).first();
     if (pointer?.project_id) {
       pointerProject = await env.DB.prepare(
-        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ? AND status != 'cleanup_cancelled'"
+        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ? AND status != 'cleanup_cancelled' AND json_extract(project_json, '$.content_mode') IS NOT 'reel_creator'"
       ).bind(String(pointer.project_id), ownerId).first();
     }
   } catch (error) {
@@ -737,7 +737,7 @@ async function getLatestProject(env, userId) {
   }
   // An explicit, valid project selection takes precedence. The newest owned project is only a fallback.
   const newest = await env.DB.prepare(
-    "SELECT project_id, created_at FROM projects WHERE user_id = ? AND status != 'cleanup_cancelled' ORDER BY created_at DESC, updated_at DESC LIMIT 1"
+    "SELECT project_id, created_at FROM projects WHERE user_id = ? AND status != 'cleanup_cancelled' AND json_extract(project_json, '$.content_mode') IS NOT 'reel_creator' ORDER BY created_at DESC, updated_at DESC LIMIT 1"
   ).bind(ownerId).first();
   const selected = chooseLatestProjectId(pointerProject, newest);
   if (selected && selected !== String(pointerProject?.project_id || "")) {
