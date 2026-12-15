@@ -149,6 +149,9 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
     "INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, topic = excluded.topic, updated_at = excluded.updated_at, project_json = excluded.project_json WHERE user_id = excluded.user_id"
   ).bind(project.project_id, String(userId), topic, project.status, project.created_at, now, JSON.stringify(project)).run();
   if (saved?.success === false) throw new Error("Could not save the Reel Creator project.");
+  if (existingProject) {
+    await env.DB.prepare("DELETE FROM callback_refs WHERE project_id = ?").bind(project.project_id).run();
+  }
   const ref = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
   await env.DB.prepare("INSERT OR REPLACE INTO callback_refs (ref, project_id, created_at) VALUES (?, ?, ?)")
     .bind(ref, project.project_id, now).run();
