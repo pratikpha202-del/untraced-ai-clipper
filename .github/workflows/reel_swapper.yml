@@ -120,8 +120,8 @@ jobs:
         run: |
           set -euo pipefail
           keyboard="$(python -c 'import json,os; p=os.environ["PROJECT_ID"]; print(json.dumps({"inline_keyboard":[[{"text":"Approve Reel","callback_data":"reel_approve:"+p},{"text":"Reject Reel","callback_data":"reel_reject:"+p}]]}))')"
-          script="$(head -c 820 /tmp/reel_script.txt)"
-          caption="$(printf 'UNTRACED AI Reel preview ready. New script + AI narration generated; source audio removed. Private Drive checkpoint saved.\\n\\nSCRIPT:\\n%s\\n\\nReview before any publishing.' "$script")"
+          script="$(python -c 'from pathlib import Path; print(Path("/tmp/reel_script.txt").read_text(encoding="utf-8")[:700])')"
+          caption="$(printf 'UNTRACED AI Reel preview ready. New script + AI narration generated; source audio removed. Private Drive checkpoint saved.\n\nSCRIPT:\n%s\n\nReview before any publishing.' "$script")"
           curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendVideo" \
             -F "chat_id=$CHAT_ID" \
             -F "video=@/tmp/untraced_reel_9x16.mp4" \
