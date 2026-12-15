@@ -20,8 +20,10 @@ function makeProject(id, char, packs = {}) {
     production: { character_bible: { visual_style: "premium 2D anime", characters: [char] }, character_assets: packs }
   };
 }
-function makeEnv(current, source, owner = USER_ID) {
+function makeEnv(current, source, owner = USER_ID, simulateConcurrentUpdate = false) {
   let saved = "";
+  let currentProject = structuredClone(current);
+  let updateCalls = 0;
   const driveFiles = [];
   for (const [characterId, pack] of Object.entries(source.production.character_assets || {})) {
     const add = (record, assetType, assetName) => {
@@ -43,7 +45,7 @@ function makeEnv(current, source, owner = USER_ID) {
       prepare(sql) {
         return { bind(...args) {
           if (sql.startsWith("SELECT user_id, status")) return {
-            first: async () => ({ user_id: owner, status: "approved", project_json: JSON.stringify(current) })
+            first: async () => ({ user_id: owner, status: "approved", project_json: JSON.stringify(currentProject) })
           };
           if (sql.startsWith("SELECT project_id, json_extract")) return {
             all: async () => ({ results: [{
@@ -52,7 +54,16 @@ function makeEnv(current, source, owner = USER_ID) {
               character_assets: JSON.stringify(source.production.character_assets)
             }] })
           };
-          if (sql.startsWith("UPDATE projects")) return { run: async () => { saved = args[1]; return { meta: { changes: 1 } }; } };
+          if (sql.startsWith("UPDATE projects")) return { run: async () => {
+            updateCalls++;
+            if (simulateConcurrentUpdate && updateCalls === 1) {
+              currentProject.production.concurrent_status_marker = "preserve-me";
+              return { meta: { changes: 0 } };
+            }
+            saved = args[1];
+            currentProject = JSON.parse(args[1]);
+            return { meta: { changes: 1 } };
+          } };
           throw new Error("Unexpected SQL: " + sql);
         } };
       },
@@ -83,6 +94,25 @@ test("reuses a complete same-owner rig across projects with matching locked iden
   assert.equal(result.character_assets.rutuja.reused_from_project_id, SOURCE_ID);
   assert.ok(env.DB.getSaved());
 });
+test("merges character library results after a concurrent project status update", async () => {
+  const pack = {
+    status: "ready", reference: record("reference"), manifest: record("manifest"),
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part) => [part, record(part)]))
+  };
+  const env = makeEnv(
+    makeProject(CURRENT_ID, character),
+    makeProject(SOURCE_ID, character, { rutuja: pack }),
+    USER_ID,
+    true
+  );
+  const response = await handleCharacterLibraryResolve(req(), env);
+  assert.equal(response.status, 200);
+  const saved = JSON.parse(env.DB.getSaved());
+  assert.equal(saved.production.concurrent_status_marker, "preserve-me");
+  assert.equal(saved.production.character_assets.rutuja.status, "ready");
+  assert.equal(saved.production.character_library.status, "checked");
+});
+
 test("replaces a story character with a role-compatible complete private rig", async () => {
   const target = {
     ...character, id: "aryaman", name: "Aryaman", role: "Gurukul student",
