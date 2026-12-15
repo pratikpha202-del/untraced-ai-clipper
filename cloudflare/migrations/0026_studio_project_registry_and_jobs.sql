@@ -105,7 +105,7 @@ BEGIN
     NEW.created_at, NEW.updated_at
   )
   ON CONFLICT(project_id) DO UPDATE SET
-    owner_user_id = excluded.owner_user_id, status = excluded.status, stage = excluded.stage,
+    owner_user_id = excluded.owner_user_id, studio_type = excluded.studio_type, status = excluded.status, stage = excluded.stage,
     progress_percent = excluded.progress_percent, last_error = excluded.last_error,
     updated_at = excluded.updated_at;
 END;
