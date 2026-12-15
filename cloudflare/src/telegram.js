@@ -3389,7 +3389,10 @@ export async function dispatchApprovedRender(env, update) {
     compressedBinary += String.fromCharCode(...compressedBytes.subarray(offset, offset + 0x8000));
   }
   const dispatchPayload = "gzip-base64:" + btoa(compressedBinary);
-  const dispatchInputs = {};
+  const dispatchInputs = {
+    project_id: String(project.project_id || ""),
+    user_id: String(project.owner_user_id || "")
+  };
   const chunkSize = 60000;
   const chunkCount = Math.ceil(dispatchPayload.length / chunkSize);
   if (chunkCount > 10) {
