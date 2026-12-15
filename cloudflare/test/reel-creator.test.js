@@ -9,7 +9,7 @@ test("Topic-to-Reel prompt requires a hook-first original script in the selected
   assert.match(prompt, /30 seconds/);
   assert.match(prompt, /TOPIC TO REEL/);
   assert.match(prompt, /Return only the spoken narration/);
-  assert.doesNotMatch(prompt, /UNTRACED sign-off/);
+  assert.match(prompt, /Never add a spoken UNTRACED sign-off/);
 });
 
 test("Script-to-Reel prompt preserves source meaning and avoids unsupported facts", () => {
