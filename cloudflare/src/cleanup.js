@@ -212,14 +212,14 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
     await releaseStudioProjectLock(db, String(row.project_id));
   }
 
-  // Delete project-specific Drive outputs only after every active runner has
-  // received its cancellation request, so a worker cannot race the cleanup.
-  for (const row of projects.results || []) {
+  // Delete project-specific outputs from both the private Drive root and
+  // CHAR_PRATIK subfolder. Reusable reference/rig/manifest assets are excluded.
+  for (const projectId of projectIds) {
     try {
-      const driveResult = await deletePrivateDriveProjectTemporaryAssets(env, userId, String(row.project_id));
+      const driveResult = await deletePrivateDriveProjectTemporaryAssets(env, userId, projectId);
       driveFilesDeleted += Number(driveResult.deleted || 0);
     } catch (error) {
-      driveCleanupFailures.push({ project_id: String(row.project_id), error: String(error?.message || error).slice(0, 220) });
+      driveCleanupFailures.push({ project_id: projectId, error: String(error?.message || error).slice(0, 220) });
     }
   }
 
@@ -228,11 +228,17 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   await db.prepare("DELETE FROM comfyui_scene_jobs WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM comfyui_character_jobs WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(userId).run();
-  // Keep existing lock rows as fencing records until their leases expire. Lock acquisition and heartbeats reject cancelled projects, so active workflows cannot revive them.
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
   await db.prepare("DELETE FROM commentary_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM reel_projects WHERE user_id = ?").bind(userId).run();
+  // Remove the unified registry and job/event history for this user's cleared
+  // projects only after their cancellation requests have been recorded.
+  for (const projectId of projectIds) {
+    await db.prepare("DELETE FROM studio_project_events WHERE project_id = ?").bind(projectId).run();
+    await db.prepare("DELETE FROM studio_jobs WHERE project_id = ? AND owner_user_id = ?").bind(projectId, userId).run();
+    await db.prepare("DELETE FROM studio_projects WHERE project_id = ? AND owner_user_id = ?").bind(projectId, userId).run();
+  }
   await db.prepare("DELETE FROM user_latest_projects WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM cleanup_confirmations WHERE expires_at <= ? OR consumed_at IS NOT NULL").bind(consumedAt).run();
   return {
