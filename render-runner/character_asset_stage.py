@@ -59,6 +59,7 @@ class PrivateCharacterAssetStore:
                     "project_id": project_id, "user_id": user_id,
                     "character_id": character_id, "asset_type": asset_type,
                     "asset_name": asset_name, "sha256": sha256,
+                    **({"generation_mode": "owned_cpu_anatomy_engine"} if asset_type in {"rig_part", "manifest"} else {}),
                 },
                 files={"file": (path.name, stream, mime)},
                 timeout=(30, 180),
