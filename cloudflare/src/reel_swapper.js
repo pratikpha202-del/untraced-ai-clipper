@@ -346,26 +346,8 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     if(setvoice){
-      const source=hasAudio ? message : (message.reply_to_message||null);
-      const media=source?.audio||source?.voice||(source?.document&&String(source.document.mime_type||"").startsWith("audio/")?source.document:null);
-      if(!media){
-        if(!env.DB) throw new Error("Voice request state storage (D1) is unavailable.");
-        await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
-          .bind(voiceKey,JSON.stringify({step:"awaiting_owner_voice_wav",chat_id:chatId}),new Date().toISOString()).run();
-        await reply(env,chatId,"🎙️ तुझ्या आवाजाचा WAV audio file इथे पाठव. कृपया Telegram मध्ये File/Document म्हणून WAV पाठव (voice-note/OGG किंवा MP3 नको).\nमी तो थेट private Google Drive मध्ये UNTRACED_voice_reference_90s.wav नावाने save करून verify करेन. हा request 30 मिनिटे active राहील.");
-        return true;
-      }
-      const fileInfoResponse=await fetch("https://api.telegram.org/bot"+env.TELEGRAM_BOT_TOKEN+"/getFile?file_id="+encodeURIComponent(String(media.file_id)));
-      const fileInfo=await fileInfoResponse.json().catch(()=>({}));
-      if(!fileInfoResponse.ok||!fileInfo.ok||!fileInfo.result?.file_path) throw new Error("Telegram audio file माहिती मिळाली नाही.");
-      if(Number(fileInfo.result.file_size||media.file_size||0)>20*1024*1024) throw new Error("Voice reference 20 MB पेक्षा मोठी आहे.");
-      if(!String(fileInfo.result.file_path).toLowerCase().endsWith(".wav")) throw new Error("कृपया WAV audio file Document म्हणून पाठव. Telegram voice note/OGG किंवा MP3 चालणार नाही.");
-      const audioResponse=await fetch("https://api.telegram.org/file/bot"+env.TELEGRAM_BOT_TOKEN+"/"+fileInfo.result.file_path);
-      if(!audioResponse.ok) throw new Error("Telegram वरून voice audio download अयशस्वी.");
-      const bytes=new Uint8Array(await audioResponse.arrayBuffer());
-      const saved=await uploadPrivateDriveVoiceReference(env,String(userId),bytes);
       if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(voiceKey).run();
-      await reply(env,chatId,"✅ तुझा voice reference private Google Drive मध्ये save आणि verify झाला.\nFile: "+saved.drive_file_name+"\nSize: "+saved.size_bytes+" bytes\nआता पुढच्या narration render मध्ये हाच voice reference वापरता येईल. प्रत्येक scene साठी वेगळा voice sample पुन्हा मागितला जाणार नाही.");
+      await reply(env,chatId,"🎙️ Personal voice uploads are disabled. UNTRACED uses AI-generated narration and character voices only. Existing private Drive voice files are not deleted.");
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
