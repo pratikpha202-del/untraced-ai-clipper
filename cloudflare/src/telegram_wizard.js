@@ -86,7 +86,7 @@ function stageView(s) {
   }
   if (s.step === "reels") {
     return {
-      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\n\n3/3 — How many shared Reels/Shorts do you want?",
+      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\n\n3/3 — How many YouTube Shorts should be created separately from Instagram/Facebook Reels?",
       keyboard: { inline_keyboard: [[
         { text: selected("1 Reel", s.shorts_count, 1), callback_data: "wiz:shorts_count:1" },
         { text: selected("3 Reels", s.shorts_count, 3), callback_data: "wiz:shorts_count:3" },
@@ -96,7 +96,7 @@ function stageView(s) {
   }
   if (s.step === "confirm") {
     return {
-      text: "UNTRACED CONTENT SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nVideo duration: " + s.duration + " min\nShared Reels/Shorts: " + s.shorts_count + "\nPlatforms planned: YouTube, Instagram, Facebook\n\nConfirm to generate. Publishing approval will be requested separately after the finished video is ready.",
+      text: "UNTRACED CONTENT SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nVideo duration: " + s.duration + " min\nShared YouTube Shorts: " + s.shorts_count + "\nPlatforms planned: YouTube, Instagram, Facebook\n\nConfirm to generate. Publishing approval will be requested separately after the finished video is ready.",
       keyboard: { inline_keyboard: [
         [{ text: "Confirm & Generate", callback_data: "wiz:confirm:yes" }],
         [{ text: "Change Topic", callback_data: "wiz:back:topic" }]
@@ -220,7 +220,7 @@ export async function handleWizardCallback(env, callback, generate) {
       shorts_count: s.shorts_count,
       duration: s.duration,
       language: s.language,
-      publish_mode: "all_platforms"
+      publish_mode: "youtube_only"
     });
     return true;
   }
