@@ -30,7 +30,7 @@ export function collectProjectErrors(project) {
   return found.slice(0, 12);
 }
 
-export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = Date.now(), detailed = false }) {
+export function buildDiagnostics({ project, dbOk, dbError = "", env = {}, now = Date.now(), detailed = false, studioSummary = null }) {
   const lines = [
     "🩺 UNTRACED BOT HEALTH",
     "Webhook: responding",
