@@ -26,12 +26,12 @@ on:
         description: Internal default; source audio is retained
         required: true
         type: choice
-        options: [mr, hi, en]
+        options: [auto, mr, hi, en]
       duration_seconds:
         description: Preserve source duration up to 180 seconds
         required: true
         type: choice
-        options: ["180"]
+        options: ["15", "30", "60"]
 permissions:
   contents: read
 concurrency:
