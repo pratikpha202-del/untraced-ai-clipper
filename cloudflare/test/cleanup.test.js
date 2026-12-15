@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCleanedProjectSnapshot, cleanupWizardStateKeys, studioRunMatchesProject } from "../src/cleanup.js";
+import { buildCleanedProjectSnapshot, cleanupWizardStateKeys, collectCleanupProjectIds, studioRunMatchesProject } from "../src/cleanup.js";
 import { isTemporaryProjectDriveAsset } from "../src/youtube_publishing.js";
 
 test("cleanup snapshot removes project temporaries but preserves reusable character bible and rig asset references", () => {
@@ -94,4 +94,14 @@ test("cleanup includes both raw user ID and namespaced commentary wizard state k
     "reel-swapper:voice:12345",
     "reel-swapper:setup:12345"
   ]);
+});
+
+test("cleanup includes orphaned unified Studio registry rows and deduplicates IDs", () => {
+  const ids = collectCleanupProjectIds(
+    [{ project_id: "story_1" }, { project_id: "story_2" }],
+    [{ project_id: "news_1" }],
+    [{ project_id: "reel_1" }],
+    [{ project_id: "story_1" }, { project_id: "orphan_registry_1" }]
+  );
+  assert.deepEqual(ids, ["story_1", "story_2", "news_1", "reel_1", "orphan_registry_1"]);
 });
