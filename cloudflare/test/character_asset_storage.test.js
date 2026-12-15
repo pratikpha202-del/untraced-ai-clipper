@@ -7,7 +7,8 @@ import {
   handleCharacterAssetStageEvent,
   restoreCharacterAssetCheckpoints,
   persistCharacterAssetCheckpoint,
-  REQUIRED_CHARACTER_RIG_PARTS
+  REQUIRED_CHARACTER_RIG_PARTS,
+  reconcileCharacterAssetDriveCheckpoints
 } from "../src/character_asset_storage.js";
 
 const TEST_OAUTH_SECRET = "test-private-oauth-secret";
@@ -103,6 +104,53 @@ function env(project = { owner_user_id: USER_ID, script: { status: "approved" },
     DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }) }; } }; } }
   };
 }
+
+test("manifest prerequisite reconciliation restores missing D1 rig records from verified private Drive metadata", () => {
+  const project = {
+    production: {
+      character_assets: { [CHARACTER_ID]: { status: "in_progress", rig_parts: {} } }
+    }
+  };
+  const referenceSha = "a".repeat(64);
+  const partShas = Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part, index) => [
+    part, String(index + 1).repeat(64)
+  ]));
+  const properties = (assetType, assetName, sha256) => ({
+    untraced_project_id: PROJECT_ID,
+    untraced_character_id: CHARACTER_ID,
+    untraced_asset_type: assetType,
+    untraced_asset_name: assetName,
+    untraced_sha256: sha256
+  });
+  const files = [
+    { id: "drive-reference", name: "reference.png", size: "100", mimeType: "image/png",
+      appProperties: properties("reference", "character_reference", referenceSha) },
+    ...REQUIRED_CHARACTER_RIG_PARTS.map((part) => ({
+      id: "drive-" + part, name: part + ".png", size: "100", mimeType: "image/png",
+      appProperties: properties("rig_part", part, partShas[part])
+    }))
+  ];
+  const manifest = {
+    reference_sha256: referenceSha,
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, sha256: partShas[id] }))
+  };
+  const result = reconcileCharacterAssetDriveCheckpoints(project, PROJECT_ID, CHARACTER_ID, manifest, files);
+  assert.equal(result.referenceMissing, false);
+  assert.deepEqual(result.missingParts, []);
+  assert.equal(result.checkpoint.reference.drive_file_id, "drive-reference");
+  assert.equal(Object.keys(result.checkpoint.rig_parts).length, REQUIRED_CHARACTER_RIG_PARTS.length);
+});
+
+test("manifest reconciliation refuses incomplete or hash-mismatched private Drive assets", () => {
+  const project = { production: { character_assets: { [CHARACTER_ID]: { rig_parts: {} } } } };
+  const manifest = {
+    reference_sha256: "a".repeat(64),
+    assets: REQUIRED_CHARACTER_RIG_PARTS.map((id) => ({ id, sha256: "b".repeat(64) }))
+  };
+  const result = reconcileCharacterAssetDriveCheckpoints(project, PROJECT_ID, CHARACTER_ID, manifest, []);
+  assert.equal(result.referenceMissing, true);
+  assert.equal(result.missingParts.length, REQUIRED_CHARACTER_RIG_PARTS.length);
+});
 
 test("private character asset storage rejects unauthenticated uploads", async () => {
   const response = await handleCharacterAssetUpload(await uploadRequest({ token: "" }), env());
