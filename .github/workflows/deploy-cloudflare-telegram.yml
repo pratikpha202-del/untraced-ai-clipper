@@ -149,7 +149,7 @@ jobs:
           else
             npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0025_commentary_status_lifecycle.sql
           fi
-      - name: Apply global Studio project lock schema
+      - name: Apply legacy singleton Studio lock schema (compatibility)
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0020_studio_project_lock.sql
       - name: Apply Reel repurposing projects schema
