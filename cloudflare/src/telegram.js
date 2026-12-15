@@ -3181,11 +3181,16 @@ export async function dispatchApprovedRender(env, update) {
     return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
     }
   }
-  const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
+  const youtubeConnection = project.content_mode === "reel_creator"
+    ? null
+    : await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
-  if (!youtubeConnection || !driveConnection) {
-    await sendText(env, chatId, "Before rendering, connect both accounts: /connectyoutube for YouTube publishing and /connectdrive for private Google Drive storage. Then send /render to continue. Nothing is published during connection.");
-    return { skipped: true, status: project.status, reason: "Separate YouTube and private Drive connections required before rendering" };
+  if ((project.content_mode !== "reel_creator" && !youtubeConnection) || !driveConnection) {
+    const required = project.content_mode === "reel_creator"
+      ? "Connect private Google Drive with /connectdrive, then approve the script again."
+      : "Connect YouTube with /connectyoutube and private Google Drive with /connectdrive, then send /render to continue.";
+    await sendText(env, chatId, "Before rendering: " + required + " Nothing is published during connection.");
+    return { skipped: true, status: project.status, reason: "Required private Drive or YouTube connection missing" };
   }
   // Older /produce and /voice paths did not persist Telegram's audio file_id.
   // Repair the narration attachment before the D1 render queue attempts to download it.
