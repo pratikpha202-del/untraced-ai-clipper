@@ -17,7 +17,7 @@ test("Script-to-Reel prompt preserves source meaning and avoids unsupported fact
   assert.match(prompt, /SCRIPT TO REEL/);
   assert.match(prompt, /preserving its central meaning and factual claims/);
   assert.match(prompt, /The old bridge was built in 1920/);
-  assert.match(prompt, /Do not add unsupported facts/);
+  assert.match(prompt, /do not add unsupported facts/i);
 });
 
 test("Reel prompt clamps unsupported durations to the supported 15–60 second range", () => {
