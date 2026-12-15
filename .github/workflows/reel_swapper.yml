@@ -24,7 +24,7 @@ on:
         required: false
         type: string
       lang:
-        description: Internal default; source audio is retained
+        description: AI narration language; original source audio is replaced
         required: true
         type: choice
         options: [auto, mr, hi, en]
@@ -47,10 +47,12 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install FFmpeg
+      - name: Install FFmpeg and free AI Reel dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper edge-tts
       - name: Download source Reel
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -74,11 +76,25 @@ jobs:
           test -s /tmp/source_reel.mp4
           size="$(stat -c%s /tmp/source_reel.mp4)"
           test "$size" -le 52428800
-      - name: Create 9:16 repurposed Reel
+      - name: Transcribe source and generate a fresh AI script plus AI narration
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          LANGUAGE: ${{ inputs.lang }}
+          DURATION_SECONDS: ${{ inputs.duration_seconds }}
+        run: |
+          python -m services.reel_source_ai \
+            --source /tmp/source_reel.mp4 \
+            --language "$LANGUAGE" \
+            --duration "$DURATION_SECONDS"
+      - name: Create 9:16 Reel with new AI narration (source speech removed)
         run: |
           python - <<'PY'
           from services.reel_repurpose import create_reel_output
-          print(create_reel_output("/tmp/source_reel.mp4", "/tmp/untraced_reel_9x16.mp4", int("${{ inputs.duration_seconds }}")) )
+          print(create_reel_output(
+              "/tmp/source_reel.mp4", "/tmp/untraced_reel_9x16.mp4",
+              int("${{ inputs.duration_seconds }}"),
+              narration_audio="/tmp/reel_narration.mp3"
+          ))
           PY
       - name: Save output to private Google Drive
         env:
@@ -104,10 +120,12 @@ jobs:
         run: |
           set -euo pipefail
           keyboard="$(python -c 'import json,os; p=os.environ["PROJECT_ID"]; print(json.dumps({"inline_keyboard":[[{"text":"Approve Reel","callback_data":"reel_approve:"+p},{"text":"Reject Reel","callback_data":"reel_reject:"+p}]]}))')"
+          script="$(head -c 820 /tmp/reel_script.txt)"
+          caption="$(printf 'UNTRACED AI Reel preview ready. New script + AI narration generated; source audio removed. Private Drive checkpoint saved.\\n\\nSCRIPT:\\n%s\\n\\nReview before any publishing.' "$script")"
           curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendVideo" \
             -F "chat_id=$CHAT_ID" \
             -F "video=@/tmp/untraced_reel_9x16.mp4" \
-            -F "caption=UNTRACED Reel preview ready. Private Drive checkpoint saved. Review before any publishing." \
+            -F "caption=$caption" \
             --form-string "reply_markup=$keyboard"
 
       - name: Release Reel lock after a confirmed runner failure
