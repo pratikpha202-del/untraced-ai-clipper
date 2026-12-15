@@ -1,5 +1,6 @@
 import { deriveRenderUploadToken, driveApiFetch } from "./youtube_publishing.js";
 import { releaseStudioProjectLock } from "./studio_project_lock.js";
+import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 
 export async function handleNewsAssetUpload(request, env) {
   const expected = await deriveRenderUploadToken(env);
@@ -23,6 +24,7 @@ export async function handleNewsAssetUpload(request, env) {
       const stoppedAt = new Date().toISOString();
       await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_at_runner_checkpoint', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
         .bind(stoppedAt, projectId, userId).run();
+      await finishCurrentStudioProjectJob(env.DB, projectId, userId, "cancelled", { errorCode: "project_cancelled" });
       await releaseStudioProjectLock(env.DB, projectId);
       return Response.json({ error: "News render was cancelled at the runner checkpoint. Global Studio lock released." }, { status: 409 });
     }
@@ -91,11 +93,15 @@ export async function handleNewsAssetUpload(request, env) {
       if (latest?.status === "cancel_requested") {
         await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_at_upload_checkpoint', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
           .bind(new Date().toISOString(), projectId, userId).run();
+        await finishCurrentStudioProjectJob(env.DB, projectId, userId, "cancelled", { errorCode: "project_cancelled", drive_file_id: String(saved.id) });
         await releaseStudioProjectLock(env.DB, projectId);
         return Response.json({ error: "News render cancelled at upload checkpoint. Existing Drive file is preserved; Global Studio lock released." }, { status: 409 });
       }
       return Response.json({ error: "News project state changed before final-video approval could be created." }, { status: 409 });
     }
+    await finishCurrentStudioProjectJob(env.DB, projectId, userId, "succeeded", {
+      drive_file_id: String(saved.id), drive_file_name: filename, description_file_id: descriptionResult?.id || null
+    });
     return Response.json({ ok: true, project_id: projectId, drive_file_id: String(saved.id), drive_file_name: filename, description_file_id: descriptionResult?.id || null, description_file_name: descriptionResult?.name || null, size_bytes: Number(saved.size || file.size), visibility: "private" });
   } catch (error) {
     console.error("Private News Drive upload failed", error);
@@ -121,12 +127,18 @@ export async function handleNewsRenderStatus(request, env) {
       const result = await env.DB.prepare(
         "UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_after_runner_failure', last_error = NULL, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'"
       ).bind(stoppedAt, projectId, userId).run();
-      if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, projectId);
+      if (Number(result?.meta?.changes || 0)) {
+        await finishCurrentStudioProjectJob(env.DB, projectId, userId, "cancelled", { errorCode: "project_cancelled" });
+        await releaseStudioProjectLock(env.DB, projectId);
+      }
       return Response.json({ ok: true, cancelled: true, lock_released: Number(result?.meta?.changes || 0) > 0 });
     }
     const result = await env.DB.prepare(
       "UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND mode = 'news' AND status IN ('render_queued','rendering')"
     ).bind(message, new Date().toISOString(), projectId, userId).run();
+    if (Number(result?.meta?.changes || 0)) {
+      await finishCurrentStudioProjectJob(env.DB, projectId, userId, "failed", { errorCode: "news_render_failed", error: message });
+    }
     return Response.json({ ok: true, updated: Number(result?.meta?.changes || 0) });
   } catch (error) {
     console.error("News render status callback failed", error);
