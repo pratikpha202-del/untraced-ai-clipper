@@ -260,7 +260,7 @@ export async function handleReelSetupCallback(env,callback){
     try{
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
         .bind(projectId,userId,String(chatId),String(state.file_id||("instagram:"+String(state.source_url||""))),state.lang,state.duration_seconds,now,now).run();
-      await dispatch(env,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id||""),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang==="auto"?"mr":state.lang,duration_seconds:state.duration_seconds});
+      await dispatch(env,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id||""),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
       await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\nLanguage: "+state.lang+"\nMaximum duration: "+state.duration_seconds+" sec\nCPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\nProject: "+projectId);
     }catch(error){
       await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
