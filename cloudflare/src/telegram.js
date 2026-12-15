@@ -2637,6 +2637,14 @@ export async function handleRenderEvent(env, update) {
     return { skipped: true, reason: "project owner mismatch" };
   }
   const now = new Date().toISOString();
+  if (["cancelled", "cleanup_cancelled"].includes(String(project.status || ""))) {
+    if (project.render?.job_id && project.render?.job_worker_id) {
+      await finishStudioJob(env.DB, project.render.job_id, project.render.job_worker_id, "cancelled", {
+        errorCode: "project_cancelled", error: "Late render event ignored because the project was cancelled."
+      });
+    }
+    return { skipped: true, reason: "project_cancelled" };
+  }
   if (eventType === "stage") {
     const stageEvent = normalizeRenderStageEvent(event);
     if (!stageEvent) return { skipped: true, reason: "invalid render department stage event" };
@@ -2705,6 +2713,14 @@ export async function handleRenderEvent(env, update) {
   if (eventType === "completed") project.status = "awaiting_video_approval";
   else project.status = "images_ready";
   await saveProject(env, project);
+  if (project.render?.job_id && project.render?.job_worker_id) {
+    await finishStudioJob(env.DB, project.render.job_id, project.render.job_worker_id,
+      eventType === "completed" ? "succeeded" : "failed",
+      eventType === "completed"
+        ? { event_id: eventId, render_revision: project.render.revision || 1 }
+        : { errorCode: "render_failed", error: String(event.error || "Render runner failed").slice(0, 500) }
+    );
+  }
   try {
     const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
     await saveDepartmentCheckpoint(env.DB, {
