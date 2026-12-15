@@ -164,6 +164,14 @@ export function reconcileCharacterAssetDriveCheckpoints(project, projectId, char
     asset_name: assetName,
     visibility: "private"
   });
+  const referenceCandidate = files.find((file) => {
+    const props = file?.appProperties || {};
+    return String(props.untraced_project_id || "") === String(projectId)
+      && String(props.untraced_character_id || "") === String(characterId)
+      && String(props.untraced_asset_type || "") === "reference"
+      && String(props.untraced_asset_name || "") === "character_reference"
+      && Boolean(file?.id);
+  });
   const referenceFile = find("reference", "character_reference", manifest.reference_sha256);
   if ((!checkpoint.reference?.drive_file_id
       || String(checkpoint.reference.sha256 || "").toLowerCase() !== String(manifest.reference_sha256 || "").toLowerCase())
@@ -188,6 +196,8 @@ export function reconcileCharacterAssetDriveCheckpoints(project, projectId, char
     checkpoint,
     referenceMissing: !checkpoint.reference?.drive_file_id
       || String(checkpoint.reference.sha256 || "").toLowerCase() !== String(manifest.reference_sha256 || "").toLowerCase(),
+    referenceCandidateFound: Boolean(referenceCandidate),
+    referenceCandidateSha256: String(referenceCandidate?.appProperties?.untraced_sha256 || "").toLowerCase(),
     missingParts
   };
 }
@@ -405,6 +415,10 @@ export async function handleCharacterAssetUpload(request, env) {
               ? "manifest_reference_hash_does_not_match_saved_reference"
               : "cannot_commit_manifest_before_all_rig_parts",
             reference_missing: true,
+            expected_reference_sha256_prefix: String(manifest.reference_sha256 || "").slice(0, 12),
+            saved_reference_sha256_prefix: String(checkpoint.reference?.sha256 || "").slice(0, 12),
+            drive_reference_found: Boolean(reconciled.referenceCandidateFound),
+            drive_reference_sha256_prefix: String(reconciled.referenceCandidateSha256 || "").slice(0, 12),
             missing_parts: []
           }, { status: 409, headers: noStore });
         }
