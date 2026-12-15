@@ -37,7 +37,7 @@ test("builds the existing target-duration prompt", () => {
 
 test("script prompt requires a topic-specific hook and continuous narration without spoken chapters", () => {
   const prompt = buildScriptPrompt("Abandoned places", "Hindi", 8);
-  assert.match(prompt, /topic-specific spoken hook/i);
+  assert.match(prompt, /powerful, topic-specific 3–5 second hook/i);
   assert.match(prompt, /continuous narration/i);
   assert.match(prompt, /NEVER speak chapter\/part\/section numbers or labels/i);
   assert.match(prompt, /Do not print section headings/i);
