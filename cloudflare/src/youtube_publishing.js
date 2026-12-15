@@ -126,31 +126,36 @@ export function isTemporaryProjectDriveAsset(file, projectId) {
   const properties = file?.appProperties || {};
   if (String(properties.untraced_project_id || "") !== String(projectId || "")) return false;
   if (["reference", "reference_preview", "rig_part", "manifest"].includes(String(properties.untraced_asset_type || ""))) return false;
-  return properties.untraced_asset_type === "scene_image" || properties.untraced_temporary === "true";
+  return properties.untraced_asset_type === "scene_image" ||
+    properties.untraced_asset_type === "reel_output" ||
+    properties.untraced_temporary === "true";
 }
 
 export async function deletePrivateDriveProjectTemporaryAssets(env, userId, projectId) {
   if (!/^[A-Za-z0-9_-]{16,100}$/.test(String(projectId || ""))) throw new Error("Project ID is invalid for private Drive cleanup.");
   const rootFolderId = await findOrCreatePrivateFolder(env, userId);
-  const folderId = await findOrCreatePrivateChildFolder(env, userId, rootFolderId, "CHAR_PRATIK");
-  const query = "'" + folderId + "' in parents and trashed = false and appProperties has { key='untraced_project_id' and value='" + projectId + "' }";
-  let pageToken = "";
+  const characterFolderId = await findOrCreatePrivateChildFolder(env, userId, rootFolderId, "CHAR_PRATIK");
+  const folderIds = [...new Set([rootFolderId, characterFolderId])];
   let deleted = 0;
   let preserved = 0;
-  do {
-    const params = new URLSearchParams({ q: query, spaces: "drive", pageSize: "1000", fields: "nextPageToken,files(id,name,appProperties)" });
-    if (pageToken) params.set("pageToken", pageToken);
-    const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error("Private Drive cleanup lookup failed: " + String(body.error?.message || response.status));
-    for (const file of body.files || []) {
-      if (!isTemporaryProjectDriveAsset(file, projectId)) { preserved += 1; continue; }
-      const remove = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(String(file.id)), { method: "DELETE" });
-      if (!remove.ok && remove.status !== 404) throw new Error("Could not delete temporary Drive asset " + String(file.name || file.id) + " (HTTP " + remove.status + ").");
-      deleted += 1;
-    }
-    pageToken = String(body.nextPageToken || "");
-  } while (pageToken);
+  for (const folderId of folderIds) {
+    const query = "'" + folderId + "' in parents and trashed = false and appProperties has { key='untraced_project_id' and value='" + projectId + "' }";
+    let pageToken = "";
+    do {
+      const params = new URLSearchParams({ q: query, spaces: "drive", pageSize: "1000", fields: "nextPageToken,files(id,name,appProperties)" });
+      if (pageToken) params.set("pageToken", pageToken);
+      const response = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files?" + params.toString());
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error("Private Drive cleanup lookup failed: " + String(body.error?.message || response.status));
+      for (const file of body.files || []) {
+        if (!isTemporaryProjectDriveAsset(file, projectId)) { preserved += 1; continue; }
+        const remove = await driveApiFetch(env, userId, "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(String(file.id)), { method: "DELETE" });
+        if (!remove.ok && remove.status !== 404) throw new Error("Could not delete temporary Drive asset " + String(file.name || file.id) + " (HTTP " + remove.status + ").");
+        deleted += 1;
+      }
+      pageToken = String(body.nextPageToken || "");
+    } while (pageToken);
+  }
   return { deleted, preserved };
 }
 
