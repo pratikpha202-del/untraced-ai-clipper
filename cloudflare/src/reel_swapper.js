@@ -247,11 +247,42 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const candidateText=[text,caption].filter(Boolean).join("\n");
   const instagramMatch=candidateText.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p|tv|share\/reel)\/[A-Za-z0-9_-]+\/?(?:\?[^\s]*)?/i);
   const sourceUrl=instagramMatch?instagramMatch[0].replace(/[),.!?]+$/,""):"";
-  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl);
+  const creatorPending=setupState?.kind==="reel_creator";
+  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending;
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
+    if(creatorPending){
+      if(command(text)==="/cancel"){
+        await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+        await reply(env,chatId,"Reel Creator setup cancelled. No project was created.");
+        return true;
+      }
+      if(setupState.step==="awaiting_topic"||setupState.step==="awaiting_script"){
+        const input=String(text||"").trim();
+        if(!input){
+          await reply(env,chatId,setupState.step==="awaiting_topic"?"Send a topic as text.":"Paste your script as text.");
+          return true;
+        }
+        if(setupState.step==="awaiting_topic") setupState.topic=input.slice(0,500);
+        else {
+          setupState.source_script=input.slice(0,12000);
+          setupState.topic=input.split("\n")[0].slice(0,180)||"Script-based Reel";
+        }
+        setupState.step="language";
+        await env.DB.prepare("UPDATE telegram_wizard_states SET state_json=?,updated_at=? WHERE user_id=?")
+          .bind(JSON.stringify(setupState),new Date().toISOString(),setupKey).run();
+        await reply(env,chatId,"Choose the Reel language:",{inline_keyboard:[[
+          {text:"मराठी",callback_data:"reelcreate:language:mr"},
+          {text:"हिंदी",callback_data:"reelcreate:language:hi"},
+          {text:"English",callback_data:"reelcreate:language:en"}
+        ]]});
+        return true;
+      }
+      await reply(env,chatId,"Finish the current Reel Creator setup using the buttons above, or send /cancel.");
+      return true;
+    }
     if(rigparts){
       const files=await listPrivateDriveCharacterAssetInventory(env,String(userId));
       const inventory=summarizeCharacterAssetInventory(files,"CHAR_PRATIK");
@@ -347,7 +378,10 @@ export async function handleReelSwapperUpdate(env,message,userId){
         const state={kind:"reels",step:"awaiting_video",chat_id:chatId};
         await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
           .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-        await reply(env,chatId,"🎬 UNTRACED REELS SETUP\nआता source video पाठव. Video मिळाल्यावर भाषा आणि duration निवडायला विचारेन.");
+        await reply(env,chatId,"🎬 UNTRACED REELS STUDIO\nChoose how to create your Reel:",{inline_keyboard:[
+          [{text:"Topic → Reel",callback_data:"reelmode:topic"},{text:"Script → Reel",callback_data:"reelmode:script"}],
+          [{text:"Source Video → Reel",callback_data:"reelmode:source"}]
+        ]});
       }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
       return true;
     }
