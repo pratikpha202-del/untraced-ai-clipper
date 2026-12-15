@@ -5223,22 +5223,23 @@ async function handleCallback(env, callback) {
         ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
         : "✅ " + (aspect === "9:16" ? "Short/Reel" : "YouTube Long") + " approved. The other video still needs its own approval. No publishing until both approvals match revision " + activeRevision + ".");
     } else {
-      const rejectedAt = new Date().toISOString();
-      project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: rejectedAt };
-      project.status = "video_rejected";
-      project.render.status = "awaiting_revision_feedback";
-      project.render.feedback_request = {
-        status: "awaiting_text",
-        aspect,
-        revision: activeRevision,
-        requested_at: rejectedAt,
-        telegram_message_id: Number(callback?.message?.message_id || 0)
-      };
+      const cancelledAt = new Date().toISOString();
+      project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: cancelledAt };
+      project.status = "cancelled";
+      project.cancelled_at = cancelledAt;
+      project.cancelled_by = String(userId);
+      project.cancellation_reason = "final_video_rejected";
+      project.render.status = "cancelled";
+      project.render.cancelled_at = cancelledAt;
+      project.render.feedback_request = null;
+      if (project.production) project.production.status = "cancelled";
+      if (project.series?.enabled) project.series.status = "cancelled";
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Video rejected. Please send the correction reason.");
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+      await releaseStudioProjectLock(env.DB, project.project_id);
+      await answerCallback(env, callbackId, "Video rejected — project cancelled.");
       await sendText(env, chatId,
-        "❌ " + aspect + " video rejected. Both videos from revision " + activeRevision + " will need to be rebuilt.\n\nPlease reply with the changes you want (scene, character action, visuals, audio, timing, camera, etc.). Gemini will convert your feedback into a correction plan before the new pair is rendered.",
-        { force_reply: true, input_field_placeholder: "Describe what should change in both videos" });
+        "🛑 " + aspect + " video rejected. Project cancelled. No reason or changes are needed. To make a different version, start a fresh project.");
     }
     return;
   }
@@ -5255,11 +5256,19 @@ async function handleCallback(env, callback) {
       await answerCallback(env, callbackId, "Final video approved.");
       await sendText(env, chatId, "✅ Final video approved. Automatic YouTube/Instagram publishing is not connected yet; the approved MP4 is ready for the publishing integration.");
     } else {
-      project.status = "video_rejected";
-      project.render = { ...(project.render || {}), status: "rejected", rejected_at: new Date().toISOString() };
+      const cancelledAt = new Date().toISOString();
+      project.status = "cancelled";
+      project.cancelled_at = cancelledAt;
+      project.cancelled_by = String(userId);
+      project.cancellation_reason = "final_video_rejected";
+      project.render = { ...(project.render || {}), status: "cancelled", rejected_at: cancelledAt, cancelled_at: cancelledAt, feedback_request: null };
+      if (project.production) project.production.status = "cancelled";
+      if (project.series?.enabled) project.series.status = "cancelled";
       await saveProject(env, project);
-      await answerCallback(env, callbackId, "Final video rejected.");
-      await sendText(env, chatId, "Final video rejected. This project is paused; revision and automatic re-render controls are not connected yet.");
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
+      await releaseStudioProjectLock(env.DB, project.project_id);
+      await answerCallback(env, callbackId, "Final video rejected — project cancelled.");
+      await sendText(env, chatId, "🛑 Final video rejected. Project cancelled. No reason or changes are needed. To make a different version, start a fresh project.");
     }
     return;
   }
