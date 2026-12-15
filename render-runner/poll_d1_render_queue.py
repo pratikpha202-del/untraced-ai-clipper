@@ -657,7 +657,7 @@ def main() -> None:
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision')
                       OR (p.status = 'metadata_approved'
                           AND json_extract(p.project_json, '$.metadata.status') = 'approved'
-                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND json_extract(p.project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(p.project_json, '$.output_profile.required_aspects'), '["9:16","16:9"]')) AS required_aspect WHERE COALESCE(json_extract(p.project_json, '$.render.variants."' || required_aspect.value || '".drive_file_id'), '') = '')))
                  )
@@ -939,9 +939,10 @@ def main() -> None:
     variants_state = render_state.get("variants") or {}
     repair_only = (
         project.get("status") == "metadata_approved"
-        and render_state.get("approval_scope") == "entire_package"
+        and render_state.get("approval_scope") in ("entire_package", "single_video_output", "multiple_video_outputs")
         and (project.get("metadata") or {}).get("status") == "approved"
-        and (render_state.get("status") == "repair_queued" or not (variants_state.get("9:16") or {}).get("drive_file_id") or not (variants_state.get("16:9") or {}).get("drive_file_id"))
+        and (render_state.get("status") == "repair_queued"
+             or has_missing_required_render_variant(variants_state, required_render_aspects(project)))
     )
     if repair_only:
         project["updated_at"] = now
