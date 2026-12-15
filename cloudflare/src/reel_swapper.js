@@ -57,7 +57,7 @@ async function dispatch(env, inputs) {
     method:"POST",
     headers:{accept:"application/vnd.github+json",authorization:"Bearer "+token,
       "x-github-api-version":"2022-11-28","content-type":"application/json","user-agent":"UNTRACED-Cloudflare-Worker"},
-    body:JSON.stringify({ref,inputs:inputs.mode==="reels"?{project_id:inputs.project_id,user_id:inputs.user_id,chat_id:inputs.chat_id,file_id:inputs.file_id,lang:inputs.lang,duration_seconds:String(inputs.duration_seconds||60)}:inputs})
+    body:JSON.stringify({ref,inputs:inputs.mode==="reels"?{project_id:inputs.project_id,user_id:inputs.user_id,chat_id:inputs.chat_id,file_id:inputs.file_id||"",source_url:inputs.source_url||"",lang:inputs.lang||"mr",duration_seconds:String(inputs.duration_seconds||180)}:inputs})
   });
   if(!response.ok) throw new Error("GitHub Actions dispatch failed ("+response.status+"): "+(await response.text()).slice(0,300));
 }
@@ -95,7 +95,10 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const hasAudio=Boolean(message?.audio||message?.voice||(message?.document&&String(message.document.mime_type||"").startsWith("audio/")));
   const setvoice=command(text)==="/setvoice"||command(caption)==="/setvoice"||(pendingVoice&&hasAudio);
   const hasVideo=Boolean(message?.video||(message?.document&&String(message.document.mime_type||"").startsWith("video/")));
-  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||(setupState?.step==="awaiting_video"&&hasVideo);
+  const candidateText=[text,caption].filter(Boolean).join("\n");
+  const instagramMatch=candidateText.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p|tv|share\/reel)\/[A-Za-z0-9_-]+\/?(?:\?[^\s]*)?/i);
+  const sourceUrl=instagramMatch?instagramMatch[0].replace(/[),.!?]+$/,""):"";
+  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl);
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
@@ -174,7 +177,8 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
-    if(!media){
+    if((media||sourceUrl)&&setupRow&&env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+    if(!media&&!sourceUrl){
       if(command(text)==="/reels"){
         if(!env.DB) throw new Error("D1 project setup storage is unavailable.");
         const state={kind:"reels",step:"awaiting_video",chat_id:chatId};
@@ -185,14 +189,22 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     if(!env.DB) throw new Error("D1 project storage is unavailable.");
-    const state={kind:"reels",step:"language",file_id:String(media.file_id),chat_id:chatId};
-    await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
-      .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-    await reply(env,chatId,"🎬 UNTRACED REELS SETUP\n1/2 — Choose language:",{inline_keyboard:[[
-      {text:"मराठी",callback_data:"reelsetup:language:mr"},
-      {text:"हिन्दी",callback_data:"reelsetup:language:hi"},
-      {text:"English",callback_data:"reelsetup:language:en"}
-    ]]});
+    if(!env.DB) throw new Error("D1 project storage is unavailable.");
+    const projectId=crypto.randomUUID();
+    const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
+    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\\nAnother project is active.\\nType: "+String(active.project_type||"project")+"\\nNo second project was started.");return true;}
+    const now=new Date().toISOString();
+    try{
+      const sourceFileId=media?String(media.file_id):"instagram:"+sourceUrl;
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
+        .bind(projectId,userId,String(chatId),sourceFileId,"auto",180,now,now).run();
+      await dispatch(env,{mode:"reels",project_id:projectId,user_id:userId,file_id:media?String(media.file_id):"",source_url:media?"":sourceUrl,chat_id:String(chatId),lang:"mr",duration_seconds:180});
+      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\\nSource: "+(media?"Telegram video":"Instagram URL")+"\\nAvailable source audio आणि duration (180 sec पर्यंत) ठेवण्याचा प्रयत्न होईल.\\n9:16 preview private Drive मध्ये save होईल; publishing आधी तुझी approval आवश्यक आहे.\\nProject: "+projectId);
+    }catch(error){
+      await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
+      await releaseStudioProjectLock(env.DB,projectId);
+      await reply(env,chatId,"🔴 Reel dispatch failed: "+String(error?.message||error).slice(0,300));
+    }
     return true;
   }catch(error){await reply(env,chatId,"🔴 Reel Swapper dispatch failed: "+String(error?.message||error).slice(0,400));}
   return true;
