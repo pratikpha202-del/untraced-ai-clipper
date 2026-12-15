@@ -5415,17 +5415,27 @@ async function handleCallback(env, callback) {
         Number(project.render.variants[requiredAspect]?.revision || 0) === activeRevision
       );
       if (allRequiredApproved) {
-        project.status = "video_approved";
+        project.status = project.content_mode === "reel_creator" ? "completed" : "video_approved";
         project.render.status = "approved";
         project.render.approval_scope = requiredAspects.length === 1 ? "single_video_output" : "multiple_video_outputs";
         project.render.approved_at = approvedAt;
+        if (project.content_mode === "reel_creator") {
+          project.reel_creator = { ...(project.reel_creator || {}), status: "completed", approved_at: approvedAt };
+        }
       }
       await saveProject(env, project);
       if (allRequiredApproved) await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
-      await sendText(env, chatId, allRequiredApproved
-        ? "✅ All required video outputs approved for the same revision. Publishing remains gated by the separate publishing checks."
-        : "✅ " + aspect + " approved. The remaining required output(s) still need approval for revision " + activeRevision + ".");
+      if (allRequiredApproved && project.content_mode === "reel_creator") {
+        const driveId = project.render.variants[aspect]?.drive_file_id || "";
+        const driveUrl = driveId ? "https://drive.google.com/file/d/" + driveId + "/view" : "";
+        await sendText(env, chatId, "✅ REEL APPROVED — final 9:16 video is ready.\nProject: " + project.project_id +
+          (driveUrl ? "\nPrivate Drive file: " + driveUrl : "\nThe preview is approved; check /studio for the saved project."));
+      } else {
+        await sendText(env, chatId, allRequiredApproved
+          ? "✅ All required video outputs approved for the same revision. Publishing remains gated by the separate publishing checks."
+          : "✅ " + aspect + " approved. The remaining required output(s) still need approval for revision " + activeRevision + ".");
+      }
     } else {
       const cancelledAt = new Date().toISOString();
       project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: cancelledAt };
