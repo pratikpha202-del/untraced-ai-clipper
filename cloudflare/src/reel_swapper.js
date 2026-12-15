@@ -1,6 +1,9 @@
 import { isAdmin } from "./access.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
 import { enqueueStudioJob, startStudioJob, finishStudioJob } from "./studio_jobs.js";
+import { generateReelScript } from "./reel_creator.js";
+import { createProjectManifest } from "./logic.js";
+import { recordUsage } from "./usage.js";
 import { listPrivateDriveCharacterAssetInventory, uploadPrivateDriveCharacterAsset, uploadPrivateDriveVoiceReference } from "./youtube_publishing.js";
 
 export function summarizeCharacterAssetInventory(files, characterId = "CHAR_PRATIK") {
@@ -47,6 +50,121 @@ async function reply(env, chatId, text, reply_markup) {
     body: JSON.stringify({chat_id:chatId,text,...(reply_markup?{reply_markup}:{})})
   });
   if (!response.ok) throw new Error("Telegram reply failed: " + response.status);
+}
+
+
+function reelCreatorSceneCount(durationSeconds) {
+  return Math.max(3, Math.min(8, Math.ceil(Number(durationSeconds || 30) / 8)));
+}
+
+function reelCreatorReviewKeyboard(ref) {
+  return { inline_keyboard: [[
+    { text: "Approve script", callback_data: "approve:" + ref },
+    { text: "Regenerate", callback_data: "regen:" + ref },
+    { text: "Reject", callback_data: "reject:" + ref }
+  ]] };
+}
+
+async function createReelCreatorDraft(env, chatId, userId, state, existingProject = null) {
+  const mode = state.mode === "script" ? "script" : "topic";
+  const topic = String(state.topic || (state.source_script || "").split("\n")[0] || "Short-form Reel").slice(0, 180);
+  const requestId = crypto.randomUUID();
+  let generated;
+  try {
+    generated = await generateReelScript(env, {
+      mode, topic, sourceScript: state.source_script || "",
+      language: state.lang || "Marathi", durationSeconds: Number(state.duration_seconds || 30)
+    });
+    await recordUsage(env, {
+      request_id: requestId, user_id: userId, project_id: existingProject?.project_id || null,
+      model: generated.provider, status: "success", ...(generated.usage || {})
+    });
+  } catch (error) {
+    await recordUsage(env, {
+      request_id: requestId, user_id: userId, project_id: existingProject?.project_id || null,
+      model: error?.provider || "provider_rotation", status: "failed",
+      ...(error?.usage || {}), error_code: error?.httpStatus || "reel_script_generation_error"
+    });
+    throw error;
+  }
+
+  const now = new Date().toISOString();
+  const project = existingProject || createProjectManifest(topic);
+  const durationSeconds = Math.max(15, Math.min(60, Number(state.duration_seconds || 30)));
+  const sceneCount = reelCreatorSceneCount(durationSeconds);
+  project.owner_user_id = String(userId);
+  project.topic = topic;
+  project.content_mode = "reel_creator";
+  project.output_profile = {
+    kind: "vertical_reel", aspect_ratio: "9:16", target: "instagram_reels",
+    required_aspects: ["9:16"], derived_short_outputs: false
+  };
+  project.status = "script_awaiting_approval";
+  project.created_at = project.created_at || now;
+  project.updated_at = now;
+  project.script = {
+    file: "scripts/narration.txt", language: state.lang || "Marathi",
+    target_minutes: durationSeconds / 60, target_duration: durationSeconds + " seconds",
+    word_count: generated.wordCount, status: "awaiting_approval",
+    generation_request_id: requestId, version: "reel-" + crypto.randomUUID(),
+    revision: Math.max(1, Number(existingProject?.script?.revision || 0) + 1),
+    generated_at: now, usage: generated.usage || {}, mode
+  };
+  project.files = { "scripts/narration.txt": generated.script };
+  project.series = { enabled: false, total_parts: 1, current_part: 1 };
+  project.reel_creator = {
+    mode, source_script: mode === "script" ? String(state.source_script || "") : "",
+    duration_seconds: durationSeconds, status: "script_awaiting_approval"
+  };
+  project.scenes = (Array.isArray(project.scenes) ? project.scenes : []).slice(0, sceneCount).map((scene, index) => ({
+    ...scene, scene: index + 1, filename: "scene_" + String(index + 1).padStart(3, "0") + ".png",
+    prompt: "Create a cinematic 2D illustrated vertical 9:16 scene for this short Reel: " + topic +
+      ". Scene " + (index + 1) + " of " + sceneCount + ". Keep consistent characters and visual style, no text or logos.",
+    status: "pending"
+  }));
+  project.production = {
+    ...(existingProject?.production || {}),
+    target_scene_count: sceneCount,
+    image_generation_mode: "full_scene",
+    scene_status: "pending",
+    scenes: [],
+    animation_auto_authoring: { enabled: true, engine: "own_2d" }
+  };
+  project.render = null;
+  project.images = {};
+  project.audio = {};
+  project.voice = {};
+
+  if (!existingProject) {
+    const lock = await claimStudioProjectLock(env.DB, "reels", project.project_id, userId);
+    if (!lock.acquired) throw new Error("This Reel project is already active.");
+  }
+  const saved = await env.DB.prepare(
+    "INSERT INTO projects (project_id, user_id, topic, status, created_at, updated_at, project_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET status = excluded.status, topic = excluded.topic, updated_at = excluded.updated_at, project_json = excluded.project_json WHERE user_id = excluded.user_id"
+  ).bind(project.project_id, String(userId), topic, project.status, project.created_at, now, JSON.stringify(project)).run();
+  if (saved?.success === false) throw new Error("Could not save the Reel Creator project.");
+  const ref = crypto.randomUUID().replaceAll("-", "").slice(0, 16);
+  await env.DB.prepare("INSERT OR REPLACE INTO callback_refs (ref, project_id, created_at) VALUES (?, ?, ?)")
+    .bind(ref, project.project_id, now).run();
+  await reply(env, chatId,
+    "🎬 REEL SCRIPT READY\nMode: " + mode.toUpperCase() +
+    "\nTopic: " + topic + "\nLanguage: " + project.script.language +
+    "\nDuration: " + durationSeconds + " seconds\nWords: " + generated.wordCount +
+    "\nProject: " + project.project_id + "\n\n" + generated.script,
+    reelCreatorReviewKeyboard(ref)
+  );
+  return project;
+}
+
+export async function regenerateReelCreatorScript(env, chatId, userId, project) {
+  const state = {
+    mode: project.reel_creator?.mode || "topic",
+    topic: project.topic,
+    source_script: project.reel_creator?.source_script || "",
+    lang: project.script?.language || "Marathi",
+    duration_seconds: Number(project.reel_creator?.duration_seconds || Math.round(Number(project.script?.target_minutes || 0.5) * 60)
+  };
+  return createReelCreatorDraft(env, chatId, userId, state, project);
 }
 
 async function dispatchTrackedReel(env, projectId, userId, inputs) {
