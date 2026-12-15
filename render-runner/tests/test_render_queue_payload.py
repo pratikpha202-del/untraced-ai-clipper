@@ -17,6 +17,8 @@ from poll_d1_render_queue import (
     has_missing_required_render_variant,
     pending_render_variants,
     validate_telegram_preview_delivery,
+    required_render_aspects,
+    render_aspects_for_project,
 )
 
 
@@ -425,3 +427,41 @@ class RenderQueuePayloadTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_story_long_form_profile_requires_only_horizontal_youtube_output(self):
+        project = {
+            "content_mode": "story_long_form",
+            "output_profile": {
+                "kind": "youtube_long_video",
+                "aspect_ratio": "16:9",
+                "target": "youtube",
+                "required_aspects": ["16:9"],
+            },
+        }
+        required = required_render_aspects(project)
+        self.assertEqual(required, ["16:9"])
+        self.assertEqual(render_aspects_for_project(project), ["16:9"])
+        self.assertTrue(has_missing_required_render_variant({}, required))
+        self.assertFalse(has_missing_required_render_variant(
+            {"16:9": {"drive_file_id": "long-video"}}, required
+        ))
+        pending = pending_render_variants({}, required)
+        self.assertEqual(list(pending), ["16:9"])
+        self.assertNotIn("9:16", pending)
+        self.assertNotIn("4:5", pending)
+
+    def test_long_form_preview_validation_accepts_only_16_9(self):
+        validate_telegram_preview_delivery(
+            [{"aspect": "16:9", "telegram_video_file_id": "long"}],
+            ["16:9"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "exactly one 16:9"):
+            validate_telegram_preview_delivery(
+                [{"aspect": "9:16", "telegram_video_file_id": "short"}],
+                ["16:9"],
+            )
+
+    def test_legacy_projects_keep_paired_outputs_and_archive_variant(self):
+        self.assertEqual(required_render_aspects({}), ["9:16", "16:9"])
+        self.assertEqual(render_aspects_for_project({}), ["9:16", "16:9", "4:5"])
+        self.assertIn("4:5", pending_render_variants({}))
