@@ -227,24 +227,6 @@ export async function handleReelSwapperUpdate(env,message,userId){
       }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
       return true;
     }
-    if(!env.DB) throw new Error("D1 project storage is unavailable.");
-    if(!env.DB) throw new Error("D1 project storage is unavailable.");
-    const projectId=crypto.randomUUID();
-    const lock=await claimStudioProjectLock(env.DB,"reels",projectId,userId);
-    if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\\nAnother project is active.\\nType: "+String(active.project_type||"project")+"\\nNo second project was started.");return true;}
-    const now=new Date().toISOString();
-    try{
-      const sourceFileId=state.file_id?String(state.file_id):"instagram:"+String(state.source_url||"");
-      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
-        .bind(projectId,userId,String(chatId),sourceFileId,state.lang,state.duration_seconds,now,now).run();
-      await dispatchTrackedReel(env,projectId,userId,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id||""),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
-      await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\\nSource: "+(media?"Telegram video":"Instagram URL")+"\\nAvailable source audio आणि duration (180 sec पर्यंत) ठेवण्याचा प्रयत्न होईल.\\n9:16 preview private Drive मध्ये save होईल; publishing आधी तुझी approval आवश्यक आहे.\\nProject: "+projectId);
-    }catch(error){
-      await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?").bind(String(error?.message||error).slice(0,500),new Date().toISOString(),projectId,userId).run();
-      await releaseStudioProjectLock(env.DB,projectId);
-      await reply(env,chatId,"🔴 Reel dispatch failed: "+String(error?.message||error).slice(0,300));
-    }
-    return true;
   }catch(error){await reply(env,chatId,"🔴 Reel Swapper dispatch failed: "+String(error?.message||error).slice(0,400));}
   return true;
 }
