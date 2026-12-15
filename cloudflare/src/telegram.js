@@ -3228,13 +3228,15 @@ export async function dispatchApprovedRender(env, update) {
   const dispatchAttempt = project.render?.status === "failed"
     ? Number(project.render?.dispatch_attempt || 0) + 1
     : Math.max(1, Number(project.render?.dispatch_attempt || 1));
-  const renderWorkerId = "github-actions:" + String(project.project_id) + ":render";
+  const renderStudioType = project.content_mode === "reel_creator" ? "reels" : "story";
+  const renderStage = project.content_mode === "reel_creator" ? "reel_creator_render" : "story_render";
+  const renderWorkerId = "github-actions:" + renderStudioType + ":" + String(project.project_id);
   const renderJob = await enqueueStudioJob(env.DB, {
     projectId: project.project_id,
     ownerUserId: project.owner_user_id,
-    studioType: "story",
-    stage: "render",
-    idempotencyKey: String(project.project_id) + ":render:r" + renderRevision + ":a" + dispatchAttempt,
+    studioType: renderStudioType,
+    stage: renderStage,
+    idempotencyKey: String(project.project_id) + ":" + renderStage + ":r" + renderRevision + ":a" + dispatchAttempt,
     payload: { revision: renderRevision, aspects: renderAspects, output_profile: project.output_profile || null }
   });
   if (!renderJob.created && ["queued", "running", "succeeded"].includes(String(renderJob.job.status))) {
