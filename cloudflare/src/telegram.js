@@ -4118,6 +4118,32 @@ async function handleMessage(env, update) {
     const row = await env.DB.prepare(
       "SELECT project_id, status, source_file_id, drive_file_id, drive_file_name, error, created_at, updated_at FROM reel_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1"
     ).bind(String(userId)).first();
+    const generatedRow = await env.DB.prepare(
+      "SELECT project_id, topic, status, project_json, updated_at FROM projects WHERE user_id = ? AND json_extract(project_json, '$.content_mode') = 'reel_creator' ORDER BY updated_at DESC LIMIT 1"
+    ).bind(String(userId)).first();
+    if (generatedRow && (!row || String(generatedRow.updated_at || "") >= String(row.updated_at || ""))) {
+      let generatedProject = {};
+      try { generatedProject = JSON.parse(generatedRow.project_json || "{}"); } catch {}
+      const generatedStatus = String(generatedProject.status || generatedRow.status || "unknown");
+      const generatedDriveId = String(generatedProject.render?.variants?.["9:16"]?.drive_file_id || "");
+      const generatedProgress = generatedStatus === "completed" ? 100
+        : generatedStatus === "awaiting_video_approval" ? 95
+        : generatedStatus === "script_awaiting_approval" ? 5
+        : Math.max(0, Math.min(100, Number(generatedProject.telegram_status?.percent || 0)));
+      await sendText(env, chatId, [
+        "🎬 UNTRACED REEL CREATOR STATUS",
+        "Mode: " + String(generatedProject.reel_creator?.mode || "topic").toUpperCase(),
+        "Topic: " + String(generatedProject.topic || generatedRow.topic || ""),
+        "Status: " + generatedStatus,
+        "Stage: " + String(generatedProject.production?.status || generatedStatus),
+        "Progress: " + generatedProgress + "%",
+        "Project: " + String(generatedRow.project_id),
+        "Private Drive: " + (generatedDriveId ? "SAVED — https://drive.google.com/file/d/" + generatedDriveId + "/view" : "Not saved yet"),
+        generatedProject.render?.error ? "🔴 ERROR: " + String(generatedProject.render.error).slice(0, 700) : "Error: none recorded",
+        "Updated: " + String(generatedRow.updated_at || "unknown")
+      ].join("\n"));
+      return;
+    }
     if (!row) {
       await sendText(env, chatId, "🎬 REEL STATUS\\nNo Reel project found yet. Send an Instagram Reel link or upload a video.");
       return;
