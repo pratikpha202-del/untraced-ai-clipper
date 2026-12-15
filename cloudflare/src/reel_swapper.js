@@ -263,8 +263,9 @@ export async function handleReelSetupCallback(env,callback){
     if(!lock.acquired){const active=lock.active||{};await reply(env,chatId,"⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is active.\nType: "+String(active.project_type||"project")+"\nProject: "+String(active.project_id||"unknown")+"\nNo second project was started.");return true;}
     const now=new Date().toISOString();
     try{
+      const sourceFileId=state.file_id?String(state.file_id):"instagram:"+String(state.source_url||"");
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?,?,?)")
-        .bind(projectId,userId,String(chatId),String(state.file_id),state.lang,state.duration_seconds,now,now).run();
+        .bind(projectId,userId,String(chatId),sourceFileId,state.lang,state.duration_seconds,now,now).run();
       await dispatchTrackedReel(env,projectId,userId,{mode:"reels",project_id:projectId,user_id:userId,file_id:String(state.file_id),source_url:String(state.source_url||""),chat_id:String(chatId),lang:state.lang,duration_seconds:state.duration_seconds});
       await reply(env,chatId,"🎬 UNTRACED REELS — project queue झाला.\nLanguage: "+state.lang+"\nMaximum duration: "+state.duration_seconds+" sec\nCPU render चालू आहे. Output private Google Drive मध्ये save होईल; Telegram ला review preview येईल. Publish तुझ्या approval शिवाय होणार नाही.\nProject: "+projectId);
     }catch(error){
