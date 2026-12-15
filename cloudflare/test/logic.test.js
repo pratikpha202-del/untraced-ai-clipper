@@ -43,10 +43,11 @@ test("script prompt requires a topic-specific hook and continuous narration with
   assert.match(prompt, /Do not print section headings/i);
 });
 
-test("script prompt requires spoken UNTRACED branding and a natural subscribe sign-off", () => {
+test("script prompt requires a natural spoken CTA without channel-name sign-off", () => {
   const prompt = buildScriptPrompt("Abandoned places", "Marathi", 8);
-  assert.match(prompt, /short, natural SPOKEN CTA and UNTRACED sign-off/i);
-  assert.match(prompt, /Say UNTRACED exactly once/i);
+  assert.match(prompt, /short, natural SPOKEN CTA/i);
+  assert.match(prompt, /Do not add a channel-name sign-off or promotional branding/i);
+  assert.doesNotMatch(prompt, /Say UNTRACED exactly once/i);
   assert.match(prompt, /YouTube long = Like, Subscribe, and turn on notifications/i);
   assert.match(prompt, /exactly once/i);
 });
