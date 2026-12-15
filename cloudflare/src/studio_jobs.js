@@ -97,6 +97,23 @@ export async function enqueueStudioJob(db, job = {}) {
   return { created: changes(inserted) > 0, job: saved };
 }
 
+export async function startStudioJob(db, jobId, workerId, leaseSeconds = 5400) {
+  if (!db?.prepare) throw new Error("A D1 database is required.");
+  const worker = requiredText(workerId, "Worker ID");
+  const now = new Date().toISOString();
+  const leaseUntil = new Date(Date.now() + Math.max(30, Math.min(14400, Number(leaseSeconds) || 5400)) * 1000).toISOString();
+  const started = await db.prepare(
+    "UPDATE studio_jobs SET status = 'running', lease_owner = ?, lease_expires_at = ?, heartbeat_at = ?, attempt_count = attempt_count + 1, updated_at = ? WHERE job_id = ? AND status = 'queued' RETURNING *"
+  ).bind(worker, leaseUntil, now, now, String(jobId)).first();
+  if (started) {
+    await recordStudioProjectEvent(db, {
+      projectId: started.project_id, jobId: started.job_id, eventType: "job_started",
+      stage: started.stage, status: "running", message: "Job dispatched to " + worker, createdAt: now
+    });
+  }
+  return started || null;
+}
+
 export async function claimNextStudioJob(db, workerId, leaseSeconds = 300) {
   if (!db?.prepare) throw new Error("A D1 database is required.");
   const worker = requiredText(workerId, "Worker ID");
