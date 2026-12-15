@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   upsertStudioProject, enqueueStudioJob, claimNextStudioJob, heartbeatStudioJob,
-  finishStudioJob, requestProjectJobsCancellation, listStudioProjectJobs, startStudioJob
+  finishStudioJob, requestProjectJobsCancellation, listStudioProjectJobs, startStudioJob, finishCurrentStudioProjectJob
 } from "../src/studio_jobs.js";
 
 function fakeDb() {
@@ -91,6 +91,12 @@ function fakeDb() {
             async first() {
               if (sql.startsWith("SELECT * FROM studio_jobs WHERE idempotency_key")) {
                 return [...state.jobs.values()].find((j) => j.idempotency_key === args[0]) || null;
+              }
+              if (sql.startsWith("SELECT j.job_id, j.lease_owner FROM studio_projects p JOIN studio_jobs j")) {
+                const p = state.projects.get(args[0]);
+                const j = p && state.jobs.get(p.current_job_id);
+                return p && p.owner_user_id === args[1] && j
+                  ? { job_id: j.job_id, lease_owner: j.lease_owner } : null;
               }
               if (sql.startsWith("SELECT project_id, owner_user_id, stage, status FROM studio_jobs")) {
                 const j = state.jobs.get(args[0]);
@@ -191,4 +197,13 @@ test("external render worker starts only the job it was assigned", async () => {
   assert.equal(started.status, "running");
   assert.equal(started.lease_owner, "github-actions:story-3");
   assert.equal(await startStudioJob(db, queued.job.job_id, "another-worker", 900), null);
+});
+
+test("legacy renderer completion resolves the current shared job by project", async () => {
+  const db = fakeDb();
+  await upsertStudioProject(db, { projectId:"news-2", ownerUserId:"u4", studioType:"news", sourceTable:"commentary_projects", status:"render_queued" });
+  const queued = await enqueueStudioJob(db, { projectId:"news-2", ownerUserId:"u4", studioType:"news", stage:"news_render", idempotencyKey:"news-2:render:r1" });
+  await startStudioJob(db, queued.job.job_id, "github-actions:news:news-2", 900);
+  assert.equal(await finishCurrentStudioProjectJob(db, "news-2", "u4", "succeeded", { drive_file_id:"file-1" }), true);
+  assert.equal(db.state.jobs.get(queued.job.job_id).status, "succeeded");
 });
