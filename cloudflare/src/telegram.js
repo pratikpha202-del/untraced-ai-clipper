@@ -5613,7 +5613,9 @@ async function handleCallback(env, callback) {
       await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
       await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, "Script rejected — project cancelled.");
-      await sendText(env, chatId, "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
+      await sendText(env, chatId, project.content_mode === "reel_creator"
+        ? "🛑 Reel script rejected. Project cancelled; production will not start. Existing Drive assets are preserved. Send /reels to start a fresh Reel."
+        : "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
       return;
     }
     project.script = { ...project.script, status: "approved", approved_at: new Date().toISOString() };
