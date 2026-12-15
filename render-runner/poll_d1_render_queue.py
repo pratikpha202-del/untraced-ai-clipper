@@ -619,8 +619,16 @@ def main() -> None:
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND (
-                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                      EXISTS (
+                                      SELECT 1 FROM json_each(COALESCE(
+                                        json_extract(p.project_json, '$.output_profile.required_aspects'),
+                                        '["9:16","16:9"]'
+                                      )) AS required_aspect
+                                      WHERE COALESCE(json_extract(
+                                        p.project_json,
+                                        '$.render.variants."' || required_aspect.value || '".drive_file_id'
+                                      ), '') = ''
+                                  )
                                   )
                               )
                           )
@@ -632,8 +640,16 @@ def main() -> None:
                                   json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND (
-                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                      EXISTS (
+                                      SELECT 1 FROM json_each(COALESCE(
+                                        json_extract(p.project_json, '$.output_profile.required_aspects'),
+                                        '["9:16","16:9"]'
+                                      )) AS required_aspect
+                                      WHERE COALESCE(json_extract(
+                                        p.project_json,
+                                        '$.render.variants."' || required_aspect.value || '".drive_file_id'
+                                      ), '') = ''
+                                  )
                                   )
                               )
                           ))
@@ -666,8 +682,16 @@ def main() -> None:
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND (
-                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                      EXISTS (
+                                      SELECT 1 FROM json_each(COALESCE(
+                                        json_extract(p.project_json, '$.output_profile.required_aspects'),
+                                        '["9:16","16:9"]'
+                                      )) AS required_aspect
+                                      WHERE COALESCE(json_extract(
+                                        p.project_json,
+                                        '$.render.variants."' || required_aspect.value || '".drive_file_id'
+                                      ), '') = ''
+                                  )
                                   )
                               )
                           )
@@ -695,8 +719,16 @@ def main() -> None:
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND (
-                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                      EXISTS (
+                                      SELECT 1 FROM json_each(COALESCE(
+                                        json_extract(p.project_json, '$.output_profile.required_aspects'),
+                                        '["9:16","16:9"]'
+                                      )) AS required_aspect
+                                      WHERE COALESCE(json_extract(
+                                        p.project_json,
+                                        '$.render.variants."' || required_aspect.value || '".drive_file_id'
+                                      ), '') = ''
+                                  )
                                   )
                               )
                           )
@@ -720,8 +752,16 @@ def main() -> None:
                                   AND json_extract(p.project_json, '$.render.status') = 'rendering'
                                   AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
                                   AND (
-                                      COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = ''
-                                      OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = ''
+                                      EXISTS (
+                                      SELECT 1 FROM json_each(COALESCE(
+                                        json_extract(p.project_json, '$.output_profile.required_aspects'),
+                                        '["9:16","16:9"]'
+                                      )) AS required_aspect
+                                      WHERE COALESCE(json_extract(
+                                        p.project_json,
+                                        '$.render.variants."' || required_aspect.value || '".drive_file_id'
+                                      ), '') = ''
+                                  )
                                   )
                               )
                           )
@@ -743,7 +783,7 @@ def main() -> None:
                       )
                       OR (
                           p.status = 'metadata_approved'
-                          AND json_extract(p.project_json, '$.render.approval_scope') = 'entire_package'
+                          AND json_extract(p.project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') = '' OR COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') = '')
                       )
@@ -926,7 +966,7 @@ def main() -> None:
         project["status"] = "awaiting_video_approval"
         project["updated_at"] = now
         existing_variants = render_state.get("variants") if isinstance(render_state.get("variants"), dict) else {}
-        pending_variants = pending_render_variants(existing_variants)
+        pending_variants = pending_render_variants(existing_variants, required_render_aspects(project))
         project["render"] = {
             **render_state,
             "status": "rendering",
@@ -974,7 +1014,7 @@ def main() -> None:
         "project": build_render_payload_project(project),
         "chat_id": chat_id,
         "callback_ref": callback_ref,
-        "aspects": ["9:16", "16:9", "4:5"],
+        "aspects": render_aspects_for_project(project),
         "repair_only": repair_only,
     }
     os.environ["UNTRACED_RENDER_PAYLOAD"] = json.dumps(payload, separators=(",", ":"))
@@ -990,7 +1030,7 @@ def main() -> None:
         delivered_at = datetime.now(timezone.utc).isoformat()
         if repair_only:
             variants = delivery.get("variants") if isinstance(delivery, dict) else None
-            expected = {"9:16", "16:9", "4:5"}
+            expected = set(render_aspects_for_project(project))
             uploaded = {item.get("aspect") for item in (variants or []) if item.get("drive_file_id")}
             if uploaded != expected:
                 raise RuntimeError("Private Drive repair did not save all required video variants.")
@@ -1049,7 +1089,7 @@ def main() -> None:
                 response.read()
         else:
             previews = delivery.get("telegram_videos") if isinstance(delivery, dict) else None
-            validate_telegram_preview_delivery(previews)
+            validate_telegram_preview_delivery(previews, required_render_aspects(project))
             # Merge delivery fields into the latest D1 JSON so a fast Telegram
             # approval click cannot be overwritten by this runner's stale snapshot.
             d1_query(
