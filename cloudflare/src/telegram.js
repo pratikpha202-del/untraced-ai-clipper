@@ -4123,6 +4123,45 @@ async function handleMessage(env, update) {
     await sendText(env, chatId, lines.join("\\n"));
     return;
   }
+  if (command === "/studio" || command === "/projects") {
+    const rows = await env.DB.prepare(
+      "SELECT project_id, studio_type, status, stage, progress_percent, current_job_id, last_error, updated_at FROM studio_projects WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 10"
+    ).bind(String(userId)).all();
+    const projects = rows.results || [];
+    if (!projects.length) {
+      await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\\nNo projects are registered yet. Send /start to begin.");
+      return;
+    }
+    const lines = projects.map((row, index) =>
+      (index + 1) + ". " + String(row.studio_type || "studio").toUpperCase() + " — " + String(row.status || "unknown") +
+      "\\nStage: " + String(row.stage || "—") + " | " + Math.max(0, Math.min(100, Number(row.progress_percent || 0))) + "%" +
+      "\\nID: " + String(row.project_id) +
+      (row.current_job_id ? "\\nJob: " + String(row.current_job_id) : "") +
+      (row.last_error ? "\\nError: " + String(row.last_error).slice(0, 180) : "") +
+      "\\nUpdated: " + String(row.updated_at || "—")
+    );
+    await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\\n\\n" + lines.join("\\n\\n"));
+    return;
+  }
+  if (command === "/queue") {
+    const rows = await env.DB.prepare(
+      "SELECT job_id, project_id, studio_type, stage, status, attempt_count, max_attempts, lease_expires_at, error_message FROM studio_jobs WHERE owner_user_id = ? AND status IN ('queued','running','cancel_requested') ORDER BY created_at ASC LIMIT 20"
+    ).bind(String(userId)).all();
+    const jobs = rows.results || [];
+    if (!jobs.length) {
+      await sendText(env, chatId, "UNTRACED JOB QUEUE\\nNo queued or running jobs.");
+      return;
+    }
+    const lines = jobs.map((job, index) =>
+      (index + 1) + ". " + String(job.studio_type).toUpperCase() + " / " + String(job.stage) + " — " + String(job.status) +
+      "\\nProject: " + String(job.project_id) +
+      "\\nAttempts: " + Number(job.attempt_count || 0) + "/" + Number(job.max_attempts || 0) +
+      (job.lease_expires_at ? "\\nLease until: " + String(job.lease_expires_at) : "") +
+      (job.error_message ? "\\nError: " + String(job.error_message).slice(0, 180) : "")
+    );
+    await sendText(env, chatId, "UNTRACED JOB QUEUE\\n\\n" + lines.join("\\n\\n"));
+    return;
+  }
   if (command === "/status") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
@@ -4488,7 +4527,9 @@ async function handleMessage(env, update) {
   }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video; preserve source language/audio and duration automatically\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory Studio creates YouTube long-form videos only. Create original short-form videos separately in Reels Studio; source-video repurposing is a different Reels mode. Publishing requires a separate approval. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video; preserve source language/audio and duration automatically\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - selected story project progress
+/studio or /projects - all studios in one dashboard
+/queue - queued/running jobs across studios\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory Studio creates YouTube long-form videos only. Create original short-form videos separately in Reels Studio; source-video repurposing is a different Reels mode. Publishing requires a separate approval. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
