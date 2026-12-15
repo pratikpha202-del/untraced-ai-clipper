@@ -188,6 +188,7 @@ jobs:
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
       - name: Wait for the private voice-reference Worker route to deploy
+        if: ${{ false }}
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
         run: |
@@ -212,6 +213,7 @@ jobs:
           echo "Private voice-reference route was not deployed within five minutes."
           exit 1
       - name: Download private owner voice reference
+        if: ${{ false }}
         id: owner-voice
         env:
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
@@ -274,12 +276,12 @@ jobs:
           print("Private owner voice reference downloaded and SHA-256 verified.")
           PY
       - name: Checkout ZONOS3 native CPU runtime
-        if: steps.owner-voice.outputs.ready == 'true'
+        if: ${{ false }}
         run: |
           git clone --depth 1 https://github.com/Zyphra/ZONOS3-Mini.git models/zonos3
           git -C models/zonos3 submodule update --init --recursive
       - name: Restore cached ZONOS3 GGUF weights
-        if: steps.owner-voice.outputs.ready == 'true'
+        if: ${{ false }}
         uses: actions/cache@v4
         with:
           path: |
@@ -287,21 +289,21 @@ jobs:
             models/zonos3/servers/ggml/build
           key: untraced-zonos3-mini-77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74-cpu-v1
       - name: Install native CPU build tools
-        if: steps.owner-voice.outputs.ready == 'true'
+        if: ${{ false }}
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake pkg-config libssl-dev curl
           curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build ZONOS3 CPU CLI
-        if: steps.owner-voice.outputs.ready == 'true'
+        if: ${{ false }}
         run: |
           cd models/zonos3/servers/ggml
           cmake -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j2 --target zonos3-cli
           test -x build/zonos3-cli
       - name: Download pinned ZONOS3 CPU voice-cloning weights
-        if: steps.owner-voice.outputs.ready == 'true'
+        if: ${{ false }}
         run: |
           python -m pip install --upgrade huggingface_hub
           cd models/zonos3/servers/ggml
@@ -313,11 +315,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-          UNTRACED_PERSONAL_VOICE_REQUIRED: ${{ steps.owner-voice.outputs.ready == 'true' && 'true' || 'false' }}
-          ZONOS3_ROOT: models/zonos3
-          ZONOS3_REFERENCE_AUDIO: models/UNTRACED_voice_reference.wav
-          ZONOS3_CLI_PATH: models/zonos3/servers/ggml/build/zonos3-cli
-          ZONOS3_BACKBONE_PATH: models/zonos3/servers/ggml/gguf/backbone-ptq.gguf
+          UNTRACED_PERSONAL_VOICE_REQUIRED: 'false'
         run: python render-runner/github_actions_render.py
       - name: Notify Telegram if cloud rendering fails
         if: failure()
