@@ -631,6 +631,10 @@ function projectVisualQcPassed(project) {
     });
 }
 async function startPublishingMetadataReview(env, chatId, project) {
+  if (project.content_mode === "reel_creator") {
+    await sendText(env, chatId, "This is a generated Reel project. Its delivery is the approved 9:16 video in private Drive; YouTube publishing metadata is not used.");
+    return { skipped: true, reason: "reel_creator_delivery_only" };
+  }
   if (!projectVisualQcPassed(project)) {
     await sendText(env, chatId, "Publishing is still locked: the preview was rendered with visual QC deferred. Complete image and character-rig visual QC first; no upload has been started.");
     return { blocked: true, reason: "visual_qc_deferred" };
