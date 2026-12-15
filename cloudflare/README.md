@@ -121,4 +121,6 @@ New code uses `studio_project_locks`, keyed by project ID. Story, News, Deep and
 - New Story projects require only the 16:9 YouTube Long output. Their metadata review and publish confirmation are limited to YouTube Long.
 - Legacy Story projects without an output profile retain the previous 9:16 + 16:9 behavior while they are being migrated.
 - Source-video Reels now ask for language and maximum duration before dispatch, and use the shared job ledger.
-- Topic-to-Reel and Script-to-Reel creation are still a separate implementation phase. Do not describe those two modes as available until their script-to-vertical-production pipeline and acceptance tests are complete.
+- Reels Studio offers three distinct entry modes: Topic → Reel (AI writes a short script), Script → Reel (AI adapts supplied text), and Source Video → Reel (repurposes a supplied video/Instagram URL).
+- Topic/Script Reels create a reviewable short-form script project, then reuse the shared production agents with a required 9:16 output profile. They deliver to private Drive after final approval and do not enter YouTube metadata/publishing.
+- Full end-to-end Reels acceptance tests and live deployment verification are still required before treating the new modes as production-ready.
