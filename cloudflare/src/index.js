@@ -1,6 +1,7 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleNewsAssetUpload, handleNewsRenderStatus } from "./news_upload.js";
 import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
 import { handleYoutubeOAuthCallback } from "./youtube_oauth.js";
@@ -607,6 +608,10 @@ export default {
         const terminal = row.status === "cancel_requested" ? "cancelled" : "failed";
         await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested')")
           .bind(terminal, String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
+        await finishCurrentStudioProjectJob(env.DB, projectId, userId,
+          terminal === "cancelled" ? "cancelled" : "failed",
+          { errorCode: "reel_workflow_failed", error: String(body.error || "Reel workflow failed").slice(0, 500) }
+        );
         await releaseStudioProjectLock(env.DB, projectId);
       }
       return Response.json({ ok: true, status: "failed" });
@@ -788,7 +793,7 @@ export default {
     }
     // Cancellation is a control-plane action, not a production workflow. Handle it
     // directly like /status so a stuck/failed Durable Workflow cannot leave the
-    // user without a reply or keep the global Studio lock held.
+    // user without a reply or keep the project lock held.
     if (update.message && messageCommand === "/cancelproject") {
       const cancelChatId = update.message.chat.id;
       let acknowledgement = null;

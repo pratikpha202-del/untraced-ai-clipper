@@ -1,5 +1,6 @@
 import { deletePrivateDriveProjectTemporaryAssets } from "./youtube_publishing.js";
 import { releaseStudioProjectLock } from "./studio_project_lock.js";
+import { requestProjectJobsCancellation } from "./studio_jobs.js";
 
 const ACTIVE_PUBLISH_STATES = new Set(["uploading", "unknown"]);
 const STUDIO_ACTION_WORKFLOWS = new Set([
@@ -183,9 +184,18 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
 
   const workflowCancellation = await terminateProjectWorkflowInstances(env, userId);
   const githubCancellation = await cancelStudioGitHubRuns(env);
-  for (const row of projects.results || []) await releaseStudioProjectLock(db, String(row.project_id));
-  for (const row of commentaryRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
-  for (const row of reelRows.results || []) await releaseStudioProjectLock(db, String(row.project_id));
+  for (const row of projects.results || []) {
+    await requestProjectJobsCancellation(db, String(row.project_id), userId);
+    await releaseStudioProjectLock(db, String(row.project_id));
+  }
+  for (const row of commentaryRows.results || []) {
+    await requestProjectJobsCancellation(db, String(row.project_id), userId);
+    await releaseStudioProjectLock(db, String(row.project_id));
+  }
+  for (const row of reelRows.results || []) {
+    await requestProjectJobsCancellation(db, String(row.project_id), userId);
+    await releaseStudioProjectLock(db, String(row.project_id));
+  }
 
   // Delete project-specific Drive outputs only after every active runner has
   // received its cancellation request, so a worker cannot race the cleanup.

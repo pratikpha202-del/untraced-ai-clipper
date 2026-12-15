@@ -66,9 +66,61 @@ cd cloudflare
 npm test
 ```
 
-## Separate YouTube and Reels workflows
 
-- Story projects are the YouTube production path: the Story wizard's vertical output count refers to YouTube Shorts only; it does not create Instagram/Facebook Reels.
-- Source-video repurposing is a separate Reel project path started with `/reels`. It collects a source video or Instagram URL, then language and output duration, and creates a separate `reel_projects` record and GitHub Actions job.
-- Reel workflow inputs support `auto`, `mr`, `hi`, `en` and 15/30/60-second output choices. The source audio is retained by the repurposing renderer.
-- Story publishing and Reel preview/approval are independent; a Story project's YouTube output does not automatically create or publish Instagram/Facebook Reels.
+## Studio architecture migration (in progress)
+
+UNTRACED is being organized into four distinct user-facing studios:
+
+- **Story Studio:** original stories and YouTube long-form videos only. Default output profile is 16:9. Reels/Shorts are not part of the Story wizard.
+- **Reels Studio:** independent short-form creation with three planned modes: Topic to Reel, Script to Reel, and Source Video to Reel. The existing `reel_swapper.yml` is only the Source Video repurposing path; it downloads an existing video and reframes it. It does not generate an original Reel from a topic or script.
+- **News & Deep Studio:** separate commentary workflows. Deep remains script-only until a dedicated renderer is implemented and verified.
+- **Asset Studio:** reusable, versioned characters, rigs, backgrounds, music and SFX. Shared assets must survive project cleanup.
+
+### Target Reel workflow
+
+Topic to Reel: topic -> AI short script -> user approval -> vertical 9:16 shot plan -> visuals/animation -> AI voice, captions and audio mix -> QC -> preview approval -> private Drive delivery.
+
+Script to Reel: supplied script -> validation and short-form adaptation -> user approval -> same vertical production path.
+
+Source Video to Reel: supplied video or supported source URL -> source inspection -> 9:16 repurposing -> QC -> preview approval. This remains separate from generated Reels.
+
+A Reel must be written and storyboarded for vertical viewing; changing only the aspect ratio of a long Story script is not sufficient. A future Long Video to Highlights feature may create separately edited short derivatives, but it is not the default Story output.
+
+### Migration principles
+
+1. Protect production/main and preserve all existing Drive character/rig assets.
+2. Add a central Project Registry and Job Queue with per-project/per-stage idempotency, leases, heartbeats and cancellation. Do not use one global lock to block unrelated projects unnecessarily.
+3. Keep legacy DB tables and commands as compatibility adapters until migration tests pass.
+4. Give every stage durable checkpoints, typed errors and bounded retries.
+5. Separate technical QC from user approval; critical failures block delivery, recoverable failures retry only the affected stage.
+6. Track immutable script, asset and render versions.
+7. Deploy only after unit, integration, cancellation, cleanup and live Telegram smoke tests pass.
+
+### Current migration slice
+
+- Story setup no longer asks for a shared Reels/Shorts count.
+- New Story projects are tagged as `content_mode: story_long_form` with a YouTube 16:9 output profile.
+- The generated Topic-to-Reel and Script-to-Reel engines are not implemented yet; do not route those requests into the existing source-video repurposing workflow.
+
+
+### Central Project Registry and job ledger (migration in progress)
+
+- `studio_projects` mirrors Story, News/Deep and source-video Reel project status from the existing tables. The legacy project tables remain authoritative during migration.
+- `studio_jobs` records idempotent stage jobs, attempts, worker leases, heartbeats, cancellation requests and terminal results.
+- `studio_project_events` records the job lifecycle timeline.
+- `/studio` and `/projects` show the unified project dashboard; `/queue` shows queued/running/cancellation-requested jobs.
+- Story and News render dispatches, plus source-video Reel repurposing, now register jobs in the shared ledger. Runner callbacks close those jobs.
+- Cleanup and project cancellation request cancellation for matching queued/running jobs.
+
+### Per-project locks
+
+New code uses `studio_project_locks`, keyed by project ID. Story, News, Deep and Reels no longer block unrelated projects through one singleton lock. The old `studio_project_lock` table is retained for migration/rollback compatibility; migration `0027` copies its active row and existing active projects into independent locks.
+
+### Output profile separation
+
+- New Story projects require only the 16:9 YouTube Long output. Their metadata review and publish confirmation are limited to YouTube Long.
+- Legacy Story projects without an output profile retain the previous 9:16 + 16:9 behavior while they are being migrated.
+- Source-video Reels now ask for language and maximum duration before dispatch, and use the shared job ledger.
+- Reels Studio offers three distinct entry modes: Topic → Reel (AI writes a short script), Script → Reel (AI adapts supplied text), and Source Video → Reel (repurposes a supplied video/Instagram URL).
+- Topic/Script Reels create a reviewable short-form script project, then reuse the shared production agents with a required 9:16 output profile. They deliver to private Drive after final approval and do not enter YouTube metadata/publishing.
+- Full end-to-end Reels acceptance tests and live deployment verification are still required before treating the new modes as production-ready.

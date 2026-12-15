@@ -84,19 +84,9 @@ function stageView(s) {
       ]] }
     };
   }
-  if (s.step === "reels") {
-    return {
-      text: "UNTRACED CREATOR SETUP\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\n\n3/3 — How many YouTube Shorts should be created separately from Instagram/Facebook Reels?",
-      keyboard: { inline_keyboard: [[
-        { text: selected("1 Reel", s.shorts_count, 1), callback_data: "wiz:shorts_count:1" },
-        { text: selected("3 Reels", s.shorts_count, 3), callback_data: "wiz:shorts_count:3" },
-        { text: selected("5 Reels", s.shorts_count, 5), callback_data: "wiz:shorts_count:5" }
-      ]] }
-    };
-  }
   if (s.step === "confirm") {
     return {
-      text: "UNTRACED CONTENT SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nVideo duration: " + s.duration + " min\nShared YouTube Shorts: " + s.shorts_count + "\nPlatforms planned: YouTube, Instagram, Facebook\n\nConfirm to generate. Publishing approval will be requested separately after the finished video is ready.",
+      text: "UNTRACED STORY SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nYouTube long-video duration: " + s.duration + " min\n\nConfirm to generate this story. Reels are created separately in Reels Studio.",
       keyboard: { inline_keyboard: [
         [{ text: "Confirm & Generate", callback_data: "wiz:confirm:yes" }],
         [{ text: "Change Topic", callback_data: "wiz:back:topic" }]
@@ -207,34 +197,32 @@ export async function handleWizardCallback(env, callback, generate) {
     await render(env, chatId, s, "Send your story/video topic.");
     return true;
   }
-  const expectedStep = { language: "language", duration: "duration", shorts_count: "reels" };
+  const expectedStep = { language: "language", duration: "duration" };
   if (action === "confirm") {
     if (s.step !== "confirm" || value !== "yes") {
       await answerCallback(env, callback, "Complete each step first.");
       return true;
     }
     await answerCallback(env, callback, "Generating...");
-    await render(env, chatId, s, "UNTRACED is generating your video script now.\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\nReels/Shorts: " + s.shorts_count);
+    await render(env, chatId, s, "UNTRACED Story Studio is generating your YouTube long-video script.\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nDuration: " + s.duration + " min\nReels are handled separately in Reels Studio.");
     await stateClear(env, userId);
     await generate(chatId, userId, "/story " + s.topic + " | " + s.language + " | " + s.duration, {
-      shorts_count: s.shorts_count,
       duration: s.duration,
       language: s.language,
-      publish_mode: "youtube_only"
+      publish_mode: "youtube_long_only"
     });
     return true;
   }
   const allowed = {
     language: { step: "language", values: ["Marathi", "Hindi", "English"], next: "duration" },
-    duration: { step: "duration", values: ["2-3", "5-7", "7-15"], next: "reels" },
-    shorts_count: { step: "reels", values: ["1", "3", "5"], next: "confirm" }
+    duration: { step: "duration", values: ["2-3", "5-7", "7-15"], next: "confirm" }
   };
   const rule = allowed[action];
   if (!rule || s.step !== rule.step || !rule.values.includes(value)) {
     await answerCallback(env, callback, "This step is already complete. Continue with the current step.");
     return true;
   }
-  s[action] = action === "shorts_count" ? Number(value) : value;
+  s[action] = value;
   s.step = rule.next;
   await stateSet(env, userId, s);
   await answerCallback(env, callback, "Saved");

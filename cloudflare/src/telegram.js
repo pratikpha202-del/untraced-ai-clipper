@@ -16,7 +16,7 @@ import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } 
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
-import { PLATFORM_METADATA, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
+import { platformMetadataForProject, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
 import { createYoutubePublishAuthorizationUrl, createGoogleDriveAuthorizationUrl, publishYoutubeDriveVideo, uploadPrivateDriveImage, downloadPrivateDriveImage, listDriveLibraryReferenceImages, selectDriveLibraryImageForScene, deriveRenderUploadToken } from "./youtube_publishing.js";
 import { handleCharacterLibraryResolve } from "./character_library.js";
 import { restoreCharacterAssetCheckpoints } from "./character_asset_storage.js";
@@ -24,14 +24,26 @@ import { resolveSceneImageReferencePolicy } from "./scene_image_reference_policy
 import { createMetaAuthorizationUrl } from "./meta_oauth.js";
 import { fetchIndiaTopTrends } from "./india_trends.js";
 import { prepareAdminCleanup, confirmAdminCleanup } from "./cleanup.js";
-import { handleReelSwapperUpdate, handleReelSetupCallback } from "./reel_swapper.js";
+import { handleReelSwapperUpdate, handleReelSetupCallback, regenerateReelCreatorScript } from "./reel_swapper.js";
 import { claimStudioProjectLock, releaseStudioProjectLock } from "./studio_project_lock.js";
+import { enqueueStudioJob, startStudioJob, finishStudioJob, finishCurrentStudioProjectJob, requestProjectJobsCancellation } from "./studio_jobs.js";
 const TELEGRAM_API = "https://api.telegram.org";
 
 // Deferred visual QC is a production checkpoint, not an approval.
 const imageCheckpointReady = (scene) => Boolean(
   scene?.drive_file_id && ["passed", "deferred"].includes(String(scene?.qc?.status || ""))
 );
+
+function requiredRenderAspects(project = {}) {
+  const configured = project?.output_profile?.required_aspects;
+  if (Array.isArray(configured)) {
+    const valid = [...new Set(configured.map(String).filter((value) => ["9:16", "16:9", "4:5"].includes(value)))];
+    if (valid.length) return valid;
+  }
+  // Existing projects retain their historic paired short + long output contract.
+  return ["9:16", "16:9"];
+}
+
 
 export function buildBackgroundOnlyImagePrompt(scene, bible = {}) {
   const names = (bible.characters || []).flatMap((item) => [item?.name, item?.id, item?.character_id])
@@ -171,6 +183,7 @@ async function cancelLatestNewsProject(env, chatId, userId) {
   if (!row) return false;
   const cancelledAt = new Date().toISOString();
   const rendering = ["render_queued", "rendering", "cancel_requested"].includes(String(row.status || ""));
+  await requestProjectJobsCancellation(env.DB, row.project_id, String(userId));
   if (rendering) {
     await env.DB.prepare("UPDATE commentary_projects SET status = 'cancel_requested', stage = 'cancel_requested', updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering','cancel_requested')")
       .bind(cancelledAt, row.project_id, String(userId)).run();
@@ -178,6 +191,7 @@ async function cancelLatestNewsProject(env, chatId, userId) {
       const result = await cancelActiveNewsRenderRuns(env);
       await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_by_user', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
         .bind(new Date().toISOString(), row.project_id, String(userId)).run();
+      await finishCurrentStudioProjectJob(env.DB, row.project_id, String(userId), "cancelled", { errorCode: "project_cancelled" });
       await releaseStudioProjectLock(env.DB, row.project_id);
       await sendText(env, chatId, "🛑 " + String(row.mode || "News") + " render cancelled. GitHub runner jobs stopped: " + result.cancelled + ". Existing saved Drive files were not deleted.");
     } catch (error) {
@@ -341,11 +355,14 @@ function calculateProductionProgress(project) {
   const promptsRatio = target > 0 ? Math.min(1, promptCount / target) : (production.scene_status === "ready" ? 1 : 0);
   const imagesRatio = target > 0 ? Math.min(1, imageCount / target) : 0;
   const variants = render.variants || {};
-  const shortReady = Boolean(variants["9:16"]?.drive_file_id || variants["9:16"]?.telegram_video_file_id);
-  const longReady = Boolean(variants["16:9"]?.drive_file_id || variants["16:9"]?.telegram_video_file_id);
+  const requiredAspects = requiredRenderAspects(project);
+  const readyAspectCount = requiredAspects.filter((aspect) =>
+    Boolean(variants[aspect]?.drive_file_id || variants[aspect]?.telegram_video_file_id)
+  ).length;
+  const outputReady = requiredAspects.length > 0 && readyAspectCount === requiredAspects.length;
   const renderStatus = String(render.status || "").toLowerCase();
   const renderStarted = ["queued", "rendering", "processing", "uploading", "awaiting_video_approval", "delivered_for_approval", "approved"].includes(renderStatus);
-  const delivered = renderStatus === "delivered_for_approval" || (shortReady && longReady);
+  const delivered = renderStatus === "delivered_for_approval" || outputReady;
   const points = (scriptDone ? 10 : 0) +
     (characterBibleDone ? 10 : 0) +
     (characterRefsDone ? 10 : 0) +
@@ -353,8 +370,7 @@ function calculateProductionProgress(project) {
     25 * promptsRatio +
     15 * imagesRatio +
     (renderStarted ? 5 : 0) +
-    (shortReady ? 2.5 : 0) +
-    (longReady ? 2.5 : 0) +
+    (requiredAspects.length ? 5 * readyAspectCount / requiredAspects.length : 0) +
     (delivered ? 10 : 0);
   const percent = Math.max(0, Math.min(100, Math.floor(points)));
   const mark = (done) => done ? "✅" : "⏳";
@@ -367,8 +383,8 @@ function calculateProductionProgress(project) {
     (imagesRatio >= 1 ? "✅" : imagesRatio > 0 ? "🔄" : "⏳") + " Scene images structurally saved — " + imageCount + (target ? "/" + target : ""),
     "Visual QC — passed: " + qcPassedCount + ", deferred: " + qcDeferredCount + ", pending: " + qcPendingCount
       + " | Private Drive: " + driveImageCount + ", Telegram: " + telegramImageCount,
-    mark(renderStarted) + " Video rendering",
-    mark(delivered) + " Final MP4 delivery"
+    mark(renderStarted) + " Video rendering (" + requiredAspects.join(", ") + ")",
+    mark(delivered) + " Final MP4 delivery — " + readyAspectCount + "/" + requiredAspects.length + " required output(s)"
   ];
   return { percent, lines };
 }
@@ -615,6 +631,10 @@ function projectVisualQcPassed(project) {
     });
 }
 async function startPublishingMetadataReview(env, chatId, project) {
+  if (project.content_mode === "reel_creator") {
+    await sendText(env, chatId, "This is a generated Reel project. Its delivery is the approved 9:16 video in private Drive; YouTube publishing metadata is not used.");
+    return { skipped: true, reason: "reel_creator_delivery_only" };
+  }
   if (!projectVisualQcPassed(project)) {
     await sendText(env, chatId, "Publishing is still locked: the preview was rendered with visual QC deferred. Complete image and character-rig visual QC first; no upload has been started.");
     return { blocked: true, reason: "visual_qc_deferred" };
@@ -625,7 +645,8 @@ async function startPublishingMetadataReview(env, chatId, project) {
   project.status = "metadata_generating";
   project.metadata = { ...(project.metadata || {}), status: "generating", started_at: new Date().toISOString() };
   await saveProject(env, project);
-  await sendText(env, chatId, "UNTRACED is preparing separate publishing metadata for YouTube Shorts, YouTube Long Video, Instagram Reels, Facebook Reels and Facebook Feed. Nothing will be published during this step.");
+  const metadataPlatforms = platformMetadataForProject(project);
+  await sendText(env, chatId, "UNTRACED is preparing publishing metadata for: " + metadataPlatforms.map((item) => item.label).join(", ") + ". Nothing will be published during this step.");
   try {
     const generated = await generateWithFallback(env, buildMetadataPrompt(project), {
       maxOutputTokens: 5200,
@@ -644,11 +665,11 @@ async function startPublishingMetadataReview(env, chatId, project) {
     await saveProject(env, project);
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) throw new Error("Project review reference is missing.");
-    for (const item of PLATFORM_METADATA) {
+    for (const item of metadataPlatforms) {
       await sendText(env, chatId, metadataReviewText(item, platforms[item.key]), metadataReviewKeyboard(refRow.ref, item.key));
     }
-    await sendText(env, chatId, "Review each platform separately. Use Approve or Edit copy. Metadata approval does not publish anything.");
-    return { status: project.status, platforms: PLATFORM_METADATA.length };
+    await sendText(env, chatId, "Review each selected destination separately. Use Approve or Edit copy. Metadata approval does not publish anything.");
+    return { status: project.status, platforms: metadataPlatforms.length };
   } catch (error) {
     project.status = "video_approved";
     project.metadata = {
@@ -680,7 +701,7 @@ async function handleMetadataEditText(env, chatId, userId, text) {
   metadata.status = "pending";
   delete project.metadata.edit_request;
   await saveProject(env, project);
-  const item = PLATFORM_METADATA.find((entry) => entry.key === key);
+  const item = platformMetadataForProject(project).find((entry) => entry.key === key);
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
   await sendText(env, chatId, "Updated caption saved for " + item.label + ". Review it again below.");
   await sendText(env, chatId, metadataReviewText(item, metadata), metadataReviewKeyboard(refRow?.ref || "", key));
@@ -708,7 +729,7 @@ async function getLatestProject(env, userId) {
       .bind(ownerId).first();
     if (pointer?.project_id) {
       pointerProject = await env.DB.prepare(
-        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ? AND status != 'cleanup_cancelled'"
+        "SELECT project_id, created_at FROM projects WHERE project_id = ? AND user_id = ? AND status != 'cleanup_cancelled' AND json_extract(project_json, '$.content_mode') IS NOT 'reel_creator'"
       ).bind(String(pointer.project_id), ownerId).first();
     }
   } catch (error) {
@@ -716,7 +737,7 @@ async function getLatestProject(env, userId) {
   }
   // An explicit, valid project selection takes precedence. The newest owned project is only a fallback.
   const newest = await env.DB.prepare(
-    "SELECT project_id, created_at FROM projects WHERE user_id = ? AND status != 'cleanup_cancelled' ORDER BY created_at DESC, updated_at DESC LIMIT 1"
+    "SELECT project_id, created_at FROM projects WHERE user_id = ? AND status != 'cleanup_cancelled' AND json_extract(project_json, '$.content_mode') IS NOT 'reel_creator' ORDER BY created_at DESC, updated_at DESC LIMIT 1"
   ).bind(ownerId).first();
   const selected = chooseLatestProjectId(pointerProject, newest);
   if (selected && selected !== String(pointerProject?.project_id || "")) {
@@ -801,10 +822,14 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
   const project = existingProject || createProjectManifest(topic);
   project.owner_user_id = String(userId);
   if (!existingProject) {
+    project.content_mode = "story_long_form";
+    project.output_profile = { kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube", required_aspects: ["16:9"], derived_short_outputs: false };
+  }
+  if (!existingProject) {
     const lock = await claimStudioProjectLock(env.DB, "story", project.project_id, userId);
     if (!lock.acquired) {
       const active = lock.active || {};
-      await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is already active.\nType: " + String(active.project_type || "project") + "\nTopic/ID: " + String(active.topic || active.project_id || "unknown") + "\nStatus: " + String(active.status || "in progress") + "\n\nComplete or cancel that project first. No second project was started.");
+      await sendText(env, chatId, "⏳ UNTRACED PROJECT LOCK\nThis project ID is already active or owned by another user.\nProject: " + String(active.project_id || project.project_id) + "\nStatus: " + String(active.status || "in progress") + "\nNo duplicate project was started.");
       return { blocked: true, project_id: active.project_id || null, status: active.status || "active" };
     }
   }
@@ -861,7 +886,19 @@ async function createOrUpdateScript(env, chatId, userId, requestText, existingPr
     const { research_context, ...savedTrend } = trendMetadata;
     project.trend_radar = { ...savedTrend, script_status: "awaiting_approval", editorial_status: "awaiting_script_approval", production_queued: false };
   }
-  if (distribution) project.distribution_plan = { ...distribution, brand: "UNTRACED", publish_mode: "youtube_only", publish_targets: ["youtube"], outputs: { youtube_long_video: true, youtube_shorts: distribution.shorts_count, instagram_reels: 0, facebook_reels: 0 }, cta_rules: { youtube: "Like, Subscribe, and turn on notifications" }, note: "This Story project creates YouTube long video and YouTube Shorts only. Instagram/Facebook Reels are separate projects started with /reels." };
+  if (distribution) project.distribution_plan = { ...distribution };
+  project.content_mode = "story_long_form";
+  project.output_profile = {
+    kind: "youtube_long_video", aspect_ratio: "16:9", target: "youtube_long_video",
+    required_aspects: ["16:9"], derived_short_outputs: false
+  };
+  project.distribution_plan = {
+    primary_platform: "youtube", brand: "UNTRACED", publish_mode: "youtube_long_only",
+    publish_targets: ["youtube"],
+    outputs: { youtube_long_video: true, youtube_shorts: false, instagram_reels: false, facebook_reels: false },
+    cta_rules: { youtube: "Like, Subscribe, and turn on notifications" },
+    note: "Story Studio creates YouTube Long only. Create vertical short-form videos separately in Reels Studio."
+  };
   project.status = "script_awaiting_approval";
   await saveProject(env, project);
   await setLatestProject(env, userId, project.project_id);
@@ -2618,6 +2655,14 @@ export async function handleRenderEvent(env, update) {
     return { skipped: true, reason: "project owner mismatch" };
   }
   const now = new Date().toISOString();
+  if (["cancelled", "cleanup_cancelled"].includes(String(project.status || ""))) {
+    if (project.render?.job_id && project.render?.job_worker_id) {
+      await finishStudioJob(env.DB, project.render.job_id, project.render.job_worker_id, "cancelled", {
+        errorCode: "project_cancelled", error: "Late render event ignored because the project was cancelled."
+      });
+    }
+    return { skipped: true, reason: "project_cancelled" };
+  }
   if (eventType === "stage") {
     const stageEvent = normalizeRenderStageEvent(event);
     if (!stageEvent) return { skipped: true, reason: "invalid render department stage event" };
@@ -2686,6 +2731,14 @@ export async function handleRenderEvent(env, update) {
   if (eventType === "completed") project.status = "awaiting_video_approval";
   else project.status = "images_ready";
   await saveProject(env, project);
+  if (project.render?.job_id && project.render?.job_worker_id) {
+    await finishStudioJob(env.DB, project.render.job_id, project.render.job_worker_id,
+      eventType === "completed" ? "succeeded" : "failed",
+      eventType === "completed"
+        ? { event_id: eventId, render_revision: project.render.revision || 1 }
+        : { errorCode: "render_failed", error: String(event.error || "Render runner failed").slice(0, 500) }
+    );
+  }
   try {
     const scriptVersion = await createScriptVersion(project.files?.["scripts/narration.txt"]);
     await saveDepartmentCheckpoint(env.DB, {
@@ -3144,11 +3197,16 @@ export async function dispatchApprovedRender(env, update) {
     return { status: project.status, dispatched: true, stage: "character_assets", character_count: bible.characters.length };
     }
   }
-  const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
+  const youtubeConnection = project.content_mode === "reel_creator"
+    ? null
+    : await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
   const driveConnection = await env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(String(project.owner_user_id)).first();
-  if (!youtubeConnection || !driveConnection) {
-    await sendText(env, chatId, "Before rendering, connect both accounts: /connectyoutube for YouTube publishing and /connectdrive for private Google Drive storage. Then send /render to continue. Nothing is published during connection.");
-    return { skipped: true, status: project.status, reason: "Separate YouTube and private Drive connections required before rendering" };
+  if ((project.content_mode !== "reel_creator" && !youtubeConnection) || !driveConnection) {
+    const required = project.content_mode === "reel_creator"
+      ? "Connect private Google Drive with /connectdrive, then approve the script again."
+      : "Connect YouTube with /connectyoutube and private Google Drive with /connectdrive, then send /render to continue.";
+    await sendText(env, chatId, "Before rendering: " + required + " Nothing is published during connection.");
+    return { skipped: true, status: project.status, reason: "Required private Drive or YouTube connection missing" };
   }
   // Older /produce and /voice paths did not persist Telegram's audio file_id.
   // Repair the narration attachment before the D1 render queue attempts to download it.
@@ -3178,7 +3236,37 @@ export async function dispatchApprovedRender(env, update) {
   }
 
   const renderRevision = Number(project.render?.revision || 1);
+  const renderAspects = requiredRenderAspects(project);
+  const dispatchAttempt = project.render?.status === "failed"
+    ? Number(project.render?.dispatch_attempt || 0) + 1
+    : Math.max(1, Number(project.render?.dispatch_attempt || 1));
+  const renderStudioType = project.content_mode === "reel_creator" ? "reels" : "story";
+  const renderStage = project.content_mode === "reel_creator" ? "reel_creator_render" : "story_render";
+  const renderWorkerId = "github-actions:" + renderStudioType + ":" + String(project.project_id);
+  const renderJob = await enqueueStudioJob(env.DB, {
+    projectId: project.project_id,
+    ownerUserId: project.owner_user_id,
+    studioType: renderStudioType,
+    stage: renderStage,
+    idempotencyKey: String(project.project_id) + ":" + renderStage + ":r" + renderRevision + ":a" + dispatchAttempt,
+    payload: { revision: renderRevision, aspects: renderAspects, output_profile: project.output_profile || null }
+  });
+  if (!renderJob.created && ["queued", "running", "succeeded"].includes(String(renderJob.job.status))) {
+    return { skipped: true, reason: "render_job_already_registered", job_id: renderJob.job.job_id, status: renderJob.job.status };
+  }
+  const startedRenderJob = await startStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, 5400);
+  if (!startedRenderJob) throw new Error("The render job could not acquire its project-specific worker lease.");
+  project.render = {
+    ...(project.render || {}),
+    dispatch_attempt: dispatchAttempt,
+    job_id: renderJob.job.job_id,
+    job_worker_id: renderWorkerId,
+    job_idempotency_key: renderJob.job.idempotency_key
+  };
+  await saveProject(env, project);
   const compactProject = {
+    content_mode: project.content_mode || "",
+    output_profile: project.output_profile || null,
     project_id: project.project_id,
     owner_user_id: project.owner_user_id,
     script_version: scriptVersion,
@@ -3289,7 +3377,7 @@ export async function dispatchApprovedRender(env, update) {
     project: compactProject,
     chat_id: chatId,
     callback_ref: refRow.ref,
-    aspects: ["9:16", "16:9", "4:5"]
+    aspects: renderAspects
   };
   const payloadJson = JSON.stringify(payload);
   // GitHub workflow_dispatch limits each input to 65,535 characters. Compress
@@ -3314,6 +3402,7 @@ export async function dispatchApprovedRender(env, update) {
       };
     }
     await saveProject(env, project);
+    await finishStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, "failed", { errorCode: "payload_too_large", error: message });
     throw new Error(message);
   }
   for (let index = 0; index < chunkCount; index++) {
@@ -3327,11 +3416,9 @@ export async function dispatchApprovedRender(env, update) {
     revision: renderRevision,
     runner: "GitHub Actions free ephemeral runner + FFmpeg",
     queued_at: new Date().toISOString(),
-    variants: {
-      "9:16": { status: "pending", revision: renderRevision },
-      "16:9": { status: "pending", revision: renderRevision },
-      "4:5": { status: "private_only", revision: renderRevision }
-    }
+    variants: Object.fromEntries(renderAspects.map((aspect) => [
+      aspect, { ...(project.render?.variants?.[aspect] || {}), status: "pending", revision: renderRevision }
+    ]))
   };
   await saveProject(env, project);
   await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
@@ -3360,6 +3447,10 @@ export async function dispatchApprovedRender(env, update) {
       error: String(error?.message || error).slice(0, 500),
       failed_at: new Date().toISOString()
     };
+    await finishStudioJob(env.DB, renderJob.job.job_id, renderWorkerId, "failed", {
+      errorCode: "github_actions_dispatch_failed",
+      error: String(error?.message || error).slice(0, 500)
+    });
     if (project.production?.animation_auto_authoring?.enabled) {
       project.production.animation_auto_authoring = {
         ...project.production.animation_auto_authoring,
@@ -3957,11 +4048,20 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "No approved News project is ready to resume. Approve a News script first.");
       return;
     }
+    let newsJob = null;
+    const newsWorkerId = "github-actions:news:" + String(row.project_id);
     try {
       const claimed = await env.DB.prepare(
         "UPDATE commentary_projects SET status = 'render_queued', progress_percent = 12, stage = 'news_render_dispatching', last_error = NULL, updated_at = ? WHERE project_id = ? AND (status IN ('approved','failed') OR (status = 'render_queued' AND stage = 'news_render_queued'))"
       ).bind(new Date().toISOString(), row.project_id).run();
       if (!Number(claimed?.meta?.changes || 0)) throw new Error("News project is already queued or running.");
+      newsJob = await enqueueStudioJob(env.DB, {
+        projectId: row.project_id, ownerUserId: String(userId), studioType: "news", stage: "news_render",
+        idempotencyKey: String(row.project_id) + ":news_render:" + crypto.randomUUID(),
+        payload: { language: row.language || "Marathi", duration_seconds: Number(row.duration_seconds || 40) }
+      });
+      const startedNewsJob = await startStudioJob(env.DB, newsJob.job.job_id, newsWorkerId, 5400);
+      if (!startedNewsJob) throw new Error("News render job could not acquire its worker lease.");
       const githubToken = String(env.GITHUB_ACTIONS_TOKEN || "");
       if (!githubToken) throw new Error("Cloudflare Worker secret GITHUB_ACTIONS_TOKEN is missing.");
       const repository = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
@@ -3995,6 +4095,11 @@ async function handleMessage(env, update) {
       const message = String(error?.message || error).slice(0, 500);
       await env.DB.prepare("UPDATE commentary_projects SET status = 'failed', progress_percent = 12, stage = 'news_render_dispatch_failed', last_error = ?, updated_at = ? WHERE project_id = ? AND status = 'render_queued'")
         .bind(message, new Date().toISOString(), row.project_id).run();
+      if (newsJob?.job?.job_id) {
+        await finishStudioJob(env.DB, newsJob.job.job_id, newsWorkerId, "failed", {
+          errorCode: "news_render_dispatch_failed", error: message
+        });
+      }
       await sendText(env, chatId, "🔴 NEWS RENDER DISPATCH FAILED\n" + message);
     }
     return;
@@ -4027,6 +4132,32 @@ async function handleMessage(env, update) {
     const row = await env.DB.prepare(
       "SELECT project_id, status, source_file_id, drive_file_id, drive_file_name, error, created_at, updated_at FROM reel_projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1"
     ).bind(String(userId)).first();
+    const generatedRow = await env.DB.prepare(
+      "SELECT project_id, topic, status, project_json, updated_at FROM projects WHERE user_id = ? AND json_extract(project_json, '$.content_mode') = 'reel_creator' ORDER BY updated_at DESC LIMIT 1"
+    ).bind(String(userId)).first();
+    if (generatedRow && (!row || String(generatedRow.updated_at || "") >= String(row.updated_at || ""))) {
+      let generatedProject = {};
+      try { generatedProject = JSON.parse(generatedRow.project_json || "{}"); } catch {}
+      const generatedStatus = String(generatedProject.status || generatedRow.status || "unknown");
+      const generatedDriveId = String(generatedProject.render?.variants?.["9:16"]?.drive_file_id || "");
+      const generatedProgress = generatedStatus === "completed" ? 100
+        : generatedStatus === "awaiting_video_approval" ? 95
+        : generatedStatus === "script_awaiting_approval" ? 5
+        : Math.max(0, Math.min(100, Number(generatedProject.telegram_status?.percent || 0)));
+      await sendText(env, chatId, [
+        "🎬 UNTRACED REEL CREATOR STATUS",
+        "Mode: " + String(generatedProject.reel_creator?.mode || "topic").toUpperCase(),
+        "Topic: " + String(generatedProject.topic || generatedRow.topic || ""),
+        "Status: " + generatedStatus,
+        "Stage: " + String(generatedProject.production?.status || generatedStatus),
+        "Progress: " + generatedProgress + "%",
+        "Project: " + String(generatedRow.project_id),
+        "Private Drive: " + (generatedDriveId ? "SAVED — https://drive.google.com/file/d/" + generatedDriveId + "/view" : "Not saved yet"),
+        generatedProject.render?.error ? "🔴 ERROR: " + String(generatedProject.render.error).slice(0, 700) : "Error: none recorded",
+        "Updated: " + String(generatedRow.updated_at || "unknown")
+      ].join("\n"));
+      return;
+    }
     if (!row) {
       await sendText(env, chatId, "🎬 REEL STATUS\\nNo Reel project found yet. Send an Instagram Reel link or upload a video.");
       return;
@@ -4055,6 +4186,45 @@ async function handleMessage(env, update) {
       row.error ? "🔴 ERROR: " + String(row.error).slice(0, 900) : "Error: none recorded"
     ].filter(Boolean);
     await sendText(env, chatId, lines.join("\\n"));
+    return;
+  }
+  if (command === "/studio" || command === "/projects") {
+    const rows = await env.DB.prepare(
+      "SELECT project_id, studio_type, status, stage, progress_percent, current_job_id, last_error, updated_at FROM studio_projects WHERE owner_user_id = ? ORDER BY updated_at DESC LIMIT 10"
+    ).bind(String(userId)).all();
+    const projects = rows.results || [];
+    if (!projects.length) {
+      await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\nNo projects are registered yet. Send /start to begin.");
+      return;
+    }
+    const lines = projects.map((row, index) =>
+      (index + 1) + ". " + String(row.studio_type || "studio").toUpperCase() + " — " + String(row.status || "unknown") +
+      "\nStage: " + String(row.stage || "—") + " | " + Math.max(0, Math.min(100, Number(row.progress_percent || 0))) + "%" +
+      "\nID: " + String(row.project_id) +
+      (row.current_job_id ? "\nJob: " + String(row.current_job_id) : "") +
+      (row.last_error ? "\nError: " + String(row.last_error).slice(0, 180) : "") +
+      "\nUpdated: " + String(row.updated_at || "—")
+    );
+    await sendText(env, chatId, "UNTRACED STUDIO DASHBOARD\n\n" + lines.join("\n\n"));
+    return;
+  }
+  if (command === "/queue") {
+    const rows = await env.DB.prepare(
+      "SELECT job_id, project_id, studio_type, stage, status, attempt_count, max_attempts, lease_expires_at, error_message FROM studio_jobs WHERE owner_user_id = ? AND status IN ('queued','running','cancel_requested') ORDER BY created_at ASC LIMIT 20"
+    ).bind(String(userId)).all();
+    const jobs = rows.results || [];
+    if (!jobs.length) {
+      await sendText(env, chatId, "UNTRACED JOB QUEUE\nNo queued or running jobs.");
+      return;
+    }
+    const lines = jobs.map((job, index) =>
+      (index + 1) + ". " + String(job.studio_type).toUpperCase() + " / " + String(job.stage) + " — " + String(job.status) +
+      "\nProject: " + String(job.project_id) +
+      "\nAttempts: " + Number(job.attempt_count || 0) + "/" + Number(job.max_attempts || 0) +
+      (job.lease_expires_at ? "\nLease until: " + String(job.lease_expires_at) : "") +
+      (job.error_message ? "\nError: " + String(job.error_message).slice(0, 180) : "")
+    );
+    await sendText(env, chatId, "UNTRACED JOB QUEUE\n\n" + lines.join("\n\n"));
     return;
   }
   if (command === "/status") {
@@ -4291,8 +4461,9 @@ async function handleMessage(env, update) {
   if (command === "/publish") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved") {
-      await sendText(env, chatId, "Publishing is not ready. Approve both video previews and all five platform metadata reviews first.");
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" ||
+        !allMetadataApproved(project.metadata?.platforms, project)) {
+      await sendText(env, chatId, "Publishing is not ready. Approve the required video output and its selected platform metadata first.");
       return;
     }
     const token = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
@@ -4301,15 +4472,17 @@ async function handleMessage(env, update) {
       await sendText(env, chatId, "Both connections are required. Check /connections, then use /connectyoutube and /connectdrive for any missing account.");
       return;
     }
-    const shortsId = project.render?.variants?.["9:16"]?.drive_file_id;
-    const longId = project.render?.variants?.["16:9"]?.drive_file_id;
-    if (!shortsId || !longId) {
-      await sendText(env, chatId, "Private Google Drive copies of the approved YouTube videos are missing. Connect YouTube before rendering the project, then render the previews again.");
+    const targets = platformMetadataForProject(project)
+      .filter((item) => ["youtube_shorts", "youtube_long"].includes(item.key));
+    const missing = targets.filter((item) => !project.render?.variants?.[item.video]?.drive_file_id);
+    if (!targets.length || missing.length) {
+      await sendText(env, chatId, "Private Google Drive copy is missing for: " + (missing.map((item) => item.label).join(", ") || "selected YouTube output") + ". Check the render before publishing.");
       return;
     }
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) { await sendText(env, chatId, "Project approval reference is missing. Publishing is paused."); return; }
-    await sendText(env, chatId, "FINAL PUBLISH REVIEW\nYouTube Shorts: " + project.metadata.platforms.youtube_shorts.title + "\nYouTube Long Video: " + project.metadata.platforms.youtube_long.title + "\nVisibility: " + project.metadata.platforms.youtube_shorts.visibility + " / " + project.metadata.platforms.youtube_long.visibility + "\n\nTap APPROVE PUBLISH to upload both approved YouTube formats. This action cannot be automatically undone.", {
+    const reviewLines = targets.map((item) => item.label + ": " + project.metadata.platforms[item.key].title + " (" + project.metadata.platforms[item.key].visibility + ")");
+    await sendText(env, chatId, "FINAL PUBLISH REVIEW\n" + reviewLines.join("\n") + "\n\nTap APPROVE PUBLISH to upload only these approved YouTube destinations. This action cannot be automatically undone.", {
       inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + refRow.ref }]]
     });
     return;
@@ -4317,8 +4490,8 @@ async function handleMessage(env, update) {
   if (command === "/repairrender") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || project.render?.approval_scope !== "entire_package") {
-      await sendText(env, chatId, "Drive repair requires the already-approved project and all five metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
+    if (!project || project.status !== "metadata_approved" || project.metadata?.status !== "approved" || !allMetadataApproved(project.metadata?.platforms, project)) {
+      await sendText(env, chatId, "Drive repair requires the approved project and all selected metadata reviews. Current status: " + (project?.status || "no project") + ". Nothing was changed.");
       return;
     }
     const [youtubeConnection, driveConnection] = await Promise.all([
@@ -4343,7 +4516,7 @@ async function handleMessage(env, update) {
       repair_previous_status: project.status
     };
     await saveProject(env, project);
-    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate the 9:16 and 16:9 approved video files (plus 4:5 archive copy) and save them privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
+    await sendText(env, chatId, "🔧 UNTRACED PRIVATE DRIVE REPAIR QUEUED\nYour approved script, narration, scene images, video approval and metadata are preserved. The renderer will recreate only the required output format(s): " + requiredRenderAspects(project).join(", ") + ". Files will be saved privately to Drive. It will not send a new preview or publish anything. The queue checks every 5 minutes.");
     return;
   }
   if (command === "/render") {
@@ -4362,13 +4535,90 @@ async function handleMessage(env, update) {
   if (command === "/metadata") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
-    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve all three video previews first. Current status: " + (project?.status || "no project")); return; }
+    if (!project || !["video_approved", "awaiting_metadata_approval"].includes(project.status)) { await sendText(env, chatId, "Approve the required video output(s) first. Current status: " + (project?.status || "no project")); return; }
     await startPublishingMetadataReview(env, chatId, project);
     return;
   }
   if (await handleMetadataEditText(env, chatId, userId, text)) return;
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
-  if (command === "/cancel" || command === "/cancelproject") {
+  if (command === "/cancelproject") {
+    const requestedId = String(text || "").trim().split(/\s+/)[1] || "";
+    if (!requestedId) {
+      const latest = await env.DB.prepare(
+        "SELECT project_id, studio_type, status FROM studio_projects WHERE owner_user_id = ? AND status NOT IN ('completed','video_approved','metadata_approved','published','cancelled','rejected','failed','cleanup_cancelled') ORDER BY updated_at DESC LIMIT 1"
+      ).bind(String(userId)).first();
+      await sendText(env, chatId, latest
+        ? "To cancel one project, send:\n/cancelproject " + String(latest.project_id) + "\n\nLatest active: " + String(latest.studio_type).toUpperCase() + " — " + String(latest.status)
+        : "No active Studio project was found.");
+      return;
+    }
+    const registry = await env.DB.prepare(
+      "SELECT project_id, studio_type, source_table, status FROM studio_projects WHERE project_id = ? AND owner_user_id = ?"
+    ).bind(requestedId, String(userId)).first();
+    if (!registry) {
+      await sendText(env, chatId, "Project not found in your Studio dashboard. Check /studio for the exact project ID.");
+      return;
+    }
+    const now = new Date().toISOString();
+    if (registry.source_table === "projects") {
+      const project = await getProject(env, requestedId);
+      if (!project) { await sendText(env, chatId, "Project record is missing; no assets were deleted."); return; }
+      if (["completed","video_approved","metadata_approved","published","cancelled","cleanup_cancelled"].includes(String(project.status))) {
+        await sendText(env, chatId, "This project is already complete or cancelled: " + String(project.status));
+        return;
+      }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      project.status = "cancelled";
+      project.cancelled_at = now;
+      project.cancelled_by = String(userId);
+      project.cancellation_reason = "user_cancelproject_command";
+      if (project.production) project.production.status = "cancelled";
+      if (project.render) project.render.status = "cancelled";
+      await saveProject(env, project);
+      await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(requestedId).run();
+      await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+      await releaseStudioProjectLock(env.DB, requestedId);
+      await sendText(env, chatId, "🛑 Project cancelled: " + requestedId + "\nExisting Drive assets were preserved. No new production output will be accepted.");
+      return;
+    }
+    if (registry.source_table === "commentary_projects") {
+      const row = await env.DB.prepare("SELECT status FROM commentary_projects WHERE project_id = ? AND user_id = ?")
+        .bind(requestedId, String(userId)).first();
+      if (!row) { await sendText(env, chatId, "News/Deep project record not found."); return; }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      const running = ["render_queued","rendering","cancel_requested"].includes(String(row.status));
+      await env.DB.prepare("UPDATE commentary_projects SET status = ?, stage = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+        .bind(running ? "cancel_requested" : "cancelled", running ? "cancel_requested" : "cancelled_by_user", now, requestedId, String(userId)).run();
+      if (!running) {
+        await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+        await releaseStudioProjectLock(env.DB, requestedId);
+      }
+      await sendText(env, chatId, running
+        ? "🟠 Cancellation requested for " + String(registry.studio_type).toUpperCase() + " project " + requestedId + ". The runner will stop at its next checkpoint."
+        : "🛑 " + String(registry.studio_type).toUpperCase() + " project cancelled: " + requestedId);
+      return;
+    }
+    if (registry.source_table === "reel_projects") {
+      const row = await env.DB.prepare("SELECT status FROM reel_projects WHERE project_id = ? AND user_id = ?")
+        .bind(requestedId, String(userId)).first();
+      if (!row) { await sendText(env, chatId, "Source-video Reel project record not found."); return; }
+      await requestProjectJobsCancellation(env.DB, requestedId, String(userId));
+      const running = ["rendering","cancel_requested"].includes(String(row.status));
+      await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND user_id = ?")
+        .bind(running ? "cancel_requested" : "cancelled", running ? "Cancellation requested by user." : "", now, requestedId, String(userId)).run();
+      if (!running) {
+        await finishCurrentStudioProjectJob(env.DB, requestedId, String(userId), "cancelled", { errorCode: "project_cancelled" });
+        await releaseStudioProjectLock(env.DB, requestedId);
+      }
+      await sendText(env, chatId, running
+        ? "🟠 Reel cancellation requested: " + requestedId + ". The runner will stop at its next checkpoint."
+        : "🛑 Reel project cancelled: " + requestedId);
+      return;
+    }
+    await sendText(env, chatId, "This project source is not supported by /cancelproject yet. No files were deleted.");
+    return;
+  }
+  if (command === "/cancel") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || String(project.owner_user_id || "") !== String(userId) ||
@@ -4379,6 +4629,7 @@ async function handleMessage(env, update) {
       ).bind(userId).first();
       if (reel) {
         const cancelAt = new Date().toISOString();
+        await requestProjectJobsCancellation(env.DB, reel.project_id, String(userId));
         if (reel.status === "rendering") {
           await env.DB.prepare("UPDATE reel_projects SET status = 'cancel_requested', updated_at = ? WHERE project_id = ? AND status = 'rendering'")
             .bind(cancelAt, reel.project_id).run();
@@ -4409,6 +4660,7 @@ async function handleMessage(env, update) {
     project.cancellation_reason = "user_requested";
     if (project.series?.enabled) project.series.status = "cancelled";
     if (project.production) project.production.status = "cancelled";
+    await requestProjectJobsCancellation(env.DB, project.project_id, String(userId));
     await env.DB.prepare("UPDATE projects SET status = ?, project_json = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('video_approved','awaiting_metadata_approval','metadata_approved','published','completed','cleanup_cancelled')")
       .bind("cancelled", JSON.stringify(project), project.cancelled_at, project.project_id, String(userId)).run();
     await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
@@ -4418,7 +4670,7 @@ async function handleMessage(env, update) {
   }
   if (command === "/back") { await backWizard(env, chatId, userId); return; }
   if (command === "/help") {
-    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup\n/back - change topic\n/story topic | English | 8 - legacy direct script command\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - send source video; preserve source language/audio and duration automatically\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - project status and automatic production progress\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory projects create YouTube long videos and YouTube Shorts. Instagram/Facebook Reels are separate source-video projects started with /reels. UNTRACED branding and platform CTA rules are included in the plan.");
+    await sendText(env, chatId, "UNTRACED CREATOR BOT\nBot replies use plain text and buttons only; no charts or tables.\n/start - guided content setup\n/demo - render and send the 2D demo MP4 here\n/cancel - cancel setup or latest Story\n/cancelproject PROJECT_ID - cancel one project across Studios\n/back - change topic\n/story topic | English | 8 - YouTube long-form story\n/news topic | optional source notes - choose language + 40/60/90 sec\n/deep topic | optional source notes - choose language + 2/3/4 min\n/reels - Topic to Reel, Script to Reel, or Source Video to Reel\n/approve - approve latest pending commentary script\n/newsstatus - News/Deep progress and error status\n/status - selected Story project progress\n/studio or /projects - all studios in one dashboard\n/queue - queued/running jobs across studios\n/trends - India Top 5 trend scan + five sourced script drafts (admin)\n/report - story completion ETA and daily provider/resource report\n/health - Bot, D1 and provider configuration health (admin)\n/doctor - detailed project and checkpoint diagnosis (admin)\n/errors - saved production errors (admin)\n/prompts - saved scene prompts\n/clean or /clear - Admin safe cleanup with confirmation\n/metadata - retry metadata generation after video approval\nScript approval automatically starts scenes, narration and the Flow manifest.\n/usage - admin report\n\nStory Studio creates YouTube Long videos only. Reels Studio creates short-form vertical videos through Topic, Script or Source Video modes. Publishing requires a separate approval. UNTRACED branding and platform CTA rules are included in the plan.");
     return;
   }
   if (command === "/useproject" || command === "/selectproject") {
@@ -4827,7 +5079,7 @@ async function handleCallback(env, callback) {
       const lock = await claimStudioProjectLock(env.DB, "news", projectId, userId);
       if (!lock.acquired) {
         const active = lock.active || {};
-        await sendText(env, chatId, "⏳ UNTRACED GLOBAL STUDIO LOCK\nAnother project is active.\nType: " + String(active.project_type || "project") + "\nProject: " + String(active.project_id || "unknown") + "\nNo second project was started.");
+        await sendText(env, chatId, "⏳ UNTRACED PROJECT LOCK\nThis project ID is already active or owned by another user.\nProject: " + String(active.project_id || projectId) + "\nNo duplicate project was started.");
         return;
       }
       await sendText(env, chatId, "🟡 UNTRACED " + request.mode.toUpperCase() + "\nTopic: " + request.topic + "\nLanguage: " + request.language + "\nTarget: " + seconds + " sec\nGenerating...");
@@ -5084,7 +5336,7 @@ async function handleCallback(env, callback) {
       return;
     }
   }
-  const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText, distribution) => createOrUpdateScript(env, chatId, userId, requestText, null, distribution));
+  const handled = await handleWizardCallback(env, callback, (chatId, userId, requestText) => createOrUpdateScript(env, chatId, userId, requestText));
   if (handled) return;
   const [action, ref, variant, revisionToken] = String(callback?.data || "").split(":");
   const refRow = ref ? await env.DB.prepare("SELECT project_id FROM callback_refs WHERE ref = ?").bind(ref).first() : null;
@@ -5098,7 +5350,7 @@ async function handleCallback(env, callback) {
   }
   if (action === "publish_confirm") {
     if (project.status !== "metadata_approved" || project.metadata?.status !== "approved" ||
-        !allMetadataApproved(project.metadata?.platforms)) {
+        !allMetadataApproved(project.metadata?.platforms, project)) {
       await answerCallback(env, callbackId, "All video and metadata approvals are required first.");
       return;
     }
@@ -5128,12 +5380,15 @@ async function handleCallback(env, callback) {
       return;
     }
     const variants = project.render?.variants || {};
-    const targets = [
-      { platform: "youtube_shorts", aspect: "9:16", metadata: project.metadata.platforms?.youtube_shorts },
-      { platform: "youtube_long", aspect: "16:9", metadata: project.metadata.platforms?.youtube_long }
-    ];
+    const targets = platformMetadataForProject(project)
+      .filter((item) => ["youtube_shorts", "youtube_long"].includes(item.key))
+      .map((item) => ({ platform: item.key, aspect: item.video, metadata: project.metadata.platforms?.[item.key] }));
+    if (!targets.length) {
+      await answerCallback(env, callbackId, "No supported YouTube destination is selected for this project.");
+      return;
+    }
     await answerCallback(env, callbackId, "YouTube publishing started. Keep this chat open for results.");
-    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting the two approved uploads. Each destination is tracked separately to prevent duplicate retries.");
+    await sendText(env, chatId, "UNTRACED YOUTUBE PUBLISHING\nStarting " + targets.length + " approved YouTube destination(s). Each destination is tracked separately to prevent duplicate retries.");
     let successes = 0;
     for (const target of targets) {
       const fileId = variants[target.aspect]?.drive_file_id;
@@ -5190,7 +5445,7 @@ async function handleCallback(env, callback) {
     await sendText(env, chatId, [
       "🎬 UNTRACED FINAL UPLOAD REPORT",
       "Story: " + String(project.topic || project.project_id),
-      "YouTube destinations published in this run: " + successes + "/2",
+      "YouTube destinations published in this run: " + successes + "/" + targets.length,
       "",
       "UPLOAD RESULTS (all recorded destinations)",
       ...(publishLines.length ? publishLines : ["No platform upload records found."]),
@@ -5200,7 +5455,7 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
-    const item = PLATFORM_METADATA.find((entry) => entry.key === variant);
+    const item = platformMetadataForProject(project).find((entry) => entry.key === variant);
     if (!item || project.status !== "awaiting_metadata_approval" || project.metadata?.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Metadata review is not active for this platform.");
       return;
@@ -5220,7 +5475,7 @@ async function handleCallback(env, callback) {
     }
     metadata.status = "approved";
     metadata.approved_at = new Date().toISOString();
-    const complete = allMetadataApproved(project.metadata.platforms);
+    const complete = allMetadataApproved(project.metadata.platforms, project);
     if (complete) {
       project.metadata.status = "approved";
       project.metadata.approved_at = new Date().toISOString();
@@ -5234,22 +5489,27 @@ async function handleCallback(env, callback) {
         env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
         env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
       ]);
-      if (project.render?.approval_scope === "entire_package" && project.render?.status === "approved" && youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
+      const requiredAspects = requiredRenderAspects(project);
+      const requiredFilesReady = requiredAspects.every((aspect) => Boolean(variants[aspect]?.drive_file_id));
+      if (project.render?.status === "approved" && youtubeConnection && driveConnection && requiredFilesReady) {
         await sendText(env, chatId,
-          "✅ All five platform metadata packs are approved. Video approval and metadata review are saved. Publishing is still stopped until your separate final approval. Instagram and Facebook publishing are not enabled yet.",
+          "✅ All selected metadata packs are approved. Video approval and metadata review are saved. Publishing remains stopped until your separate final approval.",
           { inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + ref }]] }
         );
       } else {
-        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies when both connections are available, then request your separate final APPROVE PUBLISH confirmation. Nothing will upload automatically.");
+        await sendText(env, chatId, "All selected metadata packs are approved. The approved Drive output or publishing connections are not ready yet. Check /connections and use /repairrender if a private Drive copy is missing. Nothing will upload automatically.");
       }
     } else {
-      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining platforms.");
+      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining selected destinations.");
     }
     return;
   }
   if (action === "variant_approve" || action === "variant_reject") {
-    const aspect = ({ "916": "9:16", "169": "16:9" })[variant];
-    if (!aspect) { await answerCallback(env, callbackId, "Only the Long 16:9 and Short 9:16 videos require approval."); return; }
+    const aspect = ({ "916": "9:16", "169": "16:9", "45": "4:5" })[variant];
+    if (!aspect || !requiredRenderAspects(project).includes(aspect)) {
+      await answerCallback(env, callbackId, "This output format is not part of the approved project profile.");
+      return;
+    }
     if (project.status !== "awaiting_video_approval") {
       await answerCallback(env, callbackId, "This video revision is no longer awaiting review.");
       return;
@@ -5275,22 +5535,33 @@ async function handleCallback(env, callback) {
         telegram_video_file_unique_id: String(callback?.message?.video?.file_unique_id || current.telegram_video_file_unique_id || ""),
         telegram_message_id: Number(callback?.message?.message_id || current.telegram_message_id || 0)
       };
-      const shortApproved = project.render.variants["9:16"]?.status === "approved" &&
-        Number(project.render.variants["9:16"]?.revision || 0) === activeRevision;
-      const longApproved = project.render.variants["16:9"]?.status === "approved" &&
-        Number(project.render.variants["16:9"]?.revision || 0) === activeRevision;
-      if (shortApproved && longApproved) {
-        project.status = "video_approved";
+      const requiredAspects = requiredRenderAspects(project);
+      const allRequiredApproved = requiredAspects.every((requiredAspect) =>
+        project.render.variants[requiredAspect]?.status === "approved" &&
+        Number(project.render.variants[requiredAspect]?.revision || 0) === activeRevision
+      );
+      if (allRequiredApproved) {
+        project.status = project.content_mode === "reel_creator" ? "completed" : "video_approved";
         project.render.status = "approved";
-        project.render.approval_scope = "two_video_outputs";
+        project.render.approval_scope = requiredAspects.length === 1 ? "single_video_output" : "multiple_video_outputs";
         project.render.approved_at = approvedAt;
+        if (project.content_mode === "reel_creator") {
+          project.reel_creator = { ...(project.reel_creator || {}), status: "completed", approved_at: approvedAt };
+        }
       }
       await saveProject(env, project);
-      if (shortApproved && longApproved) await releaseStudioProjectLock(env.DB, project.project_id);
+      if (allRequiredApproved) await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, aspect + " video approved for revision " + activeRevision + ".");
-      await sendText(env, chatId, shortApproved && longApproved
-        ? "✅ Both videos approved for the same revision. YouTube Long (16:9) + Short/Reel (9:16) are now approved. Publishing remains gated by the separate publishing checks."
-        : "✅ " + (aspect === "9:16" ? "Short/Reel" : "YouTube Long") + " approved. The other video still needs its own approval. No publishing until both approvals match revision " + activeRevision + ".");
+      if (allRequiredApproved && project.content_mode === "reel_creator") {
+        const driveId = project.render.variants[aspect]?.drive_file_id || "";
+        const driveUrl = driveId ? "https://drive.google.com/file/d/" + driveId + "/view" : "";
+        await sendText(env, chatId, "✅ REEL APPROVED — final 9:16 video is ready.\nProject: " + project.project_id +
+          (driveUrl ? "\nPrivate Drive file: " + driveUrl : "\nThe preview is approved; check /studio for the saved project."));
+      } else {
+        await sendText(env, chatId, allRequiredApproved
+          ? "✅ All required video outputs approved for the same revision. Publishing remains gated by the separate publishing checks."
+          : "✅ " + aspect + " approved. The remaining required output(s) still need approval for revision " + activeRevision + ".");
+      }
     } else {
       const cancelledAt = new Date().toISOString();
       project.render.variants[aspect] = { ...current, revision: activeRevision, status: "rejected", rejected_at: cancelledAt };
@@ -5353,7 +5624,9 @@ async function handleCallback(env, callback) {
       await env.DB.prepare("DELETE FROM production_workflow_locks WHERE project_id = ?").bind(project.project_id).run();
       await releaseStudioProjectLock(env.DB, project.project_id);
       await answerCallback(env, callbackId, "Script rejected — project cancelled.");
-      await sendText(env, chatId, "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
+      await sendText(env, chatId, project.content_mode === "reel_creator"
+        ? "🛑 Reel script rejected. Project cancelled; production will not start. Existing Drive assets are preserved. Send /reels to start a fresh Reel."
+        : "🛑 Script rejected. Project directly cancelled; production will not start. Existing Drive files are preserved. Start a fresh /story when ready.");
       return;
     }
     project.script = { ...project.script, status: "approved", approved_at: new Date().toISOString() };
@@ -5384,6 +5657,10 @@ async function handleCallback(env, callback) {
       return;
     }
     await answerCallback(env, callbackId, "Regenerating and replacing the current script...");
+    if (project.content_mode === "reel_creator") {
+      await regenerateReelCreatorScript(env, chatId, userId, project);
+      return;
+    }
     const language = project.script?.language || "English";
     const duration = project.script?.target_duration || String(project.script?.target_minutes || 8);
     await createOrUpdateScript(env, chatId, userId, `/story ${project.topic} | ${language} | ${duration}`, project);
