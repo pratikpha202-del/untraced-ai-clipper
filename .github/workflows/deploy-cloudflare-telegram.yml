@@ -163,6 +163,9 @@ jobs:
           else
             npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0022_reel_duration.sql
           fi
+      - name: Apply unified Studio project registry and job ledger
+        if: steps.gate.outputs.ready == 'true'
+        run: npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --file=migrations/0026_studio_project_registry_and_jobs.sql
       - name: Deploy dedicated Image Worker first
         if: steps.gate.outputs.ready == 'true'
         run: npx --yes wrangler@4.50.0 deploy --config image-worker.wrangler.jsonc
