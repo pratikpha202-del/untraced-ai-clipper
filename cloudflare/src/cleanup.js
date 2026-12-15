@@ -117,12 +117,14 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     throw new Error("Admin cleanup requires the Admin account in its own private Telegram chat.");
   }
   const userId = String(adminUserId);
-  const [projects, demos, activePublishes, commentaryProjects, reelProjects] = await Promise.all([
+  const commentarySetupKey = "commentary-setup:" + userId;
+  const [projects, demos, activePublishes, commentaryProjects, reelProjects, wizardStates] = await Promise.all([
     db.prepare("SELECT project_id, project_json FROM projects WHERE user_id = ?").bind(userId).all(),
     db.prepare("SELECT COUNT(*) AS count FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).first(),
     db.prepare("SELECT COUNT(*) AS count FROM publishing_jobs WHERE user_id = ? AND status IN ('uploading','unknown')").bind(userId).first(),
     db.prepare("SELECT COUNT(*) AS count FROM commentary_projects WHERE user_id = ?").bind(userId).first(),
-    db.prepare("SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?").bind(userId).first()
+    db.prepare("SELECT COUNT(*) AS count FROM reel_projects WHERE user_id = ?").bind(userId).first(),
+    db.prepare("SELECT COUNT(*) AS count FROM telegram_wizard_states WHERE user_id IN (?, ?)").bind(userId, commentarySetupKey).first()
   ]);
   const projectRows = projects.results || [];
   const token = crypto.randomUUID();
@@ -137,6 +139,7 @@ export async function prepareAdminCleanup(db, adminUserId, chatId, now = Date.no
     demo_job_count: Number(demos?.count || 0),
     commentary_project_count: Number(commentaryProjects?.count || 0),
     reel_project_count: Number(reelProjects?.count || 0),
+    wizard_state_count: Number(wizardStates?.count || 0),
     active_publish_count: Number(activePublishes?.count || 0),
     expires_at: expiresAt,
     protected_assets: projectRows.reduce((count, row) => {
@@ -227,7 +230,9 @@ export async function confirmAdminCleanup(env, adminUserId, chatId, token, now =
   await db.prepare("DELETE FROM scene_prompt_claims WHERE project_id IN (SELECT project_id FROM projects WHERE user_id = ?)").bind(userId).run();
   await db.prepare("DELETE FROM comfyui_scene_jobs WHERE user_id = ?").bind(userId).run();
   await db.prepare("DELETE FROM comfyui_character_jobs WHERE user_id = ?").bind(userId).run();
-  await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(userId).run();
+  // Commentary setup state uses a namespaced key, not the raw Telegram user ID.
+  // Clear both keys so abandoned /news and /deep setup wizards cannot survive /clean.
+  await db.prepare("DELETE FROM telegram_wizard_states WHERE user_id IN (?, ?)").bind(userId, "commentary-setup:" + userId).run();
   await db.prepare("DELETE FROM publishing_jobs WHERE user_id = ? AND status NOT IN ('uploading','unknown','published')").bind(userId).run();
   await db.prepare("DELETE FROM demo_jobs WHERE chat_id = ?").bind(String(chatId)).run();
   await db.prepare("DELETE FROM commentary_projects WHERE user_id = ?").bind(userId).run();
