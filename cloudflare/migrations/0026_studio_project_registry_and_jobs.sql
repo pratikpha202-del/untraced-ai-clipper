@@ -83,3 +83,102 @@ INSERT OR IGNORE INTO studio_projects
   (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, created_at, updated_at)
 SELECT project_id, user_id, 'reels', 'reel_projects', status, status, 0, created_at, updated_at
 FROM reel_projects;
+
+-- Keep the unified registry synchronized while legacy tables remain authoritative.
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_projects_insert
+AFTER INSERT ON projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, 'story', 'projects', NEW.status,
+    COALESCE(json_extract(NEW.project_json, '$.production.status'),
+             json_extract(NEW.project_json, '$.render.status'), NEW.status),
+    MAX(0, MIN(100, COALESCE(CAST(json_extract(NEW.project_json, '$.telegram_status.percent') AS INTEGER), 0))),
+    COALESCE(json_extract(NEW.project_json, '$.render.error'), ''),
+    NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, status = excluded.status, stage = excluded.stage,
+    progress_percent = excluded.progress_percent, last_error = excluded.last_error,
+    updated_at = excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_projects_update
+AFTER UPDATE OF user_id, status, updated_at, project_json ON projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, 'story', 'projects', NEW.status,
+    COALESCE(json_extract(NEW.project_json, '$.production.status'),
+             json_extract(NEW.project_json, '$.render.status'), NEW.status),
+    MAX(0, MIN(100, COALESCE(CAST(json_extract(NEW.project_json, '$.telegram_status.percent') AS INTEGER), 0))),
+    COALESCE(json_extract(NEW.project_json, '$.render.error'), ''),
+    NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, status = excluded.status, stage = excluded.stage,
+    progress_percent = excluded.progress_percent, last_error = excluded.last_error,
+    updated_at = excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_commentary_insert
+AFTER INSERT ON commentary_projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, NEW.mode, 'commentary_projects', NEW.status,
+    COALESCE(NEW.stage, NEW.status), MAX(0, MIN(100, COALESCE(NEW.progress_percent, 0))),
+    COALESCE(NEW.last_error, ''), NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, studio_type = excluded.studio_type,
+    status = excluded.status, stage = excluded.stage, progress_percent = excluded.progress_percent,
+    last_error = excluded.last_error, updated_at = excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_commentary_update
+AFTER UPDATE OF user_id, mode, status, stage, progress_percent, last_error, updated_at ON commentary_projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, NEW.mode, 'commentary_projects', NEW.status,
+    COALESCE(NEW.stage, NEW.status), MAX(0, MIN(100, COALESCE(NEW.progress_percent, 0))),
+    COALESCE(NEW.last_error, ''), NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, studio_type = excluded.studio_type,
+    status = excluded.status, stage = excluded.stage, progress_percent = excluded.progress_percent,
+    last_error = excluded.last_error, updated_at = excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_reels_insert
+AFTER INSERT ON reel_projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, 'reels', 'reel_projects', NEW.status,
+    NEW.status, 0, COALESCE(NEW.error, ''), NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, status = excluded.status,
+    stage = excluded.stage, last_error = excluded.last_error, updated_at = excluded.updated_at;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_studio_registry_reels_update
+AFTER UPDATE OF user_id, status, error, updated_at ON reel_projects
+BEGIN
+  INSERT INTO studio_projects
+    (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
+  VALUES (
+    NEW.project_id, NEW.user_id, 'reels', 'reel_projects', NEW.status,
+    NEW.status, 0, COALESCE(NEW.error, ''), NEW.created_at, NEW.updated_at
+  )
+  ON CONFLICT(project_id) DO UPDATE SET
+    owner_user_id = excluded.owner_user_id, status = excluded.status,
+    stage = excluded.stage, last_error = excluded.last_error, updated_at = excluded.updated_at;
+END;
