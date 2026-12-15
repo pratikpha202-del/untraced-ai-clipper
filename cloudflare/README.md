@@ -101,3 +101,24 @@ A Reel must be written and storyboarded for vertical viewing; changing only the 
 - Story setup no longer asks for a shared Reels/Shorts count.
 - New Story projects are tagged as `content_mode: story_long_form` with a YouTube 16:9 output profile.
 - The generated Topic-to-Reel and Script-to-Reel engines are not implemented yet; do not route those requests into the existing source-video repurposing workflow.
+
+
+### Central Project Registry and job ledger (migration in progress)
+
+- `studio_projects` mirrors Story, News/Deep and source-video Reel project status from the existing tables. The legacy project tables remain authoritative during migration.
+- `studio_jobs` records idempotent stage jobs, attempts, worker leases, heartbeats, cancellation requests and terminal results.
+- `studio_project_events` records the job lifecycle timeline.
+- `/studio` and `/projects` show the unified project dashboard; `/queue` shows queued/running/cancellation-requested jobs.
+- Story and News render dispatches, plus source-video Reel repurposing, now register jobs in the shared ledger. Runner callbacks close those jobs.
+- Cleanup and project cancellation request cancellation for matching queued/running jobs.
+
+### Per-project locks
+
+New code uses `studio_project_locks`, keyed by project ID. Story, News, Deep and Reels no longer block unrelated projects through one singleton lock. The old `studio_project_lock` table is retained for migration/rollback compatibility; migration `0027` copies its active row and existing active projects into independent locks.
+
+### Output profile separation
+
+- New Story projects require only the 16:9 YouTube Long output. Their metadata review and publish confirmation are limited to YouTube Long.
+- Legacy Story projects without an output profile retain the previous 9:16 + 16:9 behavior while they are being migrated.
+- Source-video Reels now ask for language and maximum duration before dispatch, and use the shared job ledger.
+- Topic-to-Reel and Script-to-Reel creation are still a separate implementation phase. Do not describe those two modes as available until their script-to-vertical-production pipeline and acceptance tests are complete.
