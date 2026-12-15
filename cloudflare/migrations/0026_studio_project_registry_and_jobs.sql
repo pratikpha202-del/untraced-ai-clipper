@@ -76,7 +76,9 @@ FROM projects;
 
 INSERT OR IGNORE INTO studio_projects
   (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, created_at, updated_at)
-SELECT project_id, user_id, mode, 'commentary_projects', status, status, 0, created_at, updated_at
+SELECT project_id, user_id, mode, 'commentary_projects', status,
+       COALESCE(stage, status), MAX(0, MIN(100, COALESCE(progress_percent, 0))),
+       COALESCE(last_error, ''), created_at, updated_at
 FROM commentary_projects;
 
 INSERT OR IGNORE INTO studio_projects
