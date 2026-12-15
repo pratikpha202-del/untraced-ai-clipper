@@ -109,7 +109,13 @@ function env(project = { owner_user_id: USER_ID, script: { status: "approved" },
 test("manifest prerequisite reconciliation restores missing D1 rig records from verified private Drive metadata", () => {
   const project = {
     production: {
-      character_assets: { [CHARACTER_ID]: { status: "in_progress", rig_parts: {} } }
+      character_assets: {
+        [CHARACTER_ID]: {
+          status: "in_progress",
+          reference: { drive_file_id: "stale-reference", sha256: "c".repeat(64) },
+          rig_parts: { head: { drive_file_id: "stale-head", sha256: "d".repeat(64) } }
+        }
+      }
     }
   };
   const referenceSha = "a".repeat(64);
@@ -139,6 +145,7 @@ test("manifest prerequisite reconciliation restores missing D1 rig records from 
   assert.equal(result.referenceMissing, false);
   assert.deepEqual(result.missingParts, []);
   assert.equal(result.checkpoint.reference.drive_file_id, "drive-reference");
+  assert.equal(result.checkpoint.rig_parts.head.drive_file_id, "drive-head");
   assert.equal(Object.keys(result.checkpoint.rig_parts).length, REQUIRED_CHARACTER_RIG_PARTS.length);
 });
 
