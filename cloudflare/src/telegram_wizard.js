@@ -86,7 +86,7 @@ function stageView(s) {
   }
   if (s.step === "confirm") {
     return {
-      text: "UNTRACED STORY SUMMARY\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nYouTube long-video duration: " + s.duration + " min\n\nConfirm to generate this story. Reels are created separately in Reels Studio.",
+      text: "UNTRACED STORY SETUP — 3/3\nTopic: " + s.topic + "\nLanguage: " + s.language + "\nYouTube long-video duration: " + s.duration + " min\n\n3/3 — Confirm your story settings to generate the script. Reels are created separately in Reels Studio.",
       keyboard: { inline_keyboard: [
         [{ text: "Confirm & Generate", callback_data: "wiz:confirm:yes" }],
         [{ text: "Change Topic", callback_data: "wiz:back:topic" }]
@@ -97,8 +97,18 @@ function stageView(s) {
 }
 async function showStage(env, chatId, userId, state) {
   const view = stageView(state);
-  await stateSet(env, userId, state);
-  await render(env, chatId, state, view.text, view.keyboard);
+  // Each numbered question gets its own Telegram message. Editing the same
+  // message can make the intermediate 2/3 duration step easy to miss on mobile.
+  if (state.message_id) {
+    try {
+      await call(env, "editMessageReplyMarkup", {
+        chat_id: chatId, message_id: state.message_id,
+        reply_markup: { inline_keyboard: [] }
+      });
+    } catch {}
+  }
+  const message = await send(env, chatId, view.text, view.keyboard);
+  state.message_id = message?.message_id || state.message_id || null;
   await stateSet(env, userId, state);
 }
 export async function beginStoryWizard(env, chatId, userId, topic) {
