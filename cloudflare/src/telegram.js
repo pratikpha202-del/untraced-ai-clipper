@@ -3856,7 +3856,7 @@ async function handleMessage(env, update) {
         "Reusable character asset sets to preserve: " + preview.protected_assets + "\n" +
         "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\n" +
         "Published upload history: PRESERVED\n" + warning +
-        "\nActive work is marked cancelled first; in-flight stages stop at their next checkpoint.\n" +
+        "\nConfirming will cancel active projects and stop Studio GitHub Actions + Cloudflare Workflows.\n" +
         "This confirmation expires in 5 minutes. Nothing has been cleared yet.",
         { inline_keyboard: [[{ text: "Confirm clean", callback_data: "clean_confirm:" + preview.token }], [{ text: "Cancel", callback_data: "clean_cancel:" + preview.token }]] }
       );
