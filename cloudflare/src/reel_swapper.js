@@ -369,7 +369,8 @@ export async function handleReelSwapperUpdate(env,message,userId){
       await reply(env,chatId,"🎬 REELS SOURCE RECEIVED\\n1/2 — Choose the source language:",{inline_keyboard:[[
         {text:"मराठी",callback_data:"reelsetup:language:mr"},
         {text:"हिंदी",callback_data:"reelsetup:language:hi"},
-        {text:"English",callback_data:"reelsetup:language:en"}
+        {text:"English",callback_data:"reelsetup:language:en"},
+        {text:"Auto",callback_data:"reelsetup:language:auto"}
       ]]});
       return true;
     }
@@ -445,7 +446,7 @@ export async function handleReelSetupCallback(env, callback) {
     return true;
   }
 
-  if (action === "language" && state.step === "language" && ["mr", "hi", "en"].includes(value)) {
+  if (action === "language" && state.step === "language" && (["mr", "hi", "en"].includes(value) || (!isCreator && value === "auto"))) {
     state.lang = value;
     state.step = "duration";
     await env.DB.prepare("UPDATE telegram_wizard_states SET state_json=?,updated_at=? WHERE user_id=?")
