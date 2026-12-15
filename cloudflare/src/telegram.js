@@ -141,6 +141,57 @@ async function telegram(env, method, payload, timeoutMs = 45000) {
     return body.result;
   } finally { clearTimeout(timer); }
 }
+
+async function cancelActiveNewsRenderRuns(env) {
+  const token = String(env?.GITHUB_ACTIONS_TOKEN || "");
+  if (!token) return { cancelled: 0, error: "GITHUB_ACTIONS_TOKEN is not configured." };
+  const repository = String(env?.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  let cancelled = 0;
+  for (const status of ["queued", "in_progress"]) {
+    const response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/news-cpu-render.yml/runs?status=" + status + "&per_page=100", {
+      headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" }
+    });
+    if (!response.ok) throw new Error("News runner lookup failed (" + response.status + ").");
+    const body = await response.json();
+    for (const run of body.workflow_runs || []) {
+      const stop = await fetch("https://api.github.com/repos/" + repository + "/actions/runs/" + Number(run.id) + "/cancel", {
+        method: "POST", headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token, "x-github-api-version": "2022-11-28", "user-agent": "UNTRACED-Cloudflare-Worker" }
+      });
+      if (stop.status === 202 || stop.status === 409) cancelled += 1;
+      else throw new Error("News runner cancellation failed (" + stop.status + ").");
+    }
+  }
+  return { cancelled };
+}
+
+async function cancelLatestNewsProject(env, chatId, userId) {
+  const row = await env.DB.prepare(
+    "SELECT project_id, mode, topic, status FROM commentary_projects WHERE user_id = ? AND status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
+  ).bind(String(userId)).first();
+  if (!row) return false;
+  const cancelledAt = new Date().toISOString();
+  const rendering = ["render_queued", "rendering", "cancel_requested"].includes(String(row.status || ""));
+  if (rendering) {
+    await env.DB.prepare("UPDATE commentary_projects SET status = 'cancel_requested', stage = 'cancel_requested', updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering','cancel_requested')")
+      .bind(cancelledAt, row.project_id, String(userId)).run();
+    try {
+      const result = await cancelActiveNewsRenderRuns(env);
+      await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_by_user', updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'cancel_requested'")
+        .bind(new Date().toISOString(), row.project_id, String(userId)).run();
+      await releaseStudioProjectLock(env.DB, row.project_id);
+      await sendText(env, chatId, "🛑 " + String(row.mode || "News") + " render cancelled. GitHub runner jobs stopped: " + result.cancelled + ". Existing saved Drive files were not deleted.");
+    } catch (error) {
+      await sendText(env, chatId, "🟠 " + String(row.mode || "News") + " cancellation requested, but runner stop could not be verified: " + String(error?.message || error).slice(0, 180) + ". The upload checkpoint will reject this cancelled project.");
+    }
+  } else {
+    await env.DB.prepare("UPDATE commentary_projects SET status = 'cancelled', stage = 'cancelled_by_user', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')")
+      .bind(cancelledAt, row.project_id, String(userId)).run();
+    await releaseStudioProjectLock(env.DB, row.project_id);
+    await sendText(env, chatId, "🛑 " + String(row.mode || "News") + " project cancelled. Topic: " + String(row.topic || "") + ".");
+  }
+  return true;
+}
+
 async function sendText(env, chatId, text, replyMarkup) {
   const chunks = splitMessage(toTelegramPlainText(text));
   for (let index = 0; index < chunks.length; index += 1) {
@@ -3805,7 +3856,7 @@ async function handleMessage(env, update) {
         "Reusable character asset sets to preserve: " + preview.protected_assets + "\n" +
         "OAuth tokens, Drive/YouTube/Meta connections and bot access: PRESERVED\n" +
         "Published upload history: PRESERVED\n" + warning +
-        "\nActive work is marked cancelled first; in-flight stages stop at their next checkpoint.\n" +
+        "\nConfirming will cancel active projects and stop Studio GitHub Actions + Cloudflare Workflows.\n" +
         "This confirmation expires in 5 minutes. Nothing has been cleared yet.",
         { inline_keyboard: [[{ text: "Confirm clean", callback_data: "clean_confirm:" + preview.token }], [{ text: "Cancel", callback_data: "clean_cancel:" + preview.token }]] }
       );
@@ -4317,33 +4368,13 @@ async function handleMessage(env, update) {
   }
   if (await handleMetadataEditText(env, chatId, userId, text)) return;
   if (command === "/start") { await beginWizard(env, chatId, userId); return; }
-  if (command === "/cancel") { await cancelWizard(env, chatId, userId); return; }
+  if (command === "/cancel") { if (await cancelLatestNewsProject(env, chatId, userId)) return; await cancelWizard(env, chatId, userId); return; }
   if (command === "/cancelproject") {
     const projectId = await getLatestProject(env, userId);
     const project = projectId ? await getProject(env, projectId) : null;
     if (!project || String(project.owner_user_id || "") !== String(userId) ||
         ["video_approved", "awaiting_metadata_approval", "metadata_approved", "published", "completed", "cancelled", "cleanup_cancelled"].includes(project.status)) {
-      const commentary = await env.DB.prepare(
-        "SELECT project_id, mode, topic, status FROM commentary_projects WHERE user_id = ? AND status NOT IN ('rejected','cancelled','completed','published') ORDER BY updated_at DESC LIMIT 1"
-      ).bind(userId).first();
-      if (commentary) {
-        const cancelledAt = new Date().toISOString();
-        if (["render_queued", "rendering", "cancel_requested"].includes(String(commentary.status || ""))) {
-          const result = await env.DB.prepare(
-            "UPDATE commentary_projects SET status = 'cancel_requested', stage = 'cancel_requested', updated_at = ? WHERE project_id = ? AND user_id = ? AND status IN ('render_queued','rendering','cancel_requested')"
-          ).bind(cancelledAt, commentary.project_id, userId).run();
-          await sendText(env, chatId, Number(result?.meta?.changes || 0)
-            ? "🛑 News render cancellation requested. The active CPU runner will be stopped at its next upload/checkpoint callback. The Global Studio lock stays held until the runner confirms it has stopped; do not start another project yet."
-            : "News cancellation is already being processed. The Global Studio lock remains held until the runner confirms stop.");
-        } else {
-          const result = await env.DB.prepare(
-            "UPDATE commentary_projects SET status = 'cancelled', updated_at = ? WHERE project_id = ? AND user_id = ? AND status NOT IN ('rejected','cancelled','completed','published')"
-          ).bind(cancelledAt, commentary.project_id, userId).run();
-          if (Number(result?.meta?.changes || 0)) await releaseStudioProjectLock(env.DB, commentary.project_id);
-          await sendText(env, chatId, "🛑 " + String(commentary.mode || "News") + " project cancelled. Topic: " + String(commentary.topic || "") + ". Saved draft and any existing Drive MP4 are preserved.");
-        }
-        return;
-      }
+      if (await cancelLatestNewsProject(env, chatId, userId)) return;
       const reel = await env.DB.prepare(
         "SELECT project_id, status FROM reel_projects WHERE user_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested') ORDER BY updated_at DESC LIMIT 1"
       ).bind(userId).first();
