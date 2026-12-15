@@ -68,7 +68,9 @@ CREATE INDEX IF NOT EXISTS idx_studio_project_events_project
 -- Backfill the unified registry without modifying or deleting legacy rows.
 INSERT OR IGNORE INTO studio_projects
   (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, created_at, updated_at)
-SELECT project_id, user_id, 'story', 'projects', status,
+SELECT project_id, user_id,
+       CASE WHEN json_extract(project_json, '$.content_mode') = 'reel_creator' THEN 'reels' ELSE 'story' END,
+       'projects', status,
        COALESCE(json_extract(project_json, '$.production.status'), status),
        COALESCE(CAST(json_extract(project_json, '$.telegram_status.percent') AS INTEGER), 0),
        created_at, updated_at
@@ -93,7 +95,9 @@ BEGIN
   INSERT INTO studio_projects
     (project_id, owner_user_id, studio_type, source_table, status, stage, progress_percent, last_error, created_at, updated_at)
   VALUES (
-    NEW.project_id, NEW.user_id, 'story', 'projects', NEW.status,
+    NEW.project_id, NEW.user_id,
+    CASE WHEN json_extract(NEW.project_json, '$.content_mode') = 'reel_creator' THEN 'reels' ELSE 'story' END,
+    'projects', NEW.status,
     COALESCE(json_extract(NEW.project_json, '$.production.status'),
              json_extract(NEW.project_json, '$.render.status'), NEW.status),
     MAX(0, MIN(100, COALESCE(CAST(json_extract(NEW.project_json, '$.telegram_status.percent') AS INTEGER), 0))),
