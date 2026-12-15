@@ -85,7 +85,7 @@ test("language, duration and YouTube Shorts count are shown separately from soci
     state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "reels");
     last = m.calls.filter(x => x.method === "editMessageText").at(-1);
-    assert.match(last.body.text, /How many shared Reels\/Shorts/);
+    assert.match(last.body.text, /How many YouTube Shorts/);
     assert.deepEqual(last.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
       ["wiz:shorts_count:1", "wiz:shorts_count:3", "wiz:shorts_count:5"]);
     await choose(m, "shorts_count", "3");
