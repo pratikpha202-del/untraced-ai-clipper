@@ -636,7 +636,8 @@ async function startPublishingMetadataReview(env, chatId, project) {
   project.status = "metadata_generating";
   project.metadata = { ...(project.metadata || {}), status: "generating", started_at: new Date().toISOString() };
   await saveProject(env, project);
-  await sendText(env, chatId, "UNTRACED is preparing separate publishing metadata for YouTube Shorts, YouTube Long Video, Instagram Reels, Facebook Reels and Facebook Feed. Nothing will be published during this step.");
+  const metadataPlatforms = platformMetadataForProject(project);
+  await sendText(env, chatId, "UNTRACED is preparing publishing metadata for: " + metadataPlatforms.map((item) => item.label).join(", ") + ". Nothing will be published during this step.");
   try {
     const generated = await generateWithFallback(env, buildMetadataPrompt(project), {
       maxOutputTokens: 5200,
@@ -655,11 +656,11 @@ async function startPublishingMetadataReview(env, chatId, project) {
     await saveProject(env, project);
     const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
     if (!refRow?.ref) throw new Error("Project review reference is missing.");
-    for (const item of PLATFORM_METADATA) {
+    for (const item of metadataPlatforms) {
       await sendText(env, chatId, metadataReviewText(item, platforms[item.key]), metadataReviewKeyboard(refRow.ref, item.key));
     }
-    await sendText(env, chatId, "Review each platform separately. Use Approve or Edit copy. Metadata approval does not publish anything.");
-    return { status: project.status, platforms: PLATFORM_METADATA.length };
+    await sendText(env, chatId, "Review each selected destination separately. Use Approve or Edit copy. Metadata approval does not publish anything.");
+    return { status: project.status, platforms: metadataPlatforms.length };
   } catch (error) {
     project.status = "video_approved";
     project.metadata = {
@@ -691,7 +692,7 @@ async function handleMetadataEditText(env, chatId, userId, text) {
   metadata.status = "pending";
   delete project.metadata.edit_request;
   await saveProject(env, project);
-  const item = PLATFORM_METADATA.find((entry) => entry.key === key);
+  const item = platformMetadataForProject(project).find((entry) => entry.key === key);
   const refRow = await env.DB.prepare("SELECT ref FROM callback_refs WHERE project_id = ? ORDER BY created_at DESC LIMIT 1").bind(project.project_id).first();
   await sendText(env, chatId, "Updated caption saved for " + item.label + ". Review it again below.");
   await sendText(env, chatId, metadataReviewText(item, metadata), metadataReviewKeyboard(refRow?.ref || "", key));
@@ -5216,7 +5217,7 @@ async function handleCallback(env, callback) {
     return;
   }
   if (action === "meta_approve" || action === "meta_edit") {
-    const item = PLATFORM_METADATA.find((entry) => entry.key === variant);
+    const item = platformMetadataForProject(project).find((entry) => entry.key === variant);
     if (!item || project.status !== "awaiting_metadata_approval" || project.metadata?.status !== "awaiting_approval") {
       await answerCallback(env, callbackId, "Metadata review is not active for this platform.");
       return;
@@ -5236,7 +5237,8 @@ async function handleCallback(env, callback) {
     }
     metadata.status = "approved";
     metadata.approved_at = new Date().toISOString();
-    const complete = allMetadataApproved(project.metadata.platforms);
+    const metadataPlatforms = platformMetadataForProject(project);
+    const complete = allMetadataApproved(project.metadata.platforms, project);
     if (complete) {
       project.metadata.status = "approved";
       project.metadata.approved_at = new Date().toISOString();
@@ -5250,16 +5252,18 @@ async function handleCallback(env, callback) {
         env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first(),
         env.DB.prepare("SELECT user_id FROM google_drive_tokens WHERE user_id = ?").bind(userId).first()
       ]);
-      if (project.render?.approval_scope === "entire_package" && project.render?.status === "approved" && youtubeConnection && driveConnection && variants["9:16"]?.drive_file_id && variants["16:9"]?.drive_file_id) {
+      const requiredAspects = requiredRenderAspects(project);
+      const requiredFilesReady = requiredAspects.every((aspect) => Boolean(variants[aspect]?.drive_file_id));
+      if (project.render?.status === "approved" && youtubeConnection && driveConnection && requiredFilesReady) {
         await sendText(env, chatId,
-          "✅ All five platform metadata packs are approved. Video approval and metadata review are saved. Publishing is still stopped until your separate final approval. Instagram and Facebook publishing are not enabled yet.",
+          "✅ All selected metadata packs are approved. Video approval and metadata review are saved. Publishing remains stopped until your separate final approval.",
           { inline_keyboard: [[{ text: "APPROVE PUBLISH", callback_data: "publish_confirm:" + ref }]] }
         );
       } else {
-        await sendText(env, chatId, "All five platform metadata packs are approved. The private Drive copies or publishing connections are not ready yet. UNTRACED will repair missing Drive copies when both connections are available, then request your separate final APPROVE PUBLISH confirmation. Nothing will upload automatically.");
+        await sendText(env, chatId, "All selected metadata packs are approved. The approved Drive output or publishing connections are not ready yet. Check /connections and use /repairrender if a private Drive copy is missing. Nothing will upload automatically.");
       }
     } else {
-      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining platforms.");
+      await sendText(env, chatId, item.label + " metadata approved. Please review the remaining selected destinations.");
     }
     return;
   }
