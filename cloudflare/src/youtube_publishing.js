@@ -194,7 +194,7 @@ export async function uploadPrivateDriveImage(env, userId, projectId, sceneNumbe
     };
   }
   const metadata = { name: filename, mimeType: "image/jpeg", parents: [folderId], appProperties: properties };
-  const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType", {
+  const init = await driveApiFetch(env, userId, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType,webViewLink", {
     method: "POST",
     headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "image/jpeg", "x-upload-content-length": String(imageBytes.byteLength) },
     body: JSON.stringify(metadata)
@@ -673,8 +673,8 @@ export async function handleRenderAssetUpload(request, env) {
     if (!projectId || !/^\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid project, user, aspect, or video upload." }, { status: 400 });
     }
-    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
-      return Response.json({ error: "Video must be between 1 byte and 49 MB." }, { status: 413 });
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 95 * 1024 * 1024) {
+      return Response.json({ error: "Video must be between 1 byte and 95 MB for private Drive delivery." }, { status: 413 });
     }
     const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
@@ -704,7 +704,7 @@ export async function handleRenderAssetUpload(request, env) {
     project.updated_at = new Date().toISOString();
     await env.DB.prepare("UPDATE projects SET updated_at = ?, project_json = ? WHERE project_id = ?")
       .bind(project.updated_at, JSON.stringify(project), projectId).run();
-    return Response.json({ ok: true, project_id: projectId, aspect, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size) });
+    return Response.json({ ok: true, project_id: projectId, aspect, drive_file_id: String(saved.id), drive_file_name: filename, size_bytes: Number(saved.size || file.size), web_view_link: String(saved.webViewLink || ("https://drive.google.com/file/d/" + saved.id + "/view")) });
   } catch (error) {
     console.error("Private render asset upload failed", error);
     return Response.json({ error: String(error?.message || error).slice(0, 500) }, { status: 500 });
