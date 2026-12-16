@@ -683,6 +683,12 @@ export default {
         ).bind(now, now, eventId, JSON.stringify(progressSnapshot), now, projectId, userId).run();
         return Response.json({ ok: true, accepted: true, event: "heartbeat", updated: Number(saved?.meta?.changes || 0) > 0 });
       }
+      if (eventType === "stage" && stageStatus === "running") {
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE projects SET updated_at = ?, project_json = json_set(project_json, '$.render.status', 'rendering', '$.render.last_stage_event_at', ?, '$.updated_at', ?) WHERE project_id = ? AND user_id = ? AND status NOT IN ('cancelled', 'cleanup_cancelled') AND COALESCE(json_extract(project_json, '$.render.status'), 'queued') = 'queued'"
+        ).bind(now, now, now, projectId, userId).run();
+      }
       if (!env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
       const update = { auto_render_event: {
         project_id: projectId, user_id: userId, event: eventType, event_id: eventId,
