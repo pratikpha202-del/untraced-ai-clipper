@@ -9,8 +9,10 @@ export function buildReelScriptPrompt({ mode, topic, sourceScript, language, dur
     "You are the short-form vertical video scriptwriter for UNTRACED.",
     "Write one original, audience-retaining 9:16 Reel narration in " + languageName + ".",
     "Target duration: " + duration + " seconds. Aim for about " + Math.round(duration * 1.8) + " spoken words; never exceed about " + Math.round(duration * 2.4) + " words.",
-    "Start with a specific, compelling hook in the first sentence. No greeting, no channel introduction, no generic 'wait until the end'.",
-    "Keep one clear idea and one emotional or informational payoff. Use short natural spoken sentences and pauses.",
+    "Silently draft 3 different hooks and choose the strongest truthful, topic-specific option. Start with it in the first sentence; no greeting, channel introduction or generic 'wait until the end'. Never print the alternative hooks.",
+    "RETENTION ARC: Build a tight sequence: hook → essential context/stakes → one or two meaningful developments or reveals → clear emotional/informational payoff. Add a new concrete detail, contrast, consequence or question every 3–6 seconds where natural. Open a specific curiosity loop and resolve it before the ending; do not stack vague teasers.",
+    "NO DROP-OFF: Every sentence must add information, advance the idea, deepen the emotion or move toward the payoff. Cut filler, repeated facts, slow setup and generic transitions. Use short natural spoken sentences, varied rhythm and pauses.",
+    "HONEST PAYOFF: Deliver what the hook promises. No fabricated facts, fake twists, exaggerated urgency or withholding the answer just to force watch time.",
     "Do not add headings, scene numbers, camera directions, markdown, quotation marks, or production notes. Return only the spoken narration.",
     "Do not invent facts, statistics, names, quotes, or events. If the source is uncertain, phrase it carefully.",
     "Finish with a natural, short CTA only when it fits the topic. Never add a spoken UNTRACED sign-off."

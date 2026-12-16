@@ -85,7 +85,9 @@ Rules:
 - Default visibility to "private" so nothing can publish before explicit user approval.
 - Use concise, relevant hashtags and search tags; do not keyword-stuff.
 - Instagram and Facebook copy must include natural calls to action, not external link promises.
-- Thumbnail concept must describe an image only; no text baked into the image.
+- THUMBNAIL CONCEPT (MANDATORY): Create a highly clickable, topic-specific visual concept that communicates one clear idea instantly at phone size. Use one dominant subject/face/object, a strong readable silhouette, expressive emotion or a visually striking action, dramatic but topic-appropriate lighting, rich foreground/background separation, and a simple uncluttered composition. Use a clear visual contrast or mystery clue when it genuinely fits the topic. The image must accurately represent the video and its payoff; no fake scenes, fabricated evidence, misleading shock imagery, random monsters, generic stock-photo concepts or unrelated symbols.
+- Thumbnail composition: 16:9 landscape for YouTube long videos; 9:16 vertical cover-safe composition for Shorts/Reels when the platform format is vertical. Keep the main subject large and away from edge crops; leave clean negative space for optional separately-rendered title text. Describe focal subject, expression/action, setting, lighting, colour contrast and camera framing in thumbnail_concept.
+- No baked-in text, logos, watermarks, borders or tiny details in the generated image. Thumbnail wording (if needed) must be a separate short 2–5 word phrase, high contrast and readable on a phone; never put the wording inside thumbnail_concept. Avoid clutter and excessive text.
 - playlist may be empty if no appropriate playlist is known.
 - Brand text is UNTRACED only. Never include a personal name.
 - Return JSON only, no markdown fences or extra keys.`;
