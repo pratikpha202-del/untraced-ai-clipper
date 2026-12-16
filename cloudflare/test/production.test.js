@@ -33,6 +33,19 @@ test("normalizes model scene-number drift using requested ordered batch position
   assert.equal(normalized.scenes[1].narration_beat, "The second beat.");
 });
 
+test("narrator-only scene normalization removes all character and dialogue overlays", () => {
+  const normalized = normalizeSceneBatch({
+    scenes: [{
+      scene: 1,
+      image_prompt: "A documentary view of ancient underground tunnels.",
+      characters: ["CHAR_01"],
+      dialogues: [{ speaker_id: "CHAR_01", text: "An invented line." }]
+    }]
+  }, 1, 1, "The underground city was discovered in 1963.", 1, null, true);
+  assert.deepEqual(normalized.scenes[0].characters, []);
+  assert.deepEqual(normalized.scenes[0].dialogues, []);
+});
+
 test("rejects an individual scene with no usable image prompt", () => {
   assert.throws(() => normalizeSceneBatch({ scenes: [{ scene: 45, narration_beat: "A beat." }] }, 45, 45, "A beat.", 48),
     /Scene 45 is missing a valid image prompt/);
@@ -60,6 +73,9 @@ test("validates a complete unique character bible and rejects broken cast entrie
     locations: [{ id: "LOC_01", name: "Gurukul" }]
   };
   assert.equal(validateCharacterBible(bible), bible);
+  const narratorOnly = { visual_style: "Documentary", characters: [], locations: [] };
+  assert.equal(validateCharacterBible(narratorOnly, { allowEmptyCharacters: true }), narratorOnly);
+  assert.throws(() => validateCharacterBible(narratorOnly), /characters and locations arrays/);
   assert.throws(() => validateCharacterBible({ ...bible, characters: [{ id: "CHAR_01", name: "Asha" }, { id: "CHAR_01", name: "Dev" }] }), /duplicate character IDs/);
   assert.throws(() => validateCharacterBible({ ...bible, characters: [{ id: "", name: "Asha" }] }), /requires a non-empty id and name/);
   assert.throws(() => validateCharacterBible({ ...bible, locations: [{}] }), /location 1 requires/);
@@ -304,6 +320,16 @@ test("image QC workflow ID helpers reject invalid checkpoints", () => {
   assert.throws(() => buildImageQcBatchWorkflowId("project", 0, "2026-12-06T00:00:00.000Z"), /valid project ID, scene number and saved checkpoint/);
 });
 
+
+test("splits long narration into the requested short visual beats", () => {
+  const script = "The ancient city was hidden beneath the ground for centuries. " +
+    "Researchers later discovered its tunnels, ventilation shafts, water stores and stone doors. " +
+    "The underground settlement connected many levels and protected thousands of people.";
+  const beats = extractScriptScenes(script, 8);
+  assert.equal(beats.length, 8);
+  assert.equal(beats.map((beat) => beat.text).join(" "), script);
+  assert.ok(beats.every((beat) => beat.text.trim().length > 0));
+});
 
 test("extracts explicit screenplay scene headings into durable independent scene beats", () => {
   const script = "SCENE 1 - EXT. OLD HOUSE - NIGHT\nEmma approaches the gate. Rain falls around her.\n\nSCENE 2 - INT. ROOM 309 - NIGHT\nThe door opens by itself. Emma steps inside.";
