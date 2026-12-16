@@ -2859,10 +2859,13 @@ export async function dispatchApprovedRender(env, update) {
   // video approval even though no render was ever queued. Re-enter the render
   // gate using saved scene, voice, image and department checkpoints.
   if (project.status === "awaiting_video_approval") {
+    const priorRenderStatus = String(project.render?.status || "");
     project.status = "images_ready";
     project.render = {
       ...(project.render || {}),
-      status: "retrying",
+      // Preserve a failed status until dispatchAttempt is computed below;
+      // this increments the idempotency key instead of reusing a failed job.
+      status: priorRenderStatus === "failed" ? "failed" : "retrying",
       recovery_started_at: new Date().toISOString(),
       recovery_reason: "awaiting_video_approval_without_active_render"
     };
