@@ -203,21 +203,37 @@ export function extractScriptScenes(script, fallbackSceneCount = null) {
   const sentences = source.split(/(?<=[.!?।])\s+/).map((part) => part.trim()).filter(Boolean);
   if (!sentences.length) return [{ scene: 1, heading: "Scene 1", text: source, extraction_method: "single_narration_beat" }];
   const requested = Math.max(1, Math.min(200, Math.floor(Number(fallbackSceneCount) || 1)));
-  const count = Math.min(requested, sentences.length);
+  const fragments = [...sentences];
   const totalWords = sentences.reduce((sum, sentence) => sum + sentence.split(/\s+/).filter(Boolean).length, 0);
-  const output = []; let cursor = 0; let wordsLeft = totalWords;
-  for (let index = 0; index < count; index += 1) {
-    const groupsLeft = count - index; const targetWords = wordsLeft / groupsLeft;
-    const start = cursor; let groupWords = 0;
-    while (cursor < sentences.length - (groupsLeft - 1)) {
-      const nextWords = sentences[cursor].split(/\s+/).filter(Boolean).length;
-      if (cursor > start && groupWords >= targetWords) break;
-      groupWords += nextWords; cursor += 1;
+  const count = Math.min(requested, totalWords);
+  // If a long narration has fewer sentences than the target visual beats,
+  // split the longest sentence at word boundaries rather than silently
+  // collapsing a six-minute documentary into only a few static scenes.
+  while (fragments.length < count) {
+    let longestIndex = -1;
+    let longestWords = [];
+    for (let index = 0; index < fragments.length; index += 1) {
+      const words = fragments[index].split(/\s+/).filter(Boolean);
+      if (words.length > longestWords.length) {
+        longestIndex = index;
+        longestWords = words;
+      }
     }
-    output.push({ scene: index + 1, heading: "Narration beat " + (index + 1), text: sentences.slice(start, cursor).join(" "), extraction_method: "deterministic_narration_beats" });
-    wordsLeft -= groupWords;
+    if (longestIndex < 0 || longestWords.length < 2) break;
+    const midpoint = Math.ceil(longestWords.length / 2);
+    fragments.splice(
+      longestIndex,
+      1,
+      longestWords.slice(0, midpoint).join(" "),
+      longestWords.slice(midpoint).join(" ")
+    );
   }
-  return output;
+  return fragments.map((text, index) => ({
+    scene: index + 1,
+    heading: "Narration beat " + (index + 1),
+    text,
+    extraction_method: "deterministic_narration_beats"
+  }));
 }
 /**
  * Freeze the approved script extraction and cast into one versioned production
@@ -607,7 +623,7 @@ ${JSON.stringify(buildSceneCharacterContext(characterBible, extractedScenes[batc
 
 Return ONLY one compact JSON object, with no markdown or explanation:
 {"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":${exampleCharacters},"location":"LOC_01","dialogues":${exampleDialogues},"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"${imagePromptInstruction}","negative_prompt":"..."}]}.
-Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Keep the JSON compact: image_prompt 40-50 words, narration_beat at most 30 words, no more than 2 short dialogue lines, sound_effects at most 1 item, silence_beats at most 1 item. Use empty arrays when there is no dialogue or effect. Each image_prompt must show one clear physical action, readable emotion, camera angle, key environment detail and motivated lighting. Avoid repeating long character-bible descriptions; use the compact locked context above. ${narratorOnly ? "Narrator-only documentary: characters and dialogues must remain empty arrays in every scene. Do not add any person or avatar. Visuals must change to match the exact facts in the narration." : "Extract dialogue separately from narration; assign only locked character IDs, preserve the approved story and do not invent plot facts. Give the scene a specific soundscape; dialogue must fit the scene and support lip-sync."} Escape double quotes inside strings. Output the complete JSON object; never stop mid-string or mid-object. Do not add trailing commas.${retryNote}`,
+Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Keep the JSON compact: image_prompt 40-50 words, narration_beat at most 30 words, no more than 2 short dialogue lines, sound_effects at most 1 item, silence_beats at most 1 item. Use empty arrays when there is no dialogue or effect. ${narratorOnly ? "Each image_prompt must describe a distinct narration-matched documentary subject, location, map, architectural detail, artifact or diagram with a clear camera angle and motivated lighting." : "Each image_prompt must show one clear physical action, readable emotion, camera angle, key environment detail and motivated lighting."} Avoid repeating long character-bible descriptions; use the compact locked context above. ${narratorOnly ? "Narrator-only documentary: characters and dialogues must remain empty arrays in every scene. Do not add any person or avatar. Visuals must change to match the exact facts in the narration." : "Extract dialogue separately from narration; assign only locked character IDs, preserve the approved story and do not invent plot facts. Give the scene a specific soundscape; dialogue must fit the scene and support lip-sync."} Escape double quotes inside strings. Output the complete JSON object; never stop mid-string or mid-object. Do not add trailing commas.${retryNote}`,
           // Rotate through configured providers for each bounded JSON repair attempt.
           // Never sleep inside this Worker invocation; Durable Workflow owns retries.
           { maxOutputTokens: 2400, jsonMode: true, groqJsonMode: false, maxRetryRounds: 1, maxAutoWaitMs: 0 }
