@@ -35,6 +35,19 @@ test("builds the existing target-duration prompt", () => {
   assert.match(buildScriptPrompt("Lost city", "English", 8), /approximately 1080 spoken words/);
 });
 
+test("script prompt designs retention beyond the opening hook with beat progression and honest payoffs", () => {
+  const prompt = buildScriptPrompt("The lost city", "English", 8);
+  assert.match(prompt, /silently create 3 genuinely different hook candidates/i);
+  assert.match(prompt, /RETENTION THROUGH THE WHOLE STORY/i);
+  assert.match(prompt, /CURIOSITY LOOPS/i);
+  assert.match(prompt, /roughly every 20–40 seconds/i);
+  assert.match(prompt, /ANTI-DROP-OFF PACING/i);
+  assert.match(prompt, /GENRE-SPECIFIC INTEREST/i);
+  assert.match(prompt, /SCENE VALUE/i);
+  assert.match(prompt, /PAYOFF AND HONESTY/i);
+  assert.match(prompt, /do not manufacture a twist/i);
+});
+
 test("script prompt requires a topic-specific hook and continuous narration without spoken chapters", () => {
   const prompt = buildScriptPrompt("Abandoned places", "Hindi", 8);
   assert.match(prompt, /powerful, topic-specific 3–5 second hook/i);
