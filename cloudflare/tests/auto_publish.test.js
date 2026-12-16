@@ -58,6 +58,16 @@ test("YouTube long-form projects need only their selected YouTube destination", 
   assert.equal(isApprovedYoutubeAutoPublishReady(project), true);
 });
 
+
+test("long-form story selects YouTube Long even if stale Shorts metadata exists", () => {
+  const project = approvedProject();
+  project.content_mode = "story_long_form";
+  project.output_profile = { kind: "youtube_long_video", required_aspects: ["16:9"] };
+  project.metadata.platforms.youtube_shorts.status = "pending";
+  delete project.render.variants["9:16"];
+  assert.equal(isApprovedYoutubeAutoPublishReady(project), true);
+});
+
 test("auto-publish still requires entire-package video approval", () => {
   const project = approvedProject();
   project.render.approval_scope = "preview_only";
