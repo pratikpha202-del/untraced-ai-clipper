@@ -531,8 +531,9 @@ export async function generateProductionPack(env, project, onProgress = async ()
 
   if (stage === "scenes" && !characterBible) throw new Error("Scene Agent requires the saved Character Agent bible checkpoint.");
 
-  // Save extraction before Gemini/Groq calls so provider outages never lose this stage.
-  await persistProgress();
+  // Save extraction before Character Agent provider calls. Scene Agent already
+  // has a durable Character Bible checkpoint and writes only its merged scene checkpoint.
+  if (stage !== "scenes") await persistProgress();
 
   if (!characterBible) {
     let bibleError = null;
