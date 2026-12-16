@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyProductionError, canAutoRepairStage, classifyImageStageResult, shouldSkipRenderDispatch } from "../src/production_supervisor.js";
+import { classifyProductionError, canAutoRepairStage, classifyImageStageResult, shouldSkipRenderDispatch, isEligibleForAutoRenderRecovery } from "../src/production_supervisor.js";
 
 test("classifies temporary provider failures as recoverable", () => {
   const result = classifyProductionError(new Error("Gemini HTTP 503 service unavailable"));
@@ -109,4 +109,17 @@ test("render supervisor skips only genuinely queued, running, completed, or vide
   assert.equal(shouldSkipRenderDispatch({ status: "video_approved", render: { status: "failed" } }), true);
   assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: { status: "failed" } }), false);
   assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: {} }), false);
+});
+
+
+test("Master Manager may reopen only a stale unqueued awaiting-video project", () => {
+  const update = { auto_render_recovery: true };
+  assert.equal(isEligibleForAutoRenderRecovery({ status: "awaiting_video_approval", render: {} }, update), true);
+  assert.equal(isEligibleForAutoRenderRecovery({ status: "awaiting_video_approval", render: { status: "failed" } }, update), true);
+  assert.equal(isEligibleForAutoRenderRecovery({ status: "awaiting_video_approval", render: { status: "blocked" } }, update), true);
+  for (const status of ["queued", "running", "completed", "delivered_for_approval"]) {
+    assert.equal(isEligibleForAutoRenderRecovery({ status: "awaiting_video_approval", render: { status } }, update), false, status);
+  }
+  assert.equal(isEligibleForAutoRenderRecovery({ status: "awaiting_video_approval", render: {} }, {}), false);
+  assert.equal(isEligibleForAutoRenderRecovery({ status: "images_ready", render: {} }, update), false);
 });
