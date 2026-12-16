@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { beginWizard, hasWizardState, handleWizardText, handleWizardCallback } from "../src/telegram_wizard.js";
+import { beginWizard, hasWizardState, handleWizardText, handleWizardCallback, handleStudioMenuCallback } from "../src/telegram_wizard.js";
 
 function mockEnv() {
   const rows = new Map();
@@ -33,11 +33,22 @@ async function choose(m, action, value, userId = 456) {
     data: "wiz:" + action + ":" + value
   }, async () => {});
 }
+async function chooseStudio(m, action, userId = 456) {
+  return handleStudioMenuCallback(m.env, {
+    id: "studio-" + action, from: { id: userId },
+    message: { message_id: 100, chat: { id: 123 } },
+    data: "studio:" + action
+  });
+}
+async function startStory(m) {
+  await beginWizard(m.env, 123, 456);
+  await chooseStudio(m, "story");
+}
 test("wizard state is detectable so /start topic replies stay inside setup", async () => {
   const m = mockEnv();
   try {
     assert.equal(await hasWizardState(m.env, 456), false);
-    await beginWizard(m.env, 123, 456);
+    await startStory(m);
     assert.equal(await hasWizardState(m.env, 456), true);
     await handleWizardText(m.env, 123, 456, "Haunted railway station");
     const state = JSON.parse(m.rows.get("456"));
@@ -49,15 +60,19 @@ test("start asks for topic and stores the single wizard message id", async () =>
   try {
     await beginWizard(m.env, 123, 456);
     const state = JSON.parse(m.rows.get("456"));
-    assert.equal(state.step, "topic");
+    assert.equal(state.step, "studio_menu");
     assert.equal(state.message_id, 100);
+    const sent = m.calls.find(x => x.method === "sendMessage");
+    assert.match(sent.body.text, /UNTRACED AI STUDIO/);
+    assert.deepEqual(sent.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
+      ["studio:story", "studio:reels", "studio:news", "studio:deep", "studio:assets"]);
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 1);
   } finally { m.restore(); }
 });
 test("topic displays language choices as a separate numbered stage message", async () => {
   const m = mockEnv();
   try {
-    await beginWizard(m.env, 123, 456);
+    await startStory(m);
     await handleWizardText(m.env, 123, 456, "Haunted railway station");
     const state = JSON.parse(m.rows.get("456"));
     assert.equal(state.step, "language");
@@ -72,7 +87,7 @@ test("topic displays language choices as a separate numbered stage message", asy
 test("Story wizard shows the 2/3 duration step before 3/3 confirmation; Reels are separate", async () => {
   const m = mockEnv();
   try {
-    await beginWizard(m.env, 123, 456);
+    await startStory(m);
     await handleWizardText(m.env, 123, 456, "The silent corridor");
     await choose(m, "language", "Marathi");
     let state = JSON.parse(m.rows.get("456"));
@@ -95,13 +110,25 @@ test("Story wizard shows the 2/3 duration step before 3/3 confirmation; Reels ar
 test("repeated tap from an earlier step does not create another wizard response", async () => {
   const m = mockEnv();
   try {
-    await beginWizard(m.env, 123, 456);
+    await startStory(m);
     await handleWizardText(m.env, 123, 456, "Haunted station");
     await choose(m, "language", "English");
     const sendsBefore = m.calls.filter(x => x.method === "sendMessage").length;
     await choose(m, "language", "English");
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, sendsBefore);
     assert.equal(m.calls.filter(x => x.method === "sendMessage").length, 3);
+  } finally { m.restore(); }
+});
+test("Reels menu routes Topic, Script and Source Video buttons to existing Reel setup", async () => {
+  const m = mockEnv();
+  try {
+    await beginWizard(m.env, 123, 456);
+    await chooseStudio(m, "reels");
+    const menu = m.calls.filter(x => x.method === "editMessageText").at(-1);
+    assert.deepEqual(menu.body.reply_markup.inline_keyboard.flat().map(x => x.callback_data),
+      ["reelmode:topic", "reelmode:script", "reelmode:source", "studio:menu"]);
+    assert.equal(m.rows.has("456"), false);
+    assert.equal(m.rows.has("reel-swapper:setup:456"), true);
   } finally { m.restore(); }
 });
 test("numeric text without an active wizard is not interpreted as a bot command", async () => {
@@ -116,7 +143,7 @@ test("Story confirmation sends only long-form settings and never requests a Reel
   const m = mockEnv();
   let generated;
   try {
-    await beginWizard(m.env, 123, 456);
+    await startStory(m);
     await handleWizardText(m.env, 123, 456, "Haunted station");
     await choose(m, "language", "Hindi");
     await choose(m, "duration", "7-15");
