@@ -108,6 +108,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("json_extract(p.project_json, '$.render.status') = 'failed'", source)
         self.assertIn('"queue_retry_count": int(render_state.get("queue_retry_count") or 0) + 1', source)
         self.assertIn("COALESCE(json_extract(p.project_json, '$.render.queue_retry_count'), 0) < 3", source)
+        self.assertIn("Released expired render lease", source)
 
     def test_d1_queue_failure_releases_the_event_driven_render_job_lease(self):
         source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
