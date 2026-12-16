@@ -228,6 +228,20 @@ export function extractScriptScenes(script, fallbackSceneCount = null) {
       longestWords.slice(midpoint).join(" ")
     );
   }
+  // When there are more sentences than the requested beats, merge the
+  // shortest adjacent pair so every original sentence is retained exactly once.
+  while (fragments.length > count) {
+    let mergeAt = 0;
+    let smallestPair = Infinity;
+    for (let index = 0; index < fragments.length - 1; index += 1) {
+      const pairWords = (fragments[index] + " " + fragments[index + 1]).split(/\s+/).filter(Boolean).length;
+      if (pairWords < smallestPair) {
+        smallestPair = pairWords;
+        mergeAt = index;
+      }
+    }
+    fragments.splice(mergeAt, 2, fragments[mergeAt] + " " + fragments[mergeAt + 1]);
+  }
   return fragments.map((text, index) => ({
     scene: index + 1,
     heading: "Narration beat " + (index + 1),
@@ -484,12 +498,12 @@ export async function generateProductionPack(env, project, onProgress = async ()
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
   const topic = project.topic;
-  const estimatedSceneCount = estimateSceneCount(script, 6, 135, project.voice?.duration_seconds);
+  const estimatedSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
   const newlyExtractedScenes = extractScriptScenes(script, estimatedSceneCount);
   const savedExtraction = project.production?.scene_extraction;
-  const extractedScenes = savedExtraction?.status === "ready" && Array.isArray(savedExtraction.scenes) && savedExtraction.scenes.length === newlyExtractedScenes.length ? savedExtraction.scenes : newlyExtractedScenes;
-  const targetSceneCount = extractedScenes.length;
-  const sceneExtraction = { status: "ready", source: "approved_script", method: extractedScenes[0]?.extraction_method || "saved_checkpoint", scenes: extractedScenes.map((scene, index) => ({ scene: index + 1, heading: String(scene.heading || ("Scene " + (index + 1))), text: String(scene.text || ""), extraction_method: String(scene.extraction_method || extractedScenes[0]?.extraction_method || "saved_checkpoint") })) };
+  let extractedScenes = savedExtraction?.status === "ready" && Array.isArray(savedExtraction.scenes) && savedExtraction.scenes.length === newlyExtractedScenes.length ? savedExtraction.scenes : newlyExtractedScenes;
+  let targetSceneCount = extractedScenes.length;
+  let sceneExtraction = { status: "ready", source: "approved_script", method: extractedScenes[0]?.extraction_method || "saved_checkpoint", scenes: extractedScenes.map((scene, index) => ({ scene: index + 1, heading: String(scene.heading || ("Scene " + (index + 1))), text: String(scene.text || ""), extraction_method: String(scene.extraction_method || extractedScenes[0]?.extraction_method || "saved_checkpoint") })) };
   let characterBible = project.production?.character_bible || null;
   const scenesByNumber = new Map((project.production?.scenes || [])
     .filter((scene) => Number.isInteger(Number(scene.scene)) && Number(scene.scene) <= targetSceneCount && scene.image_prompt)
@@ -554,8 +568,38 @@ Output rules: JSON only; double quotes for keys and strings; no markdown, commen
     if (!characterBible) {
       throw new Error(`Character bible generation failed after 4 JSON-mode attempts: ${bibleError?.message || "unknown validation error"}. Approved script and narration are preserved; retry /produce to continue.`);
     }
-    await persistProgress();
   }
+
+  // Documentary mode uses a shorter visual beat target than character stories.
+  // Rebuild the extraction only after the Character Agent has decided there is
+  // no visible cast; story projects retain their existing seven-second pacing.
+  if (Array.isArray(characterBible?.characters) && characterBible.characters.length === 0) {
+    const documentaryCount = estimateSceneCount(script, 6, 135, project.voice?.duration_seconds);
+    if (documentaryCount !== targetSceneCount) {
+      const documentaryScenes = extractScriptScenes(script, documentaryCount);
+      extractedScenes = savedExtraction?.status === "ready"
+        && Array.isArray(savedExtraction.scenes)
+        && savedExtraction.scenes.length === documentaryScenes.length
+        ? savedExtraction.scenes
+        : documentaryScenes;
+      targetSceneCount = extractedScenes.length;
+      sceneExtraction = {
+        status: "ready",
+        source: "approved_script",
+        method: extractedScenes[0]?.extraction_method || "deterministic_narration_beats",
+        scenes: extractedScenes.map((scene, index) => ({
+          scene: index + 1,
+          heading: String(scene.heading || ("Narration beat " + (index + 1))),
+          text: String(scene.text || ""),
+          extraction_method: String(scene.extraction_method || "deterministic_narration_beats")
+        }))
+      };
+      for (const sceneNo of scenesByNumber.keys()) {
+        if (sceneNo > targetSceneCount) scenesByNumber.delete(sceneNo);
+      }
+    }
+  }
+  await persistProgress();
 
   if (stage === "character") {
     const storyBlueprint = buildStoryProductionBlueprint({
