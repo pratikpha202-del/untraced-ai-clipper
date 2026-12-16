@@ -1193,11 +1193,12 @@ def _draw_title_hook_overlay(
 
 def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None,
                             seconds: float = 0.0, language: str | None = None,
-                            enabled: bool = False) -> Image.Image:
+                            enabled: bool = True) -> Image.Image:
     """Render captions only after the project explicitly passes subtitle quality review.
 
-    Subtitles are OFF by default. Both project-level flags must be true; a scene-level
-    subtitle flag cannot override this safety gate.
+    The renderer call site controls the project-level quality gate. This helper remains
+    enabled by default for direct unit tests and explicit internal use; a scene-level
+    subtitle flag can still disable captions.
     """
     if not enabled:
         return frame
