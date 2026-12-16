@@ -65,6 +65,18 @@ test("completed scene claims cannot be reclaimed by another worker", async () =>
   assert.equal(await claimScenePrompt(db, "project-1234567890123456", 2, "worker-b"), false);
 });
 
+test("expired scene prompt claims can be safely reclaimed after the worker lease", async () => {
+  const db = mockClaimsDb();
+  assert.equal(await claimScenePrompt(db, "project-1234567890123456", 5, "worker-a"), true);
+  const row = db.rows.get("project-1234567890123456:5");
+  db.rows.set("project-1234567890123456:5", {
+    ...row,
+    lease_expires_at: "1970-01-01T00:00:00.000Z"
+  });
+  assert.equal(await claimScenePrompt(db, "project-1234567890123456", 5, "worker-b"), true);
+  assert.equal(db.rows.get("project-1234567890123456:5").claim_token, "worker-b");
+});
+
 test("failed scene claims can be released and safely retried", async () => {
   const db = mockClaimsDb();
   assert.equal(await claimScenePrompt(db, "project-1234567890123456", 3, "worker-a"), true);
