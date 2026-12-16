@@ -66,15 +66,21 @@ def retarget_rig_frames(
         source = source_dir / expected[index - 1]
         with Image.open(source) as opened:
             rig = opened.convert("RGBA")
-        # Scale the complete articulated rig around its own centre, then apply
-        # body lean and position its centre on the tracked torso anchor.
+        # Remove unused transparent margins so scale is based on the actual
+        # character silhouette, not the source PNG canvas dimensions.
+        bounds = rig.getchannel("A").getbbox()
+        if bounds is None:
+            raise RigRetargetError(f"Character frame {index} is fully transparent.")
+        rig = rig.crop(bounds)
         width = max(1, round(rig.width * scale))
         height = max(1, round(rig.height * scale))
         rig = rig.resize((width, height), Image.Resampling.LANCZOS)
         rig = rig.rotate(-rotation, resample=Image.Resampling.BICUBIC, expand=True)
         canvas = Image.new("RGBA", (canvas_width, canvas_height), (0, 0, 0, 0))
+        # Pose anchor is the torso centre; place it slightly above the full-body
+        # silhouette centre so head and legs extend naturally around that point.
         x = round(cx * canvas_width - rig.width / 2)
-        y = round(cy * canvas_height - rig.height / 2)
+        y = round(cy * canvas_height - rig.height * 0.42)
         canvas.alpha_composite(rig, (x, y))
         canvas.save(destination / expected[index - 1], format="PNG")
 
