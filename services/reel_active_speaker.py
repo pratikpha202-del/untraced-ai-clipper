@@ -50,10 +50,15 @@ def _face_measure(face_landmarks) -> tuple[float, float, float, list[float]]:
     return (left + right) / 2, (top + bottom) / 2, mouth_open, [left, top, right, bottom]
 
 
-def associate_face_observations(detections: list[dict], *, max_center_distance: float = 0.16) -> list[SpeakerCandidate]:
-    """Greedily associate face detections into short-lived tracks by centre."""
+def associate_face_observations(
+    detections: list[dict], *, max_center_distance: float = 0.16,
+    max_time_gap: float = 0.5,
+) -> list[SpeakerCandidate]:
+    """Associate nearby faces only across short time gaps; cuts/occlusions start new tracks."""
     if not 0 < max_center_distance <= 1:
         raise ValueError("max_center_distance must be in (0, 1].")
+    if not 0 < max_time_gap <= 10:
+        raise ValueError("max_time_gap must be in (0, 10].")
     tracks: dict[str, list[dict]] = {}
     previous: dict[str, tuple[float, float, float]] = {}
     next_id = 1
@@ -63,7 +68,7 @@ def associate_face_observations(detections: list[dict], *, max_center_distance: 
         mouth_open = max(0.0, min(1.0, float(detection["mouth_open"])))
         choices = []
         for track_id, (px, py, last_time) in previous.items():
-            if t <= last_time:
+            if t <= last_time or (t - last_time) > max_time_gap:
                 continue
             distance = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
             if distance <= max_center_distance:
