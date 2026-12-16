@@ -3440,7 +3440,14 @@ export async function dispatchApprovedRender(env, update) {
     ]))
   };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
+  // Telegram progress is telemetry, not a prerequisite for the render runner.
+  // A stale/deleted status message must never strand a started Studio job before
+  // the GitHub Actions dispatch is sent.
+  try {
+    await updateProductionProgress(env, update, "☁️ Render queued on the free UNTRACED cloud runner. I’ll send the final MP4 here for your approval.");
+  } catch (error) {
+    console.warn("Render progress update failed; continuing with runner dispatch", String(error?.message || error).slice(0, 240));
+  }
   let response;
   try {
     response = await fetch("https://api.github.com/repos/" + repository + "/actions/workflows/untraced-free-render.yml/dispatches", {
@@ -3480,9 +3487,13 @@ export async function dispatchApprovedRender(env, update) {
     await saveProject(env, project);
     throw error;
   }
-  await updateProductionProgress(env, update, project.production?.animation_auto_authoring?.enabled
-    ? "🎬 Owned 2D render started. The runner is compiling the saved story into character motion and separate local backgrounds, then rendering the MP4 for approval."
-    : "☁️ Free cloud render started. The owned renderer is preparing the MP4 and sending it here for final approval.");
+  try {
+    await updateProductionProgress(env, update, project.production?.animation_auto_authoring?.enabled
+      ? "🎬 Owned 2D render started. The runner is compiling the saved story into character motion and separate local backgrounds, then rendering the MP4 for approval."
+      : "☁️ Free cloud render started. The owned renderer is preparing the MP4 and sending it here for final approval.");
+  } catch (error) {
+    console.warn("Post-dispatch progress update failed; render runner remains active", String(error?.message || error).slice(0, 240));
+  }
   return { status: project.status, runner: "github-actions", dispatched: true };
 }
 
