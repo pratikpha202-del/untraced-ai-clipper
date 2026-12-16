@@ -20,7 +20,7 @@ class LargeVideoDriveDeliveryTests(unittest.TestCase):
     def test_drive_link_message_keeps_approval_controls(self):
         source = (ROOT / "app.py").read_text(encoding="utf-8")
         self.assertIn("def _send_drive_link(", source)
-        self.assertIn('f"https://drive.google.com/file/d/', source) if False else self.assertIn("reply_markup", source)
+        self.assertIn("reply_markup", source)
         self.assertIn("variant_approve:", source)
         self.assertIn("variant_reject:", source)
 
