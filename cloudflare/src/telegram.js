@@ -3256,9 +3256,11 @@ export async function dispatchApprovedRender(env, update) {
 
   const renderRevision = Number(project.render?.revision || 1);
   const renderAspects = requiredRenderAspects(project);
-  const dispatchAttempt = project.render?.status === "failed"
+  const dispatchAttempt = update?.auto_render_recovery === true
     ? Number(project.render?.dispatch_attempt || 0) + 1
-    : Math.max(1, Number(project.render?.dispatch_attempt || 1));
+    : project.render?.status === "failed"
+      ? Number(project.render?.dispatch_attempt || 0) + 1
+      : Math.max(1, Number(project.render?.dispatch_attempt || 1));
   const renderStudioType = project.content_mode === "reel_creator" ? "reels" : "story";
   const renderStage = project.content_mode === "reel_creator" ? "reel_creator_render" : "story_render";
   const renderWorkerId = "github-actions:" + renderStudioType + ":" + String(project.project_id);
