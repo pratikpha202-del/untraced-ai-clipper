@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyProductionError, canAutoRepairStage, classifyImageStageResult } from "../src/production_supervisor.js";
+import { classifyProductionError, canAutoRepairStage, classifyImageStageResult, shouldSkipRenderDispatch } from "../src/production_supervisor.js";
 
 test("classifies temporary provider failures as recoverable", () => {
   const result = classifyProductionError(new Error("Gemini HTTP 503 service unavailable"));
@@ -99,4 +99,14 @@ test("image supervisor blocks rendering while external Flow images are missing",
   assert.equal(classifyImageStageResult({
     status: "awaiting_flow_images", generated: 0, total: 31
   }).state, "blocked");
+});
+
+
+test("render supervisor skips only genuinely queued, running, completed, or video-approved projects", () => {
+  assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: { status: "queued" } }), true);
+  assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: { status: "running" } }), true);
+  assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: { status: "completed" } }), true);
+  assert.equal(shouldSkipRenderDispatch({ status: "video_approved", render: { status: "failed" } }), true);
+  assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: { status: "failed" } }), false);
+  assert.equal(shouldSkipRenderDispatch({ status: "awaiting_video_approval", render: {} }), false);
 });
