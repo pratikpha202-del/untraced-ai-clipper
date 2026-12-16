@@ -247,7 +247,8 @@ def _notify_master_render_event(
         aspect_code = {"9:16": "916", "16:9": "169", "4:5": "45", "all": "all"}.get(aspect, "all")
         event_id += "-s-" + stage_code + "-" + status_code + "-" + aspect_code
     elif event == "heartbeat":
-        event_id += "-p-" + str((progress or {}).get("completed_frames") or "0")
+        aspect_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect, "all")
+        event_id += "-p-" + aspect_code + "-" + str((progress or {}).get("completed_frames") or "0")
     try:
         response = requests.post(
             worker_url + "/internal/render-event",
@@ -259,7 +260,7 @@ def _notify_master_render_event(
                 "run_id": os.environ.get("GITHUB_RUN_ID", event_id)[:80],
                 "progress": progress if event == "heartbeat" else None,
             },
-            timeout=(15, 30),
+            timeout=(5, 10) if event == "heartbeat" else (15, 30),
         )
         if not response.ok:
             print("Master Agent render callback failed: HTTP " + str(response.status_code), flush=True)
