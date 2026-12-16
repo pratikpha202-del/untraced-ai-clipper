@@ -1310,7 +1310,7 @@ export async function generateApprovedSceneStage(env, update, step) {
   let context = await approvedProjectContext(env, update);
   if (!context) return { skipped: true, reason: "approved project not found" };
   let project = context.project;
-  if (!project.production?.character_bible?.characters?.length) {
+  if (!Array.isArray(project.production?.character_bible?.characters)) {
     throw new Error("Scene Agent cannot start before the Character Agent checkpoint is saved.");
   }
   if (project.production?.story_blueprint?.status !== "ready") {
