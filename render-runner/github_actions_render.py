@@ -227,6 +227,7 @@ def _prepare_narration_with_character_dialogue(
 def _notify_master_render_event(
     event: str, project_id: str, user_id: str, error: str = "",
     *, stage: str = "", stage_status: str = "", aspect: str = "all",
+    progress: dict | None = None,
 ) -> None:
     worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
     token = os.environ.get("RENDER_RUNNER_TOKEN", "")
@@ -245,6 +246,8 @@ def _notify_master_render_event(
         status_code = {"running": "run", "completed": "ok", "failed": "fail"}.get(stage_status, "state")
         aspect_code = {"9:16": "916", "16:9": "169", "4:5": "45", "all": "all"}.get(aspect, "all")
         event_id += "-s-" + stage_code + "-" + status_code + "-" + aspect_code
+    elif event == "heartbeat":
+        event_id += "-p-" + str((progress or {}).get("completed_frames") or "0")
     try:
         response = requests.post(
             worker_url + "/internal/render-event",
@@ -253,7 +256,8 @@ def _notify_master_render_event(
                 "project_id": project_id, "user_id": user_id, "event": event,
                 "event_id": event_id, "error": error[:500],
                 "stage": stage, "stage_status": stage_status, "aspect": aspect,
-                "run_id": os.environ.get("GITHUB_RUN_ID", event_id)[:80]
+                "run_id": os.environ.get("GITHUB_RUN_ID", event_id)[:80],
+                "progress": progress if event == "heartbeat" else None,
             },
             timeout=(15, 30),
         )
@@ -403,9 +407,11 @@ def main() -> dict:
                     animation_drive_assets, str(project.get("project_id") or ""), user_id,
                     generated_backgrounds,
                     voice_config=voice,
-                    progress_callback=lambda stage, status: _notify_master_render_event(
-                        "stage", str(project.get("project_id") or ""), user_id,
-                        stage=stage, stage_status=status, aspect=aspect
+                    progress_callback=lambda stage, status, details=None: _notify_master_render_event(
+                        "heartbeat" if status == "progress" else "stage",
+                        str(project.get("project_id") or ""), user_id,
+                        stage=stage, stage_status="" if status == "progress" else status,
+                        aspect=aspect, progress=details
                     ),
                     narration_override_path=audio,
                 )
