@@ -17,6 +17,11 @@ class SpeakerMaskError(RuntimeError):
     pass
 
 
+def build_frame_extraction_command(source: str, frame_pattern: str, fps: int) -> list[str]:
+    """Build the same deterministic FFmpeg extraction command as the compositor."""
+    return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-vf", f"fps={int(fps)}", str(frame_pattern)]
+
+
 def _run(command: list[str]) -> None:
     try:
         subprocess.run(command, check=True, capture_output=True, text=True, timeout=900)
@@ -53,11 +58,9 @@ def generate_speaker_masks(
 
     with tempfile.TemporaryDirectory(prefix="untraced-mask-frames-") as temporary:
         frame_dir = Path(temporary)
-        _run([
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-            "-i", str(src), "-vf", f"fps={int(fps)}",
-            str(frame_dir / "frame_%06d.png"),
-        ])
+        _run(build_frame_extraction_command(
+            str(src), str(frame_dir / "frame_%06d.png"), fps
+        ))
         source_frames = sorted(frame_dir.glob("frame_*.png"))
         if not source_frames:
             raise SpeakerMaskError("No source frames could be decoded for mask generation.")
