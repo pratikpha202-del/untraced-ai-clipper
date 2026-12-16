@@ -23,6 +23,13 @@ test("waits for rate limits and quota cooldown before checkpoint-safe recovery",
   assert.equal(canAutoRepairStage("Character and scene preparation", result), true);
 });
 
+test("allows the Master Supervisor to safely retry rate-limited narration generation", () => {
+  const result = classifyProductionError(new Error("Too Many Requests: retry after 48"));
+  assert.equal(result.category, "rate_limited");
+  assert.equal(canAutoRepairStage("Narration audio generation (Narration Agent)", result), true);
+  assert.equal(canAutoRepairStage("AI scene image generation", result), false);
+});
+
 test("does not auto-retry credentials, permissions, or unknown failures", () => {
   const denied = classifyProductionError(new Error("Google API key is not configured"));
   const unknown = classifyProductionError(new Error("Project schema is inconsistent"));

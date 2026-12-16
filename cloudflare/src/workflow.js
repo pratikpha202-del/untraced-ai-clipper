@@ -162,6 +162,12 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         try {
           await updateTelegramProductionProgress(this.env, update,
             "🛠️ Supervisor detected " + diagnosis.category + ". Reusing saved checkpoints and repairing the scene-production stage (one safe retry)…");
+          if (/^Narration audio generation/i.test(currentStage)) {
+            await step.do("supervisor-safe-repair-narration-stage", {
+              retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
+              timeout: "15 minutes"
+            }, async () => generateApprovedVoiceStage(this.env, update, { narrationOnly: true }));
+          }
           await step.do("supervisor-safe-repair-character-stage", {
             retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
             timeout: "1 hour"

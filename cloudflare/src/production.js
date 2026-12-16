@@ -714,6 +714,24 @@ export function buildNarrationTtsPrompt(language, text) {
 export function buildCharacterDialogueTtsPrompt(language, turn) {
   return "Speak only this exact " + (language || "English") + " dialogue. Keep the character voice identity stable. Use a relaxed, natural conversational pace, noticeably unhurried (approximately 0.85x normal speed); articulate every word clearly and do not rush or squeeze syllables together. Follow the emotion and delivery direction without becoming unnaturally slow or robotic. Delivery direction: " + turn.style + ". Do not speak the direction or add any words:\n\n" + turn.text;
 }
+export function parseTtsRetryDelayMs(value, now = Date.now()) {
+  const raw = String(value || "").trim();
+  if (!raw) return 30_000;
+  const numeric = Number(raw);
+  if (Number.isFinite(numeric) && numeric >= 0) return Math.max(1_000, Math.min(120_000, numeric * 1_000));
+  const hint = raw.match(/retry after\s+(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)?/i)
+    || raw.match(/^(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)$/i);
+  if (hint) {
+    const unit = String(hint[2] || "s").toLowerCase();
+    const multiplier = unit.startsWith("ms") || unit.startsWith("millisecond") ? 1
+      : unit === "m" || unit.startsWith("min") ? 60_000 : 1_000;
+    return Math.max(1_000, Math.min(120_000, Number(hint[1]) * multiplier));
+  }
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) return Math.max(1_000, Math.min(120_000, date - now));
+  return 30_000;
+}
+
 export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
   const script = scriptFor(project);
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
@@ -733,19 +751,33 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
     const retryableStatuses = new Set([429, 500, 502, 503, 504, 524]);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
+        response = null;
         response = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
           body: requestBody
         });
         if (response.ok || !retryableStatuses.has(response.status) || attempt === 3) break;
-        await onProgress(`Narration service temporary HTTP ${response.status}; retrying part ${i + 1} (attempt ${attempt + 1}/3)...`);
+        let retryHint = response.headers.get("retry-after");
+        let providerMessage = "";
+        try {
+          const retryBody = await response.clone().json();
+          providerMessage = String(retryBody?.error?.message || "");
+          retryHint = retryHint || retryBody?.error?.details?.find?.((item) => item?.retryDelay)?.retryDelay;
+        } catch {}
+        if (!retryHint && providerMessage) retryHint = providerMessage;
+        const delayMs = response.status === 429 ? parseTtsRetryDelayMs(retryHint) : Math.min(15_000, 1_500 * attempt);
+        await onProgress(response.status === 429
+          ? `Narration provider rate-limited this request; waiting ${Math.ceil(delayMs / 1000)}s before retrying part ${i + 1} (attempt ${attempt + 1}/3)...`
+          : `Narration service temporary HTTP ${response.status}; retrying part ${i + 1} (attempt ${attempt + 1}/3)...`);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
       } catch (error) {
+        if (response) throw error;
         lastNetworkError = error;
         if (attempt === 3) throw new Error(`Gemini TTS network request failed after 3 attempts: ${error?.message || error}`);
         await onProgress(`Narration network timeout; retrying part ${i + 1} (attempt ${attempt + 1}/3)...`);
+        await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
       }
-      await new Promise((resolve) => setTimeout(resolve, 1500 * attempt));
     }
     if (!response) throw new Error(`Gemini TTS request failed: ${lastNetworkError?.message || "no response"}`);
     let body = {};

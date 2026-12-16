@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, parseTtsRetryDelayMs, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+
+test("parses Gemini TTS retry-after hints from provider messages and headers", () => {
+  assert.equal(parseTtsRetryDelayMs("Too Many Requests: retry after 48"), 48_000);
+  assert.equal(parseTtsRetryDelayMs("retry after 2m"), 120_000);
+  assert.equal(parseTtsRetryDelayMs("4.5s"), 4_500);
+  assert.equal(parseTtsRetryDelayMs(""), 30_000);
+});
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
   const scenes = [

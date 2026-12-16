@@ -6,7 +6,7 @@ export function classifyProductionError(error) {
   if (/too many subrequests by single worker invocation|subrequest limit exceeded|too many subrequests/i.test(message)) {
     return { category: "worker_subrequest_limit", recoverable: true, action: "split_into_durable_attempts" };
   }
-  if (status === 429 || /http\s*429|429 too many requests|rate.?limit|quota exceeded|resource exhausted|cooling until/.test(message)) {
+  if (status === 429 || /http\s*429|429 too many requests|too many requests|retry after|rate.?limit|quota exceeded|resource exhausted|cooling until/.test(message)) {
     return { category: "rate_limited", recoverable: true, action: "wait_for_provider_cooldown" };
   }
   if ([500, 502, 503, 504, 524].includes(status) || /http (500|502|503|504|524)|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded/.test(message)) {
@@ -25,7 +25,7 @@ export function classifyProductionError(error) {
 // and numbered prompts are reused. Do not retry image generation/render here;
 // those stages can consume quota or create external side effects.
 export function canAutoRepairStage(stage, diagnosis) {
-  return /^(Character and scene preparation|Scene prompt generation(?: \(Scene Agent\))?)$/i.test(String(stage || "")) &&
+  return /^(Character and scene preparation|Scene prompt generation(?: \(Scene Agent\))?|Narration audio generation(?: \(Narration Agent\))?)$/i.test(String(stage || "")) &&
     diagnosis?.recoverable === true &&
     ["transient_provider", "invalid_provider_output", "rate_limited", "worker_subrequest_limit"].includes(diagnosis.category);
 }
