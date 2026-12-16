@@ -101,6 +101,23 @@ class Owned2DRenderContractTests(unittest.TestCase):
             source.index('stage="final_qc", stage_status="running"'),
         )
 
+    def test_render_dispatch_payload_is_file_backed_to_avoid_large_step_environment(self):
+        workflow = (ROOT / ".github" / "workflows" / "untraced-free-render.yml").read_text(encoding="utf-8")
+        runner = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn("UNTRACED_RENDER_PAYLOAD_FILE", workflow)
+        self.assertIn('env_file.write("UNTRACED_RENDER_PAYLOAD_FILE=" + payload_path', workflow)
+        self.assertNotIn('env_file.write("UNTRACED_RENDER_PAYLOAD<<', workflow)
+        self.assertIn('Path(payload_file).read_text(encoding="utf-8")', runner)
+        self.assertIn("UNTRACED_RENDER_PAYLOAD_FILE", runner)
+
+    def test_d1_queue_failure_releases_the_event_driven_render_job_lease(self):
+        source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
+        self.assertIn("render_job_id = str((project.get(\"render\") or {}).get(\"job_id\") or \"\")", source)
+        self.assertIn("UPDATE studio_jobs", source)
+        self.assertIn("lease_expires_at = NULL", source)
+        self.assertIn("UPDATE studio_projects", source)
+        self.assertIn("current_job_id = NULL", source)
+
     def test_stale_failed_render_job_is_released_for_bounded_automatic_retry(self):
         source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
         self.assertIn("stale_failed_jobs = d1_query", source)
@@ -110,14 +127,6 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("COALESCE(json_extract(p.project_json, '$.render.queue_retry_count'), 0) < 3", source)
         self.assertIn("Released expired render lease", source)
         self.assertIn('"last_queue_retry_at": now', source)
-
-    def test_d1_queue_failure_releases_the_event_driven_render_job_lease(self):
-        source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
-        self.assertIn("render_job_id = str((project.get(\"render\") or {}).get(\"job_id\") or \"\")", source)
-        self.assertIn("UPDATE studio_jobs", source)
-        self.assertIn("lease_expires_at = NULL", source)
-        self.assertIn("UPDATE studio_projects", source)
-        self.assertIn("current_job_id = NULL", source)
 
     def test_owned_renderer_reports_animation_and_compositing_stage_boundaries(self):
         app_source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
