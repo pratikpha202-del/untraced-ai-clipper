@@ -17,7 +17,7 @@ def transcribe_source(source: Path) -> tuple[str, str]:
     segments, info = model.transcribe(str(source), beam_size=3, vad_filter=True)
     transcript = " ".join(segment.text.strip() for segment in segments if segment.text.strip())
     if len(transcript.split()) < 5:
-        raise RuntimeError("The source Reel did not contain enough clear speech to create a rewritten script.")
+        raise RuntimeError("The source Reel did not contain enough clear speech to synthesize.")
     return transcript, str(getattr(info, "language", "en") or "en").lower()
 
 
@@ -56,7 +56,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", required=True)
     parser.add_argument("--language", default="auto", choices=["auto", "mr", "hi", "en"])
-    parser.add_argument("--duration", type=int, default=30, choices=[15, 30, 60])
+    parser.add_argument("--duration", type=int, default=180, choices=[180])
     parser.add_argument("--script-output", default="/tmp/reel_script.txt")
     parser.add_argument("--audio-output", default="/tmp/reel_narration.mp3")
     args = parser.parse_args()
