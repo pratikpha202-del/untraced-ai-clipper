@@ -1,9 +1,9 @@
 """Bounded-retry Telegram media downloads used by the render runner."""
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
-import json
 
 import requests
 
@@ -24,11 +24,11 @@ def send_drive_link(token: str, chat_id: int, drive_url: str, project: dict, ref
         data={
             "chat_id": str(chat_id),
             "text": (
-                f"UNTRACED FULL-QUALITY VIDEO | {aspect}\\n"
-                f"{project.get('topic', 'Your project')}\\n"
+                f"UNTRACED FULL-QUALITY VIDEO | {aspect}\n"
+                f"{project.get('topic', 'Your project')}\n"
                 "The full-resolution MP4 is saved in your private Google Drive. "
-                "Open it while signed in to the Google account connected to UNTRACED:\\n"
-                f"{drive_url}\\n"
+                "Open it while signed in to the Google account connected to UNTRACED:\n"
+                f"{drive_url}\n"
                 "Review the video, then approve or reject below."
             ),
             "reply_markup": json.dumps(keyboard),
