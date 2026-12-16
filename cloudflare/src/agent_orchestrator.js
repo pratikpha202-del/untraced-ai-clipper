@@ -40,7 +40,11 @@ const MODES = Object.freeze({
   scene_resume: ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"],
   // Recover only the failed dialogue stage, then continue through the existing
   // Flow/Image/Render gates without regenerating approved upstream assets.
-  dialogue_resume: ["dialogue", "flow", "images", "image_qc", "render"]
+  dialogue_resume: ["dialogue", "flow", "images", "image_qc", "render"],
+  // Render-only recovery is admitted only by the Master Manager after the
+  // project already has approved script, scene prompts, voice and image files.
+  // It must never replay upstream generation stages.
+  render_recovery: ["render"]
 });
 
 export function listProductionAgents() {
