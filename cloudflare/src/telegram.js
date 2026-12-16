@@ -12,6 +12,7 @@ import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
+import { shouldSkipRenderDispatch } from "./production_supervisor.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -2850,8 +2851,23 @@ export async function dispatchApprovedRender(env, update) {
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Final render is blocked until every saved scene prompt is complete.");
   }
-  if (project.status === "awaiting_video_approval" || project.status === "video_approved") {
-    return { skipped: true, status: project.status };
+  if (shouldSkipRenderDispatch(project)) {
+    return { skipped: true, status: project.status, render_status: project.render?.status || "unknown" };
+  }
+  // Repair the legacy false-positive state: a project was marked as awaiting
+  // video approval even though no render was ever queued. Re-enter the render
+  // gate using saved scene, voice, image and department checkpoints.
+  if (project.status === "awaiting_video_approval") {
+    project.status = "images_ready";
+    project.render = {
+      ...(project.render || {}),
+      status: "retrying",
+      recovery_started_at: new Date().toISOString(),
+      recovery_reason: "awaiting_video_approval_without_active_render"
+    };
+    await saveProject(env, project);
+    await updateProductionProgress(env, update,
+      "🛠️ Manager ने stale render state दुरुस्त केली. Saved assets पुन्हा generate न करता render पुन्हा सुरू करत आहे.");
   }
   if (project.status !== "images_ready") {
     return { skipped: true, status: project.status, reason: "waiting for free image quota or image generation completion" };
