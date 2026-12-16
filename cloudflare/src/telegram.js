@@ -1340,8 +1340,6 @@ export async function generateApprovedSceneStage(env, update, step) {
   project.status = "scene_generating";
   project.production = { ...(project.production || {}), status: "generating", scene_status: "generating", target_scene_count: target };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎬 Scene Agent: four-scene batches • " + sceneWorkerCount + " parallel workers • each scene saved in its own durable checkpoint.");
-
   // Process four-scene groups with two concurrent, individually checkpointed
   // workers. Each scene keeps its own durable claim/retry boundary, while two
   // provider calls can progress at once and the workflow yields after each group.
@@ -1350,6 +1348,7 @@ export async function generateApprovedSceneStage(env, update, step) {
   const configuredSceneWorkers = Number(env.UNTRACED_SCENE_WORKERS || 2);
   const sceneWorkerCount = Math.max(1, Math.min(2, Number.isFinite(configuredSceneWorkers)
     ? Math.floor(configuredSceneWorkers) : 2));
+  await updateProductionProgress(env, update, "🎬 Scene Agent: four-scene batches • " + sceneWorkerCount + " parallel workers • each scene saved in its own durable checkpoint.");
   let pendingImageHandoffs = [];
   const recoverySuffix = update?.scene_recovery_nonce
     ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
