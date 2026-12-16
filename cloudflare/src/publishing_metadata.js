@@ -155,8 +155,13 @@ export function metadataReviewKeyboard(ref, key) {
   ]] };
 }
 
+// Temporary publishing scope: only YouTube is auto-published. Meta metadata and
+// OAuth integrations remain in the project for a later re-enable.
 export function allMetadataApproved(metadata, project = {}) {
-  return platformMetadataForProject(project).every(item => metadata?.[item.key]?.status === "approved");
+  const youtubeTargets = platformMetadataForProject(project)
+    .filter(item => ["youtube_shorts", "youtube_long"].includes(item.key));
+  return youtubeTargets.length > 0 &&
+    youtubeTargets.every(item => metadata?.[item.key]?.status === "approved");
 }
 
 

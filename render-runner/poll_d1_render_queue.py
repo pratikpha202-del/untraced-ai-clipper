@@ -550,13 +550,13 @@ def main() -> None:
              AND json_extract(p.project_json, '$.render.approval_scope') IN ('entire_package','single_video_output','multiple_video_outputs')
              AND json_extract(p.project_json, '$.render.status') = 'approved'
              AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
-             AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> ''
-             AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') <> ''
-             AND json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
-             AND json_extract(p.project_json, '$.metadata.platforms.youtube_long.status') = 'approved'
-             AND json_extract(p.project_json, '$.metadata.platforms.instagram_reels.status') = 'approved'
-             AND json_extract(p.project_json, '$.metadata.platforms.facebook_reels.status') = 'approved'
-             AND json_extract(p.project_json, '$.metadata.platforms.facebook_feed.status') = 'approved'
+             AND (
+               (json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
+                 AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> '')
+               OR
+               (json_extract(p.project_json, '$.metadata.platforms.youtube_long.status') = 'approved'
+                 AND COALESCE(json_extract(p.project_json, '$.render.variants."16:9".drive_file_id'), '') <> '')
+             )
              AND EXISTS (SELECT 1 FROM youtube_publish_tokens yt WHERE yt.user_id = p.user_id)
              AND EXISTS (SELECT 1 FROM google_drive_tokens gd WHERE gd.user_id = p.user_id)
            ORDER BY p.updated_at ASC LIMIT 1""",

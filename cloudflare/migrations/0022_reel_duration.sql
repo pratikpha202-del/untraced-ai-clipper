@@ -1,1 +1,0 @@
-ALTER TABLE reel_projects ADD COLUMN duration_seconds INTEGER NOT NULL DEFAULT 60;
