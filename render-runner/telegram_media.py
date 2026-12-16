@@ -3,9 +3,44 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+import json
 
 import requests
 
+def send_drive_link(token: str, chat_id: int, drive_url: str, project: dict, ref: str, aspect: str = "16:9") -> dict:
+    """Send a private Google Drive link with the same approval controls as sendVideo."""
+    variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
+    if not variant_code:
+        raise ValueError(f"Unsupported preview aspect: {aspect}")
+    if not drive_url.startswith("https://drive.google.com/"):
+        raise ValueError("A valid private Google Drive view link is required.")
+    revision = int((project.get("render") or {}).get("revision") or 1)
+    keyboard = {"inline_keyboard": [[
+        {"text": f"Approve {aspect}", "callback_data": f"variant_approve:{ref}:{variant_code}:{revision}"},
+        {"text": "Reject", "callback_data": f"variant_reject:{ref}:{variant_code}:{revision}"},
+    ]]}
+    response = requests.post(
+        f"{TELEGRAM_API}/bot{token}/sendMessage",
+        data={
+            "chat_id": str(chat_id),
+            "text": (
+                f"UNTRACED FULL-QUALITY VIDEO | {aspect}\\n"
+                f"{project.get('topic', 'Your project')}\\n"
+                "The full-resolution MP4 is saved in your private Google Drive. "
+                "Open it while signed in to the Google account connected to UNTRACED:\\n"
+                f"{drive_url}\\n"
+                "Review the video, then approve or reject below."
+            ),
+            "reply_markup": json.dumps(keyboard),
+            "disable_web_page_preview": "false",
+        },
+        timeout=(15, 60),
+    )
+    response.raise_for_status()
+    body = response.json()
+    if not body.get("ok"):
+        raise RuntimeError(body.get("description", "Telegram Drive-link message failed."))
+    return body["result"]
 
 TELEGRAM_API = "https://api.telegram.org"
 
