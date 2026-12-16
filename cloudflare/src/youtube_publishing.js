@@ -592,7 +592,7 @@ export function isApprovedYoutubeAutoPublishReady(project) {
   const required = selectedTargets.filter((key) =>
     Object.prototype.hasOwnProperty.call(metadata, key)
   );
-  const hasApprovedYoutubeAsset = required.some((key) =>
+  const hasApprovedYoutubeAsset = required.length > 0 && required.every((key) =>
     metadata[key]?.status === "approved" &&
     Boolean(variants[key === "youtube_shorts" ? "9:16" : "16:9"]?.drive_file_id)
   );
