@@ -11,7 +11,7 @@ test("parses Gemini TTS retry-after hints from provider messages and headers", (
 
 test("sets a conservative minimum duration to catch severely truncated narration", () => {
   assert.equal(minimumNarrationDurationSeconds("one two three four"), 1.5);
-  assert.equal(minimumNarrationDurationSeconds(Array(240).fill("word").join(" ")), 43.2);
+  assert.ok(Math.abs(minimumNarrationDurationSeconds(Array(240).fill("word").join(" ")) - 43.2) < 1e-9);
   assert.throws(() => minimumNarrationDurationSeconds("words", 0), /must be positive/);
 });
 
