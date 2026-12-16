@@ -14,7 +14,7 @@ import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
 import { shouldSkipRenderDispatch, isEligibleForAutoRenderRecovery } from "./production_supervisor.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
-import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
+import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback, handleStudioMenuCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
 import { createYoutubeAuthorizationUrl } from "./youtube_oauth.js";
 import { platformMetadataForProject, buildMetadataPrompt, parseMetadataPack, metadataReviewText, metadataReviewKeyboard, allMetadataApproved, hasExplicitPublishApproval } from "./publishing_metadata.js";
@@ -5194,6 +5194,7 @@ async function handleCallback(env, callback) {
     await answerCallback(env, callbackId, "Complete the current setup step first.");
     return;
   }
+  if (await handleStudioMenuCallback(env, callback)) return;
   if (await handleReelSetupCallback(env, callback)) return;
   if (callbackData.startsWith("reel_approve:") || callbackData.startsWith("reel_reject:")) {
     const approved = callbackData.startsWith("reel_approve:");
