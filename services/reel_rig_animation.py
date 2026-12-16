@@ -148,13 +148,41 @@ def apply_rig_animation_spec(
     missing = required - set(by_id)
     if missing:
         raise ReelRigAnimationError("rig is missing IK chains: " + ", ".join(sorted(missing)))
+    rig = character.get("rig")
+    if not isinstance(rig, list) or not rig:
+        raise ReelRigAnimationError("character definition must include its assembled rig parts")
+    # The engine interprets root_local IK targets relative to each chain's
+    # shoulder/hip anchor, not relative to the sprite origin. Convert the pose
+    # landmarks from sprite-root space into each anchor's local coordinate space.
+    try:
+        from untraced_2d_engine.engine import _resolve_rig_transforms
+        neutral_root = {"x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0, "opacity": 1.0}
+        anchor_transforms = _resolve_rig_transforms(rig, {}, 0.0, neutral_root)
+    except Exception as exc:
+        raise ReelRigAnimationError(f"could not resolve rig anchor transforms: {exc}") from exc
     for chain_id, keyframes in target_frames.items():
         if chain_id not in by_id or not isinstance(keyframes, list) or not keyframes:
             raise ReelRigAnimationError(f"invalid IK target keyframes for {chain_id}")
-        target = dict(by_id[chain_id].get("target") or {})
+        chain = by_id[chain_id]
+        anchor_id = str(chain.get("root_part", ""))
+        if anchor_id not in anchor_transforms:
+            raise ReelRigAnimationError(f"IK chain {chain_id} references an unresolved root anchor")
+        anchor = anchor_transforms[anchor_id]
+        anchor_scale = float(anchor["scale"])
+        if not anchor_scale > 0:
+            raise ReelRigAnimationError(f"IK chain {chain_id} root anchor has invalid scale")
+        angle = __import__("math").radians(float(anchor["rotation"]))
+        converted = []
+        for frame in keyframes:
+            dx = float(frame["x"]) - float(anchor["x"])
+            dy = float(frame["y"]) - float(anchor["y"])
+            local_x = ( __import__("math").cos(angle) * dx + __import__("math").sin(angle) * dy) / anchor_scale
+            local_y = (-__import__("math").sin(angle) * dx + __import__("math").cos(angle) * dy) / anchor_scale
+            converted.append({**deepcopy(frame), "x": round(local_x, 3), "y": round(local_y, 3)})
+        target = dict(chain.get("target") or {})
         target["space"] = "root_local"
-        target["keyframes"] = deepcopy(keyframes)
-        by_id[chain_id]["target"] = target
+        target["keyframes"] = converted
+        chain["target"] = target
     motion = animation_spec.get("sprite_motion") or {}
     keyframes = motion.get("keyframes") if isinstance(motion, dict) else None
     if not isinstance(keyframes, list) or not keyframes:
