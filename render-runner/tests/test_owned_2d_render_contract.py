@@ -101,6 +101,15 @@ class Owned2DRenderContractTests(unittest.TestCase):
             source.index('stage="final_qc", stage_status="running"'),
         )
 
+    def test_render_dispatch_payload_is_file_backed_to_avoid_large_step_environment(self):
+        workflow = (ROOT / ".github" / "workflows" / "untraced-free-render.yml").read_text(encoding="utf-8")
+        runner = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn("UNTRACED_RENDER_PAYLOAD_FILE", workflow)
+        self.assertIn('env_file.write("UNTRACED_RENDER_PAYLOAD_FILE=" + payload_path', workflow)
+        self.assertNotIn('env_file.write("UNTRACED_RENDER_PAYLOAD<<', workflow)
+        self.assertIn('Path(payload_file).read_text(encoding="utf-8")', runner)
+        self.assertIn("UNTRACED_RENDER_PAYLOAD_FILE", runner)
+
     def test_owned_renderer_reports_animation_and_compositing_stage_boundaries(self):
         app_source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
         workflow_source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")

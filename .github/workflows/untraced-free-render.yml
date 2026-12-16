@@ -91,12 +91,12 @@ jobs:
           raw = "".join(chunks) or os.environ.get("LEGACY_DISPATCH_PAYLOAD", "")
           payload = gzip.decompress(base64.b64decode(raw[len("gzip-base64:"):])).decode("utf-8") if raw.startswith("gzip-base64:") else raw
           json.loads(payload)
-          delimiter = "UNTRACED_RENDER_" + uuid.uuid4().hex
+          payload_path = os.path.join(os.environ["RUNNER_TEMP"], "untraced-render-payload.json")
+          with open(payload_path, "w", encoding="utf-8") as payload_file:
+              payload_file.write(payload)
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write("UNTRACED_RENDER_PAYLOAD<<" + delimiter + "\n")
-              env_file.write(payload + "\n")
-              env_file.write(delimiter + "\n")
-          print("Render payload decoded and validated.")
+              env_file.write("UNTRACED_RENDER_PAYLOAD_FILE=" + payload_path + "\n")
+          print("Render payload decoded, validated and stored in the runner temp file.")
           PY
       - name: Set up supported Python
         uses: actions/setup-python@v6
@@ -332,7 +332,12 @@ jobs:
           import urllib.request
 
           token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-          payload = json.loads(os.environ.get("UNTRACED_RENDER_PAYLOAD", "{}"))
+          raw_payload = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
+          payload_file = os.environ.get("UNTRACED_RENDER_PAYLOAD_FILE", "")
+          if not raw_payload and payload_file:
+              with open(payload_file, encoding="utf-8") as source:
+                  raw_payload = source.read()
+          payload = json.loads(raw_payload or "{}")
           chat_id = payload.get("chat_id")
           if not token or not chat_id:
               raise SystemExit("Cannot send render failure notice: Telegram token or chat_id missing.")

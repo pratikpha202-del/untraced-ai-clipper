@@ -310,7 +310,11 @@ def _fit_telegram_preview_size(video: Path, max_size_mb: float = 49.0) -> float:
 def main() -> dict:
     raw = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
     if not raw:
-        raise SystemExit("UNTRACED_RENDER_PAYLOAD is required.")
+        payload_file = os.environ.get("UNTRACED_RENDER_PAYLOAD_FILE", "")
+        if payload_file:
+            raw = Path(payload_file).read_text(encoding="utf-8")
+    if not raw:
+        raise SystemExit("UNTRACED_RENDER_PAYLOAD or UNTRACED_RENDER_PAYLOAD_FILE is required.")
     payload = json.loads(raw)
     project = payload.get("project") or {}
     chat_id = int(payload.get("chat_id") or 0)
