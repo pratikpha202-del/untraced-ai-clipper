@@ -114,6 +114,28 @@ export async function runProductionAgentPlan({
 
   const pending = new Set(plan.map((item) => item.task_id));
   while (pending.size) {
+    const characterResult = results.character || {};
+    const characterProduction = characterResult.production || {};
+    const narratorOnly = characterProduction.narrator_only === true
+      || characterProduction.story_blueprint?.narrator_only === true
+      || characterResult.narrator_only === true;
+    if (narratorOnly) {
+      for (const taskId of ["character_references", "dialogue"]) {
+        if (!pending.has(taskId)) continue;
+        const skippedTask = plan.find((item) => item.task_id === taskId);
+        pending.delete(taskId);
+        completed.add(taskId);
+        results[taskId] = { skipped: true, reason: "narrator_only_documentary_no_visible_characters" };
+        if (skippedTask) {
+          await onAgentStatus({
+            status: "completed",
+            task_id: taskId,
+            agent: skippedTask.agent,
+            result: results[taskId]
+          });
+        }
+      }
+    }
     const ready = plan.filter((item) => pending.has(item.task_id) &&
       item.depends_on.every((dependency) => completed.has(dependency))).slice(0, concurrency);
     if (!ready.length) throw new Error("Production agent plan contains an unresolved dependency cycle.");
