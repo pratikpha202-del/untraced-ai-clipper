@@ -28,6 +28,12 @@ class AspectDimensionsTests(unittest.TestCase):
             self.assertNotIn("boxblur", video_filter)
             self.assertNotIn("overlay=", video_filter)
 
+    def test_video_filter_applies_subtle_motion_and_vignette(self):
+        video_filter = build_video_filter(1920, 1080)
+        self.assertIn("zoompan=", video_filter)
+        self.assertIn("vignette=", video_filter)
+        self.assertIn("fps=24", video_filter)
+
     def test_invalid_canvas_dimensions_are_rejected(self):
         with self.assertRaises(ValueError):
             build_video_filter(0, 1920)
