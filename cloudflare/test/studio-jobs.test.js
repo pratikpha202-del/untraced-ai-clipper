@@ -90,7 +90,12 @@ function fakeDb() {
             },
             async first() {
               if (sql.startsWith("SELECT * FROM studio_jobs WHERE idempotency_key")) {
-                return [...state.jobs.values()].find((j) => j.idempotency_key === args[0]) || null;
+                const matches = [...state.jobs.values()].filter((j) =>
+                  j.idempotency_key === args[0] ||
+                  (sql.includes("OR idempotency_key LIKE") && j.idempotency_key.startsWith(args[0] + ":retry:"))
+                );
+                return sql.includes("OR idempotency_key LIKE") ? (matches[matches.length - 1] || null)
+                  : (matches[0] || null);
               }
               if (sql.startsWith("SELECT j.job_id, j.lease_owner FROM studio_projects p JOIN studio_jobs j")) {
                 const p = state.projects.get(args[0]);
@@ -159,6 +164,28 @@ test("job enqueue is idempotent for the same project stage and revision", async 
   assert.equal(second.created, false);
   assert.equal(first.job.job_id, second.job.job_id);
   assert.equal(db.state.jobs.size, 1);
+});
+
+test("a failed render job is retried with a fresh queued job and the retry is idempotent", async () => {
+  const db = fakeDb();
+  await upsertStudioProject(db, { projectId:"story-retry", ownerUserId:"u9", studioType:"story",
+    sourceTable:"projects", status:"images_ready" });
+  const input = { projectId:"story-retry", ownerUserId:"u9", studioType:"story",
+    stage:"story_render", idempotencyKey:"story-retry:render:r1" };
+  const first = await enqueueStudioJob(db, input);
+  db.state.jobs.get(first.job.job_id).status = "failed";
+
+  const retry = await enqueueStudioJob(db, input);
+  const sameRetry = await enqueueStudioJob(db, input);
+  assert.equal(retry.created, true);
+  assert.equal(retry.job.status, "queued");
+  assert.notEqual(retry.job.job_id, first.job.job_id);
+  assert.equal(sameRetry.created, false);
+  assert.equal(sameRetry.job.job_id, retry.job.job_id);
+
+  const started = await startStudioJob(db, retry.job.job_id, "github-actions:story-retry", 900);
+  assert.equal(started.status, "running");
+  assert.equal(started.lease_owner, "github-actions:story-retry");
 });
 
 test("worker leases, heartbeat and completion are owner-bound", async () => {
