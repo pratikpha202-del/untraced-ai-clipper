@@ -41,6 +41,12 @@ class FinalVideoQCTests(unittest.TestCase):
         with self.assertRaisesRegex(FinalVideoQCError, "below the 16:9 delivery target"):
             validate_probe_report(report, "16:9")
 
+    def test_probe_rejects_multiple_audio_streams(self):
+        report = probe()
+        report["streams"].append({"codec_type": "audio", "duration": "12.0", "codec_name": "aac"})
+        with self.assertRaisesRegex(FinalVideoQCError, "exactly one mastered audio stream"):
+            validate_probe_report(report, "9:16")
+
     def test_probe_rejects_missing_audio(self):
         report = probe()
         report["streams"] = report["streams"][:1]
