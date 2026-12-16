@@ -101,6 +101,14 @@ class Owned2DRenderContractTests(unittest.TestCase):
             source.index('stage="final_qc", stage_status="running"'),
         )
 
+    def test_d1_queue_failure_releases_the_event_driven_render_job_lease(self):
+        source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
+        self.assertIn("render_job_id = str((project.get(\"render\") or {}).get(\"job_id\") or \"\")", source)
+        self.assertIn("UPDATE studio_jobs", source)
+        self.assertIn("lease_expires_at = NULL", source)
+        self.assertIn("UPDATE studio_projects", source)
+        self.assertIn("current_job_id = NULL", source)
+
     def test_owned_renderer_reports_animation_and_compositing_stage_boundaries(self):
         app_source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
         workflow_source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
