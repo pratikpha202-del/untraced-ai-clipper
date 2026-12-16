@@ -133,6 +133,18 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
         self.assertIn("head", sprite["part_motion"])
         self.assertIn("mouth", sprite["part_states"])
 
+    def test_marathi_open_and_hold_object_actions_animate_the_arms(self):
+        source = plan()
+        source["scenes"][0]["action"] = "तो जुने पुस्तक उघडतो आणि हातात धरतो"
+        source["scenes"][0]["visual_description"] = "तो पुस्तकातील अक्षरे वाचतो"
+        result = compile_owned_scene_project(
+            source, scene_backgrounds={"scene_001": "backgrounds/archive.png"},
+            character_rigs=rig(),
+        )
+        sprite = result["scenes"][0]["sprites"][0]
+        self.assertIn("left_arm", sprite["part_motion"])
+        self.assertIn("right_arm", sprite["part_motion"])
+
     def test_camera_description_compiles_to_real_zoom_keyframes(self):
         camera = _camera_motion("slow controlled push-in, eye-level", 8)
         self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
