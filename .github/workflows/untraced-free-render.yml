@@ -105,7 +105,10 @@ jobs:
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg fonts-noto-core
+          test -s /usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf
+          test -s /usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf
+          fc-match "Noto Sans Devanagari" | grep -qi "NotoSansDevanagari"
           python --version
           python -m pip install --upgrade pip
           python -m pip install -r render-runner/requirements.txt
