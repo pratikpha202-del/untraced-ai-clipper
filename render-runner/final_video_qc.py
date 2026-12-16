@@ -67,13 +67,18 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
         raise FinalVideoQCError("Final MP4 has no narration/audio stream.")
     width = int(video.get("width") or 0)
     height = int(video.get("height") or 0)
-    if width < 320 or height < 320:
-        raise FinalVideoQCError("Final MP4 resolution is below the minimum 320-pixel dimension.")
     ratio = width / height
     expected = _EXPECTED_ASPECTS[aspect]
     if abs(ratio - expected) / expected > 0.025:
         raise FinalVideoQCError(
             f"Final MP4 aspect mismatch: expected {aspect}, received {width}x{height}."
+        )
+    minimum_dimensions = {"16:9": (1920, 1080), "9:16": (1080, 1920), "4:5": (1080, 1350)}
+    minimum_width, minimum_height = minimum_dimensions[aspect]
+    if width < minimum_width or height < minimum_height:
+        raise FinalVideoQCError(
+            f"Final MP4 resolution is below the {aspect} delivery target "
+            f"{minimum_width}x{minimum_height}; received {width}x{height}."
         )
     duration = _seconds(report.get("format", {}).get("duration"), "MP4 duration")
     video_duration = _stream_duration(video, duration, "video stream duration")

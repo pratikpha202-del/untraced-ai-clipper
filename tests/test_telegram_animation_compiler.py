@@ -115,6 +115,18 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(scene["action"], "walk")
         self.assertEqual(scene["emotion"], "fear")
 
+    def test_marathi_object_interaction_is_compiled_as_character_action(self):
+        project = saved_project()
+        project["production"]["scenes"] = [{
+            "scene": 1,
+            "visual_description": "Aarav जुने पुस्तक उघडतो आणि त्यातील चिन्हे बारकाईने पाहतो.",
+            "narration_beat": "तो पुस्तकाचे कुलूप उघडतो.",
+        }]
+        scene = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]["scenes"][0]
+        self.assertEqual(scene["action"], "reach")
+
     def test_scene_shot_grammar_rotates_wide_medium_closeup(self):
         project = saved_project()
         project["production"]["scenes"] = [

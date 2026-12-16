@@ -160,6 +160,12 @@ def compile_telegram_project_animation_plan(
                 action = "sit"
             elif any(token in lowered for token in ("meditates", "meditation", "ध्यान", "तपस्या", "समाधी")):
                 action = "meditate"
+            elif any(token in lowered for token in ("open", "opens", "opening", "unlock", "unlocks", "उघडतो", "उघडते", "उघडला", "उघडली", "कुलूप उघड", "pick up", "picks up", "उचलतो", "उचलते", "उचलला", "हात पुढे", "स्पर्श कर")):
+                action = "reach"
+            elif any(token in lowered for token in ("search", "searching", "inspect", "inspects", "examine", "examines", "शोधतो", "शोधते", "तपासतो", "तपासते", "निरीक्षण")):
+                action = "look"
+            elif any(token in lowered for token in ("read", "reading", "वाचतो", "वाचते", "वाचत", "पढ़ता", "पढ़ती")):
+                action = "look"
             elif any(token in lowered for token in ("looks", "looking", "पाहतो", "पाहते", "बघतो", "बघते", "देखता", "नजर")):
                 action = "look"
             else:
@@ -239,7 +245,7 @@ def compile_telegram_project_animation_plan(
             "location_id": location_id,
             "location_name": location_name,
             "environment_lock": environment_lock,
-            "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
+            "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी")) else "modern_urban"),
             "shot_type": shot_type,
             "action": action,
             "emotion": emotion,
@@ -260,8 +266,8 @@ def compile_telegram_project_animation_plan(
     plan = {
         "title": _text(project.get("title")) or _text(project.get("story_title")) or "UNTRACED episode",
         "story_title": _text(project.get("story_title")) or _text(project.get("title")),
-        "era": "ancient_india" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else "contemporary",
-        "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "रहस्य")) else "modern_urban"),
+        "era": "ancient_india" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else "contemporary",
+        "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी")) else "modern_urban"),
         "transition": {"type": "crossfade", "duration": 0.30},
         "aspect_ratio": aspect_ratio,
         "style_guide": style or "Consistent cinematic 2D anime; preserve the approved Character Bible.",
