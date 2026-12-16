@@ -16,7 +16,7 @@ function mockClaimsDb() {
                 const key = projectId + ":" + sceneNumber;
                 const current = rows.get(key);
                 if (!current) rows.set(key, { claim_token: token, status: "claimed", lease_expires_at: lease, updated_at: updated });
-                else if (current.status !== "completed" && (current.claim_token === token || current.lease_expires_at <= now)) {
+                else if (current.status !== "completed" && (current.claim_token === token || !Number.isFinite(Date.parse(current.lease_expires_at || "")) || Date.parse(current.lease_expires_at) <= Date.parse(now))) {
                   rows.set(key, { claim_token: token, status: "claimed", lease_expires_at: lease, updated_at: updated });
                 }
                 return { meta: { changes: 1 } };
@@ -82,4 +82,18 @@ test("failed scene claims can be released and safely retried", async () => {
   assert.equal(await claimScenePrompt(db, "project-1234567890123456", 3, "worker-a"), true);
   await releaseScenePromptClaim(db, "project-1234567890123456", 3, "worker-a");
   assert.equal(await claimScenePrompt(db, "project-1234567890123456", 3, "worker-b"), true);
+});
+
+
+test("claimed scene rows with missing or malformed lease timestamps are recoverable", async () => {
+  const db = mockClaimsDb();
+  assert.equal(await claimScenePrompt(db, "project-1234567890123456", 6, "worker-a"), true);
+  const key = "project-1234567890123456:6";
+  const row = db.rows.get(key);
+  db.rows.set(key, { ...row, lease_expires_at: null });
+  assert.equal(await claimScenePrompt(db, "project-1234567890123456", 6, "worker-b"), true);
+  assert.equal(db.rows.get(key).claim_token, "worker-b");
+  db.rows.set(key, { ...db.rows.get(key), lease_expires_at: "not-a-date" });
+  assert.equal(await claimScenePrompt(db, "project-1234567890123456", 6, "worker-c"), true);
+  assert.equal(db.rows.get(key).claim_token, "worker-c");
 });
