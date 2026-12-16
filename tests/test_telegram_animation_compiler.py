@@ -183,5 +183,47 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
             )
 
 
+    def test_story_world_facts_and_recurring_objects_reach_every_scene_background(self):
+        project = saved_project()
+        bible = project["production"]["character_bible"]
+        bible.update({
+            "era": "17th century",
+            "region": "Central India",
+            "culture": "Maratha-era central Indian culture",
+            "architecture_style": "17th-century central Indian stone temple architecture",
+            "genre": "mystery",
+            "locations": [{
+                "id": "TEMPLE_01",
+                "name": "old temple in central India",
+                "fixed_visual_details": "weathered basalt pillars and stepped stone courtyard",
+                "era": "17th century",
+                "region": "Central India",
+                "architecture_style": "central Indian stone temple with carved pillars",
+            }],
+        })
+        project["production"]["scenes"] = [{
+            "scene": 1,
+            "image_prompt": "Aarav discovers a sealed black leather book inside the temple.",
+            "narration_beat": "The old book had mysterious engraved symbols.",
+            "location": "TEMPLE_01",
+            "recurring_objects": ["same black leather-bound book with identical engraved symbols"],
+        }, {
+            "scene": 2,
+            "image_prompt": "Aarav opens the same book near the temple pillars.",
+            "narration_beat": "He finds another clue in the book.",
+            "location": "TEMPLE_01",
+        }]
+        plan = compile_telegram_project_animation_plan(
+            project, character_reference_paths={"char_01": ["refs/aarav.png"]},
+        )["animation_project"]
+        first, second = plan["scenes"]
+        self.assertEqual(first["era"], "17th century")
+        self.assertEqual(first["region"], "Central India")
+        self.assertIn("central Indian stone temple", first["architecture_style"])
+        self.assertIn("same black leather-bound book", first["background_description"])
+        self.assertIn("17th century", second["background_description"])
+        self.assertIn("Central India", second["background_description"])
+        self.assertEqual(plan["genre"], "mystery")
+
 if __name__ == "__main__":
     unittest.main()

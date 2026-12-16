@@ -115,6 +115,12 @@ def compile_telegram_project_animation_plan(
         }
     if not characters:
         raise TelegramAnimationCompileError("Character Bible contains no usable character entries.")
+    project_era = _text(project.get("era")) or _text(bible.get("era"))
+    project_region = _text(project.get("region")) or _text(bible.get("region"))
+    project_culture = _text(project.get("culture")) or _text(bible.get("culture"))
+    project_architecture = _text(project.get("architecture_style")) or _text(bible.get("architecture_style"))
+    project_genre = _text(project.get("genre")) or _text(project.get("story_type")) or _text(bible.get("genre")) or "general"
+    project_world_theme = _text(project.get("world_theme")) or _text(bible.get("world_theme"))
     raw_locations = bible.get("locations", [])
     if not isinstance(raw_locations, list):
         raise TelegramAnimationCompileError("Character Bible locations must be a list.")
@@ -228,6 +234,37 @@ def compile_telegram_project_animation_plan(
         location_id = _text(location.get("id")) or location_ref
         location_name = _text(location.get("name")) or location_ref
         environment_lock = _text(location.get("fixed_visual_details")) or _text(source.get("environment_lock"))
+        era = _text(source.get("era")) or _text(location.get("era")) or project_era
+        region = _text(source.get("region")) or _text(location.get("region")) or project_region
+        culture = _text(source.get("culture")) or _text(location.get("culture")) or project_culture
+        architecture_style = (
+            _text(source.get("architecture_style"))
+            or _text(location.get("architecture_style"))
+            or project_architecture
+        )
+        recurring_objects = (
+            source.get("recurring_objects")
+            or location.get("recurring_objects")
+            or bible.get("recurring_objects")
+            or []
+        )
+        if isinstance(recurring_objects, str):
+            recurring_objects = [recurring_objects] if recurring_objects.strip() else []
+        if not isinstance(recurring_objects, list):
+            raise TelegramAnimationCompileError(f"{scene_id} recurring_objects must be a list or text.")
+        recurring_objects = [_text(item) for item in recurring_objects if _text(item)]
+        world_facts = [
+            f"Genre: {project_genre}",
+            f"Era: {era}" if era else "",
+            f"Region: {region}" if region else "",
+            f"Culture: {culture}" if culture else "",
+            f"Architecture: {architecture_style}" if architecture_style else "",
+            f"Location: {location_name}" if location_name else "",
+            f"Fixed environment: {environment_lock}" if environment_lock else "",
+            "Recurring object continuity: " + "; ".join(recurring_objects) if recurring_objects else "",
+            "World accuracy: do not substitute architecture, clothing, artifacts or geography from another culture or period.",
+        ]
+        world_context = "; ".join(item for item in world_facts if item)
         scenes.append({
             "id": scene_id,
             "duration_seconds": duration,
@@ -240,12 +277,23 @@ def compile_telegram_project_animation_plan(
             "visual_description": visual,
             "background_description": " ".join(filter(None, (
                 _text(project.get("title")), _text(project.get("story_title")),
-                location_name, environment_lock, visual, narration,
+                world_context, location_name, environment_lock, visual, narration,
             ))),
             "location_id": location_id,
             "location_name": location_name,
             "environment_lock": environment_lock,
-            "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी")) else "modern_urban"),
+            "era": era,
+            "region": region,
+            "culture": culture,
+            "architecture_style": architecture_style,
+            "recurring_objects": recurring_objects,
+            "world_theme": (
+                _text(source.get("world_theme")) or _text(location.get("world_theme"))
+                or project_world_theme
+                or ("historical_ancient" if any(token in " ".join((world_context, _text(project.get("title")), _text(project.get("story_title")), visual)).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple"))
+                    else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")), visual, narration)).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी"))
+                    else "modern_urban"))
+            ),
             "shot_type": shot_type,
             "action": action,
             "emotion": emotion,
@@ -266,8 +314,12 @@ def compile_telegram_project_animation_plan(
     plan = {
         "title": _text(project.get("title")) or _text(project.get("story_title")) or "UNTRACED episode",
         "story_title": _text(project.get("story_title")) or _text(project.get("title")),
-        "era": "ancient_india" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else "contemporary",
-        "world_theme": "historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी")) else "modern_urban"),
+        "era": project_era or ("ancient_india" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ""),
+        "world_theme": project_world_theme or ("historical_ancient" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("takshashila", "taxila", "gurukul", "ancient india", "तक्षशिला", "गुरुकुल", "प्राचीन भारत", "मध्य भारत", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील", "central india", "madhya pradesh", "indian temple")) else ("dark_horror" if any(token in " ".join((_text(project.get("title")), _text(project.get("story_title")))).casefold() for token in ("horror", "haunted", "ghost", "भयकथा", "भूत", "स्मशान", "हवेली", "भुताटकी")) else "modern_urban")),
+        "genre": project_genre,
+        "region": project_region,
+        "culture": project_culture,
+        "architecture_style": project_architecture,
         "transition": {"type": "crossfade", "duration": 0.30},
         "aspect_ratio": aspect_ratio,
         "style_guide": style or "Consistent cinematic 2D anime; preserve the approved Character Bible.",
