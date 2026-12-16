@@ -699,6 +699,13 @@ export function cleanSpeakableNarration(value) {
     .trim();
 }
 
+export function minimumNarrationDurationSeconds(text, maxWordsPerMinute = 240) {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean).length;
+  const pace = Number(maxWordsPerMinute);
+  if (!Number.isFinite(pace) || pace <= 0) throw new Error("Maximum narration pace must be positive.");
+  return Math.max(1.5, words / pace * 60 * 0.72);
+}
+
 export function splitForSpeech(text, maxChars = 2200) {
   const sentences = String(text).replace(/\r/g, "").split(/(?<=[.!?।])\s+/).filter(Boolean);
   const chunks = [];
@@ -837,7 +844,16 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
   const pcm = new Uint8Array(total);
   let offset = 0;
   for (const part of pcmParts) { pcm.set(part, offset); offset += part.length; }
-  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44, duration_seconds: Number((total / (24000 * 2)).toFixed(3)) };
+  const durationSeconds = Number((total / (24000 * 2)).toFixed(3));
+  const minimumDuration = minimumNarrationDurationSeconds(script);
+  if (durationSeconds < minimumDuration) {
+    throw new Error(
+      "Narration TTS appears truncated: generated " + durationSeconds + "s for "
+      + script.trim().split(/\\s+/).filter(Boolean).length + " script words; minimum safe duration is "
+      + minimumDuration.toFixed(2) + "s. Do not render an incomplete narration track."
+    );
+  }
+  return { audio: pcmToWav(pcm), filename: `UNTRACED_${project.project_id}.wav`, parts: chunks.length, bytes: total + 44, duration_seconds: durationSeconds };
 }
 
 
