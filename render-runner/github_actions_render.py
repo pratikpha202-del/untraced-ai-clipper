@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app import _send_video, _telegram_file, _render_owned_2d
+from app import _send_video, _send_drive_link, _telegram_file, _render_owned_2d
 from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
@@ -497,11 +497,13 @@ def main() -> dict:
                         break
                     fit_path.unlink(missing_ok=True)
                 if not fitted:
-                    raise RuntimeError(
-                        f"{aspect} preview remains {size_mb:.1f} MB after safe 1080p "
-                        "delivery optimization; refusing a Telegram upload over 48.5 MB."
-                    )
-                technical_qc = run_final_video_qc(final, aspect=aspect)
+                size_mb = final.stat().st_size / (1024 * 1024)
+                print(
+                    f"Keeping the original full-quality {size_mb:.1f} MB MP4; "
+                    "Telegram will receive a private Drive link instead of a compressed copy.",
+                    flush=True,
+                )
+            technical_qc = run_final_video_qc(final, aspect=aspect)
                 print("Optimized final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
             variant = {
@@ -514,17 +516,31 @@ def main() -> dict:
             # vertical short (9:16) and horizontal YouTube long (16:9).
             # 4:5 remains a private Drive derivative and is not an approval gate.
             if aspect in {"9:16", "16:9"} and not repair_only:
-                result = _send_video(token, chat_id, final, project, callback_ref, aspect)
-                video = result.get("video") or {}
-                file_id = str(video.get("file_id") or "")
-                if not file_id:
-                    raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
-                variant.update({
-                    "telegram_video_file_id": file_id,
-                    "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
-                    "telegram_message_id": result.get("message_id"),
-                    "revision": int((project.get("render") or {}).get("revision") or 1),
-                })
+                revision = int((project.get("render") or {}).get("revision") or 1)
+                if size_mb <= 49:
+                    result = _send_video(token, chat_id, final, project, callback_ref, aspect)
+                    video = result.get("video") or {}
+                    file_id = str(video.get("file_id") or "")
+                    if not file_id:
+                        raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
+                    variant.update({
+                        "telegram_video_file_id": file_id,
+                        "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
+                        "telegram_message_id": result.get("message_id"),
+                        "revision": revision,
+                        "delivery_method": "telegram_video",
+                    })
+                else:
+                    drive_url = str(drive_asset.get("web_view_link") or "")
+                    if not drive_url:
+                        drive_url = "https://drive.google.com/file/d/" + str(drive_asset["drive_file_id"]) + "/view"
+                    result = _send_drive_link(token, chat_id, drive_url, project, callback_ref, aspect)
+                    variant.update({
+                        "telegram_message_id": result.get("message_id"),
+                        "drive_web_view_link": drive_url,
+                        "revision": revision,
+                        "delivery_method": "private_drive_link",
+                    })
             variants.append(variant)
         if repair_only:
             delivery = {
@@ -535,7 +551,8 @@ def main() -> dict:
             }
         else:
             delivery = {
-                "telegram_video_file_id": variants[0]["telegram_video_file_id"],
+                "telegram_video_file_id": variants[0].get("telegram_video_file_id"),
+                "drive_web_view_link": variants[0].get("drive_web_view_link"),
                 "telegram_videos": variants,
                 "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
                 "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
