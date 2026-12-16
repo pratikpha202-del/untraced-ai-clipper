@@ -673,8 +673,10 @@ export async function handleRenderAssetUpload(request, env) {
     if (!projectId || !/^\d+$/.test(userId) || !["9:16", "16:9", "4:5"].includes(aspect) || !file || typeof file.arrayBuffer !== "function") {
       return Response.json({ error: "Invalid project, user, aspect, or video upload." }, { status: 400 });
     }
-    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 49 * 1024 * 1024) {
-      return Response.json({ error: "Video must be between 1 byte and 49 MB." }, { status: 413 });
+    // Cloudflare Worker request-body ceiling is 100 MB; keep headroom for multipart framing.
+    // Telegram's 50 MB limit is not a Drive storage limit.
+    if (Number(file.size || 0) <= 0 || Number(file.size || 0) > 95 * 1024 * 1024) {
+      return Response.json({ error: "Video must be between 1 byte and 95 MB for this upload route." }, { status: 413 });
     }
     const row = await env.DB.prepare("SELECT user_id, project_json FROM projects WHERE project_id = ?").bind(projectId).first();
     if (!row || String(row.user_id) !== userId) return Response.json({ error: "Project not found or owner mismatch." }, { status: 404 });
