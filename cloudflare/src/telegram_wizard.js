@@ -130,11 +130,63 @@ export async function beginStoryWizard(env, chatId, userId, topic) {
   return true;
 }
 export async function beginWizard(env, chatId, userId) {
-  const state = { step: "topic", chat_id: Number(chatId), message_id: null };
-  const message = await send(env, chatId,
-    "Welcome to UNTRACED Creator Bot!\n\nSend your story/video topic.\nExample: The room that wasn't there\n\nI'll ask one question at a time.");
+  await stateClear(env, userId);
+  const state = { step: "studio_menu", chat_id: Number(chatId), message_id: null };
+  const keyboard = { inline_keyboard: [
+    [{ text: "📖 Story Studio — YouTube Long", callback_data: "studio:story" }],
+    [{ text: "🎞️ Reels Studio", callback_data: "studio:reels" }],
+    [{ text: "📰 News Studio", callback_data: "studio:news" }],
+    [{ text: "🔎 Deep Research Studio", callback_data: "studio:deep" }],
+    [{ text: "🧰 Asset Studio", callback_data: "studio:assets" }]
+  ] };
+  const message = await send(env, chatId, "🎬 UNTRACED AI STUDIO\n\nकुठलं काम सुरू करायचं आहे? खालील Studio निवड:", keyboard);
   state.message_id = message?.message_id || null;
   await stateSet(env, userId, state);
+}
+export async function handleStudioMenuCallback(env, callback) {
+  const data = String(callback?.data || "");
+  if (!data.startsWith("studio:")) return false;
+  const chatId = Number(callback.message?.chat?.id || callback.from?.id || 0);
+  const userId = String(callback.from?.id || "");
+  const action = data.split(":")[1] || "";
+  const current = await stateGet(env, userId);
+  if (action === "menu") { await answerCallback(env, callback, "Main menu"); await beginWizard(env, chatId, userId); return true; }
+  if (!current || current.step !== "studio_menu") { await answerCallback(env, callback, "Menu expired. Send /start."); return true; }
+  if (action === "story") {
+    const state = { step: "topic", studio: "story", chat_id: chatId, message_id: current.message_id || null };
+    await stateSet(env, userId, state); await answerCallback(env, callback, "Story Studio selected");
+    await render(env, chatId, state, "📖 STORY STUDIO — YouTube Long\n\nकोणत्या विषयावर Story बनवायची? Topic पाठव."); return true;
+  }
+  if (action === "reels") {
+    await stateClear(env, userId);
+    await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id, state_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json, updated_at=excluded.updated_at")
+      .bind("reel-swapper:setup:" + userId, JSON.stringify({ kind: "reels", step: "awaiting_video", chat_id: chatId }), new Date().toISOString()).run();
+    await answerCallback(env, callback, "Reels Studio selected");
+    await render(env, chatId, current, "🎞️ REELS STUDIO\nकशी Reel बनवायची?", { inline_keyboard: [
+      [{ text: "Topic → Reel", callback_data: "reelmode:topic" }],
+      [{ text: "Script → Reel", callback_data: "reelmode:script" }],
+      [{ text: "Instagram Link / Video → Reel", callback_data: "reelmode:source" }],
+      [{ text: "⬅️ Main Menu", callback_data: "studio:menu" }]
+    ] }); return true;
+  }
+  if (action === "news" || action === "deep") {
+    await stateClear(env, userId); await answerCallback(env, callback, action + " selected");
+    const command = action === "news" ? "/news" : "/deep";
+    await render(env, chatId, current, (action === "news" ? "📰 NEWS STUDIO" : "🔎 DEEP RESEARCH STUDIO") + "\n\nविषय किंवा source link देण्यासाठी हा format वापर:\n" + command + " विषय | optional source notes\n\nउदा. " + command + " जगातील रहस्यमय ठिकाणे"); return true;
+  }
+  if (action === "assets") {
+    await answerCallback(env, callback, "Asset Studio selected");
+    await render(env, chatId, current, "🧰 ASSET STUDIO\nसध्या उपलब्ध actions:", { inline_keyboard: [
+      [{ text: "CHAR_PRATIK फोटो सेट करा", callback_data: "studio:character" }],
+      [{ text: "Rig Parts Inventory", callback_data: "studio:rigparts" }],
+      [{ text: "⬅️ Main Menu", callback_data: "studio:menu" }]
+    ] }); return true;
+  }
+  if (action === "character" || action === "rigparts") {
+    await answerCallback(env, callback, action === "character" ? "Character setup" : "Rig inventory");
+    await render(env, chatId, current, action === "character" ? "CHAR_PRATIK साठी /setcharacter पाठव आणि मागितल्यावर फोटो पाठव." : "/rigparts पाठवून सध्याचे rig parts तपास."); return true;
+  }
+  await answerCallback(env, callback, "Unknown Studio"); return true;
 }
 export async function cancelWizard(env, chatId, userId) {
   const state = await stateGet(env, userId);
