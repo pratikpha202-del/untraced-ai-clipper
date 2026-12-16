@@ -102,7 +102,11 @@ function env(project = { owner_user_id: USER_ID, script: { status: "approved" },
     __TEST_DRIVE_ASSET_INVENTORY: [],
     GOOGLE_OAUTH_CLIENT_SECRET: TEST_OAUTH_SECRET,
     RENDER_RUNNER_TOKEN: TOKEN,
-    DB: { prepare() { return { bind() { return { first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }) }; } }; } }
+    DB: { prepare(sql) { return { bind() { return {
+      first: async () => ({ user_id: owner, project_json: JSON.stringify(savedProject) }),
+      all: async () => ({ results: [] }),
+      run: async () => ({ success: true })
+    }; } }; } }
   };
 }
 
@@ -836,6 +840,49 @@ test("renderer cannot download a character asset until the complete pack is stru
   assert.equal((await response.json()).error, "character_asset_pack_not_structurally_ready_for_render");
 });
 
+
+test("renderer restores durable character checkpoints before enforcing the complete-pack gate", async () => {
+  const project = {
+    owner_user_id: USER_ID,
+    script: { status: "approved", script: "Approved test script." },
+    production: { character_bible: BIBLE, character_assets: {} }
+  };
+  const savedAsset = {
+    status: "ready",
+    reference: { drive_file_id: "drive-reference", sha256: "a".repeat(64) },
+    manifest: { drive_file_id: "drive-manifest", sha256: "b".repeat(64) },
+    rig_parts: Object.fromEntries(REQUIRED_CHARACTER_RIG_PARTS.map((part) => [
+      part, { drive_file_id: "drive-" + part, sha256: "c".repeat(64) }
+    ]))
+  };
+  const base = env(project);
+  base.DB = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => ({ user_id: USER_ID, project_json: JSON.stringify(project) }),
+            all: async () => ({ results: [{
+              task_key: "character-" + CHARACTER_ID, status: "ready",
+              checkpoint_json: JSON.stringify({ character_asset: savedAsset }),
+              attempt: 1, updated_at: "2026-12-16T00:00:00.000Z"
+            }] }),
+            run: async () => ({ success: true })
+          };
+        }
+      };
+    }
+  };
+  const request = new Request(
+    "https://worker/render-character-asset?project_id=" + PROJECT_ID +
+    "&user_id=" + USER_ID + "&character_id=" + CHARACTER_ID +
+    "&asset_type=reference_preview&purpose=render",
+    { headers: { authorization: "Bearer " + TOKEN } }
+  );
+  const response = await handleCharacterAssetDownload(request, base);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "character_asset_not_checkpointed");
+});
 
 test("workflow cleanup failure cannot overwrite an already recorded daily Neuron pause", async () => {
   const project = {
