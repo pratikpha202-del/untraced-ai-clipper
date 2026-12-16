@@ -413,8 +413,10 @@ def main() -> dict:
             else:
                 render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
             # Keep each Telegram preview below the Bot API's 50 MB cloud limit.
-            width = 1280 if aspect == "16:9" else 720
-            height = 720 if aspect == "16:9" else (1280 if aspect == "9:16" else 900)
+            # Native 1080-class outputs for both independent compositions.
+            # CRF keeps the Telegram preview under its 50 MB delivery ceiling.
+            width = 1920 if aspect == "16:9" else 1080
+            height = 1080 if aspect == "16:9" else (1920 if aspect == "9:16" else 1350)
             scaled = root / f"scaled_{aspect.replace(':', 'x')}.mp4"
             _notify_master_render_event(
                 "stage", str(project.get("project_id") or ""), user_id,
