@@ -72,6 +72,31 @@ test("resume plans omit completed upstream agents without breaking dependencies"
 });
 
 
+test("narrator-only documentary skips character references and dialogue agents", async () => {
+  const plan = buildProductionAgentPlan("full", { deferVisualQc: true });
+  const called = [];
+  const statuses = [];
+  const handlers = Object.fromEntries(plan.map((task) => [task.task_id, async () => {
+    called.push(task.task_id);
+    if (task.task_id === "character") return { production: { narrator_only: true } };
+    return { status: task.task_id === "images" ? "ready" : "completed" };
+  }]));
+  const result = await runProductionAgentPlan({
+    plan,
+    step: { async do(_name, _options, handler) { return handler(); } },
+    handlers,
+    onAgentStatus: async (event) => statuses.push(event.task_id + ":" + event.status)
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(called.includes("character_references"), false);
+  assert.equal(called.includes("dialogue"), false);
+  assert.equal(result.results.character_references.reason, "narrator_only_documentary_no_visible_characters");
+  assert.equal(result.results.dialogue.reason, "narrator_only_documentary_no_visible_characters");
+  assert.ok(called.includes("scene"));
+  assert.ok(called.includes("voice"));
+  assert.ok(called.includes("render"));
+});
+
 test("render recovery plan runs only Editor/Render and never replays upstream agents", async () => {
   const plan = buildProductionAgentPlan("render_recovery", { deferVisualQc: true });
   assert.deepEqual(plan.map((task) => task.task_id), ["render"]);
