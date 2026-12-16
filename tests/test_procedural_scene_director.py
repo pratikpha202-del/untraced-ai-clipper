@@ -204,5 +204,28 @@ class ProceduralSceneDirectorTests(unittest.TestCase):
             )
 
 
+    def test_generic_camera_description_gets_subtle_deterministic_motion(self):
+        first = _camera_motion("wide shot, eye-level", 6, 0)
+        second = _camera_motion("wide shot, eye-level", 6, 1)
+        self.assertNotEqual(first["keyframes"], second["keyframes"])
+        self.assertGreater(first["keyframes"][-1]["scale"], 1.0)
+        self.assertNotEqual(second["keyframes"][-1]["x"], 0.0)
+
+    def test_explicit_static_camera_is_preserved(self):
+        camera = _camera_motion("static locked tripod shot", 6, 3)
+        self.assertEqual(camera["keyframes"][0]["scale"], 1.0)
+        self.assertEqual(camera["keyframes"][-1]["scale"], 1.0)
+        self.assertEqual(camera["keyframes"][-1]["x"], 0.0)
+
+    def test_marathi_surprise_and_listening_cues_trigger_head_reaction(self):
+        source = plan()
+        source["scenes"][0]["action"] = "आवाज ऐकून तो अचानक दचकतो"
+        source["scenes"][0]["emotion"] = "चकित आणि घाबरलेला"
+        result = compile_owned_scene_project(
+            source, scene_backgrounds={"scene_001": "backgrounds/hallway.png"},
+            character_rigs=rig(),
+        )
+        self.assertIn("head", result["scenes"][0]["sprites"][0]["part_motion"])
+
 if __name__ == "__main__":
     unittest.main()
