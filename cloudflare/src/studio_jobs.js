@@ -76,10 +76,23 @@ export async function enqueueStudioJob(db, job = {}) {
   const now = String(job.createdAt || new Date().toISOString());
   const jobId = String(job.jobId || ("job_" + crypto.randomUUID()));
   const maxAttempts = Math.max(1, Math.min(10, Math.floor(Number(job.maxAttempts) || 3)));
+  // Keep retries idempotent without ever trying to start a terminal job.
+  // The base key identifies the logical stage/revision; retry keys identify
+  // each new execution attempt. Deterministic retry keys make concurrent callers converge.
+  const latest = await db.prepare(
+    "SELECT * FROM studio_jobs WHERE idempotency_key = ? OR substr(idempotency_key, 1, length(?) + 7) = ? ORDER BY rowid DESC LIMIT 1"
+  ).bind(idempotencyKey, idempotencyKey, idempotencyKey + ":retry:").first();
+  let effectiveIdempotencyKey = idempotencyKey;
+  if (latest && TERMINAL_JOB_STATES.has(String(latest.status)) &&
+      ["failed", "cancelled"].includes(String(latest.status))) {
+    effectiveIdempotencyKey = String(latest.idempotency_key) + ":retry:1";
+  } else if (latest) {
+    effectiveIdempotencyKey = String(latest.idempotency_key);
+  }
   const inserted = await db.prepare(
     "INSERT OR IGNORE INTO studio_jobs (job_id, project_id, owner_user_id, studio_type, stage, status, idempotency_key, payload_json, attempt_count, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, 0, ?, ?, ?)"
-  ).bind(jobId, projectId, ownerUserId, studioType, stage, idempotencyKey, jsonObject(job.payload), maxAttempts, now, now).run();
-  const saved = await db.prepare("SELECT * FROM studio_jobs WHERE idempotency_key = ?").bind(idempotencyKey).first();
+  ).bind(jobId, projectId, ownerUserId, studioType, stage, effectiveIdempotencyKey, jsonObject(job.payload), maxAttempts, now, now).run();
+  const saved = await db.prepare("SELECT * FROM studio_jobs WHERE idempotency_key = ?").bind(effectiveIdempotencyKey).first();
   if (!saved) throw new Error("Studio job was not saved.");
   if (String(saved.project_id) !== projectId || String(saved.owner_user_id) !== ownerUserId ||
       String(saved.studio_type) !== studioType || String(saved.stage) !== stage) {
