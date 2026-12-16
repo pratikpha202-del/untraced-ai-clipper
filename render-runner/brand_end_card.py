@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 from untraced_2d_engine.engine import _ffmpeg_subprocess_env
 
-SIZES = {"9:16": (720, 1280), "16:9": (1280, 720), "4:5": (864, 1080)}
+SIZES = {"9:16": (1080, 1920), "16:9": (1920, 1080), "4:5": (1080, 1350)}
 GOLD_TOP = (255, 239, 190)
 GOLD_MID = (218, 174, 91)
 GOLD_LOW = (132, 88, 34)
@@ -248,7 +248,7 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
         "-t", "2.8", "-r", "24", "-vf", f"scale={width}:{height},setsar=1,format=yuv420p",
         "-c:v", "libx264", "-preset", "superfast", "-crf", "25", "-threads", "0",
-        "-c:a", "aac", "-b:a", "128k", "-shortest", str(outro)
+        "-c:a", "aac", "-b:a", "192k", "-shortest", str(outro)
     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     # Normalize source audio to stereo; if the story has no audio stream, add silence
     # rather than failing the entire render during concat.
@@ -281,7 +281,7 @@ def append_brand_end_card(source: Path, destination: Path, aspect: str, workdir:
         "[1:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a1];"
         "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]",
         "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "superfast",
-        "-crf", "25", "-threads", "0", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        "-crf", "25", "-threads", "0", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
         str(destination)
     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
     if not destination.is_file() or destination.stat().st_size == 0:
