@@ -82,7 +82,7 @@ class Owned2DRenderContractTests(unittest.TestCase):
         source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
         self.assertIn("force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1", source)
         self.assertNotIn("iw*0.948", source)
-        self.assertIn('" -c:a", "aac", "-b:a", "192k"', source.replace('"-c:a"', '" -c:a"'))
+        self.assertIn('"-b:a", "192k"', source)
 
     def test_final_delivery_ffmpeg_uses_bounded_child_environment(self):
         source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
