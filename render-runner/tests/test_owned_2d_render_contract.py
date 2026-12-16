@@ -101,6 +101,14 @@ class Owned2DRenderContractTests(unittest.TestCase):
             source.index('stage="final_qc", stage_status="running"'),
         )
 
+    def test_stale_failed_render_job_is_released_for_bounded_automatic_retry(self):
+        source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
+        self.assertIn("stale_failed_jobs = d1_query", source)
+        self.assertIn("p.status = 'images_ready'", source)
+        self.assertIn("json_extract(p.project_json, '$.render.status') = 'failed'", source)
+        self.assertIn('"queue_retry_count": int(render_state.get("queue_retry_count") or 0) + 1', source)
+        self.assertIn("COALESCE(json_extract(p.project_json, '$.render.queue_retry_count'), 0) < 3", source)
+
     def test_d1_queue_failure_releases_the_event_driven_render_job_lease(self):
         source = (ROOT / "render-runner" / "poll_d1_render_queue.py").read_text(encoding="utf-8")
         self.assertIn("render_job_id = str((project.get(\"render\") or {}).get(\"job_id\") or \"\")", source)
