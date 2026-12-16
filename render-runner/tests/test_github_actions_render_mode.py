@@ -9,6 +9,22 @@ sys.path.insert(0, str(ROOT))
 from render_mode import needs_character_asset_stage, resolve_render_mode
 
 
+class LargeVideoDriveDeliveryTests(unittest.TestCase):
+    def test_large_video_uses_drive_link_instead_of_telegram_video_upload(self):
+        source = (ROOT / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn("size_mb = final.stat().st_size / (1024 * 1024)", source)
+        self.assertIn("if size_mb <= 49:", source)
+        self.assertIn("_send_drive_link(token, chat_id, drive_link", source)
+        self.assertNotIn('raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit', source)
+
+    def test_drive_link_message_keeps_approval_controls(self):
+        source = (ROOT / "app.py").read_text(encoding="utf-8")
+        self.assertIn("def _send_drive_link(", source)
+        self.assertIn("reply_markup", source)
+        self.assertIn("variant_approve:", source)
+        self.assertIn("variant_reject:", source)
+
+
 class RenderModeTests(unittest.TestCase):
     def test_missing_animation_manifest_refuses_slideshow_by_default(self):
         with self.assertRaisesRegex(ValueError, "slideshow is disabled"):

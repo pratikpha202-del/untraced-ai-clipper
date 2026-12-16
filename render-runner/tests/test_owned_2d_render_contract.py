@@ -89,17 +89,14 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("from untraced_2d_engine.engine import _ffmpeg_subprocess_env", source)
         self.assertIn("check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env()", source)
 
-    def test_telegram_preview_uses_native_resolution_size_budget_fallback_before_final_qc(self):
+    def test_large_master_is_not_reencoded_only_to_fit_telegram_upload_cap(self):
         source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
         self.assertIn("def _fit_telegram_preview_size", source)
-        self.assertIn("for crf in (28, 29, 30)", source)
-        self.assertIn('"slow"', source)
-        self.assertIn('size_mb = _fit_telegram_preview_size(final)', source)
-        self.assertIn('"-c:a", "copy"', source)
-        self.assertLess(
-            source.index("size_mb = _fit_telegram_preview_size(final)"),
-            source.index('stage="final_qc", stage_status="running"'),
-        )
+        self.assertIn("size_mb = final.stat().st_size / (1024 * 1024)", source)
+        self.assertIn("drive_asset = _upload_private_drive_asset(final", source)
+        self.assertIn("if size_mb <= 49:", source)
+        self.assertIn("_send_drive_link(token, chat_id, drive_link", source)
+        self.assertNotIn('size_mb = _fit_telegram_preview_size(final)', source)
 
     def test_render_dispatch_payload_is_file_backed_to_avoid_large_step_environment(self):
         workflow = (ROOT / ".github" / "workflows" / "untraced-free-render.yml").read_text(encoding="utf-8")
