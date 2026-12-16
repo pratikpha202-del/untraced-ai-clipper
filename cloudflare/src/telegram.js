@@ -7,7 +7,7 @@ import { detectImageMimeType, reviewGeneratedImage } from "./image_quality.js";
 import { downloadTelegramSceneImage, isUnsupportedTelegramImageError, selectSceneImageSource } from "./telegram_image_source.js";
 import { generateNarrationAudio, buildPendingMithiDialogueCheckpoint, generateProductionPack, buildFlowManifest, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, estimateSceneCount, extractScriptScenes, buildStoryProductionBlueprint, buildAnimaticTimeline, mapWithConcurrency, claimScenePrompt, completeScenePromptClaim, releaseScenePromptClaim } from "./production.js";
 import { getDepartmentCheckpoint, saveDepartmentCheckpoint, listDepartmentCheckpoints, createScriptVersion } from "./department_checkpoints.js";
-import { buildProjectJsonMutations } from "./project_json_patch.js";
+import { buildProjectJsonMutations, buildProjectJsonUpdateExpression, chunkProjectJsonMutations } from "./project_json_patch.js";
 import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_stage_events.js";
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
@@ -567,34 +567,23 @@ async function saveProject(env, project) {
   project.updated_at = now;
   const snapshot = projectSnapshotByObject.get(project);
   if (snapshot) {
-    // Apply only fields changed by this department. SQLite performs the JSON
-    // path updates atomically, so concurrent departments cannot overwrite
-    // unrelated checkpoints from a stale in-memory project snapshot.
+    // Apply only fields changed by this department. Split large diffs into
+    // bounded D1 statements so a full 30-50 scene project cannot exceed the
+    // SQLite/D1 bound-variable ceiling. Every chunk applies to the latest
+    // stored JSON, preserving unrelated department checkpoints.
     const mutations = buildProjectJsonMutations(snapshot, project);
-    const assignments = [];
-    const bindings = [
-      String(project.owner_user_id), String(project.topic || ""), String(project.status || ""),
-      now
-    ];
-    let expression = "project_json";
-    for (const mutation of mutations) {
-      if (mutation.op === "remove") {
-        expression = `json_remove(${expression}, ?)`;
-        bindings.push(mutation.path);
-      } else if (mutation.op === "append") {
-        expression = `json_insert(${expression}, ?, json(?))`;
-        bindings.push(mutation.path, JSON.stringify(mutation.value));
-      } else if (mutation.op === "set") {
-        expression = `json_set(${expression}, ?, json(?))`;
-        bindings.push(mutation.path, JSON.stringify(mutation.value));
-      } else {
-        throw new Error("Unknown project JSON mutation: " + mutation.op);
-      }
+    const chunks = chunkProjectJsonMutations(mutations, 80);
+    const writes = chunks.length ? chunks : [[]];
+    for (const chunk of writes) {
+      const { expression, bindings: mutationBindings } = buildProjectJsonUpdateExpression(chunk);
+      await env.DB.prepare(`UPDATE projects SET user_id = ?, topic = ?, status = ?, updated_at = ?,
+        project_json = ${expression}
+        WHERE project_id = ? AND status NOT IN ('cleanup_cancelled', 'cancelled')`)
+        .bind(
+          String(project.owner_user_id), String(project.topic || ""), String(project.status || ""),
+          now, ...mutationBindings, String(project.project_id)
+        ).run();
     }
-    await env.DB.prepare(`UPDATE projects SET user_id = ?, topic = ?, status = ?, updated_at = ?,
-      project_json = ${expression}
-      WHERE project_id = ? AND status NOT IN ('cleanup_cancelled', 'cancelled')`)
-      .bind(...bindings, String(project.project_id)).run();
     const saved = await env.DB.prepare("SELECT status FROM projects WHERE project_id = ?")
       .bind(String(project.project_id)).first();
     if (!saved) throw new Error("Project disappeared while saving its department checkpoint.");
