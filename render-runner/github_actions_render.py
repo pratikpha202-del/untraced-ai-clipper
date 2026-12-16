@@ -546,18 +546,31 @@ def main() -> dict:
             # 4:5 remains a private Drive derivative and is not an approval gate.
             if aspect in {"9:16", "16:9"} and not repair_only:
                 if size_mb <= 49:
-                    result = _send_video(token, chat_id, final, project, callback_ref, aspect)
-                    video = result.get("video") or {}
-                    file_id = str(video.get("file_id") or "")
-                    if not file_id:
-                        raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
-                    variant.update({
-                        "telegram_video_file_id": file_id,
-                        "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
-                        "telegram_message_id": result.get("message_id"),
-                        "revision": int((project.get("render") or {}).get("revision") or 1),
-                        "delivery_method": "telegram_video",
-                    })
+                    try:
+                        result = _send_video(token, chat_id, final, project, callback_ref, aspect)
+                        video = result.get("video") or {}
+                        file_id = str(video.get("file_id") or "")
+                        if not file_id:
+                            raise RuntimeError(f"Telegram did not return the {aspect} approval video file ID.")
+                        variant.update({
+                            "telegram_video_file_id": file_id,
+                            "telegram_video_file_unique_id": str(video.get("file_unique_id") or ""),
+                            "telegram_message_id": result.get("message_id"),
+                            "revision": int((project.get("render") or {}).get("revision") or 1),
+                            "delivery_method": "telegram_video",
+                        })
+                    except Exception as telegram_error:
+                        # The full-quality MP4 is already safely stored in private Drive.
+                        # A Telegram Bot API upload failure must not discard the finished render.
+                        drive_link = "https://drive.google.com/file/d/" + str(drive_asset["drive_file_id"]) + "/view"
+                        result = _send_drive_link(token, chat_id, drive_link, project, callback_ref, aspect, size_mb)
+                        variant.update({
+                            "telegram_message_id": result.get("message_id"),
+                            "drive_view_url": drive_link,
+                            "revision": int((project.get("render") or {}).get("revision") or 1),
+                            "delivery_method": "private_drive_link_fallback",
+                            "telegram_upload_error": str(telegram_error)[:300],
+                        })
                 else:
                     drive_link = "https://drive.google.com/file/d/" + str(drive_asset["drive_file_id"]) + "/view"
                     result = _send_drive_link(token, chat_id, drive_link, project, callback_ref, aspect, size_mb)
