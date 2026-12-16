@@ -118,5 +118,30 @@ class AnimationPipelineTests(unittest.TestCase):
             validate_animation_project(project)
 
 
+    def test_prompt_locks_region_era_architecture_and_recurring_objects(self):
+        project = sample_project()
+        project["genre"] = "history"
+        project["era"] = "17th century"
+        project["region"] = "Central India"
+        project["culture"] = "Maratha-era central Indian context"
+        project["architecture_style"] = "17th-century central Indian stone temple architecture"
+        project["scenes"][0]["location_name"] = "an old temple in central India"
+        project["scenes"][0]["background_description"] = "weathered basalt pillars and a stone courtyard"
+        project["scenes"][0]["recurring_objects"] = ["same black leather-bound book with engraved symbols"]
+        prompt = compile_animation_prompts(project)[0]["prompt"]
+        self.assertIn("17th century", prompt)
+        self.assertIn("Central India", prompt)
+        self.assertIn("17th-century central Indian stone temple architecture", prompt)
+        self.assertIn("same black leather-bound book", prompt)
+        self.assertIn("Never substitute Japanese, Chinese, Egyptian", prompt)
+
+    def test_unknown_genre_uses_neutral_visual_profile_without_inventing_geography(self):
+        project = sample_project()
+        project["genre"] = "unlisted experimental genre"
+        prompt = compile_animation_prompts(project)[0]["prompt"]
+        self.assertIn("Genre-specific visual treatment (general)", prompt)
+        self.assertNotIn("Indian architecture", prompt)
+        self.assertNotIn("Japanese architecture", prompt)
+
 if __name__ == "__main__":
     unittest.main()
