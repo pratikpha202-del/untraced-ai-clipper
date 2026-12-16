@@ -36,3 +36,5 @@ jobs:
 # Follow-up read-only verification trigger.
 
 # Scheduled recovery follow-up read.
+
+# Read-only production verification refresh: 2026-12-16.
