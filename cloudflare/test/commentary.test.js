@@ -46,3 +46,13 @@ test("D1 migration creates isolated commentary projects and status index", async
   assert.match(sql, /mode IN \('news', 'deep'\)/);
   assert.match(sql, /idx_commentary_projects_user_status/);
 });
+
+
+test("commentary prompt requires multiple hooks, retention beats and truthful payoff", () => {
+  const prompt = buildCommentaryPrompt({ mode: "news", language: "Marathi", topic: "A major development", durationSeconds: 40 });
+  assert.match(prompt, /silently draft 3 distinct topic-specific hook options/i);
+  assert.match(prompt, /RETENTION BEATS/i);
+  assert.match(prompt, /NO DROP-OFF FILLER/i);
+  assert.match(prompt, /TRUTHFUL PAYOFF/i);
+  assert.match(prompt, /Never say UNTRACED/i);
+});
