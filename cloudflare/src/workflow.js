@@ -16,7 +16,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
     const approvalAction = String(update.callback_query?.data || "").startsWith("approve:");
     const callbackAction = String(update.callback_query?.data || "").split(":")[0];
     const requiresProductionLock = approvalAction || ["video_approve", "variant_approve"].includes(callbackAction) || update.auto_pack_resume || update.auto_image_resume ||
-      update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || update.auto_video_revision;
+      update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || update.auto_narration_resume || update.auto_video_revision;
     try {
       if (requiresProductionLock && this.env.DB) {
         const ref = String(update.callback_query?.data || "").split(":")[1] || "";
@@ -55,7 +55,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           timeout: "15 minutes"
         }, async () => advanceApprovedSeriesPart(this.env, update));
       }
-      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
+      if (update.auto_approved_project || update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_supervisor_resume || update.auto_dialogue_resume || update.auto_narration_resume || String(update.callback_query?.data || "").startsWith("approve:")) {
         await clearProductionFailure(this.env, update);
       }
       if (update.auto_video_revision) {
@@ -66,8 +66,8 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
         }, async () => dispatchApprovedRender(this.env, update));
         return { processed: true, video_revision: true };
       }
-      const planMode = update.auto_render_recovery ? "render_recovery" : update.auto_dialogue_resume ? "dialogue_resume" : update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
-      if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_dialogue_resume || approvalAction) {
+      const planMode = update.auto_render_recovery ? "render_recovery" : update.auto_narration_resume ? "narration_resume" : update.auto_dialogue_resume ? "dialogue_resume" : update.auto_pack_resume ? "pack" : update.auto_image_resume ? "images" : update.auto_scene_resume ? "scene_resume" : "full";
+      if (update.auto_pack_resume || update.auto_image_resume || update.auto_scene_resume || update.auto_dialogue_resume || update.auto_narration_resume || approvalAction) {
         // Default to preview-first: skip visual QC while retaining the
         // images -> render dependency. Set PREVIEW_FIRST_QC_DEFERRED="false"
         // only after the first complete episode has been reviewed.
@@ -163,10 +163,13 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
           await updateTelegramProductionProgress(this.env, update,
             "🛠️ Supervisor detected " + diagnosis.category + ". Reusing saved checkpoints and repairing the scene-production stage (one safe retry)…");
           if (/^Narration audio generation/i.test(currentStage)) {
-            await step.do("supervisor-safe-repair-narration-stage", {
+            const narrationResult = await step.do("supervisor-safe-repair-narration-stage", {
               retries: { limit: 1, delay: "30 seconds", backoff: "exponential" },
               timeout: "15 minutes"
             }, async () => generateApprovedVoiceStage(this.env, update, { narrationOnly: true }));
+            await updateTelegramProductionProgress(this.env, update,
+              "✅ Narration Agent recovered from the provider cooldown. Approved script and saved assets were reused; scene production will resume from its saved checkpoint.");
+            return { processed: true, recovered: true, narration_only: true, narration: narrationResult, diagnosis };
           }
           await step.do("supervisor-safe-repair-character-stage", {
             retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
