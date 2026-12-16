@@ -515,6 +515,17 @@ export async function handleCharacterAssetDownload(request, env) {
   if (String(project.owner_user_id || "") !== userId) {
     return Response.json({ error: "project_owner_mismatch" }, { status: 403, headers: noStore });
   }
+
+  // D1's aggregate project_json can lag behind independently committed
+  // department checkpoints when concurrent status writers save the project.
+  // Rehydrate the exact approved-script character checkpoints before applying
+  // the render gate, then refresh the aggregate snapshot for subsequent reads.
+  const restored = await restoreCharacterAssetCheckpoints(env, project);
+  if (restored.restored > 0) {
+    await env.DB.prepare("UPDATE projects SET project_json = ? WHERE project_id = ?")
+      .bind(JSON.stringify(project), projectId).run();
+  }
+
   const checkpoint = assetCheckpoint(project, characterId);
   const structurallyReadyForRender = Boolean(
     checkpoint.reference?.drive_file_id
