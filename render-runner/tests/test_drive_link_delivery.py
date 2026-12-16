@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-import app
+from telegram_media import send_drive_link
 
 
 class DriveLinkDeliveryTests(unittest.TestCase):
@@ -18,7 +18,7 @@ class DriveLinkDeliveryTests(unittest.TestCase):
         response.json.return_value = {"ok": True, "result": {"message_id": 123}}
         post.return_value = response
 
-        result = app._send_drive_link(
+        result = send_drive_link(
             "bot-token", 123456, "https://drive.google.com/file/d/private-id/view",
             {"topic": "Jagatil Rahasya", "render": {"revision": 2}}, "callback-ref", "16:9"
         )
@@ -35,7 +35,7 @@ class DriveLinkDeliveryTests(unittest.TestCase):
 
     def test_rejects_non_drive_link(self):
         with self.assertRaisesRegex(ValueError, "Google Drive view link"):
-            app._send_drive_link("bot-token", 123456, "https://example.com/video.mp4", {}, "callback-ref")
+            send_drive_link("bot-token", 123456, "https://example.com/video.mp4", {}, "callback-ref")
 
 
 if __name__ == "__main__":
