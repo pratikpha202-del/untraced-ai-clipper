@@ -925,7 +925,7 @@ async function approvedProjectContext(env, update) {
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
-function hasCompleteScenePrompts(project) {
+export function hasCompleteScenePrompts(project) {
   const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
   const target = Number(project?.production?.target_scene_count || 0);
   if (!Number.isInteger(target) || target < 1 || scenes.length < target) return false;
@@ -1342,14 +1342,14 @@ export async function generateApprovedSceneStage(env, update, step) {
       await saveProject(env, project);
     }
   }
-  if (project.production?.scene_status === "ready" && project.production?.scenes?.length >= target && target > 0) {
+  if (project.production?.scene_status === "ready" && target > 0 && hasCompleteScenePrompts({ production: { ...(project.production || {}), target_scene_count: target } })) {
     return { skipped: true, scenes: project.production.scenes.length, reason: "saved scene prompts reused" };
   }
 
   project.status = "scene_generating";
   project.production = { ...(project.production || {}), status: "generating", scene_status: "generating", target_scene_count: target };
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "🎬 Scene Agent: two parallel workers will generate distinct scene prompts; each scene is atomically claimed and checkpointed.");
+  await updateProductionProgress(env, update, "🎬 Scene Agent: one scene worker generates each prompt in a separate durable checkpoint; every numbered scene is verified before Flow handoff.");
 
   // One scene prompt per Workflow instance bounds provider, D1 and Telegram
   // subrequests. The next instance is queued only after the current prompt is
@@ -1569,7 +1569,7 @@ export async function generateApprovedSceneStage(env, update, step) {
   project.production = { ...(project.production || {}), scene_count: scenes.length, target_scene_count: target, scene_status: "ready", status: "ready" };
   project.status = "production_pack_ready";
   await saveProject(env, project);
-  await updateProductionProgress(env, update, "✅ Scene Agent saved prompts: " + scenes.length + "/" + target + ". Two-worker generation and atomic checkpoints completed.");
+  await updateProductionProgress(env, update, "✅ Scene Agent saved prompts: " + scenes.length + "/" + target + ". Every numbered scene was verified and checkpointed.");
   return { scenes: scenes.length, status: project.status, workers: sceneWorkerCount };
 }
 
