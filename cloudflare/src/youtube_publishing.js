@@ -584,7 +584,12 @@ export async function listPrivateDriveCharacterAssetInventory(env, userId) {
 export function isApprovedYoutubeAutoPublishReady(project) {
   const variants = project?.render?.variants || {};
   const metadata = project?.metadata?.platforms || {};
-  const required = ["youtube_shorts", "youtube_long"].filter((key) =>
+  const isLongFormStory = project?.content_mode === "story_long_form"
+    || project?.output_profile?.kind === "youtube_long_video";
+  const selectedTargets = isLongFormStory
+    ? ["youtube_long"]
+    : ["youtube_shorts", "youtube_long"];
+  const required = selectedTargets.filter((key) =>
     Object.prototype.hasOwnProperty.call(metadata, key)
   );
   const hasApprovedYoutubeAsset = required.some((key) =>
