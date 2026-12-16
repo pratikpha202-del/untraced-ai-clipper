@@ -321,6 +321,16 @@ test("image QC workflow ID helpers reject invalid checkpoints", () => {
 });
 
 
+test("splits long narration into the requested short visual beats", () => {
+  const script = "The ancient city was hidden beneath the ground for centuries. " +
+    "Researchers later discovered its tunnels, ventilation shafts, water stores and stone doors. " +
+    "The underground settlement connected many levels and protected thousands of people.";
+  const beats = extractScriptScenes(script, 8);
+  assert.equal(beats.length, 8);
+  assert.equal(beats.map((beat) => beat.text).join(" "), script);
+  assert.ok(beats.every((beat) => beat.text.trim().length > 0));
+});
+
 test("extracts explicit screenplay scene headings into durable independent scene beats", () => {
   const script = "SCENE 1 - EXT. OLD HOUSE - NIGHT\nEmma approaches the gate. Rain falls around her.\n\nSCENE 2 - INT. ROOM 309 - NIGHT\nThe door opens by itself. Emma steps inside.";
   const scenes = extractScriptScenes(script, 20);
