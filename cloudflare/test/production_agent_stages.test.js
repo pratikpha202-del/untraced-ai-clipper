@@ -158,7 +158,7 @@ test("Story Blueprint rejects missing cast, incomplete extraction and duplicate 
     sceneExtraction: { status: "ready", scenes: [{ scene: 1, heading: "Opening", text: "The opening beat." }] },
     characterBible: { characters: [{ id: "CHAR_01", name: "Asha" }] }
   };
-  assert.throws(() => buildStoryProductionBlueprint({ ...base, characterBible: { characters: [] } }), /non-empty cast/);
+  assert.throws(() => buildStoryProductionBlueprint({ ...base, characterBible: {} }), /valid Character Agent checkpoint/);
   assert.throws(() => buildStoryProductionBlueprint({ ...base, sceneExtraction: { status: "pending", scenes: [] } }), /ready, non-empty scene extraction/);
   assert.throws(() => buildStoryProductionBlueprint({
     ...base,
