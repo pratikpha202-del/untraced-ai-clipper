@@ -200,7 +200,7 @@ def render_slideshow(
         if music:
             filter_graph += (
                 ";[1:a]asplit=2[voice_raw][voice_sc];"
-                "[voice_raw]apad=pad_dur=1.5[voice];"
+                "[voice_raw]loudnorm=I=-14:TP=-1.5:LRA=11,apad=pad_dur=1.5[voice];"
                 "[2:a]volume=0.0316[music_bed];"
                 "[music_bed][voice_sc]sidechaincompress=threshold=0.025:ratio=8:"
                 "attack=20:release=400[ducked_music];"
@@ -208,7 +208,7 @@ def render_slideshow(
                 "dropout_transition=2:normalize=0[aout]"
             )
         else:
-            filter_graph += ";[1:a]apad=pad_dur=1.5[aout]"
+            filter_graph += ";[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad=pad_dur=1.5[aout]"
         command.extend(["-filter_complex", filter_graph, "-map", "[outv]"])
         command.extend(["-map", "[aout]"])
         if subtitles:
