@@ -143,7 +143,7 @@ export default {
     // Narration/TTS recovery is independent of text-provider cooldowns. Retry only
     // the failed voice checkpoint, then let the scene supervisor continue downstream.
     const staleNarration = await env.DB.prepare(
-      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.updated_at AS checkpoint_updated_at, COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) AS retry_count FROM projects p WHERE p.status = 'voice_failed' AND json_extract(p.project_json, '$.script.status') = 'approved' AND lower(COALESCE(json_extract(p.project_json, '$.last_production_error.stage'), '')) LIKE '%narration audio generation%' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) < 8 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.updated_at AS checkpoint_updated_at, COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) AS retry_count FROM projects p WHERE p.status IN ('voice_failed', 'voice_generating') AND json_extract(p.project_json, '$.script.status') = 'approved' AND lower(COALESCE(json_extract(p.project_json, '$.last_production_error.stage'), '')) LIKE '%narration audio generation%' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) < 8 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
     ).all();
     for (const row of staleNarration.results || []) {
       if (!row.ref) continue;
@@ -175,7 +175,7 @@ export default {
       if (queuedOrAlreadyQueued) {
         const retryAt = new Date().toISOString();
         await env.DB.prepare(
-          "UPDATE projects SET project_json = json_set(project_json, '$.narration_retry_count', COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) + 1, '$.last_narration_retry_at', ?), updated_at = ? WHERE project_id = ? AND status = 'voice_failed' AND updated_at = ? AND COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) = ?"
+          "UPDATE projects SET project_json = json_set(project_json, '$.narration_retry_count', COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) + 1, '$.last_narration_retry_at', ?), updated_at = ? WHERE project_id = ? AND status IN ('voice_failed', 'voice_generating') AND updated_at = ? AND COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) = ?"
         ).bind(retryAt, retryAt, row.project_id, row.checkpoint_updated_at, Number(row.retry_count || 0)).run();
       }
     }
