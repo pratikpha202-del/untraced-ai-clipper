@@ -271,6 +271,42 @@ def _notify_master_render_event(
         print("Master Agent render callback unavailable: " + str(exc)[:250], flush=True)
 
 
+def _fit_telegram_preview_size(video: Path, max_size_mb: float = 49.0) -> float:
+    """Keep the native 1080p preview below Telegram's upload cap without dropping resolution."""
+    size_mb = video.stat().st_size / (1024 * 1024)
+    if size_mb <= max_size_mb:
+        return size_mb
+    for crf in (28, 29, 30):
+        candidate = video.with_name(f"{video.stem}_telegram_crf{crf}{video.suffix}")
+        print(
+            f"Telegram preview is {size_mb:.1f} MB; preserving {video.name} resolution "
+            f"and retrying delivery encode at CRF {crf}.",
+            flush=True,
+        )
+        subprocess.run([
+            "ffmpeg", "-hide_banner", "-y", "-i", str(video),
+            "-map", "0:v:0", "-map", "0:a:0",
+            "-c:v", "libx264", "-preset", "slow", "-crf", str(crf),
+            "-pix_fmt", "yuv420p", "-c:a", "copy",
+            "-movflags", "+faststart", str(candidate),
+        ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
+        candidate_size_mb = candidate.stat().st_size / (1024 * 1024)
+        if candidate_size_mb <= max_size_mb:
+            os.replace(candidate, video)
+            print(
+                f"Telegram delivery encode passed size budget: {candidate_size_mb:.1f} MB "
+                f"at native {video.name} dimensions.",
+                flush=True,
+            )
+            return candidate_size_mb
+        candidate.unlink(missing_ok=True)
+        size_mb = candidate_size_mb
+    raise RuntimeError(
+        f"{video.name} remains above Telegram's {max_size_mb:.0f} MB delivery budget "
+        f"after safe 1080p compression attempts ({size_mb:.1f} MB)."
+    )
+
+
 def main() -> dict:
     raw = os.environ.get("UNTRACED_RENDER_PAYLOAD", "")
     if not raw:
@@ -439,6 +475,7 @@ def main() -> dict:
                 # Every deliverable ends with the same UNTRACED brand identity,
                 # composed safely for its own aspect ratio.
                 append_brand_end_card(scaled, final, aspect, root)
+                size_mb = _fit_telegram_preview_size(final)
             except Exception as exc:
                 _notify_master_render_event(
                     "stage", str(project.get("project_id") or ""), user_id,
@@ -467,7 +504,6 @@ def main() -> dict:
                 stage="final_qc", stage_status="completed", aspect=aspect
             )
             print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
-            size_mb = final.stat().st_size / (1024 * 1024)
             if size_mb > 49:
                 raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
             drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
