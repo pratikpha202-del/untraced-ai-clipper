@@ -24,7 +24,8 @@ def _words(value: str) -> set[str]:
         "walk": ("चालत", "चालतो", "चालते", "चलत", "जाता", "जाते", "चलना", "चलता", "चलती"),
         "run": ("धावत", "पळत", "दौड़", "भागता", "भागती", "भागत"),
         "turn": ("वळतो", "वळते", "वळून", "मागे वळ", "मुड़ता", "मुड़ती", "मुड़कर"),
-        "look": ("पाहतो", "पाहते", "बघतो", "बघते", "देखता", "देखती", "देखकर", "नजर"),
+        "look": ("पाहतो", "पाहते", "बघतो", "बघते", "देखता", "देखती", "देखकर", "नजर",
+                 "शोधतो", "शोधते", "शोधत", "तपासतो", "तपासते", "तपासत", "निरीक्षण", "बारकाईने पाह"),
         "sit": ("बसतो", "बसते", "बसला", "बसली", "बैठता", "बैठती", "बैठा", "बैठी"),
         "stand": ("उभा", "उभी", "उभे", "खड़ा", "खड़ी"),
         "afraid": ("घाबर", "भय", "डरता", "डरती", "डरकर"),
@@ -32,7 +33,6 @@ def _words(value: str) -> set[str]:
         "smile": ("हसतो", "हसते", "हसत", "मुस्कुर", "हसरा"),
         "reach": ("उचलतो", "उचलते", "उचलला", "उचलली", "उघडतो", "उघडते", "उघडला", "उघडली", "हात पुढे", "स्पर्श कर", "घेण्यासाठी", "उचलून"),
         "hold": ("धरतो", "धरते", "धरला", "धरली", "हातात धर", "पकड़ता", "पकड़ती", "थामता", "वाचतो", "वाचते", "वाचत", "पढ़ता", "पढ़ती"),
-        "look": ("शोधतो", "शोधते", "शोधत", "तपासतो", "तपासते", "तपासत", "निरीक्षण", "बारकाईने पाह"),
         "wave": ("हात हलव", "हात हलवतो", "हात हलवते"),
         "rain": ("पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"),
         "fog": ("धुक", "कोहरा", "धुंध"),
@@ -48,6 +48,15 @@ def _words(value: str) -> set[str]:
         "up": ("वर", "ऊपर"),
         "down": ("खाली", "नीचे"),
         "pan": ("पॅन", "पैन"),
+        "surprise": ("दचक", "चकित", "आश्चर्य", "थक्क", "भांबाव"),
+        "listen": ("ऐकतो", "ऐकते", "ऐकून", "कान देऊन", "आवाज ऐक"),
+        "flinch": ("दचकून", "दचकतो", "दचकते", "चमकतो", "चमकते"),
+        "point": ("बोट दाखव", "बोट दाखवतो", "बोट दाखवते", "दाखवतो", "दाखवते"),
+        "kneel": ("गुडघे टेक", "गुडघ्यावर", "गुडघे टेकतो", "गुडघे टेकते"),
+        "pick": ("उचलतो", "उचलते", "उचलून", "हातात घेतो", "हातात घेते"),
+        "read": ("वाचतो", "वाचते", "वाचत", "पढ़ता", "पढ़ती"),
+        "open": ("उघडतो", "उघडते", "उघडला", "उघडली", "खोलता", "खोलती"),
+        "close": ("बंद करतो", "बंद करते", "बंद केला", "बंद केली"),
         "tilt": ("टिल्ट", "झुका", "झुकवा"),
     }
     for intent, tokens in equivalents.items():
@@ -100,11 +109,12 @@ def _blink_timeline(
     return events
 
 
-def _camera_motion(description: str, duration: float) -> dict[str, Any]:
-    """Translate common authored camera directions into real engine keyframes."""
+def _camera_motion(description: str, duration: float, scene_index: int = 0) -> dict[str, Any]:
+    """Compile authored camera directions, with deterministic subtle motion as a safe default."""
     words = _words(description)
     start = {"time": 0.0, "x": 0.0, "y": 0.0, "scale": 1.0}
     end = {"time": duration, "x": 0.0, "y": 0.0, "scale": 1.0}
+    explicitly_static = bool(words & {"static", "locked", "tripod", "still"})
     if "push" in words or ("zoom" in words and "in" in words):
         end["scale"] = 1.08
     elif "pull" in words or "back" in words or ("zoom" in words and "out" in words):
@@ -113,6 +123,22 @@ def _camera_motion(description: str, duration: float) -> dict[str, Any]:
     elif "right" in words: end["x"] = 36.0
     if "up" in words: end["y"] = -24.0
     elif "down" in words: end["y"] = 24.0
+    has_authored_motion = (
+        end["scale"] != 1.0 or start["scale"] != 1.0
+        or end["x"] != 0.0 or end["y"] != 0.0
+    )
+    # Generic "wide shot"/"medium shot" directions previously produced a frozen
+    # frame. Cycle restrained camera moves unless the director explicitly locks it.
+    if not explicitly_static and not has_authored_motion:
+        mode = int(scene_index) % 4
+        if mode == 0:
+            end["scale"] = 1.045
+        elif mode == 1:
+            end["x"] = 16.0
+        elif mode == 2:
+            start["scale"] = 1.045
+        else:
+            end["x"] = -16.0
     return {"parallax_pixels": 10, "easing": "smoothstep", "keyframes": [start, end]}
 
 
@@ -123,14 +149,14 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
     part_motion: dict[str, Any] = {}
     part_states: dict[str, Any] = {}
 
-    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned"})
+    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned", "flinch"})
     concern = bool(words & {"concern", "worried", "worry", "anxious", "fear", "afraid", "nervous", "pensive"})
     smile = bool(words & {"smile", "smiles", "smiling", "happy", "joy", "laugh", "laughs", "laughter"})
     phone = bool(words & {"phone", "screen", "scroll", "scrolling", "message", "text", "notification"})
-    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze"})
+    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze", "listen"})
     tap = bool(words & {"tap", "taps", "tapping", "touch", "touches", "press", "presses"})
     walk = bool(words & {"walk", "walks", "walking", "run", "runs", "running"})
-    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises", "open", "opens", "opening", "pick", "picks", "picking", "take", "takes", "taking", "touch", "touches"})
+    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises", "open", "opens", "opening", "pick", "picks", "picking", "take", "takes", "taking", "touch", "touches", "point"})
     hold = bool(words & {"hold", "holds", "holding", "grip", "grips", "carry", "carries", "carrying"})
 
     for part in rig:
@@ -268,7 +294,7 @@ def compile_owned_scene_project(
     if not 1 <= int(fps) <= 60:
         raise SceneDirectorError("fps must be between 1 and 60")
 
-    for scene in checked["scenes"]:
+    for scene_index, scene in enumerate(checked["scenes"]):
         if not scene_backgrounds.get(scene["id"]):
             raise SceneDirectorError(f"{scene['id']} needs a prepared background image asset")
         for character_id in scene["character_ids"]:
@@ -356,7 +382,7 @@ def compile_owned_scene_project(
         scene_out = {
             "id": scene["id"], "duration": scene["duration_seconds"],
             "background": scene_backgrounds[scene["id"]], "sprites": sprites,
-            "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"])),
+            "camera": _camera_motion(scene["camera"], float(scene["duration_seconds"]), scene_index),
             "effects": effects,
             "dialogue": scene.get("dialogue") or scene.get("narration", ""),
             "subtitle": scene.get("subtitle", True),

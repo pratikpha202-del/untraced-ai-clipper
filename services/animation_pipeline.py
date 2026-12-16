@@ -138,6 +138,12 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
             "location_name": str(scene.get("location_name", "")).strip(),
             "environment_lock": str(scene.get("environment_lock", "")).strip(),
             "shot_type": str(scene.get("shot_type", "")).strip(),
+            "era": str(scene.get("era", "")).strip(),
+            "region": str(scene.get("region", "")).strip(),
+            "culture": str(scene.get("culture", "")).strip(),
+            "architecture_style": str(scene.get("architecture_style", "")).strip(),
+            "location": str(scene.get("location", "")).strip(),
+            "recurring_objects": scene.get("recurring_objects") or [],
         })
     return {
         "title": title, "aspect_ratio": aspect,
@@ -146,6 +152,12 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         "story_title": str(project.get("story_title", "")).strip(),
         "era": str(project.get("era", "")).strip(),
         "world_theme": str(project.get("world_theme", "")).strip(),
+        "genre": str(project.get("genre", project.get("story_type", project.get("theme", "general")))).strip(),
+        "region": str(project.get("region", "")).strip(),
+        "location": str(project.get("location", "")).strip(),
+        "culture": str(project.get("culture", "")).strip(),
+        "architecture_style": str(project.get("architecture_style", "")).strip(),
+        "recurring_objects": project.get("recurring_objects") or [],
         "characters": normalized_characters, "scenes": normalized_scenes,
     }
 
@@ -164,12 +176,29 @@ def compile_scene_prompt(project: dict[str, Any], scene: dict[str, Any]) -> str:
         if character["continuity_notes"]:
             block += f"Continuity: {character['continuity_notes']}. "
         character_blocks.append(block)
+    from services.story_visual_profiles import build_visual_context
+    world = build_visual_context(checked, match)
+    world_facts = []
+    for label, key in (("Historical era", "era"), ("Geographic region", "region"),
+                       ("Exact location", "location"), ("Cultural context", "culture"),
+                       ("Architecture", "architecture"), ("Environment", "environment"),
+                       ("Locked environment continuity", "environment_lock"),
+                       ("Recurring object continuity", "recurring_objects")):
+        if world[key]:
+            world_facts.append(f"{label}: {world[key]}.")
     parts = [
         f"Create a polished 2D anime-style animated shot for '{checked['title']}'.",
         f"Aspect ratio {checked['aspect_ratio']}; duration {match['duration_seconds']} seconds.",
+        f"Genre-specific visual treatment ({world['genre']}): {world['art_direction']}.",
         f"Art direction: {checked['style_guide'] or 'consistent cinematic 2D anime illustration, clean linework and expressive acting'}.",
+        *world_facts,
+        "WORLD ACCURACY LOCK: depict only the period, geography, culture and architecture stated above. "
+        "Never substitute Japanese, Chinese, Egyptian, European or other architectural motifs unless the "
+        "script explicitly establishes that place or influence. If a fact is not supplied, do not invent a "
+        "specific historical culture or landmark; use a neutral setting consistent with the scene.",
         *character_blocks,
         f"Visual scene: {match['visual_description']}.",
+        f"Background and set dressing: {world['environment'] or match['visual_description']}.",
         f"Character action and physical motion: {match['action']}.",
         f"Emotional acting: {match['emotion']}.",
         f"Camera and composition: {match['camera']}.",
