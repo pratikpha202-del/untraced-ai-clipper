@@ -80,12 +80,12 @@ export async function enqueueStudioJob(db, job = {}) {
   // The base key identifies the logical stage/revision; retry keys identify
   // each new execution attempt. Deterministic retry keys make concurrent callers converge.
   const latest = await db.prepare(
-    "SELECT * FROM studio_jobs WHERE idempotency_key = ? OR idempotency_key LIKE ? ORDER BY created_at DESC LIMIT 1"
+    "SELECT * FROM studio_jobs WHERE idempotency_key = ? OR idempotency_key LIKE ? ORDER BY rowid DESC LIMIT 1"
   ).bind(idempotencyKey, idempotencyKey + ":retry:%").first();
   let effectiveIdempotencyKey = idempotencyKey;
   if (latest && TERMINAL_JOB_STATES.has(String(latest.status)) &&
       ["failed", "cancelled"].includes(String(latest.status))) {
-    effectiveIdempotencyKey = String(latest.idempotency_key) + ":retry";
+    effectiveIdempotencyKey = String(latest.idempotency_key) + ":retry:1";
   } else if (latest) {
     effectiveIdempotencyKey = String(latest.idempotency_key);
   }
