@@ -38,6 +38,35 @@ def needs_character_asset_stage(production: dict) -> bool:
     return True
 
 
+def is_documentary_mode(production: dict) -> bool:
+    """Keep narrator-only slideshow mode from overriding explicit character animation."""
+    if not isinstance(production, dict):
+        return False
+    auto_authoring = production.get("animation_auto_authoring") or {}
+    has_character_animation = (
+        auto_authoring.get("enabled") is True
+        or isinstance(production.get("animation_project"), dict)
+        or bool(production.get("animation_scene_authoring"))
+        or any(
+            isinstance(scene, dict) and (
+                bool(scene.get("characters"))
+                or any(
+                    isinstance(line, dict) and str(line.get("text") or "").strip()
+                    for line in (scene.get("dialogues") or [])
+                )
+            )
+            for scene in (production.get("scenes") or [])
+        )
+    )
+    if has_character_animation:
+        return False
+    return (
+        production.get("narrator_only") is True
+        or str(production.get("content_mode") or "").strip().lower()
+        in {"documentary", "informational", "narrator_only"}
+    )
+
+
 def resolve_render_mode(production: dict, *, allow_legacy_slideshow: bool = False) -> str:
     """Select an owned animated renderer; legacy still-image rendering is opt-in only."""
     if not isinstance(production, dict):
