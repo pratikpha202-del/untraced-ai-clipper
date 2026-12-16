@@ -44,11 +44,6 @@ jobs:
         with:
           path: models/mithi-v1-edge
           key: untraced-mithi-v1-edge-7daa03162a35-v2
-      - name: Restore pinned ZONOS3 native CPU runtime and GGUF weights
-        uses: actions/cache@v4
-        with:
-          path: models/zonos3
-          key: untraced-zonos3-mini-77a3bafdeb2eb2b99d1c15d2bf3339b6062bfc74-cpu-v1
       - name: Install FFmpeg and Python dependencies
         run: |
           sudo apt-get update
@@ -71,30 +66,6 @@ jobs:
           # Mask derived credentials before they enter later step environments.
           echo "::add-mask::$token"
           echo "RENDER_RUNNER_TOKEN=$token" >> "$GITHUB_ENV"
-      - name: Wait for the private voice-reference Worker route to deploy
-        env:
-          UNTRACED_WORKER_URL: https://untraced-telegram-control.pratikpha202.workers.dev
-        run: |
-          for attempt in $(seq 1 20); do
-            status="$(curl -sS -o /dev/null -w "%{http_code}" \
-              -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36" \
-              -H "Accept-Language: en-US,en;q=0.9" \
-              -H 'sec-ch-ua: "Chromium";v="131", "Google Chrome";v="131", "Not_A Brand";v="24"' \
-              -H "sec-ch-ua-mobile: ?0" \
-              -H 'sec-ch-ua-platform: "Linux"' \
-              -H "Sec-Fetch-Site: none" \
-              -H "Sec-Fetch-Mode: cors" \
-              -H "Sec-Fetch-Dest: empty" \
-              "$UNTRACED_WORKER_URL/render-voice-reference" || true)"
-            if [ "$status" = "401" ]; then
-              echo "Private voice-reference route is deployed."
-              exit 0
-            fi
-            echo "Waiting for Worker deployment ($attempt/20)..."
-            sleep 15
-          done
-          echo "Private voice-reference route was not deployed within five minutes."
-          exit 1
       - name: Poll D1 and render one ready project
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1089,7 +1089,8 @@ def main() -> None:
         # Dialogue projects require the pinned CPU-only Mithi runtime. Install lazily
         # so image-only projects do not pay the dependency/model download cost.
         ensure_mithi_edge_runtime(project)
-        ensure_zonos3_cpu_runtime(project)
+        # UNTRACED story narration/dialogue uses the free Mithi Edge voice.
+        # Do not fetch or initialize the owner's private voice or ZONOS3 runtime.
         # Import from the render-runner directory without changing the repository files.
         sys.path.insert(0, str(ROOT / "render-runner"))
         import github_actions_render
