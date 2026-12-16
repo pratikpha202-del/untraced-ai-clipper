@@ -31,9 +31,20 @@ class ActiveSpeakerHelpersTests(unittest.TestCase):
         ])
         self.assertEqual(len(candidates), 2)
 
+    def test_long_gap_starts_a_new_track(self):
+        candidates = associate_face_observations([
+            {"t": 0.0, "cx": 0.4, "cy": 0.4, "mouth_open": 0.1, "bbox": [0.3, 0.2, 0.5, 0.6]},
+            {"t": 1.0, "cx": 0.4, "cy": 0.4, "mouth_open": 0.3, "bbox": [0.3, 0.2, 0.5, 0.6]},
+        ])
+        self.assertEqual(len(candidates), 2)
+
     def test_invalid_tracking_distance_is_rejected(self):
         with self.assertRaises(ValueError):
             associate_face_observations([], max_center_distance=0)
+
+    def test_invalid_tracking_time_gap_is_rejected(self):
+        with self.assertRaises(ValueError):
+            associate_face_observations([], max_time_gap=0)
 
 
 if __name__ == "__main__":
