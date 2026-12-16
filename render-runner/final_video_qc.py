@@ -60,11 +60,17 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
     if not isinstance(streams, list):
         raise FinalVideoQCError("MP4 has no readable stream list.")
     video = next((item for item in streams if item.get("codec_type") == "video"), None)
-    audio = next((item for item in streams if item.get("codec_type") == "audio"), None)
+    audio_streams = [item for item in streams if item.get("codec_type") == "audio"]
+    audio = audio_streams[0] if audio_streams else None
     if not video:
         raise FinalVideoQCError("Final MP4 has no video stream.")
     if not audio:
         raise FinalVideoQCError("Final MP4 has no narration/audio stream.")
+    if len(audio_streams) != 1:
+        raise FinalVideoQCError(
+            "Final MP4 must contain exactly one mastered audio stream; found "
+            + str(len(audio_streams)) + ". Possible duplicate narration/audio tracks."
+        )
     width = int(video.get("width") or 0)
     height = int(video.get("height") or 0)
     ratio = width / height
@@ -101,6 +107,7 @@ def validate_probe_report(report: dict[str, Any], aspect: str) -> dict[str, Any]
         "fps": round(fps, 3),
         "video_codec": str(video.get("codec_name") or "unknown"),
         "audio_codec": str(audio.get("codec_name") or "unknown"),
+        "audio_stream_count": len(audio_streams),
     }
 
 
@@ -241,6 +248,11 @@ def run_final_video_qc(
         for index in range(1, len(frame_bytes))
     ]
     temporal_motion = summarize_temporal_motion(comparisons)
+    if temporal_motion["status"] == "possible_freeze_or_static_hold":
+        raise FinalVideoQCError(
+            "Final MP4 failed visual-motion QC: sampled frames are effectively frozen. "
+            "Regenerate scene visuals/camera motion before delivery."
+        )
     return {
         "status": "passed",
         "scope": "technical_mp4_integrity_and_temporal_motion_screen",

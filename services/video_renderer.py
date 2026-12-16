@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import hashlib
 import subprocess
 import tempfile
 from pathlib import Path
 
 from services.export_validation import validate_video_export
 import math
+from PIL import Image
 
 
 _ALLOWED_PRESETS = {"ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"}
@@ -26,8 +28,11 @@ def build_video_filter(width: int, height: int) -> str:
         raise ValueError("Video canvas dimensions must be positive.")
     return (
         f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},setsar=1,"
-        "fps=24,format=yuv420p"
+        f"crop={width}:{height},setsar=1,fps=24,"
+        "zoompan=z='1+0.045*(1-cos(2*PI*on/(24*8)))/2':"
+        "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"d=1:s={width}x{height}:fps=24,"
+        "vignette=PI/5,format=yuv420p"
     )
 
 
@@ -118,18 +123,47 @@ def render_slideshow(
     if missing:
         raise FileNotFoundError("Missing scene image(s): " + ", ".join(missing))
 
-    if seconds_per_image is None and scene_durations is None:
-        probe = subprocess.run(
-            [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                str(audio),
-            ],
-            check=True, capture_output=True, text=True,
+    probe = subprocess.run(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1",
+            str(audio),
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    audio_duration = float(probe.stdout.strip())
+    if audio_duration <= 0:
+        raise ValueError("Narration audio has no positive duration.")
+
+    # Hash normalized thumbnails so re-encoded copies of one still do not
+    # satisfy the scene-count requirement.
+    fingerprints = set()
+    for image_path in images:
+        try:
+            with Image.open(image_path) as source:
+                thumb = source.convert("RGB").resize((32, 32), Image.Resampling.BILINEAR)
+                fingerprints.add(hashlib.sha256(thumb.tobytes()).hexdigest())
+        except Exception as exc:
+            raise ValueError("Could not inspect a scene image for visual diversity: " + str(image_path)) from exc
+    minimum_unique_scenes = max(3, math.ceil(audio_duration / 7.0))
+    if audio_duration >= 30 and len(fingerprints) < minimum_unique_scenes:
+        raise ValueError(
+            "Scene visual diversity check failed: narration duration "
+            + str(round(audio_duration, 1)) + "s requires at least "
+            + str(minimum_unique_scenes) + " distinct scene images (about one every 7s); found "
+            + str(len(fingerprints)) + ". Refusing to stretch/repeat a single still across the video."
         )
-        audio_duration = float(probe.stdout.strip())
-        seconds_per_image = audio_duration / len(images) + 0.25
+
+    if scene_durations is not None:
+        render_durations = [float(value) for value in scene_durations]
+    else:
+        per_image = float(seconds_per_image) if seconds_per_image is not None else audio_duration / len(images)
+        render_durations = [per_image] * len(images)
+    if sum(render_durations) < audio_duration + 1.5:
+        render_durations[-1] += audio_duration + 1.5 - sum(render_durations)
+    else:
+        render_durations[-1] += 1.5
 
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -146,7 +180,7 @@ def render_slideshow(
         for index, image in enumerate(branded_images):
             escaped = str(image).replace("'", "'\\''")
             lines.append(f"file '{escaped}'")
-            duration = float(scene_durations[index]) if scene_durations is not None else seconds_per_image
+            duration = render_durations[index]
             lines.append(f"duration {duration}")
         escaped_last = str(branded_images[-1]).replace("'", "'\\''")
         lines.append(f"file '{escaped_last}'")
@@ -165,17 +199,18 @@ def render_slideshow(
         filter_graph = build_video_filter(width, height) + "[outv]"
         if music:
             filter_graph += (
-                ";[1:a]asplit=2[voice][voice_sc];"
-                "[2:a]volume=0.28[music_bed];"
+                ";[1:a]asplit=2[voice_raw][voice_sc];"
+                "[voice_raw]loudnorm=I=-14:TP=-1.5:LRA=11,apad=pad_dur=1.5[voice];"
+                "[2:a]volume=0.0316[music_bed];"
                 "[music_bed][voice_sc]sidechaincompress=threshold=0.025:ratio=8:"
-                "attack=20:release=350[ducked_music];"
-                "[voice][ducked_music]amix=inputs=2:duration=first:dropout_transition=2[aout]"
+                "attack=20:release=400[ducked_music];"
+                "[voice][ducked_music]amix=inputs=2:duration=first:"
+                "dropout_transition=2:normalize=0[aout]"
             )
-        command.extend(["-filter_complex", filter_graph, "-map", "[outv]"])
-        if music:
-            command.extend(["-map", "[aout]"])
         else:
-            command.extend(["-map", "1:a:0"])
+            filter_graph += ";[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,apad=pad_dur=1.5[aout]"
+        command.extend(["-filter_complex", filter_graph, "-map", "[outv]"])
+        command.extend(["-map", "[aout]"])
         if subtitles:
             subtitle_input_index = 3 if music else 2
             command.extend(["-map", f"{subtitle_input_index}:s:0", "-c:s", "mov_text"])
