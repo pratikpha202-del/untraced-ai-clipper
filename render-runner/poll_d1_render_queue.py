@@ -454,6 +454,13 @@ def validate_telegram_preview_delivery(
         raise RuntimeError("Render runner returned an unsupported Telegram preview format.")
     if any(aspect not in allowed for aspect in aspects):
         raise RuntimeError("Render runner returned a preview outside the project output profile.")
+    for item in previews:
+        if item.get("delivery_method") == "private_drive_link":
+            drive_url = str(item.get("drive_view_url") or "")
+            if not drive_url.startswith("https://drive.google.com/file/d/") or not item.get("telegram_message_id"):
+                raise RuntimeError("Private Drive approval preview is missing its link or Telegram review message.")
+        elif not item.get("telegram_video_file_id"):
+            raise RuntimeError("Telegram video approval preview is missing its uploaded video file ID.")
 
 
 def build_render_payload_project(project: dict) -> dict:
@@ -1176,7 +1183,7 @@ def main() -> None:
                        )
                    WHERE project_id = ? AND status = 'awaiting_video_approval'""",
                 [
-                    delivered_at, delivered_at, delivery["telegram_video_file_id"],
+                    delivered_at, delivered_at, delivery.get("telegram_video_file_id"),
                     json.dumps(delivery["telegram_videos"], separators=(",", ":")),
                     delivery["scene_count"], delivered_at, row["project_id"],
                 ],
