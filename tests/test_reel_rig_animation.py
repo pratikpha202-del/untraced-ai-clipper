@@ -2,6 +2,7 @@ import unittest
 
 from services.reel_rig_animation import (
     ReelRigAnimationError,
+    apply_rig_animation_spec,
     build_rig_animation_spec,
 )
 
@@ -64,6 +65,32 @@ class ReelRigAnimationTests(unittest.TestCase):
             build_rig_animation_spec(
                 payload, width=1080, height=1920, rig_reference_height=1200
             )
+
+    def test_applies_pose_keyframes_to_engine_character_and_sprite(self):
+        spec = build_rig_animation_spec(
+            self._payload(), width=1080, height=1920, rig_reference_height=1200
+        )
+        character = {"ik_chains": [
+            {"id": name, "target": {"space": "root_local", "x": 0, "y": 0}}
+            for name in ("left_arm", "right_arm", "left_leg", "right_leg")
+        ]}
+        sprite = {"character_id": "patya"}
+        animated_character, animated_sprite = apply_rig_animation_spec(
+            character, sprite, spec
+        )
+        self.assertEqual(len(animated_sprite["keyframes"]), 2)
+        self.assertEqual(
+            len(next(c for c in animated_character["ik_chains"] if c["id"] == "left_arm")["target"]["keyframes"]),
+            2,
+        )
+        self.assertNotIn("keyframes", sprite)
+
+    def test_rejects_missing_engine_ik_chain(self):
+        spec = build_rig_animation_spec(
+            self._payload(), width=1080, height=1920, rig_reference_height=1200
+        )
+        with self.assertRaises(ReelRigAnimationError):
+            apply_rig_animation_spec({"ik_chains": []}, {}, spec)
 
     def test_low_visibility_joint_is_omitted(self):
         payload = self._payload()
