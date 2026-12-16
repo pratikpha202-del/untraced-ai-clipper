@@ -2681,8 +2681,10 @@ export async function handleRenderEvent(env, update) {
   if (eventType === "stage") {
     const stageEvent = normalizeRenderStageEvent(event);
     if (!stageEvent) return { skipped: true, reason: "invalid render department stage event" };
+    const currentRenderStatus = String(project.render?.status || "");
     project.render = {
       ...(project.render || {}),
+      ...(stageEvent.status === "running" && ["", "queued"].includes(currentRenderStatus) ? { status: "rendering" } : {}),
       pipeline_stages: updateRenderPipelineStages(project.render?.pipeline_stages, stageEvent, now),
       last_stage_event_id: eventId,
       last_stage_event_at: now

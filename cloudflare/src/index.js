@@ -607,7 +607,7 @@ export default {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "unauthorized" }, { status: 401 });
-      if (!env.DB || !env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
+      if (!env.DB) return Response.json({ error: "database_unavailable" }, { status: 503 });
       let body; try { body = await request.json(); } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
       const projectId = String(body?.project_id || ""); const userId = String(body?.user_id || "");
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId)) return Response.json({ error: "invalid_project_or_user" }, { status: 400 });
@@ -646,18 +646,50 @@ export default {
       const stage = String(body?.stage || "");
       const stageStatus = String(body?.stage_status || "");
       const aspect = String(body?.aspect || "all");
+      const progress = body?.progress && typeof body.progress === "object" && !Array.isArray(body.progress) ? body.progress : {};
       const validStageEvent = eventType !== "stage" || (
         ["animation_authoring", "animation_render", "compositing", "mastering", "final_qc"].includes(stage) &&
         ["running", "completed", "failed"].includes(stageStatus) &&
         ["all", "9:16", "16:9", "4:5"].includes(aspect)
       );
+      const validHeartbeatEvent = eventType !== "heartbeat" || (
+        Number.isInteger(Number(progress.scene_index)) && Number(progress.scene_index) >= 1 &&
+        Number.isInteger(Number(progress.scene_count)) && Number(progress.scene_count) >= Number(progress.scene_index) &&
+        Number.isInteger(Number(progress.scene_frame)) && Number(progress.scene_frame) >= 1 &&
+        Number.isInteger(Number(progress.scene_frames)) && Number(progress.scene_frames) >= Number(progress.scene_frame) &&
+        Number.isInteger(Number(progress.completed_frames)) && Number(progress.completed_frames) >= 1 &&
+        Number.isInteger(Number(progress.total_frames)) && Number(progress.total_frames) >= Number(progress.completed_frames) &&
+        Number.isFinite(Number(progress.percent)) && Number(progress.percent) >= 0 && Number(progress.percent) <= 100 &&
+        ["9:16", "16:9", "4:5"].includes(aspect)
+      );
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^[1-9]\d{0,19}$/.test(userId) ||
-          !["completed", "failed", "stage"].includes(eventType) || !validStageEvent ||
+          !["completed", "failed", "stage", "heartbeat"].includes(eventType) || !validStageEvent || !validHeartbeatEvent ||
           !/^[A-Za-z0-9_.-]{1,100}$/.test(eventId)) {
         return Response.json({ error: "invalid_render_event" }, { status: 400 });
       }
       const row = await env.DB.prepare("SELECT user_id FROM projects WHERE project_id = ?").bind(projectId).first();
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "project_owner_mismatch" }, { status: 403 });
+      if (eventType === "heartbeat") {
+        const now = new Date().toISOString();
+        const progressSnapshot = {
+          stage: stage || "animation_render", aspect,
+          scene_index: Number(progress.scene_index), scene_count: Number(progress.scene_count),
+          scene_frame: Number(progress.scene_frame), scene_frames: Number(progress.scene_frames),
+          completed_frames: Number(progress.completed_frames), total_frames: Number(progress.total_frames),
+          percent: Number(progress.percent), run_id: String(body?.run_id || "").slice(0, 80)
+        };
+        const saved = await env.DB.prepare(
+          "UPDATE projects SET updated_at = ?, project_json = json_set(project_json, '$.render.last_progress_at', ?, '$.render.last_progress_event_id', ?, '$.render.progress', json(?), '$.updated_at', ?) WHERE project_id = ? AND user_id = ? AND status NOT IN ('cancelled', 'cleanup_cancelled') AND COALESCE(json_extract(project_json, '$.render.status'), 'queued') IN ('queued', 'rendering')"
+        ).bind(now, now, eventId, JSON.stringify(progressSnapshot), now, projectId, userId).run();
+        return Response.json({ ok: true, accepted: true, event: "heartbeat", updated: Number(saved?.meta?.changes || 0) > 0 });
+      }
+      if (eventType === "stage" && stageStatus === "running") {
+        const now = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE projects SET updated_at = ?, project_json = json_set(project_json, '$.render.status', 'rendering', '$.render.last_stage_event_at', ?, '$.updated_at', ?) WHERE project_id = ? AND user_id = ? AND status NOT IN ('cancelled', 'cleanup_cancelled') AND COALESCE(json_extract(project_json, '$.render.status'), 'queued') = 'queued'"
+        ).bind(now, now, now, projectId, userId).run();
+      }
+      if (!env.TELEGRAM_WORKFLOW) return Response.json({ error: "workflow_unavailable" }, { status: 503 });
       const update = { auto_render_event: {
         project_id: projectId, user_id: userId, event: eventType, event_id: eventId,
         error: String(body?.error || "").slice(0, 500), stage, stage_status: stageStatus, aspect,

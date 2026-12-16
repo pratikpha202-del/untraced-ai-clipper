@@ -98,7 +98,9 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn('report_stage("compositing", "running")', app_source)
         self.assertIn('report_stage("compositing", "completed")', app_source)
         self.assertIn('report_stage("compositing", "failed")', app_source)
-        self.assertIn('progress_callback=lambda stage, status:', workflow_source)
+        self.assertIn('progress_callback=lambda stage, status, details=None:', workflow_source)
+        self.assertIn('progress_callback=report_progress', app_source)
+        self.assertIn('progress_callback(progress)', (ROOT / 'untraced_2d_engine' / 'engine.py').read_text(encoding='utf-8'))
         self.assertIn('stage="mastering", stage_status="running"', workflow_source)
         self.assertIn('stage="final_qc", stage_status="completed"', workflow_source)
 
