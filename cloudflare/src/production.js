@@ -126,12 +126,12 @@ export function characterBibleOutputBudget(script) {
   return Math.max(4096, Math.min(8192, 4096 + Math.ceil(words / 2)));
 }
 
-export function validateCharacterBible(value) {
+export function validateCharacterBible(value, { allowEmptyCharacters = false } = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)
       || typeof value.visual_style !== "string" || !value.visual_style.trim()
-      || !Array.isArray(value.characters) || !value.characters.length
+      || !Array.isArray(value.characters) || (!allowEmptyCharacters && !value.characters.length)
       || !Array.isArray(value.locations)) {
-    throw new Error("Character bible is incomplete; expected visual_style, non-empty characters, and locations arrays.");
+    throw new Error("Character bible is incomplete; expected visual_style, characters and locations arrays.");
   }
   const ids = new Set();
   const names = new Set();
@@ -233,8 +233,8 @@ export function buildStoryProductionBlueprint({ topic = "", script, sceneExtract
     throw new Error("Story Blueprint requires a ready, non-empty scene extraction checkpoint.");
   }
   const sourceCharacters = characterBible?.characters;
-  if (!Array.isArray(sourceCharacters) || !sourceCharacters.length) {
-    throw new Error("Story Blueprint requires the Character Agent's non-empty cast checkpoint.");
+  if (!Array.isArray(sourceCharacters)) {
+    throw new Error("Story Blueprint requires a valid Character Agent checkpoint.");
   }
   const seenIds = new Set();
   const seenNames = new Set();
@@ -283,10 +283,12 @@ export function buildStoryProductionBlueprint({ topic = "", script, sceneExtract
     scene_count: scenes.length,
     character_count: characters.length,
     characters,
+    narrator_only: characters.length === 0,
+    content_mode: characters.length === 0 ? "documentary" : "character_story",
     scenes,
     production_order: [
       "story_extraction",
-      "character_references_and_rigs",
+      ...(characters.length ? ["character_references_and_rigs"] : []),
       "scene_prompt_authoring",
       "scene_animation",
       "independent_qc",
@@ -295,8 +297,8 @@ export function buildStoryProductionBlueprint({ topic = "", script, sceneExtract
       "final_video_audit"
     ],
     gates: {
-      character_references_require_blueprint: true,
-      scene_prompt_authoring_requires_character_references: true,
+      character_references_require_blueprint: characters.length > 0,
+      scene_prompt_authoring_requires_character_references: characters.length > 0,
       animation_requires_qc_approved_scene_assets: true,
       audio_mix_requires_approved_animation: true,
       final_render_requires_animation_and_audio: true,
@@ -478,6 +480,8 @@ export async function generateProductionPack(env, project, onProgress = async ()
     project.production = {
       ...(project.production || {}),
       character_bible: characterBible,
+      narrator_only: Array.isArray(characterBible?.characters) && characterBible.characters.length === 0,
+      content_mode: Array.isArray(characterBible?.characters) && characterBible.characters.length === 0 ? "documentary" : "character_story",
       scene_extraction: sceneExtraction,
       scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene),
       scene_count: scenesByNumber.size,
@@ -517,11 +521,11 @@ ${script}
 
 Return exactly one valid JSON object matching this schema:
 {"visual_style":"string","global_negative_prompt":"string","characters":[{"id":"CHAR_01","name":"string","age_range":"string","role":"string","face_and_hair":"string","body_and_posture":"string","fixed_costume":"string","distinctive_details":"string","personality_and_expression":"string","voice_profile":{"voice_id":"VOICE_CHAR_01","perceived_gender":"masculine|feminine|androgynous","age_quality":"...","pitch":"low|mid|high","timbre":"...","accent":"...","speaking_style":"...","emotion_range":["..."],"gemini_voice_name":"Kore"}}],"locations":[{"id":"LOC_01","name":"string","fixed_visual_details":"string"}]}
-Requirements: characters must be a non-empty array; locations must be an array (it may be empty only if the script has no identifiable location). Include every recurring or visually important character. Be concise but specific. Do not invent characters. For every character, create a distinct, consistent voice_profile grounded in the approved story/canon. Narrator voice remains separate. Lock face, eyes, hair, skin tone, body proportions, costume colors, fabric details, accessories and silhouette. Define one unified premium hand-drawn 2D anime film look with refined linework, cel shading, painted gradients, detailed environments and cinematic color grading. Avoid flat vector art, cutout puppets, clip-art, chibi, plastic 3D, photorealism, inconsistent designs and text.
+Requirements: characters may be an empty array. If the approved script is informational, documentary, educational, historical or narrator-led and contains no person who must visibly appear on screen, return characters: [] exactly. Do NOT invent a narrator, host, presenter, mascot, avatar, puppet or background person. The narrator is audio-only. Add a character only when a specific person is explicitly part of the visual action or dialogue in the approved script. For character-led stories, include only recurring or visually important scripted characters and give each a distinct consistent voice_profile. Locations must be an array (it may be empty only if the script has no identifiable location). When characters is empty, define a premium documentary visual style with historically grounded environments, maps, architecture, artifacts and cinematic realistic imagery; no cartoon people or character overlays. When characters are present, lock their face, eyes, hair, skin tone, body proportions, costume and silhouette in a unified premium 2D animation style.
 Output rules: JSON only; double quotes for keys and strings; no markdown, comments, trailing commas, NaN or undefined.${retryInstruction}`,
           { maxOutputTokens: outputBudget, jsonMode: true }
         );
-        characterBible = validateCharacterBible(parseJson(bibleResult.text, "character bible"));
+        characterBible = validateCharacterBible(parseJson(bibleResult.text, "character bible"), { allowEmptyCharacters: true });
         bibleError = null;
         break;
       } catch (error) {
