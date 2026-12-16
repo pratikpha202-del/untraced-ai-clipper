@@ -11,6 +11,8 @@ on:
       - "services/animation_pipeline.py"
       - "services/procedural_scene_director.py"
       - "services/story_visual_profiles.py"
+      - "services/telegram_animation_compiler.py"
+      - "tests/test_telegram_animation_compiler.py"
       - "tests/test_animation_pipeline.py"
       - "tests/test_procedural_scene_director.py"
       - "untraced-2d-engine/**"
@@ -45,6 +47,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_animation_pipeline.py' -v
           python -m unittest discover -s tests -p 'test_procedural_scene_director.py' -v
+          python -m unittest discover -s tests -p 'test_telegram_animation_compiler.py' -v
       - name: Test supported social video aspect dimensions
         run: python -m unittest discover -s render-runner/tests -p 'test_*.py'
       - name: Test deterministic UNTRACED 2D engine
