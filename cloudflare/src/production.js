@@ -719,8 +719,6 @@ export function parseTtsRetryDelayMs(value, now = Date.now()) {
   if (!raw) return 30_000;
   const numeric = Number(raw);
   if (Number.isFinite(numeric) && numeric >= 0) return Math.max(1_000, Math.min(120_000, numeric * 1_000));
-  const date = Date.parse(raw);
-  if (Number.isFinite(date)) return Math.max(1_000, Math.min(120_000, date - now));
   const hint = raw.match(/retry after\s+(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)?/i)
     || raw.match(/^(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)$/i);
   if (hint) {
@@ -729,6 +727,8 @@ export function parseTtsRetryDelayMs(value, now = Date.now()) {
       : unit === "m" || unit.startsWith("min") ? 60_000 : 1_000;
     return Math.max(1_000, Math.min(120_000, Number(hint[1]) * multiplier));
   }
+  const date = Date.parse(raw);
+  if (Number.isFinite(date)) return Math.max(1_000, Math.min(120_000, date - now));
   return 30_000;
 }
 
