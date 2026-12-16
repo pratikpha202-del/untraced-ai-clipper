@@ -52,3 +52,31 @@ export function buildProjectJsonUpdateExpression(mutations) {
   }
   return { expression, bindings };
 }
+
+/**
+ * Keep each D1 statement below the documented bound-parameter ceiling.
+ * set/append mutations consume two variables; remove consumes one.
+ * saveProject adds five fixed bindings, so the default 80 leaves headroom.
+ */
+export function chunkProjectJsonMutations(mutations, maxBindings = 80) {
+  const limit = Math.max(2, Math.floor(Number(maxBindings) || 80));
+  const chunks = [];
+  let chunk = [];
+  let bindings = 0;
+  for (const mutation of mutations || []) {
+    const cost = mutation?.op === "remove" ? 1 : 2;
+    if (!["remove", "set", "append"].includes(mutation?.op)) {
+      throw new Error("Unknown project JSON mutation: " + mutation?.op);
+    }
+    if (cost > limit) throw new Error("Project JSON mutation exceeds the configured D1 binding budget.");
+    if (chunk.length && bindings + cost > limit) {
+      chunks.push(chunk);
+      chunk = [];
+      bindings = 0;
+    }
+    chunk.push(mutation);
+    bindings += cost;
+  }
+  if (chunk.length) chunks.push(chunk);
+  return chunks;
+}
