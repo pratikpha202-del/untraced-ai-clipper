@@ -1,6 +1,8 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
 import json, math, os, shutil, subprocess, tempfile, time
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from collections import OrderedDict
@@ -1774,7 +1776,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     transition_seconds = _num(transition.get("duration", 0), "transition duration", 0)
     if transition_type == "cut": transition_seconds = 0
     output = Path(output_dir).resolve(); output.mkdir(parents=True, exist_ok=True)
-    scene_frames: list[list[Path]] = []
+    scene_frames: list[list[Path] | None] = [None] * len(scenes)
     duration_total = 0.0
     # Resolve transition overlaps and attach narration mouth states BEFORE drawing.
     # Applying them after the frame loop silently produced videos with no lip-sync.
@@ -1787,64 +1789,76 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
     total_scene_frames = max(1, sum(scene_frame_counts))
     completed_scene_frames = 0
     last_progress_at = time.monotonic()
-    scheduled_duration = 0.0
-    # Reuse decoded/resized local artwork across scene boundaries. Both caches are
-    # bounded so long stories do not retain every unique image in RAM.
-    cache_limit = _asset_cache_limit()
-    background_cache: _ImageLRUCache = _ImageLRUCache(cache_limit)
-    sprite_cache: _ImageLRUCache = _ImageLRUCache(cache_limit)
-    with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
-        temp_root = Path(temp)
-        for scene_index, scene in enumerate(scenes):
-            duration = _num(scene.get("duration"), "scene duration", 0.001)
-            # Allocate frames from cumulative timeline boundaries. Rounding each
-            # scene independently can silently drop frames (e.g. 1.7+1.7+1.6s at 2fps).
-            frame_start = round(scheduled_duration * rate)
-            scheduled_duration += duration
-            frame_end = round(scheduled_duration * rate)
-            scene_frame_count = max(1, frame_end - frame_start)
-            if not scene.get("background") and not scene.get("background_layers"):
-                raise EngineError("scene requires background or background_layers")
-            sprites = scene.get("sprites") or []
-            if not isinstance(sprites, list): raise EngineError("scene sprites must be a list")
-            scene_dir = temp_root / f"scene_{scene_index:04d}"; scene_dir.mkdir()
-            paths: list[Path] = []
-            camera = _normalize_camera(scene.get("camera"))
-            dynamic_background = bool(
-                scene.get("effects")
-                or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
-                or camera.get("keyframes")
+    progress_lock = threading.Lock()
+    worker_local = threading.local()
+    try:
+        requested_workers = int(os.getenv("UNTRACED_2D_RENDER_WORKERS", "2"))
+    except (TypeError, ValueError):
+        requested_workers = 2
+    # Conservative CPU bound: two independent scene segments can render at once.
+    # Keep caches thread-local so Pillow image objects are never mutated across workers.
+    render_workers = max(1, min(2, requested_workers, len(scenes), os.cpu_count() or 1))
+    print(f"[render] rendering {len(scenes)} independent scenes with {render_workers} worker(s)", flush=True)
+
+    def render_scene(scene_index: int, temp_root: Path) -> tuple[int, list[Path], float]:
+        nonlocal completed_scene_frames, last_progress_at
+        scene = scenes[scene_index]
+        duration = _num(scene.get("duration"), "scene duration", 0.001)
+        scene_frame_count = scene_frame_counts[scene_index]
+        if not scene.get("background") and not scene.get("background_layers"):
+            raise EngineError("scene requires background or background_layers")
+        sprites = scene.get("sprites") or []
+        if not isinstance(sprites, list):
+            raise EngineError("scene sprites must be a list")
+        scene_dir = temp_root / f"scene_{scene_index:04d}"
+        scene_dir.mkdir()
+        paths: list[Path] = []
+        camera = _normalize_camera(scene.get("camera"))
+        dynamic_background = bool(
+            scene.get("effects")
+            or _num(camera.get("parallax_pixels", 0), "camera parallax_pixels", 0)
+            or camera.get("keyframes")
+        )
+        if not hasattr(worker_local, "background_cache"):
+            cache_limit = _asset_cache_limit()
+            worker_local.background_cache = _ImageLRUCache(cache_limit)
+            worker_local.sprite_cache = _ImageLRUCache(cache_limit)
+        background_cache = worker_local.background_cache
+        sprite_cache = worker_local.sprite_cache
+        background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
+        print(
+            f"[render] scene {scene_index + 1}/{len(scenes)}: "
+            f"{scene_frame_count} frames at {rate} fps ({width}x{height})",
+            flush=True,
+        )
+        progress_interval = max(1, rate * 5)
+        for local_frame in range(scene_frame_count):
+            timestamp = local_frame / rate
+            frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
+                     if dynamic_background else background.copy())
+            for sprite in sprites:
+                _draw(frame, root, sprite, timestamp, characters, sprite_cache)
+            frame = _apply_scene_color_grade(frame, scene)
+            frame = _apply_camera_transform(frame, camera, timestamp)
+            frame = _draw_dialogue_subtitle(
+                frame, scene, root, timestamp,
+                project.get("language") or project.get("language_code"),
+                enabled=False,
             )
-            background = _scene_background(scene, root, (width, height), 0, 0, background_cache)
-            print(
-                f"[render] scene {scene_index + 1}/{len(scenes)}: "
-                f"{scene_frame_count} frames at {rate} fps ({width}x{height})",
-                flush=True,
-            )
-            progress_interval = max(1, rate * 5)
-            for local_frame in range(scene_frame_count):
-                timestamp = local_frame / rate
-                frame = (_scene_background(scene, root, (width, height), timestamp, local_frame, background_cache)
-                         if dynamic_background else background.copy())
-                for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
-                frame = _apply_scene_color_grade(frame, scene)
-                frame = _apply_camera_transform(frame, camera, timestamp)
-                frame = _draw_dialogue_subtitle(
-                    frame, scene, root, timestamp,
-                    project.get("language") or project.get("language_code"),
-                    enabled=False,
-                )
-                frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
-                frame = _apply_reference_grade(frame, reference_grade)
-                frame = _apply_untraced_watermark(frame, root)
-                frame_path = scene_dir / f"frame_{local_frame:06d}.png"
-                frame.save(frame_path, compress_level=1); paths.append(frame_path)
+            frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
+            frame = _apply_reference_grade(frame, reference_grade)
+            frame = _apply_untraced_watermark(frame, root)
+            frame_path = scene_dir / f"frame_{local_frame:06d}.png"
+            frame.save(frame_path, compress_level=1)
+            paths.append(frame_path)
+            progress_now = time.monotonic()
+            with progress_lock:
                 completed_scene_frames += 1
-                progress_now = time.monotonic()
-                if callable(progress_callback) and (
+                should_report = (
                     progress_now - last_progress_at >= 30
                     or local_frame + 1 == scene_frame_count
-                ):
+                )
+                if should_report:
                     progress = {
                         "scene_index": scene_index + 1,
                         "scene_count": len(scenes),
@@ -1854,29 +1868,42 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                         "total_frames": total_scene_frames,
                         "percent": round(min(100.0, completed_scene_frames * 100.0 / total_scene_frames), 1),
                     }
-                    try:
-                        progress_callback(progress)
-                    except Exception as exc:
-                        print("[render] progress callback unavailable: " + str(exc)[:180], flush=True)
+                    if callable(progress_callback):
+                        try:
+                            progress_callback(progress)
+                        except Exception as exc:
+                            print("[render] progress callback unavailable: " + str(exc)[:180], flush=True)
                     last_progress_at = progress_now
-                if (
-                    (local_frame + 1) % progress_interval == 0
-                    or local_frame + 1 == scene_frame_count
-                ):
-                    print(
-                        f"[render] scene {scene_index + 1}/{len(scenes)}: "
-                        f"{local_frame + 1}/{scene_frame_count} frames complete",
-                        flush=True,
-                    )
-            scene_frames.append(paths); duration_total += duration
+            if (
+                (local_frame + 1) % progress_interval == 0
+                or local_frame + 1 == scene_frame_count
+            ):
+                print(
+                    f"[render] scene {scene_index + 1}/{len(scenes)}: "
+                    f"{local_frame + 1}/{scene_frame_count} frames complete",
+                    flush=True,
+                )
+        return scene_index, paths, duration
+
+    with tempfile.TemporaryDirectory(prefix="untraced-2d-scenes-") as temp:
+        temp_root = Path(temp)
+        # Scene boundaries are independent render segments. Workers render them
+        # concurrently; the deterministic ordered join below applies transitions.
+        with ThreadPoolExecutor(max_workers=render_workers, thread_name_prefix="untraced-scene") as executor:
+            for scene_index, paths, duration in executor.map(
+                lambda index: render_scene(index, temp_root), range(len(scenes))
+            ):
+                scene_frames[scene_index] = paths
+                duration_total += duration
 
         print("[render] assembling final frame sequence", flush=True)
         output_index = 0
-        for scene_index, paths in enumerate(scene_frames):
+        for scene_index, maybe_paths in enumerate(scene_frames):
+            paths = maybe_paths or []
             incoming = overlaps[scene_index - 1] if scene_index > 0 else 0
             outgoing = overlaps[scene_index] if scene_index < len(overlaps) else 0
             if scene_index > 0 and incoming:
-                previous = scene_frames[scene_index - 1]
+                previous = scene_frames[scene_index - 1] or []
                 for offset in range(incoming):
                     left = Image.open(previous[len(previous) - incoming + offset]).convert("RGBA")
                     right = Image.open(paths[offset]).convert("RGBA")
