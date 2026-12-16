@@ -543,7 +543,7 @@ Output rules: JSON only; double quotes for keys and strings; no markdown, commen
     const storyBlueprint = buildStoryProductionBlueprint({
       topic, script, sceneExtraction, characterBible
     });
-    project.production = { ...(project.production || {}), character_bible: characterBible, story_blueprint: storyBlueprint, scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene), scene_count: scenesByNumber.size, target_scene_count: targetSceneCount, character_status: "ready", status: "character_ready" };
+    project.production = { ...(project.production || {}), character_bible: characterBible, story_blueprint: storyBlueprint, narrator_only: characterBible.characters.length === 0, content_mode: characterBible.characters.length === 0 ? "documentary" : "character_story", scenes: [...scenesByNumber.values()].sort((a, b) => a.scene - b.scene), scene_count: scenesByNumber.size, target_scene_count: targetSceneCount, character_status: "ready", status: "character_ready" };
     project.status = "character_ready";
     project.updated_at = new Date().toISOString();
     await env.DB.prepare("UPDATE projects SET status = ?, updated_at = ?, project_json = ? WHERE project_id = ?")
