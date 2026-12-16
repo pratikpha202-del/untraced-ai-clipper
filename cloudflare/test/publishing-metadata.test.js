@@ -14,6 +14,17 @@ function sample() {
   }]));
 }
 
+test("metadata prompt requires bold, uncluttered, accurate, platform-shaped thumbnail concepts", () => {
+  const prompt = buildMetadataPrompt({ topic: "The lost city", script: { language: "Marathi" }, files: { "scripts/narration.txt": "A city vanished." } });
+  assert.match(prompt, /THUMBNAIL CONCEPT \(MANDATORY\)/i);
+  assert.match(prompt, /highly clickable, topic-specific visual concept/i);
+  assert.match(prompt, /phone size/i);
+  assert.match(prompt, /16:9 landscape/i);
+  assert.match(prompt, /9:16 vertical/i);
+  assert.match(prompt, /2–5 word phrase/i);
+  assert.match(prompt, /no fake scenes/i);
+});
+
 test("metadata prompt requests five platform-specific objects and private default", () => {
   const prompt = buildMetadataPrompt({ topic: "Haunted station", script: { language: "Marathi" }, files: { "scripts/narration.txt": "A train arrives." } });
   assert.match(prompt, /youtube_shorts/);
