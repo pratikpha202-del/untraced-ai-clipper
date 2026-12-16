@@ -34,32 +34,32 @@ def reconcile_scene_durations(
     *,
     tolerance_seconds: float = 0.04,
     minimum_scene_seconds: float = 1.25,
+    maximum_scene_seconds: float = 12.0,
 ) -> dict[str, Any]:
-    """Distribute the real mixed-audio duration across every scene, never only the last.
+    """Align the complete mixed-audio duration across all authored scenes.
 
-    Exact saved scene timings are retained when they already cover the audio.
-    Otherwise each scene receives a share weighted by its spoken narration/dialogue
-    word count. This prevents a missing timing checkpoint from turning the final
-    scene into a long frozen hold while preserving the complete audio.
+    Saved timing is preserved only when it covers the audio AND no shot exceeds
+    the maximum hold. An overlong final scene is treated as a stale/missing timing
+    checkpoint and all scene durations are redistributed by their spoken content.
+    This prevents a long narration tail from becoming a frozen final frame.
     """
     if not isinstance(scenes, list) or not scenes:
         raise StorySceneTimingError("At least one authored scene is required for timing reconciliation.")
     try:
         total_audio = float(audio_duration)
+        tolerance = float(tolerance_seconds)
+        minimum = float(minimum_scene_seconds)
+        maximum = float(maximum_scene_seconds)
     except (TypeError, ValueError) as exc:
-        raise StorySceneTimingError("Audio duration must be numeric.") from exc
+        raise StorySceneTimingError("Audio duration and timing limits must be numeric.") from exc
     if not math.isfinite(total_audio) or total_audio <= 0:
         raise StorySceneTimingError("Audio duration must be finite and positive.")
-    if not math.isfinite(float(tolerance_seconds)) or tolerance_seconds < 0:
+    if not math.isfinite(tolerance) or tolerance < 0:
         raise StorySceneTimingError("Timing tolerance must be finite and non-negative.")
-    try:
-        minimum = float(minimum_scene_seconds)
-    except (TypeError, ValueError) as exc:
-        raise StorySceneTimingError("Minimum scene duration must be numeric.") from exc
     if not math.isfinite(minimum) or minimum <= 0:
         raise StorySceneTimingError("Minimum scene duration must be finite and positive.")
-    max_scene_seconds = 12.0
-    effective_cap = max(max_scene_seconds, total_audio / len(scenes))
+    if not math.isfinite(maximum) or maximum < minimum:
+        raise StorySceneTimingError("Maximum scene duration must be finite and at least the minimum scene duration.")
 
     current: list[float] = []
     for index, scene in enumerate(scenes, 1):
@@ -74,7 +74,8 @@ def reconcile_scene_durations(
         current.append(value)
 
     current_total = sum(current)
-    if abs(current_total - total_audio) <= tolerance_seconds:
+    overlong_indices = [index for index, value in enumerate(current) if value > maximum + tolerance]
+    if abs(current_total - total_audio) <= tolerance and not overlong_indices:
         return {
             "status": "already_aligned",
             "strategy": "preserved_saved_scene_timing",
@@ -82,7 +83,8 @@ def reconcile_scene_durations(
             "audio_duration_seconds": round(total_audio, 3),
             "visual_duration_seconds": round(current_total, 3),
             "max_scene_seconds": round(max(current), 3),
-            "long_scene_count": sum(value > 12.0 for value in current),
+            "long_scene_count": 0,
+            "overlong_scene_rebalanced": False,
         }
 
     weights = []
@@ -90,14 +92,13 @@ def reconcile_scene_durations(
         spoken = " ".join(_spoken_words(scene))
         count = len(_WORD.findall(spoken))
         weights.append(float(count) if count else max(1.0, old_duration))
-    weight_total = sum(weights)
     floor = min(minimum, total_audio / len(scenes) * 0.5)
     durations = [floor] * len(scenes)
     active = list(range(len(scenes)))
     remaining = max(0.0, total_audio - floor * len(scenes))
-    # Water-fill long narration beats up to a 12-second shot, then redistribute
-    # their remaining time to the other scenes. If the episode itself is longer
-    # than the total cap, the cap rises to the episode average rather than losing audio.
+    # If the episode is longer than N * maximum, use the episode average as
+    # the effective cap; a future scene-splitting pass can add extra story beats.
+    effective_cap = max(maximum, total_audio / len(scenes))
     while active and remaining > 0.0001:
         active_weight = sum(weights[index] for index in active)
         capped = [
@@ -115,8 +116,6 @@ def reconcile_scene_durations(
             remaining -= allocation
             active.remove(index)
 
-    # Millisecond precision, with only the rounding remainder applied to the
-    # final entry. The remainder is sub-millisecond, never a dialogue-tail hold.
     rounded = [round(value, 3) for value in durations]
     rounded[-1] = round(total_audio - sum(rounded[:-1]), 3)
     if rounded[-1] <= 0:
@@ -127,6 +126,7 @@ def reconcile_scene_durations(
         if "duration_seconds" in scene:
             scene["duration_seconds"] = value
 
+    unavoidable_long = total_audio > len(scenes) * maximum + tolerance
     return {
         "status": "reconciled",
         "strategy": "spoken_word_weighted_distribution",
@@ -136,5 +136,7 @@ def reconcile_scene_durations(
         "visual_duration_seconds": round(sum(rounded), 3),
         "min_scene_seconds": round(min(rounded), 3),
         "max_scene_seconds": round(max(rounded), 3),
-        "long_scene_count": sum(value > 12.0 for value in rounded),
+        "long_scene_count": sum(value > maximum + tolerance for value in rounded),
+        "overlong_scene_rebalanced": bool(overlong_indices),
+        "unavoidable_long_scenes_due_to_scene_count": unavoidable_long,
     }
