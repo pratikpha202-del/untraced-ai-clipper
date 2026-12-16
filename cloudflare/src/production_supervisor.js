@@ -62,5 +62,14 @@ export function shouldSkipRenderDispatch(project = {}) {
   const status = String(project?.status || "");
   if (status === "video_approved") return true;
   if (status !== "awaiting_video_approval") return false;
-  return ["queued", "running", "completed"].includes(String(project?.render?.status || ""));
+  return ["queued", "running", "completed", "delivered_for_approval"].includes(String(project?.render?.status || ""));
+}
+
+
+// Only the scheduled Master Manager may reopen the false-positive
+// awaiting-video state, and only when no real render/delivery is in flight.
+export function isEligibleForAutoRenderRecovery(project = {}, update = {}) {
+  return update?.auto_render_recovery === true
+    && project?.status === "awaiting_video_approval"
+    && !shouldSkipRenderDispatch(project);
 }
