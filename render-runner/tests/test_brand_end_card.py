@@ -51,7 +51,7 @@ class BrandEndCardTests(unittest.TestCase):
             append_brand_end_card(source, final, "9:16", root / "work")
             probe = subprocess.run([
                 "ffprobe", "-v", "error", "-show_entries", "format=duration",
-                "-show_entries", "stream=codec_type", "-of", "json", str(final)
+                "-show_entries", "stream=codec_type,width,height", "-of", "json", str(final)
             ], check=True, capture_output=True, text=True)
             import json
             metadata = json.loads(probe.stdout)
@@ -59,6 +59,8 @@ class BrandEndCardTests(unittest.TestCase):
             self.assertGreater(duration, 3.0)
             self.assertLess(duration, 4.0)
             self.assertTrue(any(stream["codec_type"] == "audio" for stream in metadata["streams"]))
+            video_stream = next(stream for stream in metadata["streams"] if stream["codec_type"] == "video")
+            self.assertEqual((video_stream["width"], video_stream["height"]), SIZES["9:16"])
 
 
 if __name__ == "__main__":
