@@ -83,7 +83,7 @@ def _render_owned_2d(
     project_id: str = "", user_id: str = "",
     generated_backgrounds: dict[str, bytes] | None = None,
     voice_config: dict[str, Any] | None = None,
-    progress_callback: Callable[[str, str], None] | None = None,
+    progress_callback: Callable[..., None] | None = None,
     narration_override_path: str | Path | None = None,
 ) -> Path:
     """Render real rigged frames, then mux the approved narration/dialogue mix; never downgrade to a slideshow."""
@@ -95,6 +95,14 @@ def _render_owned_2d(
             except Exception as exc:
                 # Progress reporting must never invalidate a valid local render.
                 print("Render stage callback unavailable: " + str(exc)[:180], flush=True)
+
+    def report_progress(progress: dict) -> None:
+        if callable(progress_callback):
+            try:
+                progress_callback("animation_render", "progress", progress)
+            except Exception as exc:
+                print("Render heartbeat callback unavailable: " + str(exc)[:180], flush=True)
+
     if not isinstance(animation_project.get("scenes"), list) or not animation_project["scenes"]:
         raise ValueError("animation_project must contain structured 2D scenes.")
     render_project_data = animation_project
@@ -221,7 +229,7 @@ def _render_owned_2d(
     frames = root / "animation_frames"
     report_stage("animation_render", "running")
     try:
-        result = render_project(project_path, frames, aspect=aspect)
+        result = render_project(project_path, frames, aspect=aspect, progress_callback=report_progress)
         silent_video = root / "animation_silent.mp4"
         encode_video(frames, silent_video, fps=int(result["fps"]))
     except Exception:
