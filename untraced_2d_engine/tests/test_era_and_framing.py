@@ -25,6 +25,15 @@ class EraAndFramingTests(unittest.TestCase):
         self.assertEqual(_detect_world_theme("Room 309 haunted house horror"), "dark_horror")
         self.assertEqual(_detect_world_theme("College campus cafe romance"), "modern_urban")
 
+    def test_central_india_historical_temple_is_not_misclassified_as_modern(self):
+        description = "17th century central India, Madhya Pradesh, Indian stone temple"
+        self.assertTrue(_is_ancient_india_scene(description))
+        self.assertEqual(_detect_world_theme(description), "historical_ancient")
+
+    def test_mystery_genre_is_not_automatically_forced_into_horror(self):
+        self.assertEqual(_detect_world_theme("Unsolved mystery of an ancient manuscript"), "modern_urban")
+        self.assertEqual(_detect_world_theme("रहस्यमय प्राचीन हस्तलिखित पुस्तक"), "modern_urban")
+
     def test_image_less_scene_receives_two_parallax_depth_overlays(self):
         source = {
             "title": "Room 309 Horror",
