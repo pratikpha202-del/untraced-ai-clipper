@@ -168,8 +168,7 @@ export class TelegramUpdateWorkflow extends WorkflowEntrypoint {
               timeout: "15 minutes"
             }, async () => generateApprovedVoiceStage(this.env, update, { narrationOnly: true }));
             await updateTelegramProductionProgress(this.env, update,
-              "✅ Narration Agent recovered from the provider cooldown. Approved script and saved assets were reused; scene production will resume from its saved checkpoint.");
-            return { processed: true, recovered: true, narration_only: true, narration: narrationResult, diagnosis };
+              "✅ Narration Agent recovered from the provider cooldown. Master Agent is continuing the remaining stages from saved checkpoints.");
           }
           await step.do("supervisor-safe-repair-character-stage", {
             retries: { limit: 1, delay: "20 seconds", backoff: "exponential" },
