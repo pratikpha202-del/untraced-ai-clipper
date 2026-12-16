@@ -54,3 +54,13 @@ export function classifyImageStageResult(result) {
       : "Image Agent has not completed all scene-image checkpoints.";
   return { state: "blocked", reason, generated, total, status: String(result.status || "unknown") };
 }
+
+
+// A project marked awaiting video approval is not necessarily rendering.
+// Treat it as in-flight only when the render runner actually accepted the job.
+export function shouldSkipRenderDispatch(project = {}) {
+  const status = String(project?.status || "");
+  if (status === "video_approved") return true;
+  if (status !== "awaiting_video_approval") return false;
+  return ["queued", "running", "completed"].includes(String(project?.render?.status || ""));
+}
