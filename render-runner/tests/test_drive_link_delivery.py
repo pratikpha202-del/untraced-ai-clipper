@@ -12,7 +12,7 @@ from telegram_media import send_drive_link
 
 
 class DriveLinkDeliveryTests(unittest.TestCase):
-    @patch("app.requests.post")
+    @patch("telegram_media.requests.post")
     def test_sends_private_drive_link_with_existing_approval_callbacks(self, post):
         response = Mock()
         response.json.return_value = {"ok": True, "result": {"message_id": 123}}
