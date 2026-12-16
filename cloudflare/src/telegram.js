@@ -5759,19 +5759,25 @@ export async function markProductionFailure(env, update, stage, error) {
   };
   const failureMessage = String(error?.message || error || "").toLowerCase();
   const failureStatus = Number(error?.status || error?.httpStatus || error?.response?.status || 0);
+  const retryableNarrationFailure = /narration audio generation/i.test(String(stage || "")) &&
+    (/too many requests|retry after|rate.?limit|quota exceeded|resource exhausted|http\s*429|temporar(?:y|ily)|timeout|timed out|service unavailable|overloaded/.test(failureMessage) || failureStatus === 429);
   const retryableSceneFailure = /scene prompt generation/i.test(String(stage || "")) &&
     project.production?.scene_status === "generating" &&
     ([429, 500, 502, 503, 504, 524].includes(failureStatus) ||
       /ai providers unavailable|cooling until|rate.?limit|quota exceeded|resource exhausted|temporar(?:y|ily)|network|fetch failed|socket|timeout|timed out|connection reset|service unavailable|overloaded|http 429/.test(failureMessage));
+  if (retryableNarrationFailure) {
+    project.status = "voice_failed";
+    project.voice = { ...(project.voice || {}), status: "failed", last_error: failure.message };
+  }
   project.production = {
     ...(project.production || {}),
-    status: retryableSceneFailure ? "waiting_for_provider" : "failed",
+    status: retryableSceneFailure ? "waiting_for_provider" : retryableNarrationFailure ? "waiting_for_voice_provider" : "failed",
     last_error: failure,
-    ...(retryableSceneFailure ? {
+    ...((retryableSceneFailure || retryableNarrationFailure) ? {
       automatic_retry: {
         status: "scheduled",
         reason: failure.message,
-        checkpoint: "next_missing_scene",
+        checkpoint: retryableNarrationFailure ? "narration_audio" : "next_missing_scene",
         updated_at: new Date().toISOString()
       }
     } : {})

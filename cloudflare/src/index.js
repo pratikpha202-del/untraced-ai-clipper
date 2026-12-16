@@ -140,6 +140,45 @@ export default {
         ).bind(retryAt, row.status, retryAt, row.project_id, row.status, Number(row.retry_count || 0)).run();
       }
     }
+    // Narration/TTS recovery is independent of text-provider cooldowns. Retry only
+    // the failed voice checkpoint, then let the scene supervisor continue downstream.
+    const staleNarration = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, (SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, p.updated_at AS checkpoint_updated_at, COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) AS retry_count FROM projects p WHERE p.status = 'voice_failed' AND json_extract(p.project_json, '$.script.status') = 'approved' AND lower(COALESCE(json_extract(p.project_json, '$.last_production_error.stage'), '')) LIKE '%narration audio generation%' AND julianday(p.updated_at) < julianday('now', '-2 minutes') AND COALESCE(json_extract(p.project_json, '$.narration_retry_count'), 0) < 8 AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of staleNarration.results || []) {
+      if (!row.ref) continue;
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_narration_resume: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      const bucket = Math.floor(Date.now() / 120000);
+      let queuedOrAlreadyQueued = false;
+      try {
+        await env.TELEGRAM_WORKFLOW.create({
+          id: "resume-narration-" + row.project_id + "-" + bucket,
+          params: { update }
+        });
+        queuedOrAlreadyQueued = true;
+      } catch (error) {
+        if (/already exists|duplicate|conflict/i.test(String(error?.message || error))) {
+          queuedOrAlreadyQueued = true;
+        } else {
+          console.error("Could not resume stale narration generation", row.project_id, error);
+        }
+      }
+      if (queuedOrAlreadyQueued) {
+        const retryAt = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE projects SET project_json = json_set(project_json, '$.narration_retry_count', COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) + 1, '$.last_narration_retry_at', ?), updated_at = ? WHERE project_id = ? AND status = 'voice_failed' AND updated_at = ? AND COALESCE(json_extract(project_json, '$.narration_retry_count'), 0) = ?"
+        ).bind(retryAt, retryAt, row.project_id, row.checkpoint_updated_at, Number(row.retry_count || 0)).run();
+      }
+    }
     // Scene prompt recovery is separate from Character Bible recovery. Never let
     // a slow scene be mistaken for an incomplete character pack or run two scene
     // workflows concurrently. The per-project lease is the final admission guard.
