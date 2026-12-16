@@ -595,6 +595,42 @@ def main() -> None:
             print(f"Automatic YouTube Shorts + Long publishing queued for {auto_row['project_id']}.")
         return
 
+    # Reconcile a completed failed render whose callback could not release its
+    # event-driven Studio lease. The project failure checkpoint is authoritative:
+    # the runner has ended, so this lease must not block the saved-asset retry.
+    stale_failed_jobs = d1_query(
+        base, database_id, cf_token,
+        """SELECT j.job_id, j.project_id
+           FROM studio_jobs j
+           JOIN projects p ON p.project_id = j.project_id
+           WHERE j.stage IN ('story_render', 'reel_creator_render')
+             AND j.status IN ('running', 'cancel_requested')
+             AND p.status = 'images_ready'
+             AND json_extract(p.project_json, '$.render.status') = 'failed'
+             AND datetime(p.updated_at) <= datetime('now', '-2 minutes')
+           LIMIT 20"""
+    )
+    for failed_job in stale_failed_jobs.get("results") or []:
+        failed_at = datetime.now(timezone.utc).isoformat()
+        error_message = "Render attempt ended in failed state; lease released for automatic saved-asset retry."
+        d1_query(
+            base, database_id, cf_token,
+            """UPDATE studio_jobs
+               SET status = 'failed', error_code = 'render_failed',
+                   error_message = ?, lease_expires_at = NULL, updated_at = ?
+               WHERE job_id = ? AND project_id = ?
+                 AND status IN ('running', 'cancel_requested')""",
+            [error_message, failed_at, failed_job["job_id"], failed_job["project_id"]],
+        )
+        d1_query(
+            base, database_id, cf_token,
+            """UPDATE studio_projects
+               SET current_job_id = NULL, last_error = ?, updated_at = ?
+               WHERE project_id = ? AND current_job_id = ?""",
+            [error_message, failed_at, failed_job["project_id"], failed_job["job_id"]],
+        )
+        print(f"Released expired render lease {failed_job['job_id']} for retry.", flush=True)
+
     try:
         pending = d1_query(
             base,
@@ -668,6 +704,11 @@ def main() -> None:
                         AND active_render.stage IN ('story_render', 'reel_creator_render')
                         AND active_render.status = 'running'
                         AND (active_render.lease_expires_at IS NULL OR julianday(active_render.lease_expires_at) > julianday('now'))
+                 )
+                 AND (
+                      p.status <> 'images_ready'
+                      OR COALESCE(json_extract(p.project_json, '$.render.status'), '') <> 'failed'
+                      OR COALESCE(json_extract(p.project_json, '$.render.queue_retry_count'), 0) < 3
                  )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
@@ -944,6 +985,13 @@ def main() -> None:
 
     now = datetime.now(timezone.utc).isoformat()
     render_state = project.get("render") or {}
+    if project.get("status") == "images_ready" and render_state.get("status") == "failed":
+        render_state = {
+            **render_state,
+            "queue_retry_count": int(render_state.get("queue_retry_count") or 0) + 1,
+            "last_queue_retry_at": now,
+        }
+        project["render"] = render_state
     variants_state = render_state.get("variants") or {}
     repair_only = (
         project.get("status") == "metadata_approved"
@@ -994,6 +1042,11 @@ def main() -> None:
                        AND active_render.stage IN ('story_render', 'reel_creator_render')
                        AND active_render.status = 'running'
                        AND (active_render.lease_expires_at IS NULL OR julianday(active_render.lease_expires_at) > julianday('now'))
+                 )
+                 AND (
+                      status <> 'images_ready'
+                      OR COALESCE(json_extract(project_json, '$.render.status'), '') <> 'failed'
+                      OR COALESCE(json_extract(project_json, '$.render.queue_retry_count'), 0) < 3
                  )
                  AND (
                       status IN ('images_ready', 'video_rejected')
