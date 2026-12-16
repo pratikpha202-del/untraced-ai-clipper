@@ -39,7 +39,10 @@ def _is_ancient_india_scene(description: str) -> bool:
         "ancient india", "ancient indian", "500 bce", "2500 years ago",
         "takshashila", "taxila", "gurukul", "gurukula", "ashram",
         "vedic", "maurya", "uttarapatha", "ancient university",
+        "central india", "central indian", "madhya pradesh", "indian temple",
+        "17th century central india", "17th-century central india",
         "प्राचीन भारत", "तक्षशिला", "गुरुकुल", "आश्रम", "आचार्य",
+        "मध्य भारत", "मध्य भारतीय", "मध्य प्रदेश", "भारतीय मंदिर", "१७ व्या शतकातील", "१७व्या शतकातील",
         "शिष्य", "उत्तरापथ", "वैदिक", "प्राचीन काळ",
     )
     return any(marker in text for marker in markers)
@@ -51,9 +54,9 @@ def _detect_world_theme(description: str) -> str:
         return "historical_ancient"
     horror_markers = (
         "horror", "haunted", "ghost", "paranormal", "cemetery", "graveyard",
-        "dark mystery", "mystery", "mysterious", "creepy", "spooky", "dark_horror",
+        "creepy", "spooky", "dark_horror",
         "भयकथा", "भूत", "भुताटकी", "भय", "भीती", "डर", "भयानक", "भितीदायक",
-        "स्मशान", "कब्रिस्तान", "हवेली", "रहस्यमय", "डरावना",
+        "स्मशान", "कब्रिस्तान", "हवेली", "डरावना",
     )
     if any(marker in text for marker in horror_markers):
         return "dark_horror"
@@ -75,13 +78,31 @@ def _draw_ancient_india_background(description: str, image: Image.Image, night: 
     forest = any(word in text for word in ("forest", "jungle", "woods", "gurukul", "gurukula", "ashram", "वन", "जंगल", "गुरुकुल", "आश्रम"))
     river = any(word in text for word in ("river", "snan", "bathing", "ghat", "नदी", "स्नान", "घाट"))
     university = any(word in text for word in ("takshashila", "taxila", "university", "gate", "तक्षशिला", "विद्यापीठ", "द्वार"))
+    temple = any(word in text for word in ("temple", "mandir", "देवालय", "मंदिर"))
     caravan = any(word in text for word in ("caravan", "campfire", "bullock cart", "कारवां", "बैलगाड़ी", "शिबिर"))
     mountain = any(word in text for word in ("mountain pass", "rocky pass", "gandhara hills", "पर्वतीय", "पहाड़ी दर्रा", "डोंगरघाट"))
     archery = any(word in text for word in ("archery", "bow practice", "धनुर्विद्या", "तीरंदाजी"))
     courtyard = any(word in text for word in ("courtyard", "assembly", "amphitheater", "सभा", "प्रांगण", "शिष्य"))
     gate = any(word in text for word in ("lion gate", "stone gate", "torana", "प्रवेशद्वार", "सिंहद्वार"))
     yajna = any(word in text for word in ("yajna", "sacred fire", "यज्ञ", "अग्निहोत्र"))
-    if caravan:
+    if temple:
+        # Central Indian stone temple silhouette: one tall shikhara, a mandapa
+        # with carved pillars and a stepped plinth; deliberately not a pagoda.
+        d.rectangle((0, 650, 540, 960), fill=(112, 86, 58, 255))
+        d.rectangle((70, 560, 470, 755), fill=(139, 111, 77, 255), outline=(70, 55, 39, 255), width=8)
+        d.polygon([(175, 565), (190, 350), (225, 230), (270, 165), (315, 230), (350, 350), (365, 565)],
+                  fill=(145, 116, 80, 255), outline=(67, 52, 38, 255))
+        for y in (285, 345, 405, 465, 525):
+            d.arc((195 - (y-285)//3, y-24, 345 + (y-285)//3, y+28), 180, 360,
+                  fill=(190, 157, 111, 255), width=5)
+        d.rectangle((230, 585, 310, 755), fill=(30, 29, 27, 255))
+        for x in (105, 160, 380, 435):
+            d.rectangle((x, 575, x+20, 755), fill=(171, 141, 101, 255), outline=(78, 61, 43, 255), width=3)
+            d.ellipse((x-5, 560, x+25, 590), fill=(194, 162, 118, 255))
+        for y in (760, 800, 840):
+            d.line((45, y, 495, y), fill=(180, 145, 99, 255), width=10)
+        d.polygon([(145, 960), (185, 820), (355, 820), (395, 960)], fill=(91, 68, 47, 255))
+    elif caravan:
         d.rectangle((0, 600, 540, 960), fill=(65, 49, 39, 255))
         d.ellipse((190, 650, 350, 810), fill=(255, 122, 42, 105))
         d.polygon([(215, 800), (270, 635), (325, 800)], fill=(255, 157, 56, 225))
