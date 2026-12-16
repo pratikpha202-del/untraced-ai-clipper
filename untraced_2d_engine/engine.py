@@ -1829,10 +1829,7 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _draw_dialogue_subtitle(
                     frame, scene, root, timestamp,
                     project.get("language") or project.get("language_code"),
-                    enabled=(
-                        project.get("subtitles_enabled") is True
-                        and project.get("subtitles_quality_approved") is True
-                    ),
+                    enabled=False,
                 )
                 frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
