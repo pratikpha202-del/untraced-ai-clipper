@@ -584,14 +584,25 @@ export async function listPrivateDriveCharacterAssetInventory(env, userId) {
 export function isApprovedYoutubeAutoPublishReady(project) {
   const variants = project?.render?.variants || {};
   const metadata = project?.metadata?.platforms || {};
-  const required = ["youtube_shorts", "youtube_long", "instagram_reels", "facebook_reels", "facebook_feed"];
+  const isLongFormStory = project?.content_mode === "story_long_form"
+    || project?.output_profile?.kind === "youtube_long_video";
+  const selectedTargets = isLongFormStory
+    ? ["youtube_long"]
+    : ["youtube_shorts", "youtube_long"];
+  const required = selectedTargets.filter((key) =>
+    Object.prototype.hasOwnProperty.call(metadata, key)
+  );
+  const hasApprovedYoutubeAsset = required.length > 0 && required.every((key) =>
+    metadata[key]?.status === "approved" &&
+    Boolean(variants[key === "youtube_shorts" ? "9:16" : "16:9"]?.drive_file_id)
+  );
   return project?.status === "metadata_approved"
     && project?.metadata?.status === "approved"
     && project?.render?.approval_scope === "entire_package"
     && project?.render?.status === "approved"
+    && required.length > 0
     && required.every((key) => metadata[key]?.status === "approved")
-    && Boolean(variants["9:16"]?.drive_file_id)
-    && Boolean(variants["16:9"]?.drive_file_id);
+    && hasApprovedYoutubeAsset;
 }
 
 export async function deriveRenderUploadToken(env) {

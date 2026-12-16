@@ -155,8 +155,14 @@ export function metadataReviewKeyboard(ref, key) {
   ]] };
 }
 
+// Temporary publishing scope: only YouTube is auto-published. Meta metadata and
+// OAuth integrations remain available for later re-enablement.
 export function allMetadataApproved(metadata, project = {}) {
-  return platformMetadataForProject(project).every(item => metadata?.[item.key]?.status === "approved");
+  const youtubeTargets = platformMetadataForProject(project)
+    .filter(item => ["youtube_shorts", "youtube_long"].includes(item.key));
+  // Preserve the existing no-metadata workflow behavior (e.g. Reel Creator).
+  // Long-form story projects still require only their selected YouTube Long pack.
+  return youtubeTargets.every(item => metadata?.[item.key]?.status === "approved");
 }
 
 
