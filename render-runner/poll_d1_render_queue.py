@@ -662,6 +662,13 @@ def main() -> None:
                           AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('rendering', 'repair_failed')
                           AND (json_extract(p.project_json, '$.render.status') = 'repair_queued' OR EXISTS (SELECT 1 FROM json_each(COALESCE(json_extract(p.project_json, '$.output_profile.required_aspects'), '["9:16","16:9"]')) AS required_aspect WHERE COALESCE(json_extract(p.project_json, '$.render.variants."' || required_aspect.value || '".drive_file_id'), '') = '')))
                  )
+                 AND NOT EXISTS (
+                      SELECT 1 FROM studio_jobs active_render
+                      WHERE active_render.project_id = p.project_id
+                        AND active_render.stage IN ('story_render', 'reel_creator_render')
+                        AND active_render.status = 'running'
+                        AND (active_render.lease_expires_at IS NULL OR julianday(active_render.lease_expires_at) > julianday('now'))
+                 )
                  AND json_extract(p.project_json, '$.script.status') = 'approved'
                  AND json_extract(p.project_json, '$.voice.file_id') IS NOT NULL
                  AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.scenes')), 0) > 0
@@ -981,6 +988,13 @@ def main() -> None:
             cf_token,
             """UPDATE projects SET status = ?, updated_at = ?, project_json = ?
                WHERE project_id = ?
+                 AND NOT EXISTS (
+                     SELECT 1 FROM studio_jobs active_render
+                     WHERE active_render.project_id = projects.project_id
+                       AND active_render.stage IN ('story_render', 'reel_creator_render')
+                       AND active_render.status = 'running'
+                       AND (active_render.lease_expires_at IS NULL OR julianday(active_render.lease_expires_at) > julianday('now'))
+                 )
                  AND (
                       status IN ('images_ready', 'video_rejected')
                       OR (
