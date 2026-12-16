@@ -873,6 +873,9 @@ test("renderer restores durable character checkpoints before enforcing the compl
       };
     }
   };
+  const recovery = await restoreCharacterAssetCheckpoints(base, project);
+  assert.equal(recovery.restored, 1);
+  assert.equal(project.production.character_assets[CHARACTER_ID].status, "ready");
   const request = new Request(
     "https://worker/render-character-asset?project_id=" + PROJECT_ID +
     "&user_id=" + USER_ID + "&character_id=" + CHARACTER_ID +
@@ -880,7 +883,7 @@ test("renderer restores durable character checkpoints before enforcing the compl
     { headers: { authorization: "Bearer " + TOKEN } }
   );
   const response = await handleCharacterAssetDownload(request, base);
-  assert.equal(response.status, 404);
+  assert.equal(response.status, 404, JSON.stringify(await response.clone().json()));
   assert.equal((await response.json()).error, "character_asset_not_checkpointed");
 });
 
