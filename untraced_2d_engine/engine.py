@@ -1,6 +1,6 @@
 """Local-asset 2D renderer. No hosted AI generation or credit dependency."""
 from __future__ import annotations
-import json, math, os, shutil, subprocess, tempfile
+import json, math, os, shutil, subprocess, tempfile, time
 from pathlib import Path
 from typing import Any
 from collections import OrderedDict
@@ -1635,7 +1635,7 @@ def _apply_camera_transform(frame: Image.Image, camera: dict[str, Any], seconds:
     return output
 
 
-def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None, reference_profile: str | None = None) -> dict[str, Any]:
+def render_project(project_file: str | Path, output_dir: str | Path, aspect: str | None = None, fps: int | None = None, reference_profile: str | None = None, progress_callback=None) -> dict[str, Any]:
     source = Path(project_file).resolve(); root = source.parent
     if source.suffix.lower() in {".blend", ".sif", ".sifz"}:
         from .external_animation_adapters import render_external_animation
@@ -1784,6 +1784,9 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
         part_id=str(audio_lipsync["part_id"]) if mouth_timeline is not None else None,
         character_id=audio_lipsync.get("character_id") if mouth_timeline is not None else None,
     )
+    total_scene_frames = max(1, sum(scene_frame_counts))
+    completed_scene_frames = 0
+    last_progress_at = time.monotonic()
     scheduled_duration = 0.0
     # Reuse decoded/resized local artwork across scene boundaries. Both caches are
     # bounded so long stories do not retain every unique image in RAM.
@@ -1836,6 +1839,26 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 frame = _apply_untraced_watermark(frame, root)
                 frame_path = scene_dir / f"frame_{local_frame:06d}.png"
                 frame.save(frame_path, compress_level=1); paths.append(frame_path)
+                completed_scene_frames += 1
+                progress_now = time.monotonic()
+                if callable(progress_callback) and (
+                    progress_now - last_progress_at >= 30
+                    or local_frame + 1 == scene_frame_count
+                ):
+                    progress = {
+                        "scene_index": scene_index + 1,
+                        "scene_count": len(scenes),
+                        "scene_frame": local_frame + 1,
+                        "scene_frames": scene_frame_count,
+                        "completed_frames": completed_scene_frames,
+                        "total_frames": total_scene_frames,
+                        "percent": round(min(100.0, completed_scene_frames * 100.0 / total_scene_frames), 1),
+                    }
+                    try:
+                        progress_callback(progress)
+                    except Exception as exc:
+                        print("[render] progress callback unavailable: " + str(exc)[:180], flush=True)
+                    last_progress_at = progress_now
                 if (
                     (local_frame + 1) % progress_interval == 0
                     or local_frame + 1 == scene_frame_count
