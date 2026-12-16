@@ -60,3 +60,25 @@ test("SQLite update expression applies only supplied JSON paths atomically", () 
     '$."voice"', '{"status":"ready"}', '$."production"."scenes"[#]', '{"scene":2}', '$."temporary"'
   ]);
 });
+
+test("large project checkpoint mutations are split under the D1 binding budget", async () => {
+  const { chunkProjectJsonMutations } = await import("../src/project_json_patch.js");
+  const mutations = Array.from({ length: 145 }, (_, index) => ({
+    op: index % 3 === 0 ? "remove" : "set",
+    path: '$."production"."scenes"[' + index + ']."checkpoint"',
+    ...(index % 3 === 0 ? {} : { value: { scene: index + 1 } })
+  }));
+  const chunks = chunkProjectJsonMutations(mutations, 80);
+  assert.ok(chunks.length > 1);
+  assert.deepEqual(chunks.flat(), mutations);
+  for (const chunk of chunks) {
+    const built = buildProjectJsonUpdateExpression(chunk);
+    assert.ok(built.bindings.length <= 80);
+    assert.ok(built.bindings.length + 5 <= 100);
+  }
+});
+
+test("empty project checkpoint mutation list yields no JSON patch chunks", async () => {
+  const { chunkProjectJsonMutations } = await import("../src/project_json_patch.js");
+  assert.deepEqual(chunkProjectJsonMutations([]), []);
+});
