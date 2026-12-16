@@ -87,11 +87,15 @@ test("render recovery plan runs only Editor/Render and never replays upstream ag
   assert.deepEqual(called, ["agent-render"]);
 });
 
-test("narration cooldown recovery retries only the saved voice stage", () => {
+test("narration cooldown recovery retries voice first, then resumes remaining saved checkpoints", () => {
   const plan = buildProductionAgentPlan("narration_resume");
-  assert.deepEqual(plan.map((task) => task.task_id), ["voice"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "character_references", "scene", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
   assert.equal(plan[0].agent.id, "voice");
+  assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
+  assert.deepEqual(plan[5].depends_on, ["scene", "dialogue"]);
+  assert.deepEqual(plan[6].depends_on, ["flow"]);
+  assert.deepEqual(plan[8].depends_on, ["image_qc"]);
 });
 
 test("dialogue recovery plan resumes only dialogue and downstream saved-asset stages", () => {
