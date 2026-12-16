@@ -28,7 +28,7 @@ def build_video_filter(width: int, height: int) -> str:
         raise ValueError("Video canvas dimensions must be positive.")
     return (
         f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},setsar=1,"
+        f"crop={width}:{height},setsar=1,fps=24,"
         "zoompan=z='1+0.045*(1-cos(2*PI*on/(24*8)))/2':"
         "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
         f"d=1:s={width}x{height}:fps=24,"
