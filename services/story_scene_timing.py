@@ -52,6 +52,14 @@ def reconcile_scene_durations(
         raise StorySceneTimingError("Audio duration must be finite and positive.")
     if not math.isfinite(float(tolerance_seconds)) or tolerance_seconds < 0:
         raise StorySceneTimingError("Timing tolerance must be finite and non-negative.")
+    try:
+        minimum = float(minimum_scene_seconds)
+    except (TypeError, ValueError) as exc:
+        raise StorySceneTimingError("Minimum scene duration must be numeric.") from exc
+    if not math.isfinite(minimum) or minimum <= 0:
+        raise StorySceneTimingError("Minimum scene duration must be finite and positive.")
+    max_scene_seconds = 12.0
+    effective_cap = max(max_scene_seconds, total_audio / len(scenes))
 
     current: list[float] = []
     for index, scene in enumerate(scenes, 1):
@@ -83,9 +91,29 @@ def reconcile_scene_durations(
         count = len(_WORD.findall(spoken))
         weights.append(float(count) if count else max(1.0, old_duration))
     weight_total = sum(weights)
-    floor = min(float(minimum_scene_seconds), total_audio / len(scenes) * 0.5)
+    floor = min(minimum, total_audio / len(scenes) * 0.5)
+    durations = [floor] * len(scenes)
+    active = list(range(len(scenes)))
     remaining = max(0.0, total_audio - floor * len(scenes))
-    durations = [floor + remaining * weight / weight_total for weight in weights]
+    # Water-fill long narration beats up to a 12-second shot, then redistribute
+    # their remaining time to the other scenes. If the episode itself is longer
+    # than the total cap, the cap rises to the episode average rather than losing audio.
+    while active and remaining > 0.0001:
+        active_weight = sum(weights[index] for index in active)
+        capped = [
+            index for index in active
+            if durations[index] + remaining * weights[index] / active_weight > effective_cap
+        ]
+        if not capped:
+            for index in active:
+                durations[index] += remaining * weights[index] / active_weight
+            remaining = 0.0
+            break
+        for index in capped:
+            allocation = effective_cap - durations[index]
+            durations[index] = effective_cap
+            remaining -= allocation
+            active.remove(index)
 
     # Millisecond precision, with only the rounding remainder applied to the
     # final entry. The remainder is sub-millisecond, never a dialogue-tail hold.
