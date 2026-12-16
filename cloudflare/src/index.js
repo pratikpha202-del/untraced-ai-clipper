@@ -422,6 +422,62 @@ export default {
         }
       }
     }
+
+    // Master Manager: recover the false-positive awaiting-video state when no
+    // render runner accepted the job. Reuses all persisted assets, is lock-aware,
+    // rate-limited, and bounded to four attempts. Never auto-publishes.
+    const staleUnqueuedRenders = await env.DB.prepare(
+      "SELECT p.project_id, p.user_id, p.updated_at AS checkpoint_updated_at, " +
+      "(SELECT c.ref FROM callback_refs c WHERE c.project_id = p.project_id ORDER BY c.created_at DESC LIMIT 1) AS ref, " +
+      "COALESCE(json_extract(p.project_json, '$.render_recovery_retry_count'), 0) AS retry_count, " +
+      "json_extract(p.project_json, '$.last_render_recovery_at') AS last_attempt_at " +
+      "FROM projects p WHERE p.status = 'awaiting_video_approval' " +
+      "AND COALESCE(json_extract(p.project_json, '$.render.status'), '') NOT IN ('queued', 'running', 'completed') " +
+      "AND json_extract(p.project_json, '$.script.status') = 'approved' " +
+      "AND julianday(p.updated_at) < julianday('now', '-2 minutes') " +
+      "AND COALESCE(json_extract(p.project_json, '$.render_recovery_retry_count'), 0) < 4 " +
+      "AND (json_extract(p.project_json, '$.last_render_recovery_at') IS NULL OR julianday(json_extract(p.project_json, '$.last_render_recovery_at')) < julianday('now', '-5 minutes')) " +
+      "AND NOT EXISTS (SELECT 1 FROM production_workflow_locks l WHERE l.project_id = p.project_id AND julianday(l.lease_expires_at) > julianday('now')) " +
+      "ORDER BY p.updated_at ASC LIMIT 5"
+    ).all();
+    for (const row of staleUnqueuedRenders.results || []) {
+      if (!row.ref) {
+        console.warn("Master Manager cannot recover stale render: missing approval callback", row.project_id);
+        continue;
+      }
+      const userId = String(row.user_id);
+      const update = {
+        auto_approved_project: true,
+        auto_render_recovery: true,
+        callback_query: {
+          from: { id: Number(userId) },
+          message: { chat: { id: Number(userId) } },
+          data: "approve:" + row.ref
+        }
+      };
+      const bucket = Math.floor(Date.now() / 300000);
+      const workflowId = "manager-render-recovery-" + row.project_id + "-" + bucket;
+      try {
+        const queued = await createOrInspectWorkflow(env.TELEGRAM_WORKFLOW, workflowId, update);
+        if (!queued.queued) {
+          console.warn("Master Manager render recovery was not queued", row.project_id, queued);
+          continue;
+        }
+        const attemptedAt = new Date().toISOString();
+        await env.DB.prepare(
+          "UPDATE projects SET project_json = json_set(project_json, '$.render_recovery_retry_count', COALESCE(json_extract(project_json, '$.render_recovery_retry_count'), 0) + 1, '$.last_render_recovery_at', ?, '$.last_render_recovery_workflow_id', ?), updated_at = ? " +
+          "WHERE project_id = ? AND status = 'awaiting_video_approval' AND updated_at = ? " +
+          "AND COALESCE(json_extract(project_json, '$.render_recovery_retry_count'), 0) = ?"
+        ).bind(attemptedAt, workflowId, attemptedAt, row.project_id, row.checkpoint_updated_at, Number(row.retry_count || 0)).run();
+        console.log("Master Manager queued stale render recovery", {
+          project_id: row.project_id, workflow_id: workflowId,
+          attempt: Number(row.retry_count || 0) + 1, status: queued.status
+        });
+      } catch (error) {
+        console.error("Master Manager could not queue stale render recovery", row.project_id,
+          String(error?.message || error).slice(0, 300));
+      }
+    }
   },
   async fetch(request, env) {
     const url = new URL(request.url);
