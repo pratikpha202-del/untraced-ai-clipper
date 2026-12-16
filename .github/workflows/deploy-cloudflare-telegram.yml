@@ -12,12 +12,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: untraced-cloudflare-production-deploy
+  group: untraced-cloudflare-production-deploy-v2
   cancel-in-progress: true
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: cloudflare
