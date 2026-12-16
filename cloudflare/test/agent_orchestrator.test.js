@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
-import { classifyProductionProgressState } from "../src/telegram.js";
+import { classifyProductionProgressState, hasCompleteScenePrompts } from "../src/telegram.js";
 import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
@@ -258,6 +258,24 @@ test("agent plan rejects missing handlers and invalid dependency order", async (
   );
 });
 
+
+test("Scene Agent only reports complete when every numbered prompt exists", () => {
+  const project = { production: {
+    target_scene_count: 3,
+    scenes: [
+      { scene: 1, image_prompt: "one" },
+      { scene: 3, image_prompt: "three" },
+      { scene: 3, image_prompt: "duplicate three" }
+    ]
+  } };
+  assert.equal(hasCompleteScenePrompts(project), false);
+  project.production.scenes.push({ scene: 2, image_prompt: "two" });
+  assert.equal(hasCompleteScenePrompts(project), true);
+  assert.equal(hasCompleteScenePrompts({ production: {
+    target_scene_count: 3,
+    scenes: [{ scene: 1, image_prompt: "one" }, { scene: 2 }, { scene: 3, image_prompt: "three" }]
+  } }), false);
+});
 
 test("Telegram status keeps waiting checkpoint states out of COMPLETED", () => {
   assert.equal(
