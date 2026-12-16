@@ -253,7 +253,7 @@ def _render_owned_2d(
     return final_video
 
 
-def _send_drive_link(token: str, chat_id: int, drive_url: str, project: dict, ref: str, aspect: str = "16:9") -> dict:
+def _send_drive_link(token: str, chat_id: int, drive_url: str, project: dict, ref: str, aspect: str = "16:9", size_mb: float = 0.0) -> dict:
     """Send a private Drive master link with the same approval controls as a Telegram preview."""
     variant_code = {"9:16": "916", "16:9": "169", "4:5": "45"}.get(aspect)
     if not variant_code:
@@ -270,7 +270,7 @@ def _send_drive_link(token: str, chat_id: int, drive_url: str, project: dict, re
             "text": (
                 f"🎬 UNTRACED FINAL VIDEO | {aspect}\n"
                 f"{project.get('topic', 'Your project')}\n"
-                f"Full-quality MP4 ({(project.get('render') or {}).get('delivery_size_mb', 'original size')} MB):\n"
+                f"Full-quality MP4 ({size_mb:.1f} MB):\n"
                 f"{drive_url}\n\n"
                 "Open the private Google Drive link to watch or download the original-quality video. "
                 "Approve this format or reject it below."
