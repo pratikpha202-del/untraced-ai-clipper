@@ -30,6 +30,39 @@ class RenderQueuePayloadTests(unittest.TestCase):
             {"aspect": "16:9", "telegram_video_file_id": "horizontal"},
         ])
 
+
+    def test_preview_delivery_accepts_private_drive_links_for_large_mp4s(self):
+        validate_telegram_preview_delivery([
+            {
+                "aspect": "9:16",
+                "delivery_method": "private_drive_link",
+                "drive_view_url": "https://drive.google.com/file/d/short-id/view",
+                "telegram_message_id": 101,
+            },
+            {
+                "aspect": "16:9",
+                "delivery_method": "private_drive_link",
+                "drive_view_url": "https://drive.google.com/file/d/long-id/view",
+                "telegram_message_id": 102,
+            },
+        ])
+
+    def test_preview_delivery_rejects_drive_link_without_review_message(self):
+        with self.assertRaisesRegex(RuntimeError, "missing its link or Telegram review message"):
+            validate_telegram_preview_delivery([
+                {
+                    "aspect": "9:16",
+                    "delivery_method": "private_drive_link",
+                    "drive_view_url": "https://drive.google.com/file/d/short-id/view",
+                },
+            ])
+
+    def test_preview_delivery_rejects_entry_without_video_or_drive_link(self):
+        with self.assertRaisesRegex(RuntimeError, "missing its uploaded video file ID"):
+            validate_telegram_preview_delivery([
+                {"aspect": "9:16", "telegram_message_id": 101},
+            ])
+
     def test_preview_delivery_accepts_vertical_only(self):
         validate_telegram_preview_delivery([
             {"aspect": "9:16", "telegram_video_file_id": "vertical"},

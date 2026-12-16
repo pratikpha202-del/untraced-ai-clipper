@@ -552,8 +552,15 @@ def main() -> dict:
                 "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
             }
         else:
+            # A large full-quality MP4 is delivered as a private Drive link,
+            # not a Telegram video upload. Keep the legacy top-level file ID only
+            # when at least one required preview was uploaded directly to Telegram.
             delivery = {
-                "telegram_video_file_id": variants[0]["telegram_video_file_id"],
+                "telegram_video_file_id": next(
+                    (item.get("telegram_video_file_id") for item in variants
+                     if item.get("telegram_video_file_id")),
+                    None,
+                ),
                 "telegram_videos": variants,
                 "scene_count": len(animation_project["scenes"]) if use_owned_2d else len(scenes),
                 "render_mode": "owned_2d_animation" if use_owned_2d else "legacy_slideshow",
