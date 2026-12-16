@@ -468,8 +468,41 @@ def main() -> dict:
             )
             print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             size_mb = final.stat().st_size / (1024 * 1024)
-            if size_mb > 49:
-                raise RuntimeError(f"{aspect} preview is {size_mb:.1f} MB; Telegram cloud upload limit is 50 MB.")
+            # Keep the native 1080-class master whenever possible. If the finished
+            # MP4 is too large for Telegram's 50 MB Bot API ceiling, make a
+            # delivery copy at the same resolution using a more efficient encode.
+            # The first pass is deliberately conservative; increase CRF only when
+            # required, and never upload a file without re-running technical QC.
+            if size_mb > 48.5:
+                fit_path = root / f"telegram_fit_{aspect.replace(':', 'x')}.mp4"
+                fitted = False
+                for crf in (29, 31):
+                    subprocess.run([
+                        "ffmpeg", "-hide_banner", "-y", "-i", str(final),
+                        "-map", "0:v:0", "-map", "0:a?",
+                        "-c:v", "libx264", "-preset", "medium", "-crf", str(crf),
+                        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                        "-movflags", "+faststart", str(fit_path)
+                    ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
+                    candidate_mb = fit_path.stat().st_size / (1024 * 1024)
+                    print(
+                        f"Telegram size optimization CRF {crf}: {candidate_mb:.1f} MB "
+                        f"(same {width}x{height} frame size).",
+                        flush=True,
+                    )
+                    if candidate_mb <= 48.5:
+                        os.replace(fit_path, final)
+                        size_mb = candidate_mb
+                        fitted = True
+                        break
+                    fit_path.unlink(missing_ok=True)
+                if not fitted:
+                    raise RuntimeError(
+                        f"{aspect} preview remains {size_mb:.1f} MB after safe 1080p "
+                        "delivery optimization; refusing a Telegram upload over 48.5 MB."
+                    )
+                technical_qc = run_final_video_qc(final, aspect=aspect)
+                print("Optimized final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
             variant = {
                 "aspect": aspect,
