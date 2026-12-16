@@ -6,6 +6,7 @@ rig and a speaker-associated pose stream; it does not detect people or render vi
 from __future__ import annotations
 
 from typing import Any
+from copy import deepcopy
 
 
 CHAIN_LANDMARKS = {
@@ -122,3 +123,42 @@ def build_rig_animation_spec(
         "required_ik_chains": sorted(keyframes),
         "warning": "Requires assembled 16-part rig with matching IK chain IDs and speaker-associated landmarks.",
     }
+
+
+def apply_rig_animation_spec(
+    character_definition: dict,
+    sprite: dict,
+    animation_spec: dict,
+) -> tuple[dict, dict]:
+    """Return engine-ready character/sprite dictionaries with pose-driven IK targets."""
+    if not isinstance(character_definition, dict) or not isinstance(sprite, dict):
+        raise ReelRigAnimationError("character definition and sprite must be objects")
+    if not isinstance(animation_spec, dict):
+        raise ReelRigAnimationError("animation spec must be an object")
+    character = deepcopy(character_definition)
+    animated_sprite = deepcopy(sprite)
+    chains = character.get("ik_chains")
+    if not isinstance(chains, list):
+        raise ReelRigAnimationError("character rig must declare IK chains")
+    by_id = {str(chain.get("id")): chain for chain in chains if isinstance(chain, dict)}
+    if len(by_id) != len(chains):
+        raise ReelRigAnimationError("character IK chain IDs must be unique")
+    target_frames = animation_spec.get("ik_target_keyframes") or {}
+    required = set(animation_spec.get("required_ik_chains") or [])
+    missing = required - set(by_id)
+    if missing:
+        raise ReelRigAnimationError("rig is missing IK chains: " + ", ".join(sorted(missing)))
+    for chain_id, keyframes in target_frames.items():
+        if chain_id not in by_id or not isinstance(keyframes, list) or not keyframes:
+            raise ReelRigAnimationError(f"invalid IK target keyframes for {chain_id}")
+        target = dict(by_id[chain_id].get("target") or {})
+        target["space"] = "root_local"
+        target["keyframes"] = deepcopy(keyframes)
+        by_id[chain_id]["target"] = target
+    motion = animation_spec.get("sprite_motion") or {}
+    keyframes = motion.get("keyframes") if isinstance(motion, dict) else None
+    if not isinstance(keyframes, list) or not keyframes:
+        raise ReelRigAnimationError("sprite root motion keyframes are missing")
+    animated_sprite["keyframes"] = deepcopy(keyframes)
+    animated_sprite["easing"] = "linear"
+    return character, animated_sprite
