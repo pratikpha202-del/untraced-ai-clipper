@@ -536,7 +536,7 @@ def main() -> dict:
                     })
                 else:
                     drive_link = "https://drive.google.com/file/d/" + str(drive_asset["drive_file_id"]) + "/view"
-                    result = _send_drive_link(token, chat_id, drive_link, project, callback_ref, aspect)
+                    result = _send_drive_link(token, chat_id, drive_link, project, callback_ref, aspect, size_mb)
                     variant.update({
                         "telegram_message_id": result.get("message_id"),
                         "drive_view_url": drive_link,
