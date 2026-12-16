@@ -61,7 +61,7 @@ export function buildImageQcBatchWorkflowId(projectId, nextScene, checkpointUpda
 function extractJsonObject(source) {
   const text = String(source || "").trim().replace(/^\uFEFF/, "");
   const candidates = [];
-  const fenced = text.match(new RegExp("\\x60{3}(?:json)?\\s*([\\s\\S]*?)\\s*\\x60{3}", "i"));
+  const fenced = text.match(new RegExp("\\x60{3}(?:json)?\s*([\s\\S]*?)\s*\\x60{3}", "i"));
   if (fenced) candidates.push(fenced[1]);
   candidates.push(text);
   for (const candidate of candidates) {
@@ -721,8 +721,8 @@ export function parseTtsRetryDelayMs(value, now = Date.now()) {
   if (Number.isFinite(numeric) && numeric >= 0) return Math.max(1_000, Math.min(120_000, numeric * 1_000));
   const date = Date.parse(raw);
   if (Number.isFinite(date)) return Math.max(1_000, Math.min(120_000, date - now));
-  const hint = raw.match(/retry after\\s+(\\d+(?:\\.\\d+)?)\\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)?/i)
-    || raw.match(/^(\\d+(?:\\.\\d+)?)\\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)$/i);
+  const hint = raw.match(/retry after\s+(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)?/i)
+    || raw.match(/^(\d+(?:\.\d+)?)\s*(milliseconds?|ms|seconds?|secs?|s|minutes?|mins?|m)$/i);
   if (hint) {
     const unit = String(hint[2] || "s").toLowerCase();
     const multiplier = unit.startsWith("ms") || unit.startsWith("millisecond") ? 1
@@ -751,6 +751,7 @@ export async function generateNarrationAudio(env, project, onProgress = async ()
     const retryableStatuses = new Set([429, 500, 502, 503, 504, 524]);
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       try {
+        response = null;
         response = await fetch(url, {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": env.GOOGLE_API_KEY },
