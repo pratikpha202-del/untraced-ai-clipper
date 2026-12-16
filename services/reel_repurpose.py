@@ -53,7 +53,7 @@ def create_reel_output(
             "-filter_complex", video_filter, "-map", "[v]", "-map", "1:a:0",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-af", "apad", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-            "-movflags", "+faststart", "-t", str(output_duration), str(dst),
+            "-movflags", "+faststart", "-t", f"{output_duration:g}", str(dst),
         ])
     else:
         command.extend([
