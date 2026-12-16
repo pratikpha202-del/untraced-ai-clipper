@@ -463,7 +463,7 @@ export async function generateProductionPack(env, project, onProgress = async ()
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
   const script = scriptFor(project);
   const topic = project.topic;
-  const estimatedSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
+  const estimatedSceneCount = estimateSceneCount(script, 6, 135, project.voice?.duration_seconds);
   const newlyExtractedScenes = extractScriptScenes(script, estimatedSceneCount);
   const savedExtraction = project.production?.scene_extraction;
   const extractedScenes = savedExtraction?.status === "ready" && Array.isArray(savedExtraction.scenes) && savedExtraction.scenes.length === newlyExtractedScenes.length ? savedExtraction.scenes : newlyExtractedScenes;
