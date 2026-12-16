@@ -72,6 +72,21 @@ test("resume plans omit completed upstream agents without breaking dependencies"
 });
 
 
+test("render recovery plan runs only Editor/Render and never replays upstream agents", async () => {
+  const plan = buildProductionAgentPlan("render_recovery", { deferVisualQc: true });
+  assert.deepEqual(plan.map((task) => task.task_id), ["render"]);
+  assert.deepEqual(plan[0].depends_on, []);
+  const called = [];
+  const result = await runProductionAgentPlan({
+    plan,
+    step: { async do(name, options, handler) { called.push(name); return handler(); } },
+    handlers: { render: async () => ({ status: "render_queued" }) }
+  });
+  assert.equal(result.status, "completed");
+  assert.deepEqual(result.completed, ["render"]);
+  assert.deepEqual(called, ["agent-render"]);
+});
+
 test("dialogue recovery plan resumes only dialogue and downstream saved-asset stages", () => {
   const plan = buildProductionAgentPlan("dialogue_resume", { deferVisualQc: true });
   assert.deepEqual(plan.map((task) => task.task_id), ["dialogue", "flow", "images", "render"]);
