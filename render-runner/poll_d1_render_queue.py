@@ -551,7 +551,9 @@ def main() -> None:
              AND json_extract(p.project_json, '$.render.status') = 'approved'
              AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
              AND (
-               (json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
+               (COALESCE(json_extract(p.project_json, '$.content_mode'), '') <> 'story_long_form'
+                 AND COALESCE(json_extract(p.project_json, '$.output_profile.kind'), '') <> 'youtube_long_video'
+                 AND json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
                  AND COALESCE(json_extract(p.project_json, '$.render.variants."9:16".drive_file_id'), '') <> '')
                OR
                (json_extract(p.project_json, '$.metadata.platforms.youtube_long.status') = 'approved'
