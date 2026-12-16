@@ -1192,8 +1192,15 @@ def _draw_title_hook_overlay(
 
 
 def _draw_dialogue_subtitle(frame: Image.Image, scene: dict[str, Any], project_root: Path | None = None,
-                            seconds: float = 0.0, language: str | None = None) -> Image.Image:
-    """Render compact, timed 2–3 word captions with a real Devanagari font."""
+                            seconds: float = 0.0, language: str | None = None,
+                            enabled: bool = False) -> Image.Image:
+    """Render captions only after the project explicitly passes subtitle quality review.
+
+    Subtitles are OFF by default. Both project-level flags must be true; a scene-level
+    subtitle flag cannot override this safety gate.
+    """
+    if not enabled:
+        return frame
     dialogue_value = scene.get("dialogue") or scene.get("narration") or ""
     if scene.get("subtitle") is False or not str(dialogue_value).strip():
         return frame
@@ -1818,7 +1825,14 @@ def render_project(project_file: str | Path, output_dir: str | Path, aspect: str
                 for sprite in sprites: _draw(frame, root, sprite, timestamp, characters, sprite_cache)
                 frame = _apply_scene_color_grade(frame, scene)
                 frame = _apply_camera_transform(frame, camera, timestamp)
-                frame = _draw_dialogue_subtitle(frame, scene, root, timestamp, project.get("language") or project.get("language_code"))
+                frame = _draw_dialogue_subtitle(
+                    frame, scene, root, timestamp,
+                    project.get("language") or project.get("language_code"),
+                    enabled=(
+                        project.get("subtitles_enabled") is True
+                        and project.get("subtitles_quality_approved") is True
+                    ),
+                )
                 frame = _draw_title_hook_overlay(frame, project, scene, scene_index, timestamp)
                 frame = _apply_reference_grade(frame, reference_grade)
                 frame = _apply_untraced_watermark(frame, root)
