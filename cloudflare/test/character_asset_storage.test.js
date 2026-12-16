@@ -843,6 +843,7 @@ test("renderer cannot download a character asset until the complete pack is stru
 
 test("renderer restores durable character checkpoints before enforcing the complete-pack gate", async () => {
   const project = {
+    project_id: PROJECT_ID,
     owner_user_id: USER_ID,
     script: { status: "approved", script: "Approved test script." },
     production: { character_bible: BIBLE, character_assets: {} }
