@@ -52,6 +52,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           python -m pip install --upgrade pip
+          python -m pip install 'av==14.4.0'
           python -m pip install faster-whisper edge-tts
       - name: Download source Reel
         env:
