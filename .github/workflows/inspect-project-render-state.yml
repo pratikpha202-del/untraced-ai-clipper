@@ -34,3 +34,5 @@ jobs:
           npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT script_version, status, task_key, updated_at FROM production_department_checkpoints WHERE project_id = '20261215T173531Z-untitled-project-58d85c50' AND department = 'character' ORDER BY updated_at DESC;"
 
 # Follow-up read-only verification trigger.
+
+# Scheduled recovery follow-up read.
