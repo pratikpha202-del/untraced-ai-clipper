@@ -485,11 +485,7 @@ def main() -> dict:
                         "-movflags", "+faststart", str(fit_path)
                     ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
                     candidate_mb = fit_path.stat().st_size / (1024 * 1024)
-                    print(
-                        f"Telegram size optimization CRF {crf}: {candidate_mb:.1f} MB "
-                        f"(same {width}x{height} frame size).",
-                        flush=True,
-                    )
+                    print(f"Telegram size optimization CRF {crf}: {candidate_mb:.1f} MB (same {width}x{height} frame size).", flush=True)
                     if candidate_mb <= 48.5:
                         os.replace(fit_path, final)
                         size_mb = candidate_mb
@@ -497,14 +493,10 @@ def main() -> dict:
                         break
                     fit_path.unlink(missing_ok=True)
                 if not fitted:
-                size_mb = final.stat().st_size / (1024 * 1024)
-                print(
-                    f"Keeping the original full-quality {size_mb:.1f} MB MP4; "
-                    "Telegram will receive a private Drive link instead of a compressed copy.",
-                    flush=True,
-                )
+                    size_mb = final.stat().st_size / (1024 * 1024)
+                    print(f"Keeping original full-quality {size_mb:.1f} MB MP4; using private Drive link delivery.", flush=True)
             technical_qc = run_final_video_qc(final, aspect=aspect)
-                print("Optimized final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
+            print("Final MP4 technical QC passed:", json.dumps(technical_qc), flush=True)
             drive_asset = _upload_private_drive_asset(final, str(project.get("project_id") or ""), user_id, aspect)
             variant = {
                 "aspect": aspect,
