@@ -78,6 +78,12 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("from untraced_2d_engine.engine import encode_video, render_project, _ffmpeg_subprocess_env", source)
         self.assertIn("check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env()", source)
 
+    def test_mastering_preserves_composition_without_extra_five_percent_crop(self):
+        source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn("force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1", source)
+        self.assertNotIn("iw*0.948", source)
+        self.assertIn('"-b:a", "192k"', source)
+
     def test_final_delivery_ffmpeg_uses_bounded_child_environment(self):
         source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
         self.assertIn("from untraced_2d_engine.engine import _ffmpeg_subprocess_env", source)

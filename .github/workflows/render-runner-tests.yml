@@ -7,6 +7,7 @@ on:
       - "services/video_renderer.py"
       - "services/mithi_edge_tts.py"
       - "services/dialogue_audio.py"
+      - "services/story_scene_timing.py"
       - "services/tts_text.py"
       - "services/animation_pipeline.py"
       - "services/procedural_scene_director.py"
