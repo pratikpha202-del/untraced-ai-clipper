@@ -92,9 +92,9 @@ function fakeDb() {
               if (sql.startsWith("SELECT * FROM studio_jobs WHERE idempotency_key")) {
                 const matches = [...state.jobs.values()].filter((j) =>
                   j.idempotency_key === args[0] ||
-                  (sql.includes("OR idempotency_key LIKE") && j.idempotency_key.startsWith(args[0] + ":retry:"))
+                  (sql.includes("substr(idempotency_key") && j.idempotency_key.startsWith(args[0] + ":retry:"))
                 );
-                return sql.includes("OR idempotency_key LIKE") ? (matches[matches.length - 1] || null)
+                return sql.includes("substr(idempotency_key") ? (matches[matches.length - 1] || null)
                   : (matches[0] || null);
               }
               if (sql.startsWith("SELECT j.job_id, j.lease_owner FROM studio_projects p JOIN studio_jobs j")) {
