@@ -160,8 +160,9 @@ export function metadataReviewKeyboard(ref, key) {
 export function allMetadataApproved(metadata, project = {}) {
   const youtubeTargets = platformMetadataForProject(project)
     .filter(item => ["youtube_shorts", "youtube_long"].includes(item.key));
-  return youtubeTargets.length > 0 &&
-    youtubeTargets.every(item => metadata?.[item.key]?.status === "approved");
+  // Preserve the existing no-metadata workflow behavior (e.g. Reel Creator).
+  // Long-form story projects still require only their selected YouTube Long pack.
+  return youtubeTargets.every(item => metadata?.[item.key]?.status === "approved");
 }
 
 
