@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 from copy import deepcopy
+import math
 
 
 CHAIN_LANDMARKS = {
@@ -171,12 +172,12 @@ def apply_rig_animation_spec(
         anchor_scale = float(anchor["scale"])
         if not anchor_scale > 0:
             raise ReelRigAnimationError(f"IK chain {chain_id} root anchor has invalid scale")
-        angle = __import__("math").radians(float(anchor["rotation"]))
+        angle = math.radians(float(anchor["rotation"]))
         converted = []
         for frame in keyframes:
             dx = float(frame["x"]) - float(anchor["x"])
             dy = float(frame["y"]) - float(anchor["y"])
-            local_x = ( __import__("math").cos(angle) * dx + __import__("math").sin(angle) * dy) / anchor_scale
+            local_x = ( math.cos(angle) * dx + math.sin(angle) * dy) / anchor_scale
             local_y = (-__import__("math").sin(angle) * dx + __import__("math").cos(angle) * dy) / anchor_scale
             converted.append({**deepcopy(frame), "x": round(local_x, 3), "y": round(local_y, 3)})
         target = dict(chain.get("target") or {})
