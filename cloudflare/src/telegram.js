@@ -933,8 +933,8 @@ export async function generateApprovedCharacterStage(env, update) {
   const savedCharacter = await getDepartmentCheckpoint(env.DB, {
     projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible"
   });
-  if (!project.production?.character_bible?.characters?.length && savedCharacter?.status === "ready" &&
-      Array.isArray(savedCharacter.payload?.character_bible?.characters) && savedCharacter.payload.character_bible.characters.length) {
+  if (!Array.isArray(project.production?.character_bible?.characters) && savedCharacter?.status === "ready" &&
+      Array.isArray(savedCharacter.payload?.character_bible?.characters)) {
     const restoredBible = savedCharacter.payload.character_bible;
     const restoredExtraction = savedCharacter.payload.scene_extraction || {
       status: "ready", source: "approved_script",
@@ -944,6 +944,8 @@ export async function generateApprovedCharacterStage(env, update) {
     project.production = {
       ...(project.production || {}),
       character_bible: restoredBible,
+      narrator_only: restoredBible.characters.length === 0,
+      content_mode: restoredBible.characters.length === 0 ? "documentary" : "character_story",
       scene_extraction: restoredExtraction,
       story_blueprint: savedCharacter.payload.story_blueprint || buildStoryProductionBlueprint({
         topic: project.topic, script: approvedScript, sceneExtraction: restoredExtraction, characterBible: restoredBible
@@ -954,7 +956,7 @@ export async function generateApprovedCharacterStage(env, update) {
     project.status = "character_ready";
     await saveProject(env, project);
   }
-  if (project.production?.character_bible?.characters?.length) {
+  if (Array.isArray(project.production?.character_bible?.characters)) {
     if (!savedCharacter || savedCharacter.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "character", taskKey: "character-bible",
@@ -992,13 +994,22 @@ export async function generateApprovedCharacterStage(env, update) {
           script,
           sceneExtraction: extracted,
           characterBible: project.production.character_bible
-        })
+        }),
+        narrator_only: project.production.character_bible.characters.length === 0,
+        content_mode: project.production.character_bible.characters.length === 0 ? "documentary" : "character_story"
       };
       await saveProject(env, project);
     }
     // Do not return the stale project status (often images_generating), or the
     // Master Agent will stop here.
-    return { skipped: true, status: "ready", project_status: project.status, reason: "saved Character Bible and Story Blueprint reused" };
+    return {
+      skipped: true,
+      status: "ready",
+      project_status: project.status,
+      narrator_only: project.production.character_bible.characters.length === 0,
+      characters: project.production.character_bible.characters.length,
+      reason: "saved Character Bible and Story Blueprint reused"
+    };
   }
   project.status = "production_pack_generating";
   project.production = { ...(project.production || {}), status: "character_generating", character_status: "generating", started_at: project.production?.started_at || new Date().toISOString() };
@@ -1016,7 +1027,12 @@ export async function generateApprovedCharacterStage(env, update) {
       target_scene_count: updated.production?.target_scene_count || null
     }
   });
-  return { status: updated.status, characters: updated.production?.character_bible?.characters?.length || 0 };
+  return {
+    status: updated.status,
+    characters: updated.production?.character_bible?.characters?.length || 0,
+    narrator_only: updated.production?.narrator_only === true,
+    content_mode: updated.production?.content_mode || "character_story"
+  };
 }
 
 export async function generateApprovedCharacterReferencesStage(env, update, step) {
