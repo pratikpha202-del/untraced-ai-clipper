@@ -1218,6 +1218,25 @@ def main() -> None:
                 "UPDATE projects SET status = 'images_ready', updated_at = ?, project_json = ? WHERE project_id = ? AND status = 'awaiting_video_approval'",
                 [failed_at, json.dumps(project, separators=(",", ":")), row["project_id"]],
             )
+            # Release the event-driven Studio job as soon as this runner has failed.
+            render_job_id = str((project.get("render") or {}).get("job_id") or "")
+            if render_job_id:
+                d1_query(
+                    base, database_id, cf_token,
+                    """UPDATE studio_jobs
+                       SET status = 'failed', error_code = 'render_failed',
+                           error_message = ?, lease_expires_at = NULL, updated_at = ?
+                       WHERE job_id = ? AND project_id = ?
+                         AND status IN ('running', 'cancel_requested')""",
+                    [str(exc)[:700], failed_at, render_job_id, row["project_id"]],
+                )
+                d1_query(
+                    base, database_id, cf_token,
+                    """UPDATE studio_projects
+                       SET current_job_id = NULL, last_error = ?, updated_at = ?
+                       WHERE project_id = ? AND current_job_id = ?""",
+                    [str(exc)[:700], failed_at, row["project_id"], render_job_id],
+                )
         notice = urllib.request.Request(
             f"https://api.telegram.org/bot{telegram_token}/sendMessage",
             data=json.dumps({
