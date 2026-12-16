@@ -19,6 +19,7 @@ from automatic_scene_authoring import (
     AutomaticSceneAuthoringError, prepare_automatic_owned_animation,
 )
 from untraced_2d_engine.engine import _ffmpeg_subprocess_env
+from untraced_2d_engine.procedural_audio import generate_procedural_bgm
 from dialogue_tts import build_dialogue_plan, render_dialogue_track, mix_narration_and_dialogue
 from untraced_2d_engine.telegram_project_compiler import (
     TelegramProjectCompileError, compile_telegram_production_project,
@@ -470,7 +471,18 @@ def main() -> dict:
                 )
                 source = rendered
             else:
-                render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
+                if documentary_mode:
+                    bgm = root / ("documentary_ambient_" + aspect.replace(":", "x") + ".wav")
+                    audio_duration = _probe_audio_duration_seconds(audio)
+                    requested_mood = str(production.get("music_mood") or "dark_mystery").strip().lower()
+                    mood = requested_mood if requested_mood in {"dark_mystery", "romantic_emotional", "high_energy_scifi"} else "dark_mystery"
+                    generate_procedural_bgm(bgm, min(3600.0, audio_duration + 1.5), mood=mood)
+                    render_slideshow(
+                        image_paths, str(audio), str(source), aspect=aspect,
+                        background_music_path=str(bgm),
+                    )
+                else:
+                    render_slideshow(image_paths, str(audio), str(source), aspect=aspect)
             # Keep each Telegram preview below the Bot API's 50 MB cloud limit.
             # Native 1080-class outputs for both independent compositions.
             # CRF keeps the Telegram preview under its 50 MB delivery ceiling.
