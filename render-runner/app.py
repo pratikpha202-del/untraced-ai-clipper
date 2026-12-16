@@ -161,15 +161,13 @@ def _render_owned_2d(
         narration = narration_target
     else:
         narration = _telegram_file(token, narration_file_id, narration_target)
-    # Character dialogue can run slightly longer than its initial word-count estimate.
-    # Extend the final held shot to the real mixed-audio duration instead of truncating speech.
+    # Reconcile the full mixed-audio timeline across every authored scene.
+    # Never hide a missing timing checkpoint by stretching only the final shot.
     audio_duration = _probe_media_duration_seconds(narration)
     scenes_for_timing = render_project_data.get("scenes") or []
-    visual_duration = sum(float(scene.get("duration") or 0) for scene in scenes_for_timing)
-    if scenes_for_timing and audio_duration > visual_duration + 0.04:
-        extension = audio_duration - visual_duration
-        scenes_for_timing[-1]["duration"] = round(float(scenes_for_timing[-1]["duration"]) + extension, 4)
-        print("Extended final scene by " + f"{extension:.2f}s" + " to preserve the complete dialogue tail.", flush=True)
+    from services.story_scene_timing import reconcile_scene_durations
+    timing_report = reconcile_scene_durations(scenes_for_timing, audio_duration)
+    print("Scene/audio timing reconciliation: " + json.dumps(timing_report), flush=True)
 
     dialogue_timeline = (voice_config or {}).get("dialogue_timeline") or []
     if dialogue_timeline:
