@@ -1,20 +1,38 @@
-"""Generate per-frame foreground masks for single-presenter source Reels.
+"""Generate frame-aligned foreground masks for single-presenter source Reels.
 
-Uses MediaPipe Selfie Segmentation on CPU. It is intended for clips with one
-prominent on-camera speaker; it is not multi-person diarization and must not be
-used when multiple people overlap or the speaker is off-camera.
+Frames are extracted by FFmpeg with the exact same fps filter and numbering
+convention as the speaker compositor. This avoids OpenCV stride rounding and
+timestamp drift on non-integer source frame rates. This remains a
+single-prominent-person segmentation fallback, not active-speaker diarization.
 """
 from __future__ import annotations
 
 import argparse
+import subprocess
+import tempfile
 from pathlib import Path
+
 
 class SpeakerMaskError(RuntimeError):
     pass
 
 
-def generate_speaker_masks(source: str, output_dir: str, *, fps: int = 30,
-                           threshold: float = 0.65, model_selection: int = 1) -> dict:
+def _run(command: list[str]) -> None:
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=900)
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or str(exc))[-2000:]
+        raise SpeakerMaskError(f"Frame extraction failed: {detail}") from exc
+
+
+def generate_speaker_masks(
+    source: str,
+    output_dir: str,
+    *,
+    fps: int = 30,
+    threshold: float = 0.65,
+    model_selection: int = 1,
+) -> dict:
     src = Path(source).expanduser().resolve()
     out = Path(output_dir).expanduser().resolve()
     if not 1 <= fps <= 60 or not 0.1 <= threshold <= 0.95 or model_selection not in (0, 1):
@@ -25,63 +43,66 @@ def generate_speaker_masks(source: str, output_dir: str, *, fps: int = 30,
         import cv2
         import mediapipe as mp
     except ImportError as exc:
-        raise SpeakerMaskError("Install opencv-python-headless, numpy and mediapipe to generate CPU speaker masks.") from exc
+        raise SpeakerMaskError(
+            "Install opencv-python-headless, numpy and mediapipe to generate CPU speaker masks."
+        ) from exc
+
     out.mkdir(parents=True, exist_ok=True)
-    capture = cv2.VideoCapture(str(src))
-    if not capture.isOpened():
-        raise SpeakerMaskError("Could not open source video.")
-    source_fps = capture.get(cv2.CAP_PROP_FPS) or 30.0
-    width = int(capture.get(cv2.CAP_PROP_FRAME_WIDTH))
-    height = int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    if width <= 0 or height <= 0:
-        capture.release()
-        raise SpeakerMaskError("Source video has invalid frame dimensions.")
-    stride = max(1, round(source_fps / fps))
-    saved = 0
-    frame_index = 0
-    ratios = []
-    try:
+    for old in out.glob("frame_*.png"):
+        old.unlink()
+
+    with tempfile.TemporaryDirectory(prefix="untraced-mask-frames-") as temporary:
+        frame_dir = Path(temporary)
+        _run([
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+            "-i", str(src), "-vf", f"fps={int(fps)}",
+            str(frame_dir / "frame_%06d.png"),
+        ])
+        source_frames = sorted(frame_dir.glob("frame_*.png"))
+        if not source_frames:
+            raise SpeakerMaskError("No source frames could be decoded for mask generation.")
+
+        saved = 0
+        ratios: list[float] = []
         with mp.solutions.selfie_segmentation.SelfieSegmentation(
             model_selection=model_selection
         ) as segmenter:
-            while True:
-                ok, frame = capture.read()
-                if not ok:
-                    break
-                if frame_index % stride:
-                    frame_index += 1
-                    continue
+            for frame_path in source_frames:
+                frame = cv2.imread(str(frame_path), cv2.IMREAD_COLOR)
+                if frame is None:
+                    raise SpeakerMaskError(f"Could not read extracted frame {frame_path.name}.")
+                height, width = frame.shape[:2]
+                if width <= 0 or height <= 0:
+                    raise SpeakerMaskError(f"Extracted frame {frame_path.name} has invalid dimensions.")
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
                 result = segmenter.process(rgb)
                 if result.segmentation_mask is None:
-                    raise SpeakerMaskError(f"Frame {frame_index} returned no segmentation mask.")
+                    raise SpeakerMaskError(f"{frame_path.name} returned no segmentation mask.")
                 probability = cv2.resize(
                     result.segmentation_mask, (width, height), interpolation=cv2.INTER_LINEAR
                 )
-                binary = (probability >= threshold).astype(np.uint8) * 255
+                binary = (probability >= threshold).astype("uint8") * 255
                 binary = cv2.medianBlur(binary, 5)
-                ratio = float(np.count_nonzero(binary)) / float(width * height)
+                ratio = float(cv2.countNonZero(binary)) / float(width * height)
                 if ratio < 0.005 or ratio > 0.70:
                     raise SpeakerMaskError(
-                        f"Frame {frame_index}: implausible foreground coverage {ratio:.1%}; "
+                        f"{frame_path.name}: implausible foreground coverage {ratio:.1%}; "
                         "refusing unsafe replacement."
                     )
                 saved += 1
                 ratios.append(ratio)
-                cv2.imwrite(str(out / f"frame_{saved:06d}.png"), binary)
-                frame_index += 1
-    finally:
-        capture.release()
-    if saved == 0:
-        raise SpeakerMaskError("No video frames were segmented.")
+                destination = out / frame_path.name
+                if not cv2.imwrite(str(destination), binary):
+                    raise SpeakerMaskError(f"Could not save mask {destination.name}.")
+
     return {
         "mask_dir": str(out),
         "frame_count": saved,
         "fps": fps,
-        "source_fps": source_fps,
         "mean_foreground_ratio": sum(ratios) / len(ratios),
+        "frame_alignment": "ffmpeg_fps_filter_shared_with_compositor",
         "mode": "mediapipe_single_prominent_person",
-        "warning": "Single prominent person only; verify the speaker is the segmented person.",
+        "warning": "Single prominent person only; verify this is the speaking person before replacement.",
     }
 
 
@@ -92,8 +113,9 @@ def main() -> None:
     parser.add_argument("--fps", type=int, default=30)
     parser.add_argument("--threshold", type=float, default=0.65)
     args = parser.parse_args()
-    print(generate_speaker_masks(args.source, args.output_dir, fps=args.fps,
-                                 threshold=args.threshold))
+    print(generate_speaker_masks(
+        args.source, args.output_dir, fps=args.fps, threshold=args.threshold
+    ))
 
 
 if __name__ == "__main__":
