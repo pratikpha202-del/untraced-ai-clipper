@@ -551,6 +551,10 @@ def main() -> None:
              AND json_extract(p.project_json, '$.render.status') = 'approved'
              AND COALESCE(json_extract(p.project_json, '$.render.auto_publish_queued_at'), '') = ''
              AND (
+               COALESCE(json_extract(p.project_json, '$.render.auto_publish_retry_after'), '') = ''
+               OR julianday(json_extract(p.project_json, '$.render.auto_publish_retry_after')) <= julianday('now')
+             )
+             AND (
                (COALESCE(json_extract(p.project_json, '$.content_mode'), '') <> 'story_long_form'
                  AND COALESCE(json_extract(p.project_json, '$.output_profile.kind'), '') <> 'youtube_long_video'
                  AND json_extract(p.project_json, '$.metadata.platforms.youtube_shorts.status') = 'approved'
@@ -568,20 +572,62 @@ def main() -> None:
         auto_row = auto_rows[0]
         worker_url = os.environ.get("UNTRACED_WORKER_URL", "").rstrip("/")
         render_token = os.environ.get("RENDER_RUNNER_TOKEN", "")
-        if not worker_url or not render_token:
-            raise RuntimeError("Automatic YouTube publishing queue is not configured.")
         try:
+            if not worker_url or not render_token:
+                raise RuntimeError("Automatic YouTube publishing queue is not configured.")
             auto_publish = request_json(
                 worker_url + "/internal/auto-publish", render_token, method="POST",
                 payload={"project_id": auto_row["project_id"], "user_id": str(auto_row["user_id"])},
             )
-        except RuntimeError as exc:
-            if "API request failed (404)" in str(exc):
-                print("Auto-publish endpoint is not deployed on the configured Worker yet; leaving the project unmarked so the next scheduled poll can retry.")
-                return
-            raise
-        if not auto_publish.get("ok") or not auto_publish.get("queued"):
-            raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+            if not auto_publish.get("ok") or not auto_publish.get("queued"):
+                raise RuntimeError("Automatic YouTube publishing was not queued: " + str(auto_publish))
+        except Exception as exc:
+            # Publishing is a separate delivery stage: never fail rendering or
+            # stop the global poller because one project's upload could not queue.
+            retry_at = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+            error_at = datetime.now(timezone.utc).isoformat()
+            detail = (str(exc) or exc.__class__.__name__)[:1000]
+            d1_query(
+                base, database_id, cf_token,
+                """UPDATE projects
+                   SET updated_at = ?,
+                       project_json = json_set(
+                           project_json,
+                           '$.render.auto_publish_last_error', ?,
+                           '$.render.auto_publish_last_attempt_at', ?,
+                           '$.render.auto_publish_retry_after', ?,
+                           '$.updated_at', ?
+                       )
+                   WHERE project_id = ? AND status = 'metadata_approved'
+                     AND COALESCE(json_extract(project_json, '$.render.auto_publish_queued_at'), '') = ''""",
+                [error_at, detail, error_at, retry_at, error_at, auto_row["project_id"]],
+            )
+            print(f"YouTube publishing queue deferred for {auto_row['project_id']}; retry after {retry_at}: {detail}", flush=True)
+            # Continue the main poll cycle so other projects/jobs are not blocked.
+        else:
+            queued_at = datetime.now(timezone.utc).isoformat()
+            marked = d1_query(
+                base, database_id, cf_token,
+                """UPDATE projects
+                   SET updated_at = ?,
+                       project_json = json_set(
+                           project_json,
+                           '$.render.auto_publish_queued_at', ?,
+                           '$.render.auto_publish_queue_source', 'scheduled D1 queue',
+                           '$.render.auto_publish_last_error', '',
+                           '$.render.auto_publish_retry_after', '',
+                           '$.updated_at', ?
+                       )
+                   WHERE project_id = ? AND status = 'metadata_approved'
+                     AND COALESCE(json_extract(project_json, '$.render.auto_publish_queued_at'), '') = ''
+                   RETURNING project_id""",
+                [queued_at, queued_at, queued_at, auto_row["project_id"]],
+            )
+            if not marked.get("results"):
+                print(f"Automatic YouTube publishing was already marked queued for {auto_row['project_id']}.")
+            else:
+                print(f"Automatic YouTube publishing queued for {auto_row['project_id']}.", flush=True)
+            return
         queued_at = datetime.now(timezone.utc).isoformat()
         marked = d1_query(
             base, database_id, cf_token,
