@@ -17,10 +17,12 @@ from services.reel_motion_tracking import pose_to_motion_target, smooth_motion_t
 
 
 POSE_LANDMARKS = {
-    "left_shoulder": 11,
-    "right_shoulder": 12,
-    "left_hip": 23,
-    "right_hip": 24,
+    "left_shoulder": 11, "right_shoulder": 12,
+    "left_hip": 23, "right_hip": 24,
+    "left_elbow": 13, "right_elbow": 14,
+    "left_wrist": 15, "right_wrist": 16,
+    "left_knee": 25, "right_knee": 26,
+    "left_ankle": 27, "right_ankle": 28,
 }
 
 
@@ -64,6 +66,7 @@ def extract_pose_targets(source: str, output_json: str, *, fps: int = 30, smooth
         raise PoseExtractionError("Install opencv-python-headless, numpy and mediapipe for CPU pose extraction.") from exc
 
     targets = []
+    pose_landmark_frames = []
     with tempfile.TemporaryDirectory(prefix="untraced-pose-") as temporary:
         frame_dir = Path(temporary)
         _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
@@ -81,8 +84,10 @@ def extract_pose_targets(source: str, output_json: str, *, fps: int = 30, smooth
                     raise PoseExtractionError(f"Could not read {path.name}.")
                 result = estimator.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 landmarks = getattr(getattr(result, "pose_landmarks", None), "landmark", None)
-                target = pose_to_motion_target(index, pose_landmarks_to_dict(landmarks) if landmarks else {})
+                landmark_dict = pose_landmarks_to_dict(landmarks) if landmarks else {}
+                target = pose_to_motion_target(index, landmark_dict)
                 targets.append(target)
+                pose_landmark_frames.append(landmark_dict)
 
     smoothed = smooth_motion_targets(targets, window=smoothing_window)
     payload = {
@@ -90,7 +95,10 @@ def extract_pose_targets(source: str, output_json: str, *, fps: int = 30, smooth
         "frame_count": len(smoothed),
         "detector": "mediapipe_pose_single_person",
         "tracking_scope": "single_person_temporal_pose_not_multi_person_identity",
-        "targets": [target.__dict__ for target in smoothed],
+        "targets": [
+            {**target.__dict__, "landmarks": pose_landmark_frames[index]}
+            for index, target in enumerate(smoothed)
+        ],
     }
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
