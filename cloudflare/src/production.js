@@ -395,7 +395,7 @@ export function buildSceneCharacterContext(characterBible, narrationBeat) {
   };
 }
 
-export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes, sceneExtraction = null) {
+export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, totalScenes, sceneExtraction = null, narratorOnly = false) {
   const expectedCount = batchEnd - batchStart + 1;
   if (!Array.isArray(candidate?.scenes) || candidate.scenes.length !== expectedCount) {
     throw new Error("Expected exactly " + expectedCount + " scenes.");
@@ -411,7 +411,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
       : (sceneExtraction?.[expected - 1]?.text || scriptExcerptForScenes(script, expected, expected, totalScenes));
-    const dialogues = Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
+    const dialogues = narratorOnly ? [] : (Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
       if (!line || typeof line !== "object" || Array.isArray(line) ||
           typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
           typeof line.text !== "string" || !line.text.trim()) {
@@ -425,7 +425,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
         delivery: String(line.delivery || "natural conversational delivery").slice(0, 160),
         lip_sync_required: line.lip_sync_required !== false
       };
-    }) : [];
+    }) : []);
     const soundscape = scene.soundscape && typeof scene.soundscape === "object"
       ? {
           ambience: String(scene.soundscape.ambience || "natural scene ambience").slice(0, 240),
@@ -445,6 +445,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
       scene: expected,
       narration_beat: narrationBeat,
       narration_required: scene.narration_required !== false,
+      characters: narratorOnly ? [] : (Array.isArray(scene.characters) ? scene.characters : []),
       dialogues,
       soundscape
     };
@@ -552,6 +553,15 @@ Output rules: JSON only; double quotes for keys and strings; no markdown, commen
 
   // One scene per Durable Workflow step keeps each Worker invocation's
   // provider, D1 and progress requests safely bounded. Saved prompts are skipped.
+  const narratorOnly = Array.isArray(characterBible?.characters) && characterBible.characters.length === 0;
+  const visualModeInstruction = narratorOnly
+    ? "NARRATOR-ONLY DOCUMENTARY MODE: show only historically grounded locations, maps, architecture, artifacts, terrain, diagrams and relevant objects. Never show a narrator, host, presenter, avatar, puppet, mascot, human silhouette or invented person."
+    : "CHARACTER STORY MODE: show only locked characters explicitly required by this narration beat; preserve their canonical design.";
+  const exampleCharacters = narratorOnly ? "[]" : '["CHAR_01"]';
+  const exampleDialogues = narratorOnly ? "[]" : '[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}]';
+  const imagePromptInstruction = narratorOnly
+    ? "Standalone realistic documentary keyframe showing a specific subject from the narration: archival-quality location photography, archaeological architecture, terrain, historical map, cross-section diagram or artifact as appropriate. No people, no characters, no cartoon, no text or logos."
+    : "Standalone premium hand-drawn 2D anime film keyframe. Repeat the locked character's exact face, eyes, hair, body proportions and fixed costume; show one clear physical action and readable emotion, cinematic framing, detailed architecture, motivated lighting and depth. No flat vector art, no text or logos.";
   const batchSize = 1;
   const batchConcurrency = 1;
   const sceneGroupSize = 6;
@@ -587,7 +597,7 @@ Output rules: JSON only; double quotes for keys and strings; no markdown, commen
       ? `Generating scene ${batchStart} prompt (durable attempt ${attempt}/3)…`
       : `Repairing scene ${batchStart} JSON (durable attempt ${attempt}/3)…`);
     const result = await generateWithFallback(env,
-          `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene 2D animated story. The total is calculated from the approved script length; do not add filler scenes.
+          `You are a senior storyboard artist. Create exactly ${batchEnd - batchStart + 1} sequential image prompts for scenes ${batchStart} through ${batchEnd} of a ${targetSceneCount}-scene ${narratorOnly ? "informational documentary" : "2D animated story"}. The total is calculated from the approved script length; do not add filler scenes. ${visualModeInstruction}
 TOPIC: ${topic}
 APPROVED NARRATION EXCERPT FOR SCENES ${batchStart}-${batchEnd} (use this portion as the immediate story beat; preserve overall story continuity):
 ${extractedScenes.slice(batchStart - 1, batchEnd).map((scene) => scene.text).join("\n\n")}
@@ -596,15 +606,15 @@ COMPACT SCENE CHARACTER CONTEXT (preserve these exact identities; only relevant 
 ${JSON.stringify(buildSceneCharacterContext(characterBible, extractedScenes[batchStart - 1]?.text))}
 
 Return ONLY one compact JSON object, with no markdown or explanation:
-{"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":["CHAR_01"],"location":"LOC_01","dialogues":[{"speaker_id":"CHAR_01","speaker_name":"character name","text":"dialogue grounded in the approved story; do not invent plot facts","emotion":"curious|happy|sad|angry|afraid|whispering|neutral","delivery":"natural conversational delivery","lip_sync_required":true}],"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"Standalone production-ready anime film keyframe prompt. Repeat the locked character's exact facial features, eye design, hair silhouette/colors, body proportions and fixed costume from the bible; do not redesign. Describe one clear physical action and readable emotion, shot size/angle, lens perspective, foreground framing elements, detailed midground action, background architecture/props, warm/cool motivated lighting, shadows, atmosphere and depth. Premium hand-drawn 2D anime film illustration, refined line art, dimensional cel shading and painterly environment; composed centrally for safe vertical crop. No flat vector/cutout style, no text or logos.","negative_prompt":"..."}]}.
-Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Keep the JSON compact: image_prompt 40-50 words, narration_beat at most 30 words, no more than 2 short dialogue lines, sound_effects at most 1 item, silence_beats at most 1 item. Use empty arrays when there is no dialogue or effect. Each image_prompt must show one clear physical action, readable emotion, camera angle, key environment detail and motivated lighting. Avoid repeating long character-bible descriptions; use the compact locked context above. Extract dialogue separately from narration; assign only locked character IDs, preserve the approved story and do not invent plot facts. Give the scene a specific soundscape; dialogue must fit the scene and support lip-sync. Escape double quotes inside strings. Output the complete JSON object; never stop mid-string or mid-object. Do not add trailing commas.${retryNote}`,
+{"scenes":[{"scene":${batchStart},"narration_beat":"exact narration words represented by this scene","narration_required":true,"characters":${exampleCharacters},"location":"LOC_01","dialogues":${exampleDialogues},"soundscape":{"ambience":"scene-specific environmental bed","sound_effects":[{"cue":"specific event","timing":"when it occurs","intensity":"subtle|medium|strong"}],"music_mood":"scene-specific mood or none","music_start":"scene start|after dialogue|none","music_end":"scene end|fade before dialogue|none","silence_beats":["intentional pauses"]},"image_prompt":"${imagePromptInstruction}","negative_prompt":"..."}]}.
+Include exactly ${batchEnd - batchStart + 1} scenes numbered ${batchStart} to ${batchEnd}. Keep the JSON compact: image_prompt 40-50 words, narration_beat at most 30 words, no more than 2 short dialogue lines, sound_effects at most 1 item, silence_beats at most 1 item. Use empty arrays when there is no dialogue or effect. Each image_prompt must show one clear physical action, readable emotion, camera angle, key environment detail and motivated lighting. Avoid repeating long character-bible descriptions; use the compact locked context above. ${narratorOnly ? "Narrator-only documentary: characters and dialogues must remain empty arrays in every scene. Do not add any person or avatar. Visuals must change to match the exact facts in the narration." : "Extract dialogue separately from narration; assign only locked character IDs, preserve the approved story and do not invent plot facts. Give the scene a specific soundscape; dialogue must fit the scene and support lip-sync."} Escape double quotes inside strings. Output the complete JSON object; never stop mid-string or mid-object. Do not add trailing commas.${retryNote}`,
           // Rotate through configured providers for each bounded JSON repair attempt.
           // Never sleep inside this Worker invocation; Durable Workflow owns retries.
           { maxOutputTokens: 2400, jsonMode: true, groqJsonMode: false, maxRetryRounds: 1, maxAutoWaitMs: 0 }
         );
     try {
       const candidate = parseJson(result.text, `scene batch ${batchStart}-${batchEnd}`);
-      parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount, extractedScenes);
+      parsed = normalizeSceneBatch(candidate, batchStart, batchEnd, script, targetSceneCount, extractedScenes, narratorOnly);
     } catch (error) {
       const validationError = new Error(
         "SCENE_VALIDATION: Scene " + batchStart + " prompt failed validation on durable attempt " + attempt + "/3: " +
