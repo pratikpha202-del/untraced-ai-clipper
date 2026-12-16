@@ -61,7 +61,7 @@ export function buildImageQcBatchWorkflowId(projectId, nextScene, checkpointUpda
 function extractJsonObject(source) {
   const text = String(source || "").trim().replace(/^\uFEFF/, "");
   const candidates = [];
-  const fenced = text.match(new RegExp("\\x60{3}(?:json)?\s*([\s\\S]*?)\s*\\x60{3}", "i"));
+  const fenced = text.match(new RegExp("\\x60{3}(?:json)?\\s*([\\s\\S]*?)\\s*\\x60{3}", "i"));
   if (fenced) candidates.push(fenced[1]);
   candidates.push(text);
   for (const candidate of candidates) {
