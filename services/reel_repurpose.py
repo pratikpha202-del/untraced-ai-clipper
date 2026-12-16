@@ -21,7 +21,7 @@ def probe_duration(source: str) -> float:
 
 
 def create_reel_output(
-    source: str, output: str, max_duration: int = 180, narration_audio: str | None = None
+    source: str, output: str, max_duration: int | None = None, narration_audio: str | None = None
 ) -> str:
     src = Path(source).resolve()
     dst = Path(output).resolve()
@@ -29,7 +29,7 @@ def create_reel_output(
         raise FileNotFoundError("Source video is missing or empty.")
     dst.parent.mkdir(parents=True, exist_ok=True)
     probe_duration(str(src))
-    if max_duration not in (15, 30, 60, 180):
+    if max_duration is not None and max_duration not in (15, 30, 60, 180):
         raise ValueError("Maximum output duration must be 15, 30, 60, or 180 seconds.")
     # Preserve the complete source frame: blurred fill avoids cutting off people,
     # captions, or action in landscape/square source Reels.
@@ -52,14 +52,14 @@ def create_reel_output(
             "-filter_complex", video_filter, "-map", "[v]", "-map", "1:a:0",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-            "-shortest", "-movflags", "+faststart", "-t", str(max_duration), str(dst),
+            "-shortest", "-movflags", "+faststart", *(["-t", str(max_duration)] if max_duration else []), str(dst),
         ])
     else:
         command.extend([
             "-filter_complex", video_filter, "-map", "[v]", "-map", "0:a?",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-            "-movflags", "+faststart", "-t", str(max_duration), str(dst),
+            "-movflags", "+faststart", *(["-t", str(max_duration)] if max_duration else []), str(dst),
         ])
     subprocess.run(command, check=True, capture_output=True, text=True, timeout=900)
     if not dst.is_file() or dst.stat().st_size < 1024:
