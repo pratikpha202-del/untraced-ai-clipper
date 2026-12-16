@@ -306,19 +306,20 @@ export function buildStoryProductionBlueprint({ topic = "", script, sceneExtract
       "story_extraction",
       ...(characters.length ? ["character_references_and_rigs"] : []),
       "scene_prompt_authoring",
-      "scene_animation",
+      ...(characters.length ? ["scene_animation"] : []),
       "independent_qc",
-      "audio_mix",
+      ...(characters.length ? ["character_dialogue_mix"] : ["narration_mastering"]),
       "final_video_render",
       "final_video_audit"
     ],
     gates: {
       character_references_require_blueprint: characters.length > 0,
       scene_prompt_authoring_requires_character_references: characters.length > 0,
-      animation_requires_qc_approved_scene_assets: true,
-      audio_mix_requires_approved_animation: true,
-      final_render_requires_animation_and_audio: true,
-      slideshow_fallback_allowed: false,
+      animation_requires_qc_approved_scene_assets: characters.length > 0,
+      audio_mix_requires_approved_animation: characters.length > 0,
+      final_render_requires_scene_images_and_narration: true,
+      documentary_mode_requires_no_character_overlays: characters.length === 0,
+      slideshow_fallback_allowed: characters.length === 0,
       paid_provider_fallback_allowed: false
     }
   };
