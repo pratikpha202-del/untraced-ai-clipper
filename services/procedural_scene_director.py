@@ -149,14 +149,14 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
     part_motion: dict[str, Any] = {}
     part_states: dict[str, Any] = {}
 
-    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned"})
+    surprise = bool(words & {"shock", "shocked", "surprise", "surprised", "freeze", "freezes", "stunned", "flinch"})
     concern = bool(words & {"concern", "worried", "worry", "anxious", "fear", "afraid", "nervous", "pensive"})
     smile = bool(words & {"smile", "smiles", "smiling", "happy", "joy", "laugh", "laughs", "laughter"})
     phone = bool(words & {"phone", "screen", "scroll", "scrolling", "message", "text", "notification"})
-    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze"})
+    turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze", "listen"})
     tap = bool(words & {"tap", "taps", "tapping", "touch", "touches", "press", "presses"})
     walk = bool(words & {"walk", "walks", "walking", "run", "runs", "running"})
-    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises", "open", "opens", "opening", "pick", "picks", "picking", "take", "takes", "taking", "touch", "touches"})
+    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises", "open", "opens", "opening", "pick", "picks", "picking", "take", "takes", "taking", "touch", "touches", "point"})
     hold = bool(words & {"hold", "holds", "holding", "grip", "grips", "carry", "carries", "carrying"})
 
     for part in rig:
