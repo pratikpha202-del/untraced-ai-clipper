@@ -104,6 +104,24 @@ test("parallel scene workers can defer project writes until their merged group c
 });
 
 
+test("Story Blueprint supports narrator-only documentary scripts without inventing a cast", () => {
+  const blueprint = buildStoryProductionBlueprint({
+    topic: "Derinkuyu underground city",
+    script: "An underground city was discovered beneath Cappadocia.",
+    sceneExtraction: {
+      status: "ready",
+      scenes: [{ scene: 1, heading: "Discovery", text: "An underground city was discovered beneath Cappadocia." }]
+    },
+    characterBible: { characters: [] }
+  });
+  assert.equal(blueprint.narrator_only, true);
+  assert.equal(blueprint.content_mode, "documentary");
+  assert.equal(blueprint.character_count, 0);
+  assert.deepEqual(blueprint.characters, []);
+  assert.equal(blueprint.production_order.includes("character_references_and_rigs"), false);
+  assert.equal(blueprint.gates.character_references_require_blueprint, false);
+});
+
 test("Story Blueprint freezes script-derived scene and character counts before production", () => {
   const blueprint = buildStoryProductionBlueprint({
     topic: "The Missing Letter",
