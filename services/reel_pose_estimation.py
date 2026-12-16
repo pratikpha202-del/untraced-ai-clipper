@@ -31,14 +31,16 @@ class PoseExtractionError(RuntimeError):
 
 
 def pose_landmarks_to_dict(landmarks) -> dict:
-    """Convert MediaPipe normalized landmarks to the retargeter's named points."""
+    """Convert MediaPipe landmarks; only torso anchors are mandatory."""
     result = {}
+    required = {"left_shoulder", "right_shoulder", "left_hip", "right_hip"}
     for name, index in POSE_LANDMARKS.items():
         try:
             point = landmarks[index]
             result[name] = [float(point.x), float(point.y), float(point.visibility)]
         except (IndexError, AttributeError, TypeError, ValueError):
-            return {}
+            if name in required:
+                return {}
     return result
 
 
