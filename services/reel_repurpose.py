@@ -60,7 +60,7 @@ def create_reel_output(
             "-filter_complex", video_filter, "-map", "[v]", "-map", "0:a?",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
-            "-movflags", "+faststart", "-t", str(output_duration), str(dst),
+            "-movflags", "+faststart", "-t", f"{output_duration:g}", str(dst),
         ])
     subprocess.run(command, check=True, capture_output=True, text=True, timeout=900)
     if not dst.is_file() or dst.stat().st_size < 1024:
