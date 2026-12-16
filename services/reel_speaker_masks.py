@@ -17,14 +17,13 @@ def generate_speaker_masks(source: str, output_dir: str, *, fps: int = 30,
                            threshold: float = 0.65, model_selection: int = 1) -> dict:
     src = Path(source).expanduser().resolve()
     out = Path(output_dir).expanduser().resolve()
-    if not src.is_file() or src.stat().st_size == 0:
-        raise FileNotFoundError("Source video is missing or empty.")
     if not 1 <= fps <= 60 or not 0.1 <= threshold <= 0.95 or model_selection not in (0, 1):
         raise ValueError("Invalid fps, segmentation threshold, or model selection.")
+    if not src.is_file() or src.stat().st_size == 0:
+        raise FileNotFoundError("Source video is missing or empty.")
     try:
         import cv2
         import mediapipe as mp
-        import numpy as np
     except ImportError as exc:
         raise SpeakerMaskError("Install opencv-python-headless, numpy and mediapipe to generate CPU speaker masks.") from exc
     out.mkdir(parents=True, exist_ok=True)
