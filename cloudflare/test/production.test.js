@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, buildNarrationTtsPrompt, parseTtsRetryDelayMs, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, minimumNarrationDurationSeconds, buildNarrationTtsPrompt, parseTtsRetryDelayMs, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("parses Gemini TTS retry-after hints from provider messages and headers", () => {
   assert.equal(parseTtsRetryDelayMs("Too Many Requests: retry after 48"), 48_000);
   assert.equal(parseTtsRetryDelayMs("retry after 2m"), 120_000);
   assert.equal(parseTtsRetryDelayMs("4.5s"), 4_500);
   assert.equal(parseTtsRetryDelayMs(""), 30_000);
+});
+
+test("sets a conservative minimum duration to catch severely truncated narration", () => {
+  assert.equal(minimumNarrationDurationSeconds("one two three four"), 1.5);
+  assert.equal(minimumNarrationDurationSeconds(Array(240).fill("word").join(" ")), 43.2);
+  assert.throws(() => minimumNarrationDurationSeconds("words", 0), /must be positive/);
 });
 
 test("selects the first missing scene as a single durable prompt checkpoint", () => {
