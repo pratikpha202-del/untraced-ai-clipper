@@ -11,7 +11,7 @@ from app import _send_video, _send_drive_link, _telegram_file, _render_owned_2d
 from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
-from render_mode import resolve_render_mode
+from render_mode import is_documentary_mode, resolve_render_mode
 from final_video_qc import run_final_video_qc
 from animation_assets import build_private_character_asset_map
 from animation_checkpoint_client import persist_animation_checkpoint
@@ -332,10 +332,7 @@ def main() -> dict:
         raise SystemExit("Telegram token and chat_id are required; normal preview rendering also requires callback_ref.")
 
     production = project.get("production") or {}
-    documentary_mode = (
-        production.get("narrator_only") is True
-        or str(production.get("content_mode") or "").strip().lower() in {"documentary", "informational", "narrator_only"}
-    )
+    documentary_mode = is_documentary_mode(production)
     scenes = sorted(production.get("scenes", []), key=lambda item: int(item.get("scene", 0)))
     voice = project.get("voice") or {}
     animation_project = production.get("animation_project")
