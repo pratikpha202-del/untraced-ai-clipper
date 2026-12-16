@@ -12,7 +12,7 @@ import { normalizeRenderStageEvent, updateRenderPipelineStages } from "./render_
 import { heartbeatProductionWorkflowLock } from "./production_lock.js";
 import { createProductionResumeWorkflowId } from "./workflow_ids.js";
 import { createOrInspectWorkflow } from "./workflow_recovery.js";
-import { shouldSkipRenderDispatch } from "./production_supervisor.js";
+import { shouldSkipRenderDispatch, isEligibleForAutoRenderRecovery } from "./production_supervisor.js";
 import { describeActiveProject, buildSeriesPartRecord, canStartNextSeriesPart } from "./project_lifecycle.js";
 import { beginWizard, beginStoryWizard, cancelWizard, backWizard, hasWizardState, handleWizardText, handleWizardCallback } from "./telegram_wizard.js";
 import { SOCIAL_LINKS, adminUserId, isAdmin, ensureUserAccess, canUseBot, requestAdminApproval, listPendingAdminRequests, reviewAdminRequest } from "./access.js";
@@ -920,9 +920,10 @@ async function approvedProjectContext(env, update) {
   const rejectedImageRecovery = Boolean(update?.auto_image_resume) &&
     project.status === "video_rejected" &&
     project.render?.feedback_request?.status !== "awaiting_text";
+  const managerRenderRecovery = isEligibleForAutoRenderRecovery(project, update);
   const resumableStatuses = ["script_approved", "production_pack_generating", "production_pack_failed", "production_pack_ready", "character_ready", "scene_generating", "voice_generating", "voice_failed", "voice_ready", "flow_assets_pending", "images_generating", "images_ready"];
   if (project.script?.status !== "approved" ||
-      (!resumableStatuses.includes(project.status) && !rejectedImageRecovery)) return null;
+      (!resumableStatuses.includes(project.status) && !rejectedImageRecovery && !managerRenderRecovery)) return null;
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
