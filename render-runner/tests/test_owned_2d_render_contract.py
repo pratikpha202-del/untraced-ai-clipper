@@ -89,6 +89,18 @@ class Owned2DRenderContractTests(unittest.TestCase):
         self.assertIn("from untraced_2d_engine.engine import _ffmpeg_subprocess_env", source)
         self.assertIn("check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env()", source)
 
+    def test_telegram_preview_uses_native_resolution_size_budget_fallback_before_final_qc(self):
+        source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
+        self.assertIn("def _fit_telegram_preview_size", source)
+        self.assertIn("for crf in (28, 29, 30)", source)
+        self.assertIn('"slow"', source)
+        self.assertIn('size_mb = _fit_telegram_preview_size(final)', source)
+        self.assertIn('"-c:a", "copy"', source)
+        self.assertLess(
+            source.index("size_mb = _fit_telegram_preview_size(final)"),
+            source.index('stage="final_qc", stage_status="running"'),
+        )
+
     def test_owned_renderer_reports_animation_and_compositing_stage_boundaries(self):
         app_source = (ROOT / "render-runner" / "app.py").read_text(encoding="utf-8")
         workflow_source = (ROOT / "render-runner" / "github_actions_render.py").read_text(encoding="utf-8")
