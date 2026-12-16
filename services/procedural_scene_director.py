@@ -30,6 +30,9 @@ def _words(value: str) -> set[str]:
         "afraid": ("घाबर", "भय", "डरता", "डरती", "डरकर"),
         "cry": ("रडतो", "रडते", "रडत", "रोता", "रोती", "आंसू", "अश्रू"),
         "smile": ("हसतो", "हसते", "हसत", "मुस्कुर", "हसरा"),
+        "reach": ("उचलतो", "उचलते", "उचलला", "उचलली", "उघडतो", "उघडते", "उघडला", "उघडली", "हात पुढे", "स्पर्श कर", "घेण्यासाठी", "उचलून"),
+        "hold": ("धरतो", "धरते", "धरला", "धरली", "हातात धर", "पकड़ता", "पकड़ती", "थामता"),
+        "look": ("शोधतो", "शोधते", "शोधत", "तपासतो", "तपासते", "तपासत", "निरीक्षण", "बारकाईने पाह"),
         "wave": ("हात हलव", "हात हलवतो", "हात हलवते"),
         "rain": ("पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"),
         "fog": ("धुक", "कोहरा", "धुंध"),
@@ -127,8 +130,8 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
     turn = bool(words & {"turn", "turns", "turning", "look", "looks", "looking", "glance", "glances", "gaze"})
     tap = bool(words & {"tap", "taps", "tapping", "touch", "touches", "press", "presses"})
     walk = bool(words & {"walk", "walks", "walking", "run", "runs", "running"})
-    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises"})
-    hold = bool(words & {"hold", "holds", "holding", "grip", "grips"})
+    reach = bool(words & {"reach", "reaches", "reaching", "lift", "lifts", "lifting", "raise", "raises", "open", "opens", "opening", "pick", "picks", "picking", "take", "takes", "taking", "touch", "touches"})
+    hold = bool(words & {"hold", "holds", "holding", "grip", "grips", "carry", "carries", "carrying"})
 
     for part in rig:
         pid = str(part.get("id", ""))
