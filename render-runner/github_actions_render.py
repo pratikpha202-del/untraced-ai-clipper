@@ -7,7 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from app import _send_video, _send_drive_link, _telegram_file, _render_owned_2d
+from app import _send_video, _telegram_file, _render_owned_2d
+from telegram_media import send_drive_link as _send_drive_link
 from brand_end_card import append_brand_end_card
 import requests
 from services.video_renderer import render_slideshow
