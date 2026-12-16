@@ -19,9 +19,9 @@ class StorySceneTimingTests(unittest.TestCase):
         durations = [scene["duration"] for scene in scenes]
         self.assertEqual(report["status"], "reconciled")
         self.assertAlmostEqual(sum(durations), 167.649, places=3)
-        self.assertLess(max(durations), 16)
+        self.assertLessEqual(max(durations), 12.0)
         self.assertGreater(durations[-1], 1.25)
-        self.assertLess(abs(durations[-1] - durations[-2]), 3)
+        self.assertLessEqual(abs(durations[-1] - durations[-2]), 3)
 
     def test_scene_duration_is_weighted_by_spoken_text(self):
         scenes = [
