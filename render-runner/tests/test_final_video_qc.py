@@ -15,7 +15,7 @@ from final_video_qc import (FinalVideoQCError, compare_temporal_frames, inspect_
 
 
 def probe(aspect="9:16"):
-    width, height = (720, 1280) if aspect == "9:16" else ((1280, 720) if aspect == "16:9" else (720, 900))
+    width, height = (1080, 1920) if aspect == "9:16" else ((1920, 1080) if aspect == "16:9" else (1080, 1350))
     return {
         "format": {"duration": "12.0"},
         "streams": [
@@ -33,6 +33,13 @@ class FinalVideoQCTests(unittest.TestCase):
                 self.assertEqual(result["aspect"], aspect)
                 self.assertEqual(result["fps"], 24)
                 self.assertEqual(result["audio_codec"], "aac")
+
+    def test_probe_rejects_below_delivery_resolution(self):
+        report = probe("16:9")
+        report["streams"][0]["width"] = 1280
+        report["streams"][0]["height"] = 720
+        with self.assertRaisesRegex(FinalVideoQCError, "below the 16:9 delivery target"):
+            validate_probe_report(report, "16:9")
 
     def test_probe_rejects_missing_audio(self):
         report = probe()
