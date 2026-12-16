@@ -31,7 +31,7 @@ def _words(value: str) -> set[str]:
         "cry": ("रडतो", "रडते", "रडत", "रोता", "रोती", "आंसू", "अश्रू"),
         "smile": ("हसतो", "हसते", "हसत", "मुस्कुर", "हसरा"),
         "reach": ("उचलतो", "उचलते", "उचलला", "उचलली", "उघडतो", "उघडते", "उघडला", "उघडली", "हात पुढे", "स्पर्श कर", "घेण्यासाठी", "उचलून"),
-        "hold": ("धरतो", "धरते", "धरला", "धरली", "हातात धर", "पकड़ता", "पकड़ती", "थामता"),
+        "hold": ("धरतो", "धरते", "धरला", "धरली", "हातात धर", "पकड़ता", "पकड़ती", "थामता", "वाचतो", "वाचते", "वाचत", "पढ़ता", "पढ़ती"),
         "look": ("शोधतो", "शोधते", "शोधत", "तपासतो", "तपासते", "तपासत", "निरीक्षण", "बारकाईने पाह"),
         "wave": ("हात हलव", "हात हलवतो", "हात हलवते"),
         "rain": ("पाऊस", "पावस", "बारिश", "बरसात", "वर्षा"),
@@ -177,9 +177,10 @@ def _character_motion(rig: list[dict[str, Any]], scene: dict[str, Any]) -> tuple
                     {"time": round(duration * 0.75, 3), "rotation": -5.0 * side},
                     {"time": duration, "rotation": -7.0 * side},
                 ]}
-            elif reach:
+            elif reach or hold:
+                target_rotation = -13.0 if reach else -6.0
                 part_motion[pid] = {"easing": "smoothstep", "keyframes": _track(
-                    duration, {"rotation": 0.0}, {"rotation": -13.0}, start_at=0.18,
+                    duration, {"rotation": 0.0}, {"rotation": target_rotation}, start_at=0.18,
                     end_at=duration * 0.62)}
         elif _has(role, "leg", "foot"):
             if walk:
