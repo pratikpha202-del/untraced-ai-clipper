@@ -70,19 +70,38 @@ class ReelRigAnimationTests(unittest.TestCase):
         spec = build_rig_animation_spec(
             self._payload(), width=1080, height=1920, rig_reference_height=1200
         )
-        character = {"ik_chains": [
-            {"id": name, "target": {"space": "root_local", "x": 0, "y": 0}}
-            for name in ("left_arm", "right_arm", "left_leg", "right_leg")
-        ]}
+        chain_roots = {
+            "left_arm": ("left_shoulder_anchor", -30, -40),
+            "right_arm": ("right_shoulder_anchor", 30, -40),
+            "left_leg": ("left_hip_anchor", -15, 35),
+            "right_leg": ("right_hip_anchor", 15, 35),
+        }
+        rig = [{"id": "torso", "parent": None, "x": 0, "y": 0, "scale": 1}]
+        chains = []
+        for chain_id, (anchor_id, anchor_x, anchor_y) in chain_roots.items():
+            upper_id, lower_id = chain_id + "_upper", chain_id + "_lower"
+            rig.extend([
+                {"id": anchor_id, "parent": "torso", "x": anchor_x, "y": anchor_y, "scale": 1},
+                {"id": upper_id, "parent": anchor_id, "x": 0, "y": 0, "scale": 1},
+                {"id": lower_id, "parent": upper_id, "x": 0, "y": 20, "scale": 1},
+            ])
+            chains.append({
+                "id": chain_id, "root_part": anchor_id,
+                "upper_part": upper_id, "lower_part": lower_id,
+                "upper_length": 20, "lower_length": 20,
+                "target": {"space": "root_local", "x": 0, "y": 40},
+            })
+        character = {"rig": rig, "ik_chains": chains}
         sprite = {"character_id": "patya"}
         animated_character, animated_sprite = apply_rig_animation_spec(
             character, sprite, spec
         )
         self.assertEqual(len(animated_sprite["keyframes"]), 2)
-        self.assertEqual(
-            len(next(c for c in animated_character["ik_chains"] if c["id"] == "left_arm")["target"]["keyframes"]),
-            2,
-        )
+        left_arm = next(c for c in animated_character["ik_chains"] if c["id"] == "left_arm")
+        self.assertEqual(len(left_arm["target"]["keyframes"]), 2)
+        # Target coordinates must be relative to the shoulder anchor, not the sprite origin.
+        self.assertNotEqual(left_arm["target"]["keyframes"][0]["x"],
+                            spec["ik_target_keyframes"]["left_arm"][0]["x"])
         self.assertNotIn("keyframes", sprite)
 
     def test_rejects_missing_engine_ik_chain(self):
