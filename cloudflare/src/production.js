@@ -319,7 +319,8 @@ export function buildStoryProductionBlueprint({ topic = "", script, sceneExtract
       audio_mix_requires_approved_animation: characters.length > 0,
       final_render_requires_scene_images_and_narration: true,
       documentary_mode_requires_no_character_overlays: characters.length === 0,
-      slideshow_fallback_allowed: characters.length === 0,
+      slideshow_fallback_allowed: false,
+      documentary_slideshow_primary: characters.length === 0,
       paid_provider_fallback_allowed: false
     }
   };
