@@ -42,7 +42,7 @@ const MODES = Object.freeze({
   // Flow/Image/Render gates without regenerating approved upstream assets.
   dialogue_resume: ["dialogue", "flow", "images", "image_qc", "render"],
   // Retry only narration after a TTS cooldown; scene recovery is queued separately.
-  narration_resume: ["voice"],
+  narration_resume: ["voice", "character", "character_references", "scene", "dialogue", "flow", "images", "image_qc", "render"],
   // Render-only recovery is admitted only by the Master Manager after the
   // project already has approved script, scene prompts, voice and image files.
   // It must never replay upstream generation stages.
