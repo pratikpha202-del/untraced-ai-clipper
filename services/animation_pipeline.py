@@ -26,8 +26,9 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         raise AnimationPlanError("aspect_ratio must be 9:16 or 16:9")
 
     characters = project.get("characters")
-    if not isinstance(characters, dict) or not characters:
-        raise AnimationPlanError("characters must contain at least one character")
+    allow_characterless = project.get("allow_characterless") is True
+    if not isinstance(characters, dict) or (not characters and not allow_characterless):
+        raise AnimationPlanError("characters must be an object; an empty object is allowed only for explicit environment-only projects")
     normalized_characters: dict[str, dict[str, Any]] = {}
     for character_id, character in characters.items():
         if not isinstance(character_id, str) or not character_id.strip():
@@ -159,6 +160,7 @@ def validate_animation_project(project: dict[str, Any]) -> dict[str, Any]:
         "architecture_style": str(project.get("architecture_style", "")).strip(),
         "recurring_objects": project.get("recurring_objects") or [],
         "characters": normalized_characters, "scenes": normalized_scenes,
+        "allow_characterless": allow_characterless,
     }
 
 
@@ -199,15 +201,24 @@ def compile_scene_prompt(project: dict[str, Any], scene: dict[str, Any]) -> str:
         *character_blocks,
         f"Visual scene: {match['visual_description']}.",
         f"Background and set dressing: {world['environment'] or match['visual_description']}.",
-        f"Character action and physical motion: {match['action']}.",
-        f"Emotional acting: {match['emotion']}.",
+        (
+            f"Environment and subject motion: {match['action']}."
+            if checked["allow_characterless"] else f"Character action and physical motion: {match['action']}."
+        ),
+        *([] if checked["allow_characterless"] else [f"Emotional acting: {match['emotion']}."]),
         f"Camera and composition: {match['camera']}.",
         f"Story/dialogue context (do not render as on-screen text): {match['narration']}.",
         f"Transition continuity: {match['transition_in']}.",
         f"Scene continuity: {match['continuity_notes']}.",
-        "Keep face, hairstyle, clothing, proportions and palette consistent with supplied references. "
-        "Animate the described action with natural in-between motion, secondary hair/clothing "
-        "movement, coherent lighting and stable anatomy. No captions, logos or watermarks.",
+        (
+            "Animate the environment and described non-character subjects with visible, scene-specific motion, "
+            "layered depth/parallax, coherent lighting and stable architecture. Do not invent people, silhouettes "
+            "or character overlays. No captions, logos or watermarks."
+            if checked["allow_characterless"] else
+            "Keep face, hairstyle, clothing, proportions and palette consistent with supplied references. "
+            "Animate the described action with natural in-between motion, secondary hair/clothing "
+            "movement, coherent lighting and stable anatomy. No captions, logos or watermarks."
+        ),
     ]
     return "\n".join(part for part in parts if part)
 
