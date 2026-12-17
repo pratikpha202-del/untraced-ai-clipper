@@ -49,12 +49,12 @@ class MultiSpeakerCompositorFrameTests(unittest.TestCase):
 
     @patch("services.reel_multi_speaker_compositor.subprocess.run")
     def test_probe_duration_reads_positive_source_duration(self, run):
-        run.return_value = CompletedProcess([], 0, stdout="8.25\\n", stderr="")
+        run.return_value = CompletedProcess([], 0, stdout="8.25\n", stderr="")
         self.assertAlmostEqual(_probe_duration(Path("source.mp4")), 8.25)
 
     @patch("services.reel_multi_speaker_compositor.subprocess.run")
     def test_probe_duration_rejects_zero_duration(self, run):
-        run.return_value = CompletedProcess([], 0, stdout="0\\n", stderr="")
+        run.return_value = CompletedProcess([], 0, stdout="0\n", stderr="")
         with self.assertRaisesRegex(MultiSpeakerCompositorError, "invalid duration"):
             _probe_duration(Path("source.mp4"))
 
