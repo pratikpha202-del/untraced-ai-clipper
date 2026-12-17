@@ -101,12 +101,32 @@ def build_character_rig(atlas_path: str | Path, spec_path: str | Path,
                  "scale": 1, "rotation": 0, "opacity": 1}
         if local_pivot is not None:
             entry["pivot"] = local_pivot
+        parent = part.get("parent")
+        if parent is not None:
+            parent_id = str(parent).strip()
+            if not parent_id or parent_id == pid:
+                raise RigAuthoringError(f"{pid}.parent must reference a different rig part")
+            entry["parent"] = parent_id
         if states:
             state_assets = {name: save_crop(rect, f"{pid}_{name}.png")
                             for name, rect in rects.items()}
             entry["states"] = state_assets
             entry["asset"] = state_assets.get("default", next(iter(state_assets.values())))
         rig.append(entry)
+    rig_ids = {entry["id"] for entry in rig}
+    for entry in rig:
+        parent_id = entry.get("parent")
+        if parent_id is not None and parent_id not in rig_ids:
+            raise RigAuthoringError(f"{entry['id']}.parent references unknown part: {parent_id}")
+    parent_map = {entry["id"]: entry.get("parent") for entry in rig}
+    for part_id in parent_map:
+        visited: set[str] = set()
+        cursor = part_id
+        while cursor is not None:
+            if cursor in visited:
+                raise RigAuthoringError(f"rig parent cycle includes part: {cursor}")
+            visited.add(cursor)
+            cursor = parent_map.get(cursor)
     character = {"character_id": character_id, "identity_lock": True,
                  "source_atlas_size": list(atlas.size), "origin": [ox, oy], "rig": rig}
     manifest = out / "character.json"
