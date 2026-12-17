@@ -9,6 +9,7 @@ from .pose_estimation import PoseExtractionError, extract_pose_sequence
 from .pose_pipeline import PosePipelineError, analyze_video_to_rig_motion
 from .segmentation import SegmentationError, segment_person_sequence
 from .background_reconstruction import BackgroundReconstructionError, reconstruct_background_plate
+from .compositing import CompositingError, composite_replacement_frames, mux_original_audio
 
 __all__ = [
     "analyze_video",
@@ -25,4 +26,7 @@ __all__ = [
     "segment_person_sequence",
     "BackgroundReconstructionError",
     "reconstruct_background_plate",
+    "CompositingError",
+    "composite_replacement_frames",
+    "mux_original_audio",
 ]
