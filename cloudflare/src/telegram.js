@@ -906,6 +906,9 @@ async function approvedProjectContext(env, update) {
   if (!row?.project_id) return null;
   const project = await getProject(env, row.project_id);
   if (!project || project.status === "cancelled" || String(project.owner_user_id || "") !== String(callback?.from?.id || "")) return null;
+  // Story specialist stages must never consume a Reel Creator project, even if
+  // an old/duplicate approval callback or recovery event is delivered.
+  if (project.content_mode === "reel_creator") return null;
   const rejectedImageRecovery = Boolean(update?.auto_image_resume) &&
     project.status === "video_rejected" &&
     project.render?.feedback_request?.status !== "awaiting_text";
