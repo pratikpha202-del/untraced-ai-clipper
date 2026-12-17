@@ -44,8 +44,8 @@ def _use_saved_background_checkpoint(world_theme: str, image_role: str) -> bool:
 def _character_ids(project: dict[str, Any]) -> list[str]:
     bible = (project.get("production") or {}).get("character_bible") or {}
     values = bible.get("characters") if isinstance(bible, dict) else None
-    if not isinstance(values, list) or not values:
-        raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
+    if not isinstance(values, list):
+        raise AutomaticSceneAuthoringError("Approved Character Bible is missing or malformed.")
     result: list[str] = []
     for item in values:
         if not isinstance(item, dict):
@@ -237,6 +237,93 @@ def prepare_automatic_owned_animation(
         raise AutomaticSceneAuthoringError("Saved scene prompt checkpoints are missing.")
     if not isinstance(production.get("character_bible"), dict):
         raise AutomaticSceneAuthoringError("Approved Character Bible is missing.")
+
+    declared_character_ids = _character_ids(project)
+    if not declared_character_ids:
+        background_only_scenes = all(
+            isinstance(scene, dict)
+            and scene.get("image_role") == "background_only"
+            and bool(scene.get("drive_file_id"))
+            and (scene.get("qc") or {}).get("status") in {"passed", "deferred"}
+            for scene in scenes
+        )
+        if production.get("image_generation_mode") != "background_only" or not background_only_scenes:
+            raise AutomaticSceneAuthoringError(
+                "Characterless rendering is allowed only when every scene has a saved, structurally validated background-only Drive image."
+            )
+        try:
+            plan_result = compile_telegram_project_animation_plan(
+                project, character_reference_paths={}, aspect_ratio="9:16"
+            )
+            plan = plan_result["animation_project"]
+            plan["duration_policy"] = "owned_renderer"
+            source_timing = {
+                str(item.get("scene_id")): item
+                for item in (plan_result.get("source_timing") or [])
+                if isinstance(item, dict)
+            }
+            for scene in plan.get("scenes", []):
+                timing = source_timing.get(str(scene.get("id") or ""), {})
+                raw_duration = timing.get("source_duration_seconds")
+                if raw_duration is None and timing.get("source_start_seconds") is not None and timing.get("source_end_seconds") is not None:
+                    raw_duration = float(timing["source_end_seconds"]) - float(timing["source_start_seconds"])
+                if raw_duration is not None:
+                    exact_duration = float(raw_duration)
+                    if not math.isfinite(exact_duration) or not 0.1 <= exact_duration <= 180:
+                        raise AutomaticSceneAuthoringError("Saved scene timing is outside the owned renderer's safe range for " + str(scene.get("id")))
+                    scene["duration_seconds"] = round(exact_duration, 3)
+                if scene.get("character_ids") or scene.get("dialogues"):
+                    raise AutomaticSceneAuthoringError("Background-only project unexpectedly references a character or dialogue speaker.")
+            with tempfile.TemporaryDirectory(prefix="untraced-background-only-") as directory:
+                root = Path(directory)
+                background_paths: dict[str, str] = {}
+                background_bytes: dict[str, bytes] = {}
+                for index, source_scene in enumerate(scenes, start=1):
+                    scene_id = "scene_" + str(int(source_scene.get("scene") or index)).zfill(3)
+                    relative = "backgrounds/" + scene_id + ".png"
+                    destination = safe_asset_destination(root, relative)
+                    _download_background_only_scene(
+                        source_scene, project, worker_url=worker_url, token=token,
+                        session=session, destination=destination,
+                    )
+                    background_paths[scene_id] = relative
+                    background_bytes[relative] = destination.read_bytes()
+                compiled = compile_owned_scene_project(
+                    plan, scene_backgrounds=background_paths, character_rigs={}, fps=24
+                )
+                compiled["automatic_scene_authoring"] = {
+                    "schema_version": 1,
+                    "compiler": "telegram_background_only_environment_animation",
+                    "character_mode": "none",
+                    "camera_motion": "scene_specific_pan_zoom_parallax",
+                    "background_provider": "private_drive_background_only",
+                    "background_scene_count": len(background_paths),
+                    "background_qc": "structural_file_validation_only",
+                    "final_visual_review_required": True,
+                    "character_count": 0,
+                    "character_ids": [],
+                    "slideshow_fallback": False,
+                    "paid_services_allowed": False,
+                    "revision_applied": revised_scene_count > 0,
+                    "revision_scene_count": revised_scene_count,
+                    "revision_summary": revision_summary,
+                }
+                compiled["script_metadata"] = {
+                    **(compiled.get("script_metadata") or {}),
+                    "source_timing": plan_result.get("source_timing") or [],
+                }
+                return {
+                    "animation_project": compiled,
+                    "animation_drive_assets": {},
+                    "generated_backgrounds": background_bytes,
+                    "scene_count": len(compiled.get("scenes") or []),
+                    "character_count": 0,
+                    "background_count": len(background_paths),
+                }
+        except AutomaticSceneAuthoringError:
+            raise
+        except Exception as exc:
+            raise AutomaticSceneAuthoringError("Background-only environment authoring failed: " + str(exc)) from exc
 
     quota_free_mode = str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural"
     saved_private_rigs_available = quota_free_mode and _has_complete_saved_private_rigs(project)
