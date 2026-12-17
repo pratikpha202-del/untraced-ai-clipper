@@ -604,9 +604,14 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
     # the nested character definitions so generated rig asset paths from one
     # aspect cannot leak into the next aspect's workspace.
     result = copy.deepcopy(project)
-    characters = result.get("characters") or {}
+    background_only_mode = result.get("background_only_mode") is True
+    characters = {} if background_only_mode else (result.get("characters") or {})
     if not isinstance(characters, dict):
         raise ValueError("characters must be an object keyed by stable character ID.")
+    if background_only_mode:
+        # A background-only documentary render must never inherit Character Bible
+        # entries or auto-populate the first character when scene IDs are empty.
+        result["characters"] = {}
     compiled_scenes = []
     location_backgrounds: dict[str, dict[str, Any]] = {}
     for index, source in enumerate(project["scenes"], 1):
@@ -663,7 +668,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                 "color_design": color_design,
             }
         scene["world_theme"] = world_theme
-        character_ids = scene.get("character_ids") or list(characters.keys())[:1]
+        character_ids = [] if background_only_mode else (scene.get("character_ids") or list(characters.keys())[:1])
         sprites = []
         for character_index, character_id in enumerate(character_ids):
             if character_id not in characters:
@@ -715,7 +720,7 @@ def build_image_less_project(project: dict[str, Any], output_dir: str | Path) ->
                      "color": [104, 163, 226], "radius": 0.10, "intensity": 0.20},
                 ]
             sprites.append(sprite)
-        vehicle_kind = None if _is_ancient_india_scene(description) else detect_vehicle_type(description)
+        vehicle_kind = None if background_only_mode or _is_ancient_india_scene(description) else detect_vehicle_type(description)
         if vehicle_kind:
             vehicle_id = f"vehicle_{scene_id}"
             vehicle_key = f"__{vehicle_id}"
