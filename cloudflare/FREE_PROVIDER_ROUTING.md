@@ -47,3 +47,12 @@ The order may be overridden through `AI_PROVIDER_ORDER`. Do not add Cloudflare t
 ## Parallel work and duplicate prevention
 
 Scene prompt generation remains one scene per durable checkpoint. Image generation runs at a strict maximum of two distinct scenes concurrently inside one project-locked Workflow invocation. Each worker writes only its own scene JSON path with an atomic D1 `json_set` update; the project-level workflow lease prevents another production stage from overlapping. Daily image reservations remain atomic and bounded. Do not raise the two-scene cap without fresh subrequest-budget and provider-latency benchmarks.
+
+## Reference Reel multimodal analysis (free-only)
+
+The original-Reel reference analysis rotates through configured free vision providers in this order:
+1. Gemini 2.5 Flash (`GOOGLE_API_KEY`) with the full sampled frame set.
+2. Groq Vision (`GROQ_API_KEY`, default model `qwen/qwen3.8-27b`) with up to three representative frames.
+3. OpenRouter Free (`OPENROUTER_API_KEY`, default model `openrouter/free`) with up to three representative frames.
+
+The GitHub Actions workflow must pass all three optional secrets to the analysis step. Missing credentials are skipped. A provider error or quota response moves to the next configured free provider. No paid model is permitted. The selected provider is recorded in `reference_metadata.analysis_provider`. Free-tier rate limits still apply; this routing does not guarantee a provider will always be available.
