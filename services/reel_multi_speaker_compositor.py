@@ -41,6 +41,10 @@ def composite_multi_speaker_frame(
     Each pair is (white-on-speaker L/RGB mask, transparent RGBA character).
     Layer order is the order supplied by the validated speaker assignments.
     """
+    layers = list(speaker_layers)
+    if not layers:
+        raise MultiSpeakerCompositorError("At least one speaker layer is required.")
+
     try:
         import cv2
         import numpy as np
@@ -50,9 +54,6 @@ def composite_multi_speaker_frame(
     frame = source_frame.convert("RGB")
     size = frame.size
     union = Image.new("L", size, 0)
-    layers = list(speaker_layers)
-    if not layers:
-        raise MultiSpeakerCompositorError("At least one speaker layer is required.")
     for mask_image, character_image in layers:
         mask = mask_image.convert("L")
         character = character_image.convert("RGBA")
