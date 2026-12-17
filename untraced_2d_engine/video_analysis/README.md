@@ -25,3 +25,16 @@ This local, deterministic stage inspects a source video before any reconstructio
 5. Owned renderer: render and validate the resulting animation.
 
 No paid API, cloud inference, automatic model download, or paid fallback is used.
+
+## Optional CPU pose-to-rig stage
+
+The optional local MediaPipe dependency is pinned in `render-runner/requirements.txt`.
+After FFmpeg extracts source samples, call `analyze_video_to_rig_motion(source,
+output_dir, sample_fps=8)` to produce timestamped full-body measurements and
+the existing renderer-shaped root/limb keyframes. This stage is CPU-only and
+fails closed when a sampled frame has no sufficiently confident full-body pose.
+
+This does **not** remove the original person, reconstruct hidden background,
+track identity through occlusion, or render the replacement character. Those
+remain separate required stages; never deliver this motion JSON as a finished
+Reel.
