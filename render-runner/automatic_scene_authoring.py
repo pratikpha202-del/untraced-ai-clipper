@@ -291,6 +291,11 @@ def prepare_automatic_owned_animation(
                 compiled = compile_owned_scene_project(
                     plan, scene_backgrounds=background_paths, character_rigs={}, fps=24
                 )
+                # A background-only composition is still a complete owned 2D
+                # animation: its motion comes from scene-specific camera moves,
+                # not character rigs. Mark it explicitly so resolve_render_mode
+                # accepts the no-rig manifest without falling back to a slideshow.
+                compiled["image_less_mode"] = True
                 compiled["automatic_scene_authoring"] = {
                     "schema_version": 1,
                     "compiler": "telegram_background_only_environment_animation",
