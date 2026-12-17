@@ -443,7 +443,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
       : (sceneExtraction?.[expected - 1]?.text || scriptExcerptForScenes(script, expected, expected, totalScenes));
-    const dialogues = narratorOnly ? [] : (Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
+    const dialogues = narratorOnly ? [] : (Array.isArray(scene.dialogues) ? scene.dialogues.filter((line) => isDialogueExplicitlyInApprovedScript(script, line)).map((line, lineIndex) => {
       if (!line || typeof line !== "object" || Array.isArray(line) ||
           typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
           typeof line.text !== "string" || !line.text.trim()) {
@@ -923,7 +923,7 @@ export function extractSpokenDialogueText(line, speakerName = "") {
 
 function normalizeDialogueForMatch(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ").replace(/\\s+/gu, " ").trim();
+    .replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/gu, " ").trim();
 }
 
 export function isDialogueExplicitlyInApprovedScript(script, line) {
@@ -945,12 +945,12 @@ function removeLiteralDialogue(source, spoken, speaker) {
     if (index < 0) break;
     let start = index;
     let end = index + needle.length;
-    const lineStart = result.lastIndexOf("\\n", index - 1) + 1;
+    const lineStart = result.lastIndexOf("\n", index - 1) + 1;
     const prefix = result.slice(lineStart, index).trim();
     const speakerLabel = String(speaker || "").trim();
     if (speakerLabel && prefix.toLocaleLowerCase() === speakerLabel.toLocaleLowerCase() + ":") start = lineStart;
-    if (start === index && index > 0 && /[“”‘’\\\"']/.test(result[index - 1])) start -= 1;
-    if (end < result.length && /[“”‘’\\\"']/.test(result[end])) end += 1;
+    if (start === index && index > 0 && /[“”‘’"']/.test(result[index - 1])) start -= 1;
+    if (end < result.length && /[“”‘’"']/.test(result[end])) end += 1;
     result = result.slice(0, start) + " " + result.slice(end);
     searchFrom = Math.max(0, start);
   }
@@ -975,9 +975,9 @@ export function buildNarrationOnlyScript(project) {
   }
   removals.sort((a, b) => b.spoken.length - a.spoken.length);
   for (const item of removals) narration = removeLiteralDialogue(narration, item.spoken, item.speaker);
-  return narration.split(/\\r?\\n/u).map((line) => line.trim())
-    .filter((line) => line && !/^[A-Za-z][A-Za-z0-9 _-]{0,32}\\s*[:：-]\\s*$/u.test(line))
-    .join(" ").replace(/[“”‘’]/gu, " ").replace(/\\s+/gu, " ").trim();
+  return narration.split(/\r?\n/u).map((line) => line.trim())
+    .filter((line) => line && !/^[A-Za-z][A-Za-z0-9 _-]{0,32}\s*[:：-]\s*$/u.test(line))
+    .join(" ").replace(/[“”‘’]/gu, " ").replace(/\s+/gu, " ").trim();
 }
 export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   const characters = Array.isArray(project?.production?.character_bible?.characters)
