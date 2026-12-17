@@ -7,6 +7,7 @@ transparent character frame for each decoded source frame.
 """
 from __future__ import annotations
 
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -24,6 +25,22 @@ def _run(command: list[str], *, timeout: int = 900) -> None:
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or str(exc))[-2000:]
         raise SpeakerReplacementError(f"Speaker replacement command failed: {detail}") from exc
+
+
+def _probe_duration(source: Path) -> float:
+    """Read the source container duration so the replacement cannot shorten the Reel."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        duration = float(result.stdout.strip())
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
+        raise SpeakerReplacementError(f"Could not read source Reel duration: {exc}") from exc
+    if not math.isfinite(duration) or duration <= 0:
+        raise SpeakerReplacementError("Source Reel has an invalid duration.")
+    return duration
 
 
 def _frame_path(folder: Path, index: int) -> Path:
@@ -87,6 +104,7 @@ def compose_speaker_replacement(
         raise SpeakerReplacementError("fps must be 1..60 and inpaint_radius must be 1..20.")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
+    source_duration = _probe_duration(src)
     with tempfile.TemporaryDirectory(prefix="untraced-speaker-") as temporary:
         root = Path(temporary)
         frames = root / "frames"
@@ -98,6 +116,7 @@ def compose_speaker_replacement(
         source_frames = sorted(frames.glob("frame_*.png"))
         if not source_frames:
             raise SpeakerReplacementError("No source frames could be decoded.")
+        expected_frames = max(len(source_frames), int(math.ceil(source_duration * int(fps) - 1e-9)))
         for index, frame_path in enumerate(source_frames, start=1):
             mask_path = _frame_path(masks, index)
             character_path = _frame_path(characters, index)
@@ -120,6 +139,13 @@ def compose_speaker_replacement(
             background.paste(character, (0, 0), character.getchannel("A"))
             background.save(frame_path, format="PNG")
 
+        # If CFR sampling rounded down, extend only the final already-composited
+        # frame. The final mux is trimmed to the exact source container duration.
+        if expected_frames > len(source_frames):
+            last_frame = source_frames[-1]
+            for index in range(len(source_frames) + 1, expected_frames + 1):
+                _frame_path(frames, index).write_bytes(last_frame.read_bytes())
+
         silent_video = root / "replacement_silent.mp4"
         _run([
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
@@ -132,8 +158,8 @@ def compose_speaker_replacement(
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-i", str(silent_video), "-i", str(src),
             "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac",
-            "-b:a", "192k", "-map_metadata", "1", "-shortest", "-movflags",
-            "+faststart", str(dst),
+            "-b:a", "192k", "-map_metadata", "1", "-movflags",
+            "-t", f"{source_duration:.6f}", "+faststart", str(dst),
         ])
     if not dst.is_file() or dst.stat().st_size < 1024:
         raise SpeakerReplacementError("Speaker replacement did not produce a valid MP4.")
