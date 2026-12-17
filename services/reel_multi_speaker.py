@@ -66,8 +66,11 @@ def validate_multi_speaker_scene(
             if not isinstance(interval, (list, tuple)) or len(interval) != 2:
                 raise MultiSpeakerSceneError(f"Invalid speech interval for {speaker}.")
             start, end = float(interval[0]), float(interval[1])
-            if start < 0 or end < start:
-                raise MultiSpeakerSceneError(f"Invalid speech interval for {speaker}: {interval}.")
+            duration = int(frame_count) / int(fps)
+            if start < 0 or end < start or end > duration + (1.0 / int(fps)):
+                raise MultiSpeakerSceneError(
+                    f"Speech interval for {speaker} falls outside the scene duration ({duration:.3f}s): {interval}."
+                )
             clean_intervals.append([start, end])
 
         masks = _frames(str(item.get("mask_dir", "")), f"{speaker} mask")
