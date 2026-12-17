@@ -51,6 +51,13 @@ class MultiSpeakerSceneTests(unittest.TestCase):
             with self.assertRaisesRegex(MultiSpeakerSceneError, "outside the scene duration"):
                 validate_multi_speaker_scene([item], fps=30, frame_count=3)
 
+    def test_refuses_non_finite_speech_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item = self._assignment(root, "face-A", "rig-A", [(float("nan"), 0.05)])
+            with self.assertRaisesRegex(MultiSpeakerSceneError, "outside the scene duration"):
+                validate_multi_speaker_scene([item], fps=30, frame_count=3)
+
     def test_refuses_incomplete_character_sequence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
