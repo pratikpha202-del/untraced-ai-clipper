@@ -14,7 +14,11 @@ test("catalog exposes reusable specialist agents for the complete production lif
   assert.ok(agents.some((agent) => agent.id === "qa"));
   assert.ok(agents.some((agent) => agent.id === "image_qc"));
   assert.ok(agents.some((agent) => agent.id === "publish"));
-  assert.equal(AGENT_CATALOG.publish.responsibility.includes("explicit approval"), true);
+  assert.equal(AGENT_CATALOG.publish.scheduled_in_current_plan, false);
+  assert.equal(AGENT_CATALOG.character.scheduled_in_current_plan, true);
+  assert.equal(AGENT_CATALOG.character_references.scheduled_in_current_plan, true);
+  assert.equal(AGENT_CATALOG.qa.scheduled_in_current_plan, false);
+  assert.equal(AGENT_CATALOG.image_qc.scheduled_in_current_plan, true);
 });
 
 test("full production plan is generic and preserves specialist dependency order", () => {
