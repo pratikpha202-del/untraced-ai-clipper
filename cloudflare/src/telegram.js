@@ -5027,8 +5027,10 @@ async function handleMessage(env, update) {
     await handleWizardText(env, chatId, userId, text);
     return;
   }
-  // Outside an active setup, ordinary text remains a natural-language brief.
-  await createOrUpdateScript(env, chatId, userId, text);
+  // Never infer Story Studio from an unscoped plain-text topic. A topic must
+  // belong to an explicit Story wizard (/start → Story Studio) or /story command.
+  // This fail-closed rule prevents stale/missing Reels state from launching a long story.
+  await sendText(env, chatId, "कोणतं Studio निवडायचं ते आधी ठरवूया. /start पाठवून Story Studio किंवा Reels Studio निवड. Story साठी /story <topic> वापर. फक्त topic पाठवल्याने कोणताही project आपोआप सुरू होणार नाही.");
 }
 async function handleCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
@@ -5681,6 +5683,24 @@ async function handleCallback(env, callback) {
       return;
     }
     project.script = { ...project.script, status: "approved", approved_at: new Date().toISOString() };
+    if (project.content_mode === "reel_creator") {
+      // The current Master/Scene Agent workflow is Story-only. Never feed a
+      // short Reel into estimateSceneCount(..., 7, ...) or the 16:9 Story pipeline.
+      project.status = "reel_script_approved_waiting_for_pipeline";
+      project.reel_creator = {
+        ...(project.reel_creator || {}),
+        status: "script_approved_waiting_for_dedicated_reel_pipeline",
+        script_approved_at: new Date().toISOString()
+      };
+      await saveProject(env, project);
+      await releaseStudioProjectLock(env.DB, project.project_id);
+      await answerCallback(env, callbackId, "Reel script approved. Story workflow was not started.");
+      await sendText(env, chatId,
+        "✅ REEL SCRIPT APPROVED\nProject: " + project.project_id +
+        "\nStatus: reel_script_approved_waiting_for_pipeline" +
+        "\n\n⚠️ Dedicated Topic/Script → Reel production is not yet connected end-to-end. I have safely stopped the Story Engine from taking over this Reel. No 5–7 minute Story, 56-scene storyboard or 16:9 render has been started. The approved Reel script is saved; video production remains pending.");
+      return;
+    }
     project.status = "script_approved";
     if (project.series?.enabled) {
       const partIndex = Number(project.series.current_part || 1) - 1;
