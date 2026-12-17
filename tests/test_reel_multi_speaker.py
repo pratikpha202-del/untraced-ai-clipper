@@ -29,7 +29,7 @@ class MultiSpeakerSceneTests(unittest.TestCase):
             result = validate_multi_speaker_scene([
                 self._assignment(root, "face-A", "rig-A", [(0.0, 1.5)]),
                 self._assignment(root, "face-B", "rig-B", [(1.0, 2.0)]),
-            ], fps=30, frame_count=3)
+            ], fps=1, frame_count=3)
             self.assertEqual(result["speaker_count"], 2)
             self.assertEqual(result["simultaneous_speech"][0]["mode"], "simultaneous_independent_lipsync")
             self.assertNotEqual(result["assignments"][0]["rig_instance_id"],
@@ -42,21 +42,21 @@ class MultiSpeakerSceneTests(unittest.TestCase):
                 validate_multi_speaker_scene([
                     self._assignment(root, "face-A", "same-rig", [(0, 1)]),
                     self._assignment(root, "face-B", "same-rig", [(1, 2)]),
-                ], fps=30, frame_count=3)
+                ], fps=1, frame_count=3)
 
     def test_refuses_speech_interval_beyond_scene_duration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             item = self._assignment(root, "face-A", "rig-A", [(0.0, 2.0)])
             with self.assertRaisesRegex(MultiSpeakerSceneError, "outside the scene duration"):
-                validate_multi_speaker_scene([item], fps=30, frame_count=3)
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
 
     def test_refuses_non_finite_speech_timestamps(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             item = self._assignment(root, "face-A", "rig-A", [(float("nan"), 0.05)])
             with self.assertRaisesRegex(MultiSpeakerSceneError, "outside the scene duration"):
-                validate_multi_speaker_scene([item], fps=30, frame_count=3)
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
 
     def test_refuses_incomplete_character_sequence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -64,7 +64,7 @@ class MultiSpeakerSceneTests(unittest.TestCase):
             item = self._assignment(root, "face-A", "rig-A", [(0, 1)])
             (Path(item["character_frames_dir"]) / "frame_000003.png").unlink()
             with self.assertRaisesRegex(MultiSpeakerSceneError, "character frames are incomplete"):
-                validate_multi_speaker_scene([item], fps=30, frame_count=3)
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
 
 
 if __name__ == "__main__":
