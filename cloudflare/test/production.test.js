@@ -159,6 +159,38 @@ test("builds a Flow manifest with fixed character IDs and per-scene mappings", (
 });
 
 
+test("builds a Flow manifest for narrator-only documentary projects without inventing visible characters", () => {
+  const manifest = buildFlowManifest({
+    project_id: "documentary-001",
+    topic: "An ancient underwater city",
+    voice: { duration_seconds: 24 },
+    production: {
+      character_bible: {
+        visual_style: "cinematic historically grounded documentary imagery",
+        global_negative_prompt: "cartoon people, presenter, mascot",
+        characters: [],
+        locations: [{ id: "LOC_01", name: "Underwater archaeological site" }]
+      },
+      scenes: [
+        { scene: 1, image_prompt: "A wide underwater archaeological landscape.", characters: [], dialogues: [] },
+        { scene: 2, image_prompt: "Stone structures covered in marine growth.", characters: [], dialogues: [] }
+      ]
+    }
+  });
+  assert.equal(manifest.scenes.length, 2);
+  assert.deepEqual(manifest.character_bible.characters, []);
+  assert.deepEqual(manifest.scenes[0].characters, []);
+  assert.match(manifest.scenes[0].prompt, /historically grounded documentary imagery/);
+  assert.equal(manifest.scenes[1].end_seconds, 24);
+});
+
+test("still rejects a truly missing or incomplete Character Bible", () => {
+  assert.throws(() => buildFlowManifest({
+    project_id: "missing-bible",
+    production: { scenes: [{ scene: 1, image_prompt: "A clear scene." }] }
+  }), /character bible is missing or incomplete/i);
+});
+
 test("builds a studio animatic timeline with separate visual, narration, dialogue and sound tracks", () => {
   const manifest = buildFlowManifest({
     project_id: "animatic-001",
