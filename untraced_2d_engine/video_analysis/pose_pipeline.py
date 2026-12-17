@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .pose_estimation import PoseExtractionError, extract_pose_sequence
-from .retarget import PoseRetargetError, retarget_pose_sequence
+from .retarget import PoseRetargetError, retarget_pose_sequence, retarget_pose_to_character_rig
 from .segmentation import SegmentationError, segment_person_sequence
 from .background_reconstruction import BackgroundReconstructionError, reconstruct_background_plate
 
@@ -28,6 +28,7 @@ def analyze_video_to_rig_motion(
     min_visibility: float = 0.55,
     pose_detector: Any | None = None,
     person_segmenter: Any | None = None,
+    character_rig: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Extract timestamped frames, estimate full-body pose and retarget to rig keys.
 
@@ -93,9 +94,16 @@ def analyze_video_to_rig_motion(
         measured = extract_pose_sequence(
             paths, times, pose_detector=pose_detector, min_visibility=min_visibility
         )
-        motion = retarget_pose_sequence(
-            measured, target_width=target_width, target_height=target_height,
-            min_visibility=min_visibility,
+        motion = (
+            retarget_pose_to_character_rig(
+                measured, character_rig, target_width=target_width,
+                target_height=target_height, min_visibility=min_visibility,
+            )
+            if character_rig is not None else
+            retarget_pose_sequence(
+                measured, target_width=target_width, target_height=target_height,
+                min_visibility=min_visibility,
+            )
         )
         mask_paths = segment_person_sequence(
             paths, root / "person_masks", segmenter=person_segmenter
@@ -120,7 +128,8 @@ def analyze_video_to_rig_motion(
         "Pose sampling is sparse and does not provide temporal identity tracking.",
         "Person alpha masks are per-frame estimates; no temporal stabilization or source-person removal is performed.",
         "Background plate reconstruction uses only unmasked pixels observed in samples; never-observed pixels remain transparent.",
-        "Motion must be mapped to the selected rig's actual part IDs and pivots before compositing.",
+        "Without character_rig, motion is generic and is not bound to production assets.",
+        "With character_rig, eight limb pivots are validated and motion is bound to authored part IDs; visual pivot alignment still requires review.",
     ])
     manifest = root / "source_pose_motion.json"
     temporary = manifest.with_suffix(".json.tmp")
