@@ -55,6 +55,30 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(result["source_timing"][0]["source_duration_seconds"], None)
         self.assertFalse(result["render_prerequisites"]["slideshow_fallback"])
 
+    def test_background_only_project_compiles_without_character_references(self):
+        project = saved_project()
+        project["production"]["image_generation_mode"] = "background_only"
+        project["production"]["character_bible"]["characters"] = []
+        project["production"]["scenes"] = [{
+            "scene": 1,
+            "image_prompt": "A vast submerged ancient city, stone streets and monumental buildings under blue water.",
+            "narration_beat": "The camera glides over the ruins as particles drift through the water.",
+            "duration_seconds": 12,
+            "image_role": "background_only",
+        }]
+        result = compile_telegram_project_animation_plan(project, character_reference_paths={})
+        plan = result["animation_project"]
+        self.assertEqual(plan["characters"], {})
+        self.assertTrue(plan["allow_characterless"])
+        self.assertEqual(plan["scenes"][0]["character_ids"], [])
+        self.assertEqual(plan["render_prerequisites"]["character_rigs"], "not_required_for_background_only_environment_animation")
+
+    def test_empty_character_bible_without_background_only_mode_is_rejected(self):
+        project = saved_project()
+        project["production"]["character_bible"]["characters"] = []
+        with self.assertRaisesRegex(TelegramAnimationCompileError, "background-only mode"):
+            compile_telegram_project_animation_plan(project, character_reference_paths={})
+
     def test_dialogue_speaker_is_added_to_scene_cast_and_preserved(self):
         project = saved_project()
         project["production"]["scenes"][0]["dialogues"] = [{
