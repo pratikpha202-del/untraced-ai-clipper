@@ -352,9 +352,11 @@ def can_auto_author_owned_animation(production: dict) -> bool:
         return False
     config = production.get("animation_auto_authoring") or {}
     procedural_mode = str(production.get("render_engine_mode") or "").strip().lower() == "quota_free_procedural"
+    background_only_mode = production.get("image_generation_mode") == "background_only"
     if not isinstance(config, dict) or (
         config.get("enabled") is not True
         and not (procedural_mode and "enabled" not in config)
+        and not (background_only_mode and config.get("enabled") is not False)
     ):
         return False
     if procedural_mode:
@@ -444,7 +446,9 @@ def is_render_queue_status_eligible(
     variants: dict | None = None, required_aspects: list[str] | None = None,
 ) -> bool:
     """Reclaim queued work or stale renders missing a project-required variant."""
-    return (status == "images_ready" and render_status in ("", "queued", "failed")) or status == "video_rejected" or (
+    return (status == "images_ready" and render_status in ("", "queued", "failed")) or (
+        status == "images_ready" and render_status == "blocked" and stale_render
+    ) or status == "video_rejected" or (
         status == "awaiting_video_approval" and (
             render_status == "queued"
             or (render_status == "rendering" and stale_render and has_missing_required_render_variant(variants, required_aspects))
@@ -507,6 +511,25 @@ def build_render_payload_project(project: dict) -> dict:
     bible = production_payload.get("character_bible") or {}
     auto_authoring = production_payload.get("animation_auto_authoring") or {}
     if (
+        production_payload.get("image_generation_mode") == "background_only"
+        and isinstance(auto_authoring, dict)
+        and auto_authoring.get("enabled", True) is not False
+        and isinstance(bible, dict)
+        and isinstance(bible.get("characters"), list)
+        and not bible.get("characters")
+        and all(
+            isinstance(scene, dict)
+            and scene.get("image_role") == "background_only"
+            and bool(scene.get("drive_file_id"))
+            and (scene.get("qc") or {}).get("status") in {"passed", "deferred"}
+            for scene in production_payload["scenes"]
+        )
+    ):
+        # A true background-only project has no character rigs by design.
+        # Normalize a missing/null legacy authoring flag only in the private
+        # render hand-off; do not mutate the saved approval checkpoint.
+        production_payload["animation_auto_authoring"] = {**auto_authoring, "enabled": True}
+    elif (
         production_payload.get("image_generation_mode") == "background_only"
         and isinstance(auto_authoring, dict)
         and auto_authoring.get("enabled", True) is not False
@@ -890,6 +913,16 @@ def main() -> None:
                       )
                       OR json_extract(p.project_json, '$.render.status') = 'queued'
                       OR (p.status = 'images_ready' AND json_extract(p.project_json, '$.render.status') = 'failed')
+                      OR (
+                          p.status = 'images_ready'
+                          AND json_extract(p.project_json, '$.render.status') = 'blocked'
+                          AND json_extract(p.project_json, '$.production.image_generation_mode') = 'background_only'
+                          AND COALESCE(json_extract(p.project_json, '$.production.animation_auto_authoring.enabled'), 1) <> 0
+                          AND COALESCE(json_array_length(json_extract(p.project_json, '$.production.character_bible.characters')), 0) = 0
+                          AND json_extract(p.project_json, '$.images.status') = 'ready'
+                          AND json_extract(p.project_json, '$.images.qc.status') = 'deferred'
+                          AND datetime(p.updated_at) <= datetime('now', '-10 minutes')
+                      )
                       OR (
                           p.status = 'video_rejected'
                           AND json_extract(p.project_json, '$.render.status') = 'needs_revision'
