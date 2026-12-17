@@ -1,10 +1,14 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
+from subprocess import CompletedProcess
 
 from PIL import Image
 
 from services.reel_multi_speaker_compositor import (
     MultiSpeakerCompositorError,
     composite_multi_speaker_frame,
+    _probe_duration,
 )
 
 
@@ -41,6 +45,17 @@ class MultiSpeakerCompositorFrameTests(unittest.TestCase):
         self.assertEqual(result.getpixel((10, 10)), (220, 20, 20))
         self.assertEqual(result.getpixel((45, 10)), (20, 20, 220))
         self.assertEqual(result.getpixel((32, 50)), (30, 30, 30))
+
+    @patch("services.reel_multi_speaker_compositor.subprocess.run")
+    def test_probe_duration_reads_positive_source_duration(self, run):
+        run.return_value = CompletedProcess([], 0, stdout="8.25\\n", stderr="")
+        self.assertAlmostEqual(_probe_duration(Path("source.mp4")), 8.25)
+
+    @patch("services.reel_multi_speaker_compositor.subprocess.run")
+    def test_probe_duration_rejects_zero_duration(self, run):
+        run.return_value = CompletedProcess([], 0, stdout="0\\n", stderr="")
+        with self.assertRaisesRegex(MultiSpeakerCompositorError, "invalid duration"):
+            _probe_duration(Path("source.mp4"))
 
     def test_rejects_empty_speaker_layers(self):
         with self.assertRaisesRegex(MultiSpeakerCompositorError, "At least one"):
