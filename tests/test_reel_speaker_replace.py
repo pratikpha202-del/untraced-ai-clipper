@@ -11,6 +11,7 @@ from services.reel_speaker_replace import (
     _frame_path,
     _load_rgb,
     _probe_duration,
+    _verify_output_duration,
     compose_speaker_replacement,
 )
 
@@ -37,6 +38,13 @@ class ReelSpeakerReplacementTests(unittest.TestCase):
         run.return_value = CompletedProcess([], 0, stdout="N/A\\n", stderr="")
         with self.assertRaisesRegex(SpeakerReplacementError, "Could not read source Reel duration"):
             _probe_duration(Path("source.mp4"))
+
+    def test_output_duration_verifier_accepts_matching_duration(self):
+        _verify_output_duration(12.0, 12.04)
+
+    def test_output_duration_verifier_rejects_truncated_output(self):
+        with self.assertRaisesRegex(SpeakerReplacementError, "duration mismatch"):
+            _verify_output_duration(12.0, 11.5)
 
     def test_compose_requires_mask_and_character_directories(self):
         with tempfile.TemporaryDirectory() as temporary:
