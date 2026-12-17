@@ -10,6 +10,7 @@ from typing import Any
 
 from .pose_estimation import PoseExtractionError, extract_pose_sequence
 from .retarget import PoseRetargetError, retarget_pose_sequence
+from .segmentation import SegmentationError, segment_person_sequence
 
 
 class PosePipelineError(RuntimeError):
@@ -25,6 +26,7 @@ def analyze_video_to_rig_motion(
     target_height: int = 1920,
     min_visibility: float = 0.55,
     pose_detector: Any | None = None,
+    person_segmenter: Any | None = None,
 ) -> dict[str, Any]:
     """Extract timestamped frames, estimate full-body pose and retarget to rig keys.
 
@@ -94,9 +96,17 @@ def analyze_video_to_rig_motion(
             measured, target_width=target_width, target_height=target_height,
             min_visibility=min_visibility,
         )
-    except (PoseExtractionError, PoseRetargetError) as exc:
+        mask_paths = segment_person_sequence(
+            paths, root / "person_masks", segmenter=person_segmenter
+        )
+    except (PoseExtractionError, PoseRetargetError, SegmentationError) as exc:
         raise PosePipelineError(str(exc)) from exc
 
+    motion["person_segmentation"] = {
+        "mask_paths": mask_paths, "mask_count": len(mask_paths),
+        "format": "soft grayscale alpha PNG", "temporal_stabilization": False,
+        "background_reconstruction": False,
+    }
     motion["source_video"] = {
         "filename": source_path.name,
         "duration_seconds": round(duration, 6),
@@ -105,7 +115,8 @@ def analyze_video_to_rig_motion(
     }
     motion["limitations"].extend([
         "Pose sampling is sparse and does not provide temporal identity tracking.",
-        "No person segmentation, source-person removal or background inpainting is performed.",
+        "Person alpha masks are per-frame estimates; no temporal stabilization or source-person removal is performed.",
+        "No background inpainting or reconstruction is performed; hidden pixels remain unavailable.",
         "Motion must be mapped to the selected rig's actual part IDs and pivots before compositing.",
     ])
     manifest = root / "source_pose_motion.json"
