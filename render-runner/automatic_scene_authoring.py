@@ -296,6 +296,13 @@ def prepare_automatic_owned_animation(
                 # not character rigs. Mark it explicitly so resolve_render_mode
                 # accepts the no-rig manifest without falling back to a slideshow.
                 compiled["image_less_mode"] = True
+                compiled["background_only_mode"] = True
+                # Defense in depth: this branch owns only environment plates and
+                # camera motion. Do not pass any authored rig sprites downstream.
+                for compiled_scene in compiled.get("scenes") or []:
+                    compiled_scene["sprites"] = []
+                    compiled_scene["character_ids"] = []
+                compiled["characters"] = {}
                 compiled["automatic_scene_authoring"] = {
                     "schema_version": 1,
                     "compiler": "telegram_background_only_environment_animation",
