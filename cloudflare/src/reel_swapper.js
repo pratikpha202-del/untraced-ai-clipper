@@ -74,7 +74,11 @@ async function createReelCreatorDraft(env, chatId, userId, state, existingProjec
   try {
     generated = await generateReelScript(env, {
       mode, topic, sourceScript: state.source_script || "",
-      language: languageName, durationSeconds: Number(state.duration_seconds || 30)
+      language: languageName, durationSeconds: Number(state.duration_seconds || 30),
+      onWait: async (waitMs, providers) => {
+        const seconds = Math.max(1, Math.ceil(Number(waitMs || 0) / 1000));
+        await reply(env, chatId, "⏳ AI provider busy (" + String(providers || "free provider") + "). Automatic retry in about " + seconds + " sec. Your Reel setup is saved; please wait.");
+      }
     });
     await recordUsage(env, {
       request_id: requestId, user_id: userId, project_id: existingProject?.project_id || null,
@@ -459,17 +463,22 @@ export async function handleReelSetupCallback(env, callback) {
 
   if (action === "duration" && state.step === "duration" && ["15", "30", "60"].includes(value)) {
     state.duration_seconds = Number(value);
-    await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id=?").bind(key).run();
     await answer("Settings saved");
     if (isCreator) {
+      await reply(env, chatId, "⏳ WORKING — Reel script generation started. Language: " +
+        ({ mr: "Marathi", hi: "Hindi", en: "English" }[state.lang] || state.lang) +
+        ". Duration: " + state.duration_seconds + " sec. Checking free AI providers; automatic retry is enabled.");
       try {
         const project = await createReelCreatorDraft(env, chatId, userId, state);
-        await reply(env, chatId, "✅ Reel script project created. Approve the script above to start vertical production.\nProject: " + project.project_id);
+        await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id=?").bind(key).run();
+        await reply(env, chatId, "✅ Reel script project created. Approve the script above to start vertical production.\\nProject: " + project.project_id);
       } catch (error) {
-        await reply(env, chatId, "🔴 Reel script generation failed: " + String(error?.message || error).slice(0, 300));
+        await reply(env, chatId, "🔴 Reel script generation is temporarily unavailable: " + String(error?.message || error).slice(0, 300) +
+          "\\nYour topic, language and duration are saved. Please retry shortly; you do not need to enter the topic again.");
       }
       return true;
     }
+    await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id=?").bind(key).run();
 
     const projectId = crypto.randomUUID();
     const lock = await claimStudioProjectLock(env.DB, "reels", projectId, userId);

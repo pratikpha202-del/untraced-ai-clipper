@@ -35,7 +35,8 @@ export async function generateReelScript(env, input = {}) {
   const generated = await generateWithFallback(env, prompt, {
     minWords,
     maxOutputTokens: Math.max(350, Math.round(duration * 9)),
-    jsonMode: false
+    jsonMode: false,
+    onWait: typeof input.onWait === "function" ? input.onWait : async () => {}
   });
   const script = String(generated.text || "").trim();
   const words = script.split(/\s+/).filter(Boolean);
