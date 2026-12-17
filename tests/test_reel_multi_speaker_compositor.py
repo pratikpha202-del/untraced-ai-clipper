@@ -9,6 +9,7 @@ from services.reel_multi_speaker_compositor import (
     MultiSpeakerCompositorError,
     composite_multi_speaker_frame,
     _probe_duration,
+    _verify_output_duration,
 )
 
 
@@ -56,6 +57,13 @@ class MultiSpeakerCompositorFrameTests(unittest.TestCase):
         run.return_value = CompletedProcess([], 0, stdout="0\\n", stderr="")
         with self.assertRaisesRegex(MultiSpeakerCompositorError, "invalid duration"):
             _probe_duration(Path("source.mp4"))
+
+    def test_output_duration_verifier_accepts_matching_duration(self):
+        _verify_output_duration(8.0, 8.05)
+
+    def test_output_duration_verifier_rejects_truncated_output(self):
+        with self.assertRaisesRegex(MultiSpeakerCompositorError, "duration mismatch"):
+            _verify_output_duration(8.0, 7.4)
 
     def test_rejects_empty_speaker_layers(self):
         with self.assertRaisesRegex(MultiSpeakerCompositorError, "At least one"):
