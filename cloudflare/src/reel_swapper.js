@@ -359,15 +359,26 @@ export async function handleReelSwapperUpdate(env,message,userId){
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
     if(media||sourceUrl){
-      // Keep source-only requests out of the legacy dubbing/reframe workflow.
-      // Do not start a job until identity-bound tracking, masks and animated rigs
-      // are integrated and verified end-to-end.
-      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+      // Persist source identity before reporting that intake succeeded. Telegram
+      // file_id is the durable retrieval handle for uploaded video; Instagram URLs
+      // are stored verbatim as a source pointer. No legacy crop/dub workflow runs.
+      if(!env.DB) throw new Error("D1 is unavailable; source Reel cannot be safely retained.");
+      const projectId=crypto.randomUUID();
+      const now=new Date().toISOString();
+      const sourceFileId=media ? String(media.file_id||"") : "instagram:"+String(sourceUrl);
+      if(!sourceFileId || sourceFileId==="instagram:") throw new Error("Source Reel identifier is missing.");
+      await env.DB.prepare(
+        "INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at,error) VALUES (?,?,?,'source_received_blocked',?,'auto',60,?,?,?)"
+      ).bind(projectId,String(userId),String(chatId),sourceFileId,now,now,
+        "Awaiting identity-bound person tracking, masks, background reconstruction and animated 16-part rig integration.").run();
+      await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
       await reply(env,chatId,
-        "🎬 SOURCE REEL RECEIVED\\n" +
-        "तुझी Reel speaker-only 2D replacement साठी ओळखली आहे. पण identity-bound multi-person tracking, speaker masks आणि animated 16-part rig अजून production workflow मध्ये जोडलेले नाहीत.\\n" +
-        "चुकीचा माणूस replace होऊ नये म्हणून सध्या render सुरू केलेला नाही. Original video/audio बदललेले नाहीत; कोणताही job किंवा publish सुरू झालेला नाही.\\n" +
-        "Integration पूर्ण झाल्यावर हाच source flow मूळ duration, framing आणि audio जपून चालेल."
+        "🎬 SOURCE REEL SAVED\\n" +
+        "Project: "+projectId+"\\n" +
+        (media ? "Telegram video file reference D1 मध्ये सुरक्षित नोंदवला आहे.\\n" : "Instagram Reel URL D1 मध्ये नोंदवला आहे; actual download अजून झालेला नाही.\\n") +
+        "2D replacement pipeline अजून पूर्ण जोडलेली नाही, म्हणून render/publish सुरू केलेले नाही.\\n" +
+        "आवश्यक पुढचे टप्पे: person tracking → speaker masks → background reconstruction → animated 16-part rig → lip-sync → Drive preview.\\n" +
+        "हा source record जतन केला आहे; unchanged crop/dub output पाठवलेला नाही."
       );
       return true;
     }
