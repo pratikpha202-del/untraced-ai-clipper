@@ -271,13 +271,18 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const instagramMatch=candidateText.match(/https?:\/\/(?:www\.)?instagram\.com\/(?:reel|reels|p|tv|share\/reel)\/[A-Za-z0-9_-]+\/?(?:\?[^\s]*)?/i);
   const sourceUrl=instagramMatch?instagramMatch[0].replace(/[),.!?]+$/,""):"";
   const creatorPending=setupState?.kind==="reel_creator";
-  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending;
+  const reelsMenuPending=setupState?.kind==="reels"&&setupState?.step==="awaiting_video";
+  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending||reelsMenuPending;
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   // Topic/Script Reel Creator inherits the normal Studio access check; source-video
   // swapping and private asset/voice management remain admin-only.
-  if(!chatId||(!isAdmin(env,String(userId||""))&&!creatorPending)||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
+  if(!chatId||(!isAdmin(env,String(userId||""))&&!creatorPending&&!reelsMenuPending)||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
+    if(reelsMenuPending&&!creatorPending&&!hasVideo&&!sourceUrl&&command(text)!=="/reels"){
+      await reply(env,chatId,"तू Reels Studio निवडलं आहेस. कृपया आधी Topic → Reel, Script → Reel किंवा Source Video → Reel बटण निवड. Topic थेट Story Engine मध्ये पाठवला जाणार नाही.");
+      return true;
+    }
     if(creatorPending){
       if(command(text)==="/cancel"){
         await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
