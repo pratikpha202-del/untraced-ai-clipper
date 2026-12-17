@@ -165,7 +165,7 @@ def call_openai_vision(provider: str, prompt: str, frames: list[Path], api_key: 
 
 
 def call_reference_ai_with_fallback(prompt: str, frames: list[Path]) -> tuple[dict, str]:
-    """Free-only provider rotation: Gemini -> Groq Vision -> OpenRouter Free."""
+    """Free-first provider rotation: Groq Vision -> OpenRouter Free -> optional Gemini."""
     providers = []
     if os.environ.get("GROQ_API_KEY"):
         providers.append(("groq", lambda: call_openai_vision("groq", prompt, frames, os.environ["GROQ_API_KEY"])))
@@ -176,8 +176,8 @@ def call_reference_ai_with_fallback(prompt: str, frames: list[Path]) -> tuple[di
         providers.append(("gemini", lambda: call_gemini(prompt, frames, os.environ["GOOGLE_API_KEY"])))
     if not providers:
         raise RuntimeError(
-            "No free vision provider configured. Add GOOGLE_API_KEY, GROQ_API_KEY, "
-            "or OPENROUTER_API_KEY; paid providers are not used."
+            "No default free vision provider configured. Add GROQ_API_KEY or OPENROUTER_API_KEY; "
+            "Gemini requires UNTRACED_ALLOW_GEMINI_FREE_TIER=1 and a no-billing project."
         )
     failures = []
     for provider, call in providers:
