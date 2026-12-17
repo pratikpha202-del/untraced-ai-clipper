@@ -47,7 +47,7 @@ class MultiSpeakerSceneTests(unittest.TestCase):
     def test_refuses_speech_interval_beyond_scene_duration(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            item = self._assignment(root, "face-A", "rig-A", [(0.0, 2.0)])
+            item = self._assignment(root, "face-A", "rig-A", [(0.0, 4.0)])
             with self.assertRaisesRegex(MultiSpeakerSceneError, "outside the scene duration"):
                 validate_multi_speaker_scene([item], fps=1, frame_count=3)
 
