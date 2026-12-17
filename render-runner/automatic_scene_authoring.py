@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import io
 import math
+import os
 import re
 import tempfile
 from pathlib import Path
