@@ -1,0 +1,37 @@
+name: UNTRACED Inspect Source Reel Project
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/inspect-source-reel-project.yml"
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: cloudflare
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Read-only D1 inspection for queued Source Reel
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          PROJECT_ID="290534fa-9e69-4af9-a2a7-f5684c81ed18"
+          echo "=== legacy reel_projects ==="
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT project_id, status, source_file_id, language, drive_file_id, drive_file_name, error, created_at, updated_at FROM reel_projects WHERE project_id = '$PROJECT_ID';"
+          echo "=== unified studio_projects ==="
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT project_id, studio_type, source_table, status, stage, progress_percent, current_job_id, last_error, created_at, updated_at FROM studio_projects WHERE project_id = '$PROJECT_ID';"
+          echo "=== studio_jobs ==="
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT job_id, project_id, studio_type, stage, status, attempt_count, max_attempts, lease_owner, lease_expires_at, heartbeat_at, error_code, error_message, created_at, updated_at FROM studio_jobs WHERE project_id = '$PROJECT_ID' ORDER BY created_at DESC;"
+          echo "=== recent project events ==="
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT event_id, job_id, event_type, stage, status, message, created_at FROM studio_project_events WHERE project_id = '$PROJECT_ID' ORDER BY created_at DESC LIMIT 20;"
+          echo "=== projects table fallback ==="
+          npx --yes wrangler@4.50.0 d1 execute untraced-telegram-projects --remote --json --command="SELECT project_id, status, created_at, updated_at FROM projects WHERE project_id = '$PROJECT_ID';"
