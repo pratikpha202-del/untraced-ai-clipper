@@ -1144,8 +1144,12 @@ export async function generateCharacterDialogueAudio(env, project, onProgress = 
 export function buildFlowManifest(project) {
   const bible = project?.production?.character_bible;
   const scenes = project?.production?.scenes;
-  if (!bible || !Array.isArray(bible.characters) || !bible.characters.length) {
-    throw new Error("The saved character bible is missing. Run /produce first.");
+  // Documentary / narrator-only projects intentionally have no visible cast.
+  // A valid Character Bible with characters: [] is still a complete bible;
+  // only a missing or structurally incomplete bible should block Flow export.
+  if (!bible || typeof bible.visual_style !== "string" || !bible.visual_style.trim()
+      || !Array.isArray(bible.characters) || !Array.isArray(bible.locations)) {
+    throw new Error("The saved character bible is missing or incomplete. Run /produce first.");
   }
   if (!Array.isArray(scenes) || !scenes.length) {
     throw new Error("No saved scene prompts are available. Run /produce first.");
