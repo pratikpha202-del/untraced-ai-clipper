@@ -360,6 +360,24 @@ def can_auto_author_owned_animation(production: dict) -> bool:
     if procedural_mode:
         bible = production.get("character_bible")
         return isinstance(bible, dict) and bool(bible.get("characters"))
+    bible = production.get("character_bible")
+    if (
+        production.get("image_generation_mode") == "background_only"
+        and isinstance(bible, dict)
+        and isinstance(bible.get("characters"), list)
+        and not bible.get("characters")
+    ):
+        scenes = production.get("scenes")
+        return (
+            isinstance(scenes, list) and bool(scenes)
+            and all(
+                isinstance(scene, dict)
+                and scene.get("image_role") == "background_only"
+                and bool(scene.get("drive_file_id"))
+                and (scene.get("qc") or {}).get("status") in {"passed", "deferred"}
+                for scene in scenes
+            )
+        )
     generation = production.get("character_asset_generation") or {}
     return (
         isinstance(generation, dict)
