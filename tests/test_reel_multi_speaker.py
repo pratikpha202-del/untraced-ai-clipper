@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,11 +16,20 @@ class MultiSpeakerSceneTests(unittest.TestCase):
             name = f"frame_{index:06d}.png"
             (masks / name).write_bytes(b"mask")
             (chars / name).write_bytes(b"rgba")
+        manifest = root / f"{speaker}_tracking.json"
+        manifest.write_text(json.dumps({
+            "identity_binding_status": "verified",
+            "speaker_track_id": speaker,
+            "tracker": "test-identity-tracker",
+            "fps": 1,
+            "frame_count": 3,
+        }), encoding="utf-8")
         return {
             "speaker_track_id": speaker,
             "rig_instance_id": rig,
             "mask_dir": str(masks),
             "character_frames_dir": str(chars),
+            "tracking_manifest": str(manifest),
             "speech_intervals": intervals,
         }
 
@@ -34,6 +44,39 @@ class MultiSpeakerSceneTests(unittest.TestCase):
             self.assertEqual(result["simultaneous_speech"][0]["mode"], "simultaneous_independent_lipsync")
             self.assertNotEqual(result["assignments"][0]["rig_instance_id"],
                                 result["assignments"][1]["rig_instance_id"])
+
+
+    def test_refuses_missing_identity_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item = self._assignment(root, "face-A", "rig-A", [(0, 1)])
+            item.pop("tracking_manifest")
+            with self.assertRaisesRegex(MultiSpeakerSceneError, "no identity-tracking manifest"):
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
+
+    def test_refuses_unverified_or_mismatched_identity_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            item = self._assignment(root, "face-A", "rig-A", [(0, 1)])
+            manifest = Path(item["tracking_manifest"])
+            manifest.write_text(json.dumps({
+                "identity_binding_status": "unverified",
+                "speaker_track_id": "face-A",
+                "tracker": "weak-centroid-association",
+                "fps": 1,
+                "frame_count": 3,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(MultiSpeakerSceneError, "not verified"):
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
+            manifest.write_text(json.dumps({
+                "identity_binding_status": "verified",
+                "speaker_track_id": "face-B",
+                "tracker": "test-identity-tracker",
+                "fps": 1,
+                "frame_count": 3,
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(MultiSpeakerSceneError, "belongs to another track"):
+                validate_multi_speaker_scene([item], fps=1, frame_count=3)
 
     def test_refuses_reusing_same_rig_for_two_people(self):
         with tempfile.TemporaryDirectory() as tmp:
