@@ -100,7 +100,7 @@ def compile_telegram_project_animation_plan(
     if not isinstance(character_reference_paths, dict):
         raise TelegramAnimationCompileError("Canonical character reference paths must be a dictionary.")
     if bible_characters and not character_reference_paths:
-        raise TelegramAnimationCompileError("Canonical character reference paths are required.")
+        raise TelegramAnimationCompileError("Canonical character reference image paths are required.")
 
     characters: dict[str, dict[str, Any]] = {}
     for item in bible_characters:
