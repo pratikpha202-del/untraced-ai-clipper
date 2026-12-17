@@ -359,19 +359,16 @@ export async function handleReelSwapperUpdate(env,message,userId){
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
     if(media||sourceUrl){
-      if(!env.DB) throw new Error("D1 project setup storage is unavailable.");
-      const state=setupState?.kind==="reels"?{...setupState}:{kind:"reels",chat_id:chatId};
-      state.file_id=media?String(media.file_id):"";
-      state.source_url=media?"":sourceUrl;
-      state.step="language";
-      await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
-        .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-      await reply(env,chatId,"🎬 REELS SOURCE RECEIVED\\n1/2 — Choose the source language:",{inline_keyboard:[[
-        {text:"मराठी",callback_data:"reelsetup:language:mr"},
-        {text:"हिंदी",callback_data:"reelsetup:language:hi"},
-        {text:"English",callback_data:"reelsetup:language:en"},
-        {text:"Auto",callback_data:"reelsetup:language:auto"}
-      ]]});
+      // Keep source-only requests out of the legacy dubbing/reframe workflow.
+      // Do not start a job until identity-bound tracking, masks and animated rigs
+      // are integrated and verified end-to-end.
+      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+      await reply(env,chatId,
+        "🎬 SOURCE REEL RECEIVED\\n" +
+        "तुझी Reel speaker-only 2D replacement साठी ओळखली आहे. पण identity-bound multi-person tracking, speaker masks आणि animated 16-part rig अजून production workflow मध्ये जोडलेले नाहीत.\\n" +
+        "चुकीचा माणूस replace होऊ नये म्हणून सध्या render सुरू केलेला नाही. Original video/audio बदललेले नाहीत; कोणताही job किंवा publish सुरू झालेला नाही.\\n" +
+        "Integration पूर्ण झाल्यावर हाच source flow मूळ duration, framing आणि audio जपून चालेल."
+      );
       return true;
     }
     if(!media&&!sourceUrl){
