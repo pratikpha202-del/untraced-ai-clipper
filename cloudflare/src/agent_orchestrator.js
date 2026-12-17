@@ -6,19 +6,19 @@
  * stages are not re-run when a workflow resumes.
  */
 export const AGENT_CATALOG = Object.freeze({
-  script: { id: "script", name: "Script Agent", responsibility: "Story structure, dialogue and narration script" },
-  voice: { id: "voice", name: "Narration Agent", responsibility: "Generate the approved-script narrator track independently of scene production" },
-  character: { id: "character", name: "Character Agent", responsibility: "Character bible and visual identity locks" },
-  character_references: { id: "character_references", name: "Character Asset Agent", responsibility: "Create/reuse one canonical 2D reference and rig asset pack from the locked Character Bible; never redefine character identities" },
-  scene: { id: "scene", name: "Scene Agent", responsibility: "Shot-by-shot storyboard and image prompts" },
-  flow: { id: "flow", name: "Flow Agent", responsibility: "Scene timing, continuity and production manifest" },
-  image: { id: "image", name: "Image Agent", responsibility: "Generate and validate scene keyframes" },
-  animation: { id: "animation", name: "Animation Agent", responsibility: "Motion, camera movement and character animation" },
-  audio: { id: "audio", name: "Dialogue Audio Agent", responsibility: "Generate scene-specific character dialogue after Scene Agent handoff" },
-  editor: { id: "editor", name: "Editor Agent", responsibility: "Assemble scenes, transitions, subtitles and export" },
-  qa: { id: "qa", name: "Embedded Final QC", responsibility: "Not a separate scheduled agent; final_video_qc.py performs MP4 stream, aspect, duration and freeze checks inside the render job" },
-  image_qc: { id: "image_qc", name: "Image Quality Supervisor", responsibility: "Inspect every generated frame for anatomy, character identity, colour and scene accuracy; request corrections and approve only clean assets" },
-  publish: { id: "publish", name: "Publishing Agent", responsibility: "Prepare and publish only after explicit approval" }
+  script: { id: "script", name: "Script Agent", scheduled_in_current_plan: false, responsibility: "Pre-production script approval happens before the specialist production workflow" },
+  voice: { id: "voice", name: "Narration Agent", scheduled_in_current_plan: true, responsibility: "Generate narration-only audio after the storyboard is complete" },
+  character: { id: "character", name: "Character Agent", scheduled_in_current_plan: true, responsibility: "Create the Character Bible and lock visual identities once" },
+  character_references: { id: "character_references", name: "Character Asset Agent", scheduled_in_current_plan: true, responsibility: "Create/reuse canonical 2D reference and rig assets from the locked Character Bible; never redefine identities" },
+  scene: { id: "scene", name: "Scene Agent", scheduled_in_current_plan: true, responsibility: "Complete shot-by-shot storyboard, dialogue assignment and location descriptions" },
+  flow: { id: "flow", name: "Flow Agent", scheduled_in_current_plan: true, responsibility: "Build the timed animatic, continuity map and production manifest" },
+  image: { id: "image", name: "Image Agent", scheduled_in_current_plan: true, responsibility: "Generate scene/location keyframes only after the storyboard and animatic are ready" },
+  animation: { id: "animation", name: "Animation Agent", scheduled_in_current_plan: false, responsibility: "Animation is executed by the owned 2D render runner, not a separate orchestrated agent" },
+  audio: { id: "audio", name: "Dialogue Audio Agent", scheduled_in_current_plan: true, responsibility: "Generate only script-approved scene-specific character dialogue" },
+  editor: { id: "editor", name: "Editor Agent", scheduled_in_current_plan: true, responsibility: "Assemble animated scenes, sound mix and final export" },
+  qa: { id: "qa", name: "Embedded Final QC", scheduled_in_current_plan: false, responsibility: "Not a separate scheduled agent; final_video_qc.py performs MP4 stream, aspect, duration and freeze checks inside the render job" },
+  image_qc: { id: "image_qc", name: "Image Quality Supervisor", scheduled_in_current_plan: true, responsibility: "Review generated keyframes for anatomy, identity, colour and scene accuracy before rendering" },
+  publish: { id: "publish", name: "Publishing Agent", scheduled_in_current_plan: false, responsibility: "Publishing remains a separate post-render approval/publish integration" }
 });
 
 const TASKS = Object.freeze({
