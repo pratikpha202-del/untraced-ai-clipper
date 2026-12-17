@@ -443,7 +443,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
     const narrationBeat = typeof scene.narration_beat === "string" && scene.narration_beat.trim()
       ? scene.narration_beat.trim()
       : (sceneExtraction?.[expected - 1]?.text || scriptExcerptForScenes(script, expected, expected, totalScenes));
-    const dialogues = narratorOnly ? [] : (Array.isArray(scene.dialogues) ? scene.dialogues.filter((line) => isDialogueExplicitlyInApprovedScript(script, line)).map((line, lineIndex) => {
+    const dialogues = narratorOnly ? [] : (Array.isArray(scene.dialogues) ? scene.dialogues.map((line, lineIndex) => {
       if (!line || typeof line !== "object" || Array.isArray(line) ||
           typeof line.speaker_id !== "string" || !line.speaker_id.trim() ||
           typeof line.text !== "string" || !line.text.trim()) {
@@ -457,7 +457,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
         delivery: String(line.delivery || "natural conversational delivery").slice(0, 160),
         lip_sync_required: line.lip_sync_required !== false
       };
-    }) : []);
+    }).filter((line) => isDialogueExplicitlyInApprovedScript(script, line)) : []);
     const soundscape = scene.soundscape && typeof scene.soundscape === "object"
       ? {
           ambience: String(scene.soundscape.ambience || "natural scene ambience").slice(0, 240),
