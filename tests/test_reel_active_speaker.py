@@ -31,6 +31,21 @@ class ActiveSpeakerHelpersTests(unittest.TestCase):
         ])
         self.assertEqual(len(candidates), 2)
 
+    def test_scene_cut_starts_a_new_identity_track(self):
+        candidates = associate_face_observations([
+            {"t": 0.0, "cx": 0.4, "cy": 0.4, "mouth_open": 0.1, "bbox": [0.3, 0.2, 0.5, 0.6], "shot_id": "shot-0"},
+            {"t": 0.125, "cx": 0.4, "cy": 0.4, "mouth_open": 0.3, "bbox": [0.3, 0.2, 0.5, 0.6], "shot_id": "shot-1"},
+        ])
+        self.assertEqual(len(candidates), 2)
+
+    def test_ambiguous_nearest_track_does_not_guess_identity(self):
+        candidates = associate_face_observations([
+            {"t": 0.0, "cx": 0.4, "cy": 0.4, "mouth_open": 0.1, "bbox": [0.3, 0.2, 0.5, 0.6]},
+            {"t": 0.0, "cx": 0.6, "cy": 0.4, "mouth_open": 0.1, "bbox": [0.5, 0.2, 0.7, 0.6]},
+            {"t": 0.125, "cx": 0.5, "cy": 0.4, "mouth_open": 0.3, "bbox": [0.4, 0.2, 0.6, 0.6]},
+        ])
+        self.assertEqual(len(candidates), 3)
+
     def test_long_gap_starts_a_new_track(self):
         candidates = associate_face_observations([
             {"t": 0.0, "cx": 0.4, "cy": 0.4, "mouth_open": 0.1, "bbox": [0.3, 0.2, 0.5, 0.6]},
