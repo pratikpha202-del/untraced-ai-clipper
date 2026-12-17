@@ -446,11 +446,12 @@ def prepare_automatic_owned_animation(
             if isinstance(item, dict)
         }
         background_drive_count = 0
+        licensed_background_count = 0
         # Optional shared-vault integration: only exact-license, SHA-256 verified
         # bundles are eligible. Private Drive assets are deliberately excluded here
         # because their rights cannot be machine-verified.
         shared_asset_root = os.environ.get("UNTRACED_SHARED_ASSET_ROOT", "").strip()
-        licensed_backgrounds: dict[int, str] = {}
+        licensed_backgrounds: dict[str, str] = {}
         licensed_asset_plan: dict[str, Any] = {
             "status": "disabled",
             "reason": "UNTRACED_SHARED_ASSET_ROOT is not configured",
@@ -481,10 +482,11 @@ def prepare_automatic_owned_animation(
                 )
                 for scene_result in asset_plan.get("resolved_scenes", []):
                     scene_number = int(scene_result.get("scene_number") or 0)
+                    scene_key = str((plan.get("scenes") or [])[scene_number - 1].get("id") or "") if 0 < scene_number <= len(plan.get("scenes") or []) else ""
                     for item in scene_result.get("assets", []):
                         asset = item.get("asset") or {}
-                        if item.get("source") == "licensed_bundle" and item.get("role") == "background":
-                            licensed_backgrounds[scene_number] = str(asset.get("path") or "")
+                        if scene_key and item.get("source") == "licensed_bundle" and item.get("role") == "background":
+                            licensed_backgrounds[scene_key] = str(asset.get("path") or "")
                 licensed_asset_plan = {
                     "status": "completed",
                     "licensed_background_matches": len(licensed_backgrounds),
@@ -544,7 +546,7 @@ def prepare_automatic_owned_animation(
             try:
                 # Reuse a shared background only when its bundle license and SHA-256
                 # were verified by the planner. Historical era locks still take priority.
-                licensed_path = licensed_backgrounds.get(len(background_paths) + 1)
+                licensed_path = licensed_backgrounds.get(scene_id)
                 if world_theme == "historical_ancient":
                     build_procedural_background_plate(description, destination, scene_id)
                 elif licensed_path:
@@ -552,7 +554,9 @@ def prepare_automatic_owned_animation(
                     with Image.open(licensed_path) as licensed_image:
                         licensed_image.verify()
                     import shutil
+                    destination.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(licensed_path, destination)
+                    licensed_background_count += 1
                 elif _use_saved_background_checkpoint(world_theme, str(source_scene.get("image_role") or "")):
                     _download_background_only_scene(
                         source_scene, project, worker_url=worker_url, token=token,
@@ -585,8 +589,11 @@ def prepare_automatic_owned_animation(
             "quota_free_scene_backgrounds": bool(quota_free_mode),
             "background_provider": (
                 "private_drive_background_only" if background_drive_count == len(background_paths)
-                else ("mixed_private_drive_and_procedural" if background_drive_count else "local_procedural_art")
+                else ("mixed_licensed_and_procedural" if licensed_background_count and not background_drive_count
+                      else ("mixed_private_drive_and_procedural" if background_drive_count
+                            else ("shared_licensed_and_procedural" if licensed_background_count else "local_procedural_art")))
             ),
+            "licensed_background_scene_count": licensed_background_count,
             "background_drive_scene_count": background_drive_count,
             "background_scene_count": len(background_paths),
             "licensed_asset_plan": licensed_asset_plan,
