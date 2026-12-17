@@ -1,0 +1,98 @@
+name: UNTRACED Reference Reel to Original Storyboard
+run-name: Reference Reel analysis ${{ inputs.chat_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: Telegram chat receiving the analysis
+        required: true
+        type: string
+      file_id:
+        description: Telegram video file ID
+        required: false
+        type: string
+      source_url:
+        description: Instagram Reel URL
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: untraced-reference-reel-${{ inputs.chat_id }}
+  cancel-in-progress: false
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install free reference-analysis dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade pip
+          python -m pip install faster-whisper yt-dlp pytest
+      - name: Download source Reel
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          FILE_ID: ${{ inputs.file_id }}
+          SOURCE_URL: ${{ inputs.source_url }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SOURCE_URL" ]; then
+            yt-dlp --no-playlist --merge-output-format mp4 -o '/tmp/reference_reel.%(ext)s' "$SOURCE_URL"
+            found="$(find /tmp -maxdepth 1 -type f -name 'reference_reel.*' ! -name '*.part' | head -n 1)"
+            test -n "$found"
+            [ "$found" = /tmp/reference_reel.mp4 ] || mv "$found" /tmp/reference_reel.mp4
+          else
+            test -n "$TELEGRAM_BOT_TOKEN" && test -n "$FILE_ID"
+            info="$(curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getFile?file_id=$FILE_ID")"
+            path="$(python -c 'import json,sys; print(json.load(sys.stdin)["result"]["file_path"])' <<< "$info")"
+            curl -fL "https://api.telegram.org/file/bot$TELEGRAM_BOT_TOKEN/$path" -o /tmp/reference_reel.mp4
+          fi
+          test -s /tmp/reference_reel.mp4
+          test "$(stat -c%s /tmp/reference_reel.mp4)" -le 52428800
+      - name: Analyze style and create an original script plus shot plan
+        env:
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENROUTER_SITE_URL: ${{ secrets.OPENROUTER_SITE_URL }}
+          UNTRACED_ALLOW_GEMINI_FREE_TIER: ${{ secrets.UNTRACED_ALLOW_GEMINI_FREE_TIER }}
+        run: |
+          python -m services.reel_reference_to_original --source /tmp/reference_reel.mp4 --output /tmp/reference_reel_pack.json --language auto --duration 30
+      - name: Send reference analysis to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          python - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          from pathlib import Path
+          pack=json.loads(Path("/tmp/reference_reel_pack.json").read_text(encoding="utf-8"))
+          style=pack["style_guide"]
+          shots=pack["shot_plan"]
+          lines=[
+            "🎬 UNTRACED — REFERENCE REEL ANALYSIS",
+            "Source used only for high-level style/topic reference; new script and shots are original.",
+            "",
+            "STYLE GUIDE",
+            json.dumps(style, ensure_ascii=False, indent=2)[:1300],
+            "",
+            "ORIGINAL SCRIPT",
+            pack["original_script"][:1800],
+            "",
+            "NEW 2D SHOT PLAN",
+          ]
+          for i,shot in enumerate(shots[:8],1):
+            lines.append(f'{i}. {shot.get("original_visual_description","")} | Character: {shot.get("2d_character_action","")} | Camera: {shot.get("camera_motion","")}')
+          lines += ["", "STATUS: reference analysis and original storyboard ready. Final MP4 rendering is a separate production stage; no video has been rendered or published by this workflow."]
+          text="\n".join(lines)[:3900]
+          payload=urllib.parse.urlencode({"chat_id":os.environ["CHAT_ID"],"text":text}).encode()
+          req=urllib.request.Request("https://api.telegram.org/bot"+os.environ["TELEGRAM_BOT_TOKEN"]+"/sendMessage",data=payload)
+          with urllib.request.urlopen(req,timeout=30) as response:
+            print(response.read().decode())
+          PY
