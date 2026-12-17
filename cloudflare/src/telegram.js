@@ -1630,13 +1630,17 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   );
   const narratorReady = project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0 &&
     Boolean(project.voice?.file_id);
+  // Older projects may have a narrator file generated before storyboard dialogue
+  // existed. Never reuse that track once scene dialogue is present.
+  const narratorTrackIsDialogueSafe = project.voice?.narration_mode === "narration_only_v1";
+  const narratorNeedsRefresh = hasSceneDialogue && !narratorTrackIsDialogueSafe;
   const dialogueStatus = String(project.voice?.character_dialogue?.status || "");
   const dialogueReady = (dialogueStatus === "preview_ready" && Boolean(project.voice?.character_dialogue?.file_id)) ||
     (dialogueStatus === "pending_cpu_tts" && project.voice?.character_dialogue?.provider === "Mithi v1 Edge");
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
-  if (narratorReady && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
+  if (narratorReady && !narratorNeedsRefresh && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
     if (!savedVoice || savedVoice.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
@@ -1663,13 +1667,13 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
     : env;
 
   let narrator = project.voice;
-  if (!narratorReady && !dialogueOnly) {
+  if ((!narratorReady || narratorNeedsRefresh) && !dialogueOnly) {
     const result = await generateNarrationAudio(voiceEnv, project, (message) =>
       updateProductionProgress(env, update, "🎙️ " + message)
     );
     const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
     narrator = {
-      status: "ready", filename: result.filename,
+      status: "ready", narration_mode: "narration_only_v1", filename: result.filename,
       file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
       file_unique_id: sentAudio?.audio?.file_unique_id || null,
       bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,
