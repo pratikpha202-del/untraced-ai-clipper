@@ -86,9 +86,9 @@ export function buildScriptPrompt(topic, language, minutes, durationLabel = Stri
   const briefForMode = (brief + " " + topic).toLowerCase();
   const indicFictionCue = /काल्पनिक|कथा|गोष्ट/.test(briefForMode);
   const indicFactualCue = /इतिहास|वैज्ञानिक|विज्ञान|प्राचीन|पुरातत्त्व|पुरातत्व|समुद्राखाली|समुद्र|अंतराळ|इतिहासावर आधारित/.test(briefForMode);
-  const explicitFiction = indicFictionCue || /\\b(fiction|fictional|make[- ]?believe|imaginary|fantasy story|novel|short story|kahani|kahaani|kalpanik|kalpit|fictional story)\\b/.test(briefForMode);
-  const explicitFactual = indicFactualCue || /\\b(documentary|study|research|educational|explainer|true history|real history|historical facts|scientific facts|science explainer|evidence based|fact check|itihas|vigyan|pracheen|puratatva|samudra|antaral|sachchi kahani)\\b/.test(briefForMode);
-  const factualTopic = /\\b(history|historical|ancient|archaeology|archaeological|civilization|empire|war|scientific|science|physics|biology|chemistry|astronomy|space|ocean|underwater city|black holes?|planets?|evolution|genetics|climate|medical|human body|discovery|real event|real person)\\b/.test(briefForMode);
+  const explicitFiction = indicFictionCue || /\b(fiction|fictional|make[- ]?believe|imaginary|fantasy story|novel|short story|kahani|kahaani|kalpanik|kalpit|fictional story)\b/.test(briefForMode);
+  const explicitFactual = indicFactualCue || /\b(documentary|study|research|educational|explainer|true history|real history|historical facts|scientific facts|science explainer|evidence based|fact check|itihas|vigyan|pracheen|puratatva|samudra|antaral|sachchi kahani)\b/.test(briefForMode);
+  const factualTopic = /\b(history|historical|ancient|archaeology|archaeological|civilization|empire|war|scientific|science|physics|biology|chemistry|astronomy|space|ocean|underwater city|black holes?|planets?|evolution|genetics|climate|medical|human body|discovery|real event|real person)\b/.test(briefForMode);
   const requestedMode = String(requestOptions.contentMode || "").trim().toLowerCase();
   const contentMode = requestedMode === "fiction" || requestedMode === "story" ? "fiction"
     : requestedMode === "documentary" || requestedMode === "factual" || requestedMode === "educational" ? "factual"
