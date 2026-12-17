@@ -916,6 +916,12 @@ async function approvedProjectContext(env, update) {
   return { project, chatId: Number(callback?.message?.chat?.id || callback?.from?.id || 0) };
 }
 
+export function hasCompletedNarration(project) {
+  return project?.voice?.status === "ready" &&
+    Number(project.voice.duration_seconds) > 0 &&
+    Boolean(project.voice.file_id);
+}
+
 export function hasCompleteScenePrompts(project) {
   const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
   const target = Number(project?.production?.target_scene_count || 0);
@@ -1730,7 +1736,17 @@ export async function deliverApprovedFlowManifest(env, update) {
   if (!hasCompleteScenePrompts(project) || project.production?.scene_status !== "ready") {
     throw new Error("Flow Agent is blocked until every numbered scene prompt is saved and Scene Agent marks 100% complete.");
   }
-  if (!["voice_ready", "production_pack_ready", "flow_assets_pending"].includes(project.status)) throw new Error("Image generation requires completed narration and scene prompts. Current status: " + project.status);
+  // Another ready agent (for example Character References) may save a stale
+  // project snapshot while narration is generating and leave the top-level
+  // status behind. The narration artifact/checkpoint is authoritative here.
+  if (!hasCompletedNarration(project)) {
+    throw new Error("Flow Agent is waiting for the saved narration audio checkpoint. Voice status: " +
+      String(project.voice?.status || "missing") + "; project status: " + String(project.status || "unknown") + ".");
+  }
+  if (project.status !== "flow_assets_pending") {
+    project.status = "flow_assets_pending";
+    await saveProject(env, project);
+  }
   if (project.flow?.status === "manifest_prepared") {
     if (!project.flow.animatic || project.flow.animatic_status !== "ready") {
       const manifest = buildFlowManifest(project);
