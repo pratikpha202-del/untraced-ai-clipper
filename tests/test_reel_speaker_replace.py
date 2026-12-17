@@ -1,6 +1,8 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from subprocess import CompletedProcess
 
 from PIL import Image
 
@@ -8,6 +10,7 @@ from services.reel_speaker_replace import (
     SpeakerReplacementError,
     _frame_path,
     _load_rgb,
+    _probe_duration,
     compose_speaker_replacement,
 )
 
@@ -23,6 +26,17 @@ class ReelSpeakerReplacementTests(unittest.TestCase):
             Image.new("RGB", (10, 10), "white").save(path)
             with self.assertRaises(SpeakerReplacementError):
                 _load_rgb(path, (20, 20))
+
+    @patch("services.reel_speaker_replace.subprocess.run")
+    def test_probe_duration_reads_exact_positive_source_duration(self, run):
+        run.return_value = CompletedProcess([], 0, stdout="12.345678\\n", stderr="")
+        self.assertAlmostEqual(_probe_duration(Path("source.mp4")), 12.345678)
+
+    @patch("services.reel_speaker_replace.subprocess.run")
+    def test_probe_duration_rejects_invalid_metadata(self, run):
+        run.return_value = CompletedProcess([], 0, stdout="N/A\\n", stderr="")
+        with self.assertRaisesRegex(SpeakerReplacementError, "Could not read source Reel duration"):
+            _probe_duration(Path("source.mp4"))
 
     def test_compose_requires_mask_and_character_directories(self):
         with tempfile.TemporaryDirectory() as temporary:
