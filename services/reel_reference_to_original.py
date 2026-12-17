@@ -102,6 +102,92 @@ def call_gemini(prompt: str, frames: list[Path], api_key: str) -> dict:
     return data
 
 
+
+def _parse_original_pack(text: str, provider: str) -> dict:
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"{provider} returned invalid JSON for reference analysis.") from exc
+    required = ("style_guide", "original_script", "shot_plan")
+    if any(not data.get(key) for key in required):
+        raise RuntimeError(f"{provider} reference analysis is incomplete: style_guide, original_script and shot_plan are required.")
+    if not isinstance(data["shot_plan"], list) or len(data["shot_plan"]) < 3:
+        raise RuntimeError(f"{provider} did not return at least three original shots.")
+    return data
+
+
+def call_openai_vision(provider: str, prompt: str, frames: list[Path], api_key: str) -> dict:
+    """Call a free multimodal fallback using at most three sampled frames."""
+    if not api_key:
+        raise RuntimeError(f"{provider} API key is missing.")
+    if provider == "groq":
+        endpoint = "https://api.groq.com/openai/v1/chat/completions"
+        model = os.environ.get("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
+    elif provider == "openrouter":
+        endpoint = "https://openrouter.ai/api/v1/chat/completions"
+        model = os.environ.get("OPENROUTER_VISION_MODEL", "openrouter/free")
+        if model != "openrouter/free" and not model.endswith(":free"):
+            raise RuntimeError("OpenRouter reference analysis only allows openrouter/free or a model ending in :free.")
+    else:
+        raise ValueError(f"Unsupported reference-analysis provider: {provider}")
+
+    content: list[dict] = [{"type": "text", "text": prompt}]
+    # Groq vision currently accepts up to three images per request. Use the
+    # same bounded sample for OpenRouter so fallbacks have comparable context.
+    selected_frames = frames if len(frames) <= 3 else [frames[0], frames[len(frames) // 2], frames[-1]]
+    for frame in selected_frames:
+        encoded = base64.b64encode(frame.read_bytes()).decode("ascii")
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": "data:image/jpeg;base64," + encoded},
+        })
+    payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.35,
+        "max_tokens": 2200,
+    }
+    headers = {"Authorization": "Bearer " + api_key, "Content-Type": "application/json"}
+    if provider == "openrouter":
+        headers["HTTP-Referer"] = os.environ.get("OPENROUTER_SITE_URL", "https://untraced.ai")
+        headers["X-Title"] = "UNTRACED AI STUDIO"
+    request = Request(endpoint, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    try:
+        with urlopen(request, timeout=150) as response:
+            body = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")[:500]
+        raise RuntimeError(f"{provider} reference analysis failed (HTTP {exc.code}): {detail}") from exc
+    except URLError as exc:
+        raise RuntimeError(f"{provider} reference analysis network error: {exc.reason}") from exc
+    text = str((((body.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+    return _parse_original_pack(text, provider)
+
+
+def call_reference_ai_with_fallback(prompt: str, frames: list[Path]) -> tuple[dict, str]:
+    """Free-only provider rotation: Gemini -> Groq Vision -> OpenRouter Free."""
+    providers = []
+    if os.environ.get("GOOGLE_API_KEY"):
+        providers.append(("gemini", lambda: call_gemini(prompt, frames, os.environ["GOOGLE_API_KEY"])))
+    if os.environ.get("GROQ_API_KEY"):
+        providers.append(("groq", lambda: call_openai_vision("groq", prompt, frames, os.environ["GROQ_API_KEY"])))
+    if os.environ.get("OPENROUTER_API_KEY"):
+        providers.append(("openrouter", lambda: call_openai_vision("openrouter", prompt, frames, os.environ["OPENROUTER_API_KEY"])))
+    if not providers:
+        raise RuntimeError(
+            "No free vision provider configured. Add GOOGLE_API_KEY, GROQ_API_KEY, "
+            "or OPENROUTER_API_KEY; paid providers are not used."
+        )
+    failures = []
+    for provider, call in providers:
+        try:
+            result = call()
+            result["analysis_provider"] = provider
+            return result, provider
+        except Exception as exc:
+            failures.append(f"{provider}: {str(exc)[:350]}")
+    raise RuntimeError("All configured free vision providers failed. " + " | ".join(failures))
+
 def create_reference_reel_pack(source: Path, output: Path, language: str = "auto", duration: int = 30) -> dict:
     if duration not in (15, 30, 60):
         raise ValueError("Output duration must be 15, 30 or 60 seconds.")
@@ -130,12 +216,13 @@ Return strict JSON with:
 - originality_notes: list of concrete ways the new Reel differs from reference
 Do not return markdown fences. Do not claim a finished video was rendered.
 """
-    result = call_gemini(prompt, frames, os.environ.get("GOOGLE_API_KEY", ""))
+    result, analysis_provider = call_reference_ai_with_fallback(prompt, frames)
     result["reference_metadata"] = {
         "duration_seconds": round(probe_duration(source), 2),
         "detected_language": detected_language,
         "requested_language": selected_language,
         "sampled_frame_count": len(frames),
+        "analysis_provider": analysis_provider,
         "source_used_as": "style_and_topic_reference_only",
     }
     output.parent.mkdir(parents=True, exist_ok=True)
