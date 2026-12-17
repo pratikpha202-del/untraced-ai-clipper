@@ -1,0 +1,23 @@
+name: CHAR_PRATIK Rig Pack Validation
+on:
+  pull_request:
+    paths:
+      - "services/char_pratik_rig.py"
+      - "tests/test_char_pratik_rig.py"
+      - ".github/workflows/char-pratik-rig-tests.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rig-pack-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install test dependency
+        run: python -m pip install --disable-pip-version-check "Pillow>=10,<13"
+      - name: Run rig pack validation tests
+        run: python -m unittest tests.test_char_pratik_rig -v
