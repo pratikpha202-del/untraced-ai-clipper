@@ -30,12 +30,12 @@ class ReelSpeakerReplacementTests(unittest.TestCase):
 
     @patch("services.reel_speaker_replace.subprocess.run")
     def test_probe_duration_reads_exact_positive_source_duration(self, run):
-        run.return_value = CompletedProcess([], 0, stdout="12.345678\\n", stderr="")
+        run.return_value = CompletedProcess([], 0, stdout="12.345678\n", stderr="")
         self.assertAlmostEqual(_probe_duration(Path("source.mp4")), 12.345678)
 
     @patch("services.reel_speaker_replace.subprocess.run")
     def test_probe_duration_rejects_invalid_metadata(self, run):
-        run.return_value = CompletedProcess([], 0, stdout="N/A\\n", stderr="")
+        run.return_value = CompletedProcess([], 0, stdout="N/A\n", stderr="")
         with self.assertRaisesRegex(SpeakerReplacementError, "Could not read source Reel duration"):
             _probe_duration(Path("source.mp4"))
 
