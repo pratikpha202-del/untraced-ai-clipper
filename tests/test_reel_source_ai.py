@@ -40,7 +40,10 @@ class ReelSourceAiTests(unittest.TestCase):
             command = run.call_args.args[0]
             self.assertIn("1:a:0", command)
             self.assertNotIn("0:a?", command)
-            self.assertIn("-shortest", command)
+            self.assertIn("-t", command)
+            self.assertEqual(command[command.index("-t") + 1], "30")
+            self.assertIn("-af", command)
+            self.assertIn("apad", command)
 
 
 if __name__ == "__main__":

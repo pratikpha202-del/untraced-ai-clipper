@@ -29,10 +29,10 @@ on:
         type: choice
         options: [auto, mr, hi, en]
       duration_seconds:
-        description: Preserve source duration up to 180 seconds
+        description: Keep the complete original source duration (up to 180 seconds)
         required: true
         type: choice
-        options: ["15", "30", "60"]
+        options: ["180"]
 permissions:
   contents: read
 concurrency:
@@ -79,7 +79,7 @@ jobs:
           test -s /tmp/source_reel.mp4
           size="$(stat -c%s /tmp/source_reel.mp4)"
           test "$size" -le 52428800
-      - name: Transcribe source and generate a fresh AI script plus AI narration
+      - name: Transcribe the original dialogue verbatim and synthesize it with a free AI voice
         env:
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           LANGUAGE: ${{ inputs.lang }}
@@ -89,7 +89,7 @@ jobs:
             --source /tmp/source_reel.mp4 \
             --language "$LANGUAGE" \
             --duration "$DURATION_SECONDS"
-      - name: Create 9:16 Reel with new AI narration (source speech removed)
+      - name: Create 9:16 Reel using verbatim AI dialogue (source audio replaced)
         run: |
           python - <<'PY'
           from services.reel_repurpose import create_reel_output
@@ -124,7 +124,7 @@ jobs:
           set -euo pipefail
           keyboard="$(python -c 'import json,os; p=os.environ["PROJECT_ID"]; print(json.dumps({"inline_keyboard":[[{"text":"Approve Reel","callback_data":"reel_approve:"+p},{"text":"Reject Reel","callback_data":"reel_reject:"+p}]]}))')"
           script="$(python -c 'from pathlib import Path; print(Path("/tmp/reel_script.txt").read_text(encoding="utf-8")[:700])')"
-          caption="$(printf 'UNTRACED AI Reel preview ready. New script + AI narration generated; source audio removed. Private Drive checkpoint saved.\n\nSCRIPT:\n%s\n\nReview before any publishing.' "$script")"
+          caption="$(printf 'UNTRACED AI Reel preview ready. Original dialogue transcript + AI voice generated. Source audio replaced. Private Drive checkpoint saved.\n\nSCRIPT:\n%s\n\nReview before any publishing.' "$script")"
           curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendVideo" \
             -F "chat_id=$CHAT_ID" \
             -F "video=@/tmp/untraced_reel_9x16.mp4" \
