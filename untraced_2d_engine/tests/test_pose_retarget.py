@@ -71,10 +71,12 @@ class PoseRetargetTests(unittest.TestCase):
             "left_upper_leg", "left_lower_leg", "left_foot",
             "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth",
         ]
+        parents = {"head":"torso","eyes":"head","mouth":"head","left_upper_arm":"torso","left_lower_arm":"left_upper_arm","left_hand":"left_lower_arm","right_upper_arm":"torso","right_lower_arm":"right_upper_arm","right_hand":"right_lower_arm","left_upper_leg":"torso","left_lower_leg":"left_upper_leg","left_foot":"left_lower_leg","right_upper_leg":"torso","right_lower_leg":"right_upper_leg","right_foot":"right_lower_leg"}
         character = {
             "character_id": "hero_v1", "identity_lock": True,
             "rig": [
                 {"id": part_id, "asset": part_id + ".png",
+                 **({"parent": parents[part_id]} if part_id in parents else {}),
                  **({"pivot": [4, 4]} if part_id in {
                      "left_upper_arm", "left_lower_arm", "right_upper_arm",
                      "right_lower_arm", "left_upper_leg", "left_lower_leg",
@@ -104,8 +106,10 @@ class PoseRetargetTests(unittest.TestCase):
             "left_upper_leg", "left_lower_leg", "left_foot",
             "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth",
         ]
+        parents = {"head":"torso","eyes":"head","mouth":"head","left_upper_arm":"torso","left_lower_arm":"left_upper_arm","left_hand":"left_lower_arm","right_upper_arm":"torso","right_lower_arm":"right_upper_arm","right_hand":"right_lower_arm","left_upper_leg":"torso","left_lower_leg":"left_upper_leg","left_foot":"left_lower_leg","right_upper_leg":"torso","right_lower_leg":"right_upper_leg","right_foot":"right_lower_leg"}
         character = {"character_id": "hero", "identity_lock": True,
                      "rig": [{"id": part_id, "asset": part_id + ".png",
+                              **({"parent": parents[part_id]} if part_id in parents else {}),
                               **({"pivot": [2, 2]} if part_id != "left_upper_arm" and part_id.endswith(("arm", "leg")) else {})}
                              for part_id in ids]}
         with self.assertRaisesRegex(PoseRetargetError, "requires an authored"):
