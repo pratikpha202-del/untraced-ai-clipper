@@ -33,5 +33,7 @@ jobs:
         run: |
           python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_pose_estimation.py' -v
           python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_retarget.py' -v
+      - name: Run conservative background plate tests
+        run: python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_background_reconstruction.py' -v
       - name: Run person segmentation mask tests
         run: python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_segmentation.py' -v
