@@ -359,19 +359,15 @@ export async function handleReelSwapperUpdate(env,message,userId){
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
     if(media||sourceUrl){
-      if(!env.DB) throw new Error("D1 project setup storage is unavailable.");
-      const state=setupState?.kind==="reels"?{...setupState}:{kind:"reels",chat_id:chatId};
-      state.file_id=media?String(media.file_id):"";
-      state.source_url=media?"":sourceUrl;
-      state.step="language";
-      await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
-        .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
-      await reply(env,chatId,"🎬 REELS SOURCE RECEIVED\\n1/2 — Choose the source language:",{inline_keyboard:[[
-        {text:"मराठी",callback_data:"reelsetup:language:mr"},
-        {text:"हिंदी",callback_data:"reelsetup:language:hi"},
-        {text:"English",callback_data:"reelsetup:language:en"},
-        {text:"Auto",callback_data:"reelsetup:language:auto"}
-      ]]});
+      // Do not route speaker-only replacement requests into the legacy
+      // dubbing/reframe workflow: it replaces source audio and crops to 9:16.
+      if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
+      await reply(env,chatId,
+        "🎬 SOURCE REEL RECEIVED\\n" +
+        "तुझी Reel speaker-only 2D replacement साठी ओळखली आहे. पण identity-bound multi-person tracking, speaker masks आणि animated 16-part rig अजून production workflow मध्ये जोडलेले नाहीत.\\n" +
+        "चुकीचा माणूस replace होऊ नये म्हणून सध्या render सुरू केलेला नाही. Original video/audio बदललेले नाहीत; कोणताही job किंवा publish सुरू झालेला नाही.\\n" +
+        "Integration पूर्ण झाल्यावर हाच source flow मूळ duration, framing आणि audio जपून चालेल."
+      );
       return true;
     }
     if(!media&&!sourceUrl){
@@ -384,7 +380,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
           [{text:"Topic → Reel",callback_data:"reelmode:topic"},{text:"Script → Reel",callback_data:"reelmode:script"}],
           [{text:"Source Video → Reel",callback_data:"reelmode:source"}]
         ]});
-      }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
+      }else await reply(env,chatId,"Video पाठव किंवा Instagram Reel URL पाठव. Source Reel साठी language/duration निवडण्याची गरज नाही.");
       return true;
     }
   }catch(error){await reply(env,chatId,"🔴 Reel Swapper dispatch failed: "+String(error?.message||error).slice(0,400));}
@@ -421,7 +417,7 @@ export async function handleReelSetupCallback(env, callback) {
       await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
         .bind(key, JSON.stringify(state), new Date().toISOString()).run();
       await answer("Source-video mode selected");
-      await reply(env, chatId, "🎬 SOURCE VIDEO TO REEL\nSend an Instagram Reel URL or Telegram video. I will ask language and duration before rendering.");
+      await reply(env, chatId, "🎬 SOURCE VIDEO TO REEL\nSend an Instagram Reel URL or Telegram video. Original duration, framing and audio will be preserved; no language or duration setup is required.");
       return true;
     }
     if (mode === "topic" || mode === "script") {
