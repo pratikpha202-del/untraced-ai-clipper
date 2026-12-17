@@ -96,7 +96,7 @@ def test_free_provider_fallback_rejects_paid_only_or_missing_keys(monkeypatch, t
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.delenv("UNTRACED_ALLOW_GEMINI_FREE_TIER", raising=False)
-    with pytest.raises(RuntimeError, match="No free vision provider configured"):
+    with pytest.raises(RuntimeError, match="No default free vision provider configured"):
         reference.call_reference_ai_with_fallback("prompt", [])
 
 
