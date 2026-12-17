@@ -67,6 +67,7 @@ def test_free_provider_fallback_uses_groq_after_gemini_failure(monkeypatch, tmp_
     frame = tmp_path / "frame.jpg"
     frame.write_bytes(b"frame")
     monkeypatch.setenv("GOOGLE_API_KEY", "gemini-test")
+    monkeypatch.setenv("UNTRACED_ALLOW_GEMINI_FREE_TIER", "1")
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     calls = []
@@ -95,6 +96,7 @@ def test_free_provider_fallback_rejects_paid_only_or_missing_keys(monkeypatch, t
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("UNTRACED_ALLOW_GEMINI_FREE_TIER", raising=False)
     with pytest.raises(RuntimeError, match="No free vision provider configured"):
         reference.call_reference_ai_with_fallback("prompt", [])
 
@@ -103,6 +105,7 @@ def test_free_provider_fallback_tries_openrouter_after_gemini_and_groq_fail(monk
     frame = tmp_path / "frame.jpg"
     frame.write_bytes(b"frame")
     monkeypatch.setenv("GOOGLE_API_KEY", "gemini-test")
+    monkeypatch.delenv("UNTRACED_ALLOW_GEMINI_FREE_TIER", raising=False)
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test")
     attempts = []
@@ -124,6 +127,6 @@ def test_free_provider_fallback_tries_openrouter_after_gemini_and_groq_fail(monk
     monkeypatch.setattr(reference, "call_gemini", fail_gemini)
     monkeypatch.setattr(reference, "call_openai_vision", fake_openai)
     result, provider = reference.call_reference_ai_with_fallback("prompt", [frame])
-    assert attempts == ["gemini", "groq", "openrouter"]
+    assert attempts == ["groq", "openrouter"]
     assert provider == "openrouter"
     assert result["style_guide"]["mood"] == "dark"
