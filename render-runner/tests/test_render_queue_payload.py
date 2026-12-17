@@ -157,6 +157,51 @@ class RenderQueuePayloadTests(unittest.TestCase):
         self.assertTrue(is_render_queue_status_eligible("images_ready", "queued"))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "failed"))
         self.assertFalse(is_render_queue_status_eligible("awaiting_video_approval", "rendering"))
+    def test_background_only_empty_character_bible_can_auto_author_without_enabled_flag(self):
+        production = {
+            "image_generation_mode": "background_only",
+            "animation_auto_authoring": {"enabled": None},
+            "character_bible": {"characters": []},
+            "scenes": [{
+                "scene": 1, "drive_file_id": "saved-bg", "image_role": "background_only",
+                "qc": {"status": "deferred"},
+            }],
+        }
+        self.assertTrue(can_auto_author_owned_animation(production))
+        self.assertFalse(can_auto_author_owned_animation({
+            **production,
+            "animation_auto_authoring": {"enabled": False},
+        }))
+
+    def test_blocked_background_only_render_can_be_reclaimed_only_when_stale(self):
+        self.assertTrue(is_render_queue_status_eligible(
+            "images_ready", "blocked", stale_render=True
+        ))
+        self.assertFalse(is_render_queue_status_eligible(
+            "images_ready", "blocked", stale_render=False
+        ))
+
+    def test_background_only_empty_bible_is_normalized_only_in_private_render_payload(self):
+        source = {
+            "project_id": "background-only-empty-bible",
+            "owner_user_id": "12345",
+            "voice": {"file_id": "voice-file"},
+            "production": {
+                "image_generation_mode": "background_only",
+                "animation_auto_authoring": {"enabled": None},
+                "character_bible": {"characters": []},
+                "scenes": [{
+                    "scene": 1, "drive_file_id": "saved-bg", "image_role": "background_only",
+                    "qc": {"status": "deferred"}, "image_prompt": "Ancient underwater city",
+                }],
+            },
+        }
+        payload = build_render_payload_project(source)
+        self.assertEqual(payload["production"]["animation_auto_authoring"]["enabled"], True)
+        self.assertIsNone(source["production"]["animation_auto_authoring"]["enabled"])
+        self.assertEqual(payload["production"]["character_bible"]["characters"], [])
+        self.assertTrue(can_auto_author_owned_animation(payload["production"]))
+
     def test_private_drive_rig_assets_count_as_owned_rig_assets(self):
         self.assertTrue(has_owned_rig_assets({"animation_drive_assets": {"characters/lead/head.png": {"sha256": "a" * 64}}}))
 
