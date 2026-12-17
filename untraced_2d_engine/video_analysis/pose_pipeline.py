@@ -28,7 +28,6 @@ def analyze_video_to_rig_motion(
     min_visibility: float = 0.55,
     pose_detector: Any | None = None,
     person_segmenter: Any | None = None,
-    person_segmenter: Any | None = None,
 ) -> dict[str, Any]:
     """Extract timestamped frames, estimate full-body pose and retarget to rig keys.
 
