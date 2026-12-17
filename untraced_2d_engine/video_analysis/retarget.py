@@ -162,6 +162,22 @@ def retarget_pose_to_character_rig(
     missing = sorted(required - set(parts))
     if missing:
         raise PoseRetargetError("character rig is missing required 16-part IDs: " + ", ".join(missing))
+    for part_id, entry in parts.items():
+        if not str(entry.get("asset", "")).strip():
+            raise PoseRetargetError(f"rig part {part_id} has no authored transparent asset")
+    expected_parents = {
+        "head": "torso", "eyes": "head", "mouth": "head",
+        "left_upper_arm": "torso", "left_lower_arm": "left_upper_arm", "left_hand": "left_lower_arm",
+        "right_upper_arm": "torso", "right_lower_arm": "right_upper_arm", "right_hand": "right_lower_arm",
+        "left_upper_leg": "torso", "left_lower_leg": "left_upper_leg", "left_foot": "left_lower_leg",
+        "right_upper_leg": "torso", "right_lower_leg": "right_upper_leg", "right_foot": "right_lower_leg",
+    }
+    for part_id, expected_parent in expected_parents.items():
+        actual_parent = str(parts[part_id].get("parent", "")).strip()
+        if actual_parent != expected_parent:
+            raise PoseRetargetError(
+                f"rig hierarchy mismatch: {part_id} must have parent {expected_parent}"
+            )
     limb_ids = sorted(_DEFAULT_PARTS)
     for part_id in limb_ids:
         pivot = parts[part_id].get("pivot")
