@@ -15,10 +15,10 @@ _DEFAULT_PARTS = {
     "left_lower_arm": ("left_elbow", "left_wrist"),
     "right_upper_arm": ("right_shoulder", "right_elbow"),
     "right_lower_arm": ("right_elbow", "right_wrist"),
-    "left_thigh": ("left_hip", "left_knee"),
-    "left_shin": ("left_knee", "left_ankle"),
-    "right_thigh": ("right_hip", "right_knee"),
-    "right_shin": ("right_knee", "right_ankle"),
+    "left_upper_leg": ("left_hip", "left_knee"),
+    "left_lower_leg": ("left_knee", "left_ankle"),
+    "right_upper_leg": ("right_hip", "right_knee"),
+    "right_lower_leg": ("right_knee", "right_ankle"),
 }
 _REQUIRED = {
     "left_shoulder", "right_shoulder", "left_hip", "right_hip",
@@ -53,7 +53,7 @@ def retarget_pose_sequence(
     frames: list[dict[str, Any]], *, target_width: int = 1080,
     target_height: int = 1920, min_visibility: float = 0.55,
     part_map: dict[str, tuple[str, str]] | None = None,
-    root_anchor: str = "hip_center",
+    root_anchor: str = "torso_center",
 ) -> dict[str, Any]:
     """Convert named normalized pose landmarks into renderer-shaped motion data."""
     if not isinstance(frames, list) or len(frames) < 2:
@@ -62,8 +62,8 @@ def retarget_pose_sequence(
         raise PoseRetargetError("target canvas dimensions must be positive")
     if not 0.0 <= min_visibility <= 1.0:
         raise PoseRetargetError("min_visibility must be between 0 and 1")
-    if root_anchor not in {"hip_center", "shoulder_center"}:
-        raise PoseRetargetError("root_anchor must be hip_center or shoulder_center")
+    if root_anchor not in {"torso_center", "hip_center", "shoulder_center"}:
+        raise PoseRetargetError("root_anchor must be torso_center, hip_center or shoulder_center")
     mapping = part_map or _DEFAULT_PARTS
     if not isinstance(mapping, dict) or not mapping:
         raise PoseRetargetError("part_map must contain at least one rig part")
@@ -97,7 +97,7 @@ def retarget_pose_sequence(
         if torso < 1e-4:
             raise PoseRetargetError("pose torso landmarks are too close to retarget")
         torso_lengths.append(torso)
-        anchor = hip if root_anchor == "hip_center" else shoulder
+        anchor = ((shoulder[0] + hip[0]) / 2, (shoulder[1] + hip[1]) / 2) if root_anchor == "torso_center" else hip if root_anchor == "hip_center" else shoulder
         sprite_keys.append({"time": round(timestamp, 6),
                             "x": round(anchor[0] * target_width, 3),
                             "y": round(anchor[1] * target_height, 3)})
