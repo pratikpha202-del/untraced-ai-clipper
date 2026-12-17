@@ -62,5 +62,57 @@ class PoseRetargetTests(unittest.TestCase):
         ], part_map={"arm_L": ("left_shoulder", "left_elbow")})
         self.assertIn("arm_L", result["sprite"]["part_motion"])
 
+
+    def test_binds_source_pose_to_complete_authored_rig(self):
+        from untraced_2d_engine.video_analysis.retarget import retarget_pose_to_character_rig
+        ids = [
+            "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+            "right_upper_arm", "right_lower_arm", "right_hand",
+            "left_upper_leg", "left_lower_leg", "left_foot",
+            "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth",
+        ]
+        character = {
+            "character_id": "hero_v1", "identity_lock": True,
+            "rig": [
+                {"id": part_id, "asset": part_id + ".png",
+                 **({"pivot": [4, 4]} if part_id in {
+                     "left_upper_arm", "left_lower_arm", "right_upper_arm",
+                     "right_lower_arm", "left_upper_leg", "left_lower_leg",
+                     "right_upper_leg", "right_lower_leg"
+                 } else {})}
+                for part_id in ids
+            ],
+        }
+        result = retarget_pose_to_character_rig([
+            {"time": 0, "landmarks": pose()},
+            {"time": 0.5, "landmarks": pose(0.02)},
+        ], character)
+        self.assertEqual(result["character_id"], "hero_v1")
+        self.assertEqual(len(result["rig_binding"]["limb_pivots_validated"]), 8)
+        self.assertEqual(result["sprite"]["keyframes"][0]["scale"], 1.0)
+        self.assertEqual(set(result["sprite"]["part_motion"]), {
+            "left_upper_arm", "left_lower_arm", "right_upper_arm", "right_lower_arm",
+            "left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg",
+        })
+        self.assertEqual(result["sprite"]["easing"], "linear")
+
+    def test_rig_binding_rejects_missing_limb_pivot(self):
+        from untraced_2d_engine.video_analysis.retarget import retarget_pose_to_character_rig
+        ids = [
+            "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+            "right_upper_arm", "right_lower_arm", "right_hand",
+            "left_upper_leg", "left_lower_leg", "left_foot",
+            "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth",
+        ]
+        character = {"character_id": "hero", "identity_lock": True,
+                     "rig": [{"id": part_id, "asset": part_id + ".png",
+                              **({"pivot": [2, 2]} if part_id != "left_upper_arm" and part_id.endswith(("arm", "leg")) else {})}
+                             for part_id in ids]}
+        with self.assertRaisesRegex(PoseRetargetError, "requires an authored"):
+            retarget_pose_to_character_rig([
+                {"time": 0, "landmarks": pose()},
+                {"time": 1, "landmarks": pose(0.01)},
+            ], character)
+
 if __name__ == "__main__":
     unittest.main()
