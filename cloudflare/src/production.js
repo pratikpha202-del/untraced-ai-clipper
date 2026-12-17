@@ -496,7 +496,7 @@ Do not repeat the malformed response. Output JSON only: no markdown fences, pros
 export async function generateProductionPack(env, project, onProgress = async () => {}, { stage = "all", sceneRange = null, sceneAttempt = 1, previousSceneError = null, persistSceneCheckpoint = true } = {}) {
   if (!["all", "character", "scenes"].includes(stage)) throw new Error("Unknown production-pack stage: " + stage);
   if (stage === "scenes" && !sceneRange) throw new Error("Scene Agent must run one checkpointed scene range per Durable Workflow step.");
-  const script = buildNarrationOnlyScript(project);
+  const script = scriptFor(project);
   const topic = project.topic;
   const estimatedSceneCount = estimateSceneCount(script, 7, 135, project.voice?.duration_seconds);
   const newlyExtractedScenes = extractScriptScenes(script, estimatedSceneCount);
@@ -817,7 +817,7 @@ export function parseTtsRetryDelayMs(value, now = Date.now()) {
 }
 
 export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
-  const script = scriptFor(project);
+  const script = buildNarrationOnlyScript(project);
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
   // Shorter requests reduce upstream generation time and make transient 524s less likely.
   const chunks = splitForSpeech(script, 1200);
