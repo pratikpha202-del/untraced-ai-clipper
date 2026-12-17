@@ -9,7 +9,7 @@ Cloudflare Workers AI stays enabled on the Free plan. The account's free allocat
 | Telegram scene-background generation | Cloudflare Workers AI FLUX.2 Klein 4B (`@cf/black-forest-labs/flux-2-klein-4b`) | Yes | Dedicated Image Worker; text-only background route, portrait 576×1024, no character PNGs or rigs sent to the model |
 | Missing canonical character reference / rig-part artwork | Cloudflare Workers AI FLUX.2 Klein 4B (`@cf/black-forest-labs/flux-2-klein-4b`) | Yes | Only for incomplete packs after verified same-owner private rig reuse is attempted; one durable asset checkpoint at a time |
 | Independent character-rig visual QC | Cloudflare Workers AI Moondream 3.1 (`@cf/moondream/moondream3.1-9B-A2B`) | Yes | Dedicated Image Worker after structural assets are checkpointed |
-| Text fallback only | Cloudflare Workers AI Llama 3.1 8B (`@cf/meta/llama-3.1-8b-instruct`) | Yes | Last default text fallback, after Gemini, Groq and OpenRouter Free |
+| Text fallback only | Cloudflare Workers AI Llama 3.1 8B (`@cf/meta/llama-3.1-8b-instruct`) | Yes | Last default text fallback, after Groq and OpenRouter Free |
 
 ## Work that must stay local / zero-Neuron
 
@@ -22,7 +22,7 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 
 ## Other providers and important boundaries
 
-- Gemini and Groq remain the primary text providers.
+- Groq is the primary default text provider; OpenRouter Free is the default backup. Gemini is supported only when explicitly opted in after confirming the Google project is on a no-billing free tier.
 - OpenRouter is accepted only for `openrouter/free` or model IDs explicitly ending in `:free`.
 - SambaNova remains opt-in; verify its current free-tier eligibility before enabling it.
 - Cloudflare Workers AI is excluded from the default text-provider order. This prevents deprecated or quota-limited Workers AI text models from blocking Scene Agent retries and preserves Neurons for the existing image-generation and rig-QC paths. It remains available only when explicitly added to `AI_PROVIDER_ORDER`.
@@ -40,7 +40,7 @@ These steps do not call `env.AI.run` and should not consume Workers AI Neurons. 
 
 ## Default text provider order
 
-`gemini,groq,openrouter`
+`groq,openrouter` (default); add `gemini` explicitly only when the Google project is confirmed to have billing disabled.
 
 The order may be overridden through `AI_PROVIDER_ORDER`. Do not add Cloudflare to the text order by default; the deprecated Llama 3.1 8B model is not a valid fallback. Configure a currently supported text model explicitly only after verifying its availability.
 
