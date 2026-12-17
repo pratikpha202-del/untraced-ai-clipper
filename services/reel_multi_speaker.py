@@ -70,7 +70,7 @@ def validate_multi_speaker_scene(
             duration = int(frame_count) / int(fps)
             if (not math.isfinite(start) or not math.isfinite(end)
                     or start < 0 or end < start
-                    or end > duration + (1.0 / int(fps))):
+                    or end > duration + 1e-9):
                 raise MultiSpeakerSceneError(
                     f"Speech interval for {speaker} falls outside the scene duration ({duration:.3f}s): {interval}."
                 )
