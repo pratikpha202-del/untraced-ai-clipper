@@ -101,7 +101,8 @@ def composite_replacement_frames(
         "width": width,
         "height": height,
         "frames": rendered,
-        "source_actor_removed": True,
+        "source_actor_removed_within_supplied_masks": True,
+        "mask_quality_verified": False,
         "background_holes": 0,
         "audio_included": False,
     }
@@ -157,4 +158,51 @@ def mux_original_audio(
         "fps": fps,
         "audio_source": str(source),
         "audio_policy": "source audio track carried; dialogue is not separated or regenerated",
+    }
+
+
+def compose_replacement_video(
+    source_frames: str | Path,
+    mask_frames: str | Path,
+    background_plate: str | Path,
+    replacement_frames: str | Path,
+    source_video: str | Path,
+    output_video: str | Path,
+    *,
+    fps: float,
+    duration_seconds: float,
+    output_frames_dir: str | Path,
+    require_vertical_9_16: bool = True,
+) -> dict[str, Any]:
+    """Run frame compositing then mux the original source audio into the MP4.
+
+    The caller remains responsible for generating temporally aligned full-rate
+    masks and replacement rig frames. This orchestrator refuses a non-vertical
+    render when require_vertical_9_16 is enabled.
+    """
+    composed = composite_replacement_frames(
+        source_frames, mask_frames, background_plate, replacement_frames,
+        output_frames_dir,
+    )
+    width, height = int(composed["width"]), int(composed["height"])
+    if require_vertical_9_16 and abs((width / height) - (9 / 16)) > 0.002:
+        raise CompositingError(
+            f"replacement output must be vertical 9:16; received {width}x{height}"
+        )
+    muxed = mux_original_audio(
+        output_frames_dir, source_video, output_video,
+        fps=fps, duration_seconds=duration_seconds,
+    )
+    return {
+        "output_video": muxed["output_video"],
+        "duration_seconds": muxed["duration_seconds"],
+        "fps": muxed["fps"],
+        "width": width,
+        "height": height,
+        "aspect_ratio": "9:16" if abs((width / height) - (9 / 16)) <= 0.002 else f"{width}:{height}",
+        "frame_count": composed["frame_count"],
+        "audio_policy": muxed["audio_policy"],
+        "mask_quality_verified": False,
+        "background_coverage_verified_for_masked_pixels": True,
+        "dialogue_regenerated": False,
     }
