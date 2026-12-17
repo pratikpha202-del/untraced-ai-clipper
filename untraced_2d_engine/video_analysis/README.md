@@ -50,3 +50,13 @@ A mask does not erase the source person or recover background pixels hidden
 behind them. No clean background plate or final replacement video is produced
 by this stage. Occlusions, motion blur, mask edges and missed limbs require
 review before compositing.
+
+## Conservative background plate reconstruction
+
+The pose pipeline now creates `background/background_plate.png` and a
+per-pixel coverage map by averaging only pixels classified as background in
+sampled frames. This works only when the camera is locked and the background
+is static/aligned. The plate is transparent wherever no sample ever exposed
+the background; those holes require manual repair. Camera motion, moving
+backgrounds, segmentation errors and motion blur can produce ghosts or holes.
+This is not a general video inpainting solution and must be visually reviewed.
