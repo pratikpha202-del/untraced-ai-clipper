@@ -100,7 +100,7 @@ def test_free_provider_fallback_rejects_paid_only_or_missing_keys(monkeypatch, t
         reference.call_reference_ai_with_fallback("prompt", [])
 
 
-def test_free_provider_fallback_tries_openrouter_after_gemini_and_groq_fail(monkeypatch, tmp_path: Path):
+def test_free_provider_fallback_tries_openrouter_after_groq_fails(monkeypatch, tmp_path: Path):
     frame = tmp_path / "frame.jpg"
     frame.write_bytes(b"frame")
     monkeypatch.setenv("GOOGLE_API_KEY", "gemini-test")
@@ -108,10 +108,6 @@ def test_free_provider_fallback_tries_openrouter_after_gemini_and_groq_fail(monk
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
     monkeypatch.setenv("OPENROUTER_API_KEY", "openrouter-test")
     attempts = []
-
-    def fail_gemini(*args):
-        attempts.append("gemini")
-        raise RuntimeError("quota")
 
     def fake_openai(provider, *args):
         attempts.append(provider)
@@ -123,7 +119,6 @@ def test_free_provider_fallback_tries_openrouter_after_gemini_and_groq_fail(monk
             "shot_plan": [{"shot": 1}, {"shot": 2}, {"shot": 3}],
         }
 
-    monkeypatch.setattr(reference, "call_gemini", fail_gemini)
     monkeypatch.setattr(reference, "call_openai_vision", fake_openai)
     result, provider = reference.call_reference_ai_with_fallback("prompt", [frame])
     assert attempts == ["groq", "openrouter"]
