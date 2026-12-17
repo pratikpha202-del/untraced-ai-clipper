@@ -1,0 +1,52 @@
+name: UNTRACED Source Pose and Mask Tests
+
+on:
+  pull_request:
+    paths:
+      - "untraced_2d_engine/video_analysis/**"
+      - "untraced_2d_engine/tests/test_video_analysis_*.py"
+      - "render-runner/requirements.txt"
+      - ".github/workflows/source-pose-replacement-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-pose-mask-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install "Pillow>=10,<13" "numpy>=1.26,<2" "requests==2.32.3" "mediapipe==0.10.21"
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+      - name: Smoke-test bundled MediaPipe CPU models
+        run: |
+          python - <<'PY'
+          import mediapipe as mp
+          import numpy as np
+          image = np.zeros((64, 64, 3), dtype=np.uint8)
+          with mp.solutions.selfie_segmentation.SelfieSegmentation(model_selection=1) as segmenter:
+              result = segmenter.process(image)
+              assert result.segmentation_mask.shape == (64, 64)
+          with mp.solutions.pose.Pose(static_image_mode=True, model_complexity=0) as pose:
+              pose.process(image)
+          print("MediaPipe CPU Pose and Selfie Segmentation initialized successfully")
+          PY
+      - name: Compile source analysis modules
+        run: python -m compileall -q untraced_2d_engine/video_analysis
+      - name: Run pose extraction and retargeting tests
+        run: |
+          python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_pose_estimation.py' -v
+          python -m unittest discover -s untraced_2d_engine/tests -p 'test_pose_retarget.py' -v
+      - name: Run conservative background plate tests
+        run: python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_background_reconstruction.py' -v
+      - name: Run person segmentation mask tests
+        run: python -m unittest discover -s untraced_2d_engine/tests -p 'test_video_analysis_segmentation.py' -v

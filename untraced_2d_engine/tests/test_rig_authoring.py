@@ -121,5 +121,30 @@ class RigAuthoringTests(unittest.TestCase):
                 validate_character_rig_manifest(rig)
 
 
+    def test_preserves_parent_links_and_rejects_cycles(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            atlas = Image.new("RGBA", (40, 40), (0, 0, 0, 0))
+            draw = ImageDraw.Draw(atlas)
+            draw.rectangle((2, 2, 15, 15), fill=(220, 100, 80, 255))
+            draw.rectangle((20, 2, 35, 15), fill=(20, 30, 40, 255))
+            atlas.save(root / "atlas.png")
+            valid = {"character_id": "hero", "parts": [
+                {"id": "torso", "rect": [2, 2, 14, 14]},
+                {"id": "head", "rect": [20, 2, 14, 14], "parent": "torso"},
+            ]}
+            (root / "valid.json").write_text(json.dumps(valid))
+            result = build_character_rig(root / "atlas.png", root / "valid.json", root / "valid")
+            self.assertEqual(result["character"]["rig"][1]["parent"], "torso")
+
+            cyclic = {"character_id": "hero", "parts": [
+                {"id": "torso", "rect": [2, 2, 14, 14], "parent": "head"},
+                {"id": "head", "rect": [20, 2, 14, 14], "parent": "torso"},
+            ]}
+            (root / "cycle.json").write_text(json.dumps(cyclic))
+            with self.assertRaisesRegex(RigAuthoringError, "parent cycle"):
+                build_character_rig(root / "atlas.png", root / "cycle.json", root / "cycle")
+
+
 if __name__ == "__main__":
     unittest.main()
