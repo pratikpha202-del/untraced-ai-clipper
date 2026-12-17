@@ -274,7 +274,9 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending;
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
-  if(!chatId||!isAdmin(env,String(userId||""))||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
+  // Topic/Script Reel Creator inherits the normal Studio access check; source-video
+  // swapping and private asset/voice management remain admin-only.
+  if(!chatId||(!isAdmin(env,String(userId||""))&&!creatorPending)||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
     if(creatorPending){
       if(command(text)==="/cancel"){
@@ -398,13 +400,6 @@ export async function handleReelSetupCallback(env, callback) {
   const userId = String(callback?.from?.id || "");
   const chatId = Number(callback?.message?.chat?.id || userId);
   const key = "reel-swapper:setup:" + userId;
-  if (!isAdmin(env, userId)) {
-    if (callback?.id) await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/answerCallbackQuery", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ callback_query_id: callback.id, text: "Admin only" })
-    });
-    return true;
-  }
   const answer = async (text) => {
     if (callback?.id) await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/answerCallbackQuery", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -414,6 +409,14 @@ export async function handleReelSetupCallback(env, callback) {
   const row = await env.DB.prepare("SELECT state_json,updated_at FROM telegram_wizard_states WHERE user_id=?").bind(key).first();
   let state = null;
   try { state = row ? JSON.parse(row.state_json || "{}") : null; } catch {}
+
+  // Topic/Script → Reel is a normal Studio feature for every user who passed
+  // the bot's access gate in telegram.js. Keep source-video and asset controls admin-only.
+  const isCreatorRoute = data === "reelmode:topic" || data === "reelmode:script" || state?.kind === "reel_creator";
+  if (!isAdmin(env, userId) && !isCreatorRoute) {
+    await answer("Admin only");
+    return true;
+  }
 
   if (data.startsWith("reelmode:")) {
     const mode = data.split(":")[1];
