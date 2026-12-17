@@ -28,6 +28,7 @@ from services.procedural_scene_director import compile_owned_scene_project
 from services.telegram_animation_compiler import compile_telegram_project_animation_plan
 from untraced_2d_engine.procedural_backgrounds import build_procedural_background_plate
 from untraced_2d_engine.procedural_art import build_image_less_project
+from untraced_2d_engine.scene_asset_workflow import plan_scene_assets
 
 
 class AutomaticSceneAuthoringError(ValueError):
@@ -445,6 +446,57 @@ def prepare_automatic_owned_animation(
             if isinstance(item, dict)
         }
         background_drive_count = 0
+        # Optional shared-vault integration: only exact-license, SHA-256 verified
+        # bundles are eligible. Private Drive assets are deliberately excluded here
+        # because their rights cannot be machine-verified.
+        shared_asset_root = os.environ.get("UNTRACED_SHARED_ASSET_ROOT", "").strip()
+        licensed_backgrounds: dict[int, str] = {}
+        licensed_asset_plan: dict[str, Any] = {
+            "status": "disabled",
+            "reason": "UNTRACED_SHARED_ASSET_ROOT is not configured",
+            "licensed_background_matches": 0,
+            "still_image_requests": 0,
+            "engine_motion_jobs": 0,
+        }
+        if shared_asset_root:
+            planner_scenes = []
+            for planner_scene in plan.get("scenes", []):
+                visual_text = " ".join(str(planner_scene.get(key) or "") for key in (
+                    "world_theme", "background_description", "visual_description",
+                    "environment_lock", "location_name",
+                ))
+                tags = list(dict.fromkeys(re.findall(r"[a-z0-9]{3,}", visual_text.lower())))[:16]
+                planner_scenes.append({
+                    "description": visual_text or str(planner_scene.get("id") or "scene background"),
+                    "assets_needed": [{"role": "background", "tags": tags or ["background"]}],
+                })
+            try:
+                asset_plan = plan_scene_assets(
+                    {"story_type": str(project.get("title") or project.get("story_title") or "story"),
+                     "visual_style": str((production.get("character_bible") or {}).get("visual_style") or "cinematic 2D"),
+                     "aspect_ratio": "9:16", "scenes": planner_scenes},
+                    root / "asset_planner",
+                    shared_assets_root=shared_asset_root,
+                    allow_download_fallback=False,
+                )
+                for scene_result in asset_plan.get("resolved_scenes", []):
+                    scene_number = int(scene_result.get("scene_number") or 0)
+                    for item in scene_result.get("assets", []):
+                        asset = item.get("asset") or {}
+                        if item.get("source") == "licensed_bundle" and item.get("role") == "background":
+                            licensed_backgrounds[scene_number] = str(asset.get("path") or "")
+                licensed_asset_plan = {
+                    "status": "completed",
+                    "licensed_background_matches": len(licensed_backgrounds),
+                    "still_image_requests": len(asset_plan.get("flow_requests") or []),
+                    "engine_motion_jobs": len(asset_plan.get("engine_motion_jobs") or []),
+                    "render_ready": bool(asset_plan.get("render_ready")),
+                    "attribution": asset_plan.get("attribution") or [],
+                }
+            except Exception as exc:
+                raise AutomaticSceneAuthoringError(
+                    "Shared licensed asset planning failed safely: " + str(exc)
+                ) from exc
         # Expression drawings are derived from the approved eye/mouth source PNGs.
         # Ship them alongside background plates so the render worker can recreate
         # the same stateful rig after its own private-Drive download/manifest attach.
@@ -490,10 +542,17 @@ def prepare_automatic_owned_animation(
             source_scene = source_scenes.get(scene_id) or {}
             from_drive = False
             try:
-                # Historical era lock: preserve the original Drive checkpoint, but
-                # do not feed a possibly modern-looking saved plate into this render.
+                # Reuse a shared background only when its bundle license and SHA-256
+                # were verified by the planner. Historical era locks still take priority.
+                licensed_path = licensed_backgrounds.get(len(background_paths) + 1)
                 if world_theme == "historical_ancient":
                     build_procedural_background_plate(description, destination, scene_id)
+                elif licensed_path:
+                    from PIL import Image
+                    with Image.open(licensed_path) as licensed_image:
+                        licensed_image.verify()
+                    import shutil
+                    shutil.copy2(licensed_path, destination)
                 elif _use_saved_background_checkpoint(world_theme, str(source_scene.get("image_role") or "")):
                     _download_background_only_scene(
                         source_scene, project, worker_url=worker_url, token=token,
@@ -530,6 +589,7 @@ def prepare_automatic_owned_animation(
             ),
             "background_drive_scene_count": background_drive_count,
             "background_scene_count": len(background_paths),
+            "licensed_asset_plan": licensed_asset_plan,
             "background_qc": "structural_file_validation_only",
             "final_visual_review_required": True,
             "character_count": len(used_ids),
