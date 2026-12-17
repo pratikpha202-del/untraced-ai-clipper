@@ -216,6 +216,24 @@ async function dispatchTrackedReel(env, projectId, userId, inputs) {
   return job.job.job_id;
 }
 
+async function dispatchReferenceReel(env, inputs) {
+  const token = String(env.GITHUB_ACTIONS_TOKEN || "");
+  if (!token) throw new Error("Worker secret GITHUB_ACTIONS_TOKEN is missing.");
+  const repo = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  const ref = String(env.GITHUB_WORKFLOW_REF || "main");
+  const response = await fetch("https://api.github.com/repos/" + repo + "/actions/workflows/reference_reel_to_original.yml/dispatches", {
+    method: "POST",
+    headers: { accept: "application/vnd.github+json", authorization: "Bearer " + token,
+      "x-github-api-version": "2022-11-28", "content-type": "application/json", "user-agent": "UNTRACED-Cloudflare-Worker" },
+    body: JSON.stringify({ ref, inputs: {
+      chat_id: String(inputs.chat_id),
+      file_id: String(inputs.file_id || ""),
+      source_url: String(inputs.source_url || "")
+    } })
+  });
+  if (!response.ok) throw new Error("Reference Reel workflow dispatch failed (" + response.status + "): " + (await response.text()).slice(0, 300));
+}
+
 async function dispatch(env, inputs) {
   const token=String(env.GITHUB_ACTIONS_TOKEN||"");
   if(!token) throw new Error("Worker secret GITHUB_ACTIONS_TOKEN is missing (Actions: write required).");
@@ -359,15 +377,17 @@ export async function handleReelSwapperUpdate(env,message,userId){
     }
     const media=message.video||(message.document&&String(message.document.mime_type||"").startsWith("video/")?message.document:null);
     if(media||sourceUrl){
-      // Keep source-only requests out of the legacy dubbing/reframe workflow.
-      // Do not start a job until identity-bound tracking, masks and animated rigs
-      // are integrated and verified end-to-end.
       if(env.DB) await env.DB.prepare("DELETE FROM telegram_wizard_states WHERE user_id = ?").bind(setupKey).run();
-      await reply(env,chatId,
-        "🎬 SOURCE REEL RECEIVED\\n" +
-        "तुझी Reel speaker-only 2D replacement साठी ओळखली आहे. पण identity-bound multi-person tracking, speaker masks आणि animated 16-part rig अजून production workflow मध्ये जोडलेले नाहीत.\\n" +
-        "चुकीचा माणूस replace होऊ नये म्हणून सध्या render सुरू केलेला नाही. Original video/audio बदललेले नाहीत; कोणताही job किंवा publish सुरू झालेला नाही.\\n" +
-        "Integration पूर्ण झाल्यावर हाच source flow मूळ duration, framing आणि audio जपून चालेल."
+      if(!sourceUrl && !media?.file_id) throw new Error("Reference Reel video or Instagram URL is missing.");
+      await dispatchReferenceReel(env, {
+        chat_id: chatId,
+        file_id: media?.file_id || "",
+        source_url: sourceUrl
+      });
+      await reply(env, chatId,
+        "🎬 REFERENCE REEL ACCEPTED\\n" +
+        "आता Reel चे visual style, pacing, transitions आणि topic analyze करून नवीन original script + 2D shot plan तयार केला जाईल.\\n" +
+        "Source Reel चे footage/audio copy केले जाणार नाही. हा पहिला टप्पा reference analysis आहे; final MP4 अजून render झालेला नाही."
       );
       return true;
     }
