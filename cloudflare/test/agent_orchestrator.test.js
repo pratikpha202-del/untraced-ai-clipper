@@ -111,11 +111,15 @@ test("render recovery plan runs only Editor/Render and never replays upstream ag
   assert.deepEqual(called, ["agent-render"]);
 });
 
-test("narration cooldown recovery retries voice first, then resumes remaining saved checkpoints", () => {
+test("narration cooldown recovery reuses storyboard checkpoints before retrying voice", () => {
   const plan = buildProductionAgentPlan("narration_resume");
   assert.deepEqual(plan.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
-  assert.equal(plan[0].agent.id, "voice");
+  assert.equal(plan[0].agent.id, "character");
+  assert.deepEqual(plan[1].depends_on, ["character"]);
+  assert.deepEqual(plan[2].depends_on, ["character", "scene"]);
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
+  assert.equal(plan[3].agent.id, "voice");
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
   assert.deepEqual(plan[5].depends_on, ["scene", "dialogue"]);
   assert.deepEqual(plan[6].depends_on, ["flow"]);
