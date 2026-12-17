@@ -71,7 +71,7 @@ class TelegramAnimationCompilerTests(unittest.TestCase):
         self.assertEqual(plan["characters"], {})
         self.assertTrue(plan["allow_characterless"])
         self.assertEqual(plan["scenes"][0]["character_ids"], [])
-        self.assertEqual(plan["render_prerequisites"]["character_rigs"], "not_required_for_background_only_environment_animation")
+        self.assertEqual(result["render_prerequisites"]["character_rigs"], "not_required_for_background_only_environment_animation")
 
     def test_empty_character_bible_without_background_only_mode_is_rejected(self):
         project = saved_project()
