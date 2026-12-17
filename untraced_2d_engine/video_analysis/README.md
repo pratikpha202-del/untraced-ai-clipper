@@ -38,3 +38,15 @@ This does **not** remove the original person, reconstruct hidden background,
 track identity through occlusion, or render the replacement character. Those
 remain separate required stages; never deliver this motion JSON as a finished
 Reel.
+
+## Optional CPU person masks
+
+The source pose pipeline also creates a grayscale soft-alpha PNG for each
+sampled source frame using local MediaPipe Selfie Segmentation. The mask paths
+are recorded in `source_pose_motion.json`. These are per-frame estimates for
+review and downstream compositing, not temporally stabilized mattes.
+
+A mask does not erase the source person or recover background pixels hidden
+behind them. No clean background plate or final replacement video is produced
+by this stage. Occlusions, motion blur, mask edges and missed limbs require
+review before compositing.
