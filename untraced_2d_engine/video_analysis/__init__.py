@@ -8,6 +8,7 @@ from .retarget import PoseRetargetError, retarget_pose_sequence
 from .pose_estimation import PoseExtractionError, extract_pose_sequence
 from .pose_pipeline import PosePipelineError, analyze_video_to_rig_motion
 from .segmentation import SegmentationError, segment_person_sequence
+from .background_reconstruction import BackgroundReconstructionError, reconstruct_background_plate
 
 __all__ = [
     "analyze_video",
@@ -21,4 +22,6 @@ __all__ = [
     "analyze_video_to_rig_motion",
     "SegmentationError",
     "segment_person_sequence",
+    "BackgroundReconstructionError",
+    "reconstruct_background_plate",
 ]
