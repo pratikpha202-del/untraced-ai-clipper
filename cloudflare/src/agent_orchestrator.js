@@ -9,23 +9,23 @@ export const AGENT_CATALOG = Object.freeze({
   script: { id: "script", name: "Script Agent", responsibility: "Story structure, dialogue and narration script" },
   voice: { id: "voice", name: "Narration Agent", responsibility: "Generate the approved-script narrator track independently of scene production" },
   character: { id: "character", name: "Character Agent", responsibility: "Character bible and visual identity locks" },
-  character_references: { id: "character_references", name: "Character Reference Agent", responsibility: "Generate and privately checkpoint canonical 2D anime character references before scene generation" },
+  character_references: { id: "character_references", name: "Character Asset Agent", responsibility: "Create/reuse one canonical 2D reference and rig asset pack from the locked Character Bible; never redefine character identities" },
   scene: { id: "scene", name: "Scene Agent", responsibility: "Shot-by-shot storyboard and image prompts" },
   flow: { id: "flow", name: "Flow Agent", responsibility: "Scene timing, continuity and production manifest" },
   image: { id: "image", name: "Image Agent", responsibility: "Generate and validate scene keyframes" },
   animation: { id: "animation", name: "Animation Agent", responsibility: "Motion, camera movement and character animation" },
   audio: { id: "audio", name: "Dialogue Audio Agent", responsibility: "Generate scene-specific character dialogue after Scene Agent handoff" },
   editor: { id: "editor", name: "Editor Agent", responsibility: "Assemble scenes, transitions, subtitles and export" },
-  qa: { id: "qa", name: "Quality Agent", responsibility: "Continuity, audio and final export quality gates" },
+  qa: { id: "qa", name: "Embedded Final QC", responsibility: "Not a separate scheduled agent; final_video_qc.py performs MP4 stream, aspect, duration and freeze checks inside the render job" },
   image_qc: { id: "image_qc", name: "Image Quality Supervisor", responsibility: "Inspect every generated frame for anatomy, character identity, colour and scene accuracy; request corrections and approve only clean assets" },
   publish: { id: "publish", name: "Publishing Agent", responsibility: "Prepare and publish only after explicit approval" }
 });
 
 const TASKS = Object.freeze({
   character: { agent: "character", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
-  character_references: { agent: "character_references", dependsOn: ["character"], timeout: "45 minutes", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
+  character_references: { agent: "character_references", dependsOn: ["character", "scene"], timeout: "45 minutes", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
   scene: { agent: "scene", dependsOn: ["character"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
-  voice: { agent: "voice", dependsOn: [], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
+  voice: { agent: "voice", dependsOn: ["scene"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   dialogue: { agent: "audio", dependsOn: ["scene", "voice"], timeout: "1 hour", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   flow: { agent: "flow", dependsOn: ["scene", "dialogue"], timeout: "10 minutes", retries: { limit: 2, delay: "20 seconds", backoff: "exponential" } },
   images: { agent: "image", dependsOn: ["flow"], timeout: "1 hour", retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, handlerOwnsSteps: true },
@@ -34,15 +34,15 @@ const TASKS = Object.freeze({
 });
 
 const MODES = Object.freeze({
-  full: ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"],
+  full: ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"],
   pack: ["character", "character_references", "flow", "images", "image_qc", "render"],
   images: ["character", "character_references", "images", "image_qc", "render"],
-  scene_resume: ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"],
+  scene_resume: ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"],
   // Recover only the failed dialogue stage, then continue through the existing
   // Flow/Image/Render gates without regenerating approved upstream assets.
   dialogue_resume: ["dialogue", "flow", "images", "image_qc", "render"],
   // Retry only narration after a TTS cooldown; scene recovery is queued separately.
-  narration_resume: ["voice", "character", "character_references", "scene", "dialogue", "flow", "images", "image_qc", "render"],
+  narration_resume: ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"],
   // Render-only recovery is admitted only by the Master Manager after the
   // project already has approved script, scene prompts, voice and image files.
   // It must never replay upstream generation stages.
