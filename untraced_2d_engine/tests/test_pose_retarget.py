@@ -26,6 +26,11 @@ class PoseRetargetTests(unittest.TestCase):
         sprite = result["sprite"]
         self.assertEqual(sprite["keyframes"][0]["x"], 540.0)
         self.assertEqual(sprite["keyframes"][1]["x"], 594.0)
+        self.assertEqual(sprite["keyframes"][0]["y"], 844.8)
+        self.assertEqual(set(sprite["part_motion"]), {
+            "left_upper_arm", "left_lower_arm", "right_upper_arm", "right_lower_arm",
+            "left_upper_leg", "left_lower_leg", "right_upper_leg", "right_lower_leg",
+        })
         self.assertEqual(len(sprite["part_motion"]["left_upper_arm"]["keyframes"]), 2)
         self.assertEqual(result["source_pose"]["frame_count"], 2)
 
