@@ -923,7 +923,7 @@ export function extractSpokenDialogueText(line, speakerName = "") {
 
 function normalizeDialogueForMatch(value) {
   return String(value || "").normalize("NFKC").toLocaleLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/gu, " ").trim();
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ").replace(/\\s+/gu, " ").trim();
 }
 
 export function isDialogueExplicitlyInApprovedScript(script, line) {
@@ -932,6 +932,29 @@ export function isDialogueExplicitlyInApprovedScript(script, line) {
   const haystack = normalizeDialogueForMatch(script);
   if (!needle || !haystack) return false;
   return (" " + haystack + " ").includes(" " + needle + " ");
+}
+
+function removeLiteralDialogue(source, spoken, speaker) {
+  let result = String(source || "");
+  const needle = String(spoken || "").toLocaleLowerCase();
+  if (!needle) return result;
+  let searchFrom = 0;
+  while (searchFrom < result.length) {
+    const lower = result.toLocaleLowerCase();
+    const index = lower.indexOf(needle, searchFrom);
+    if (index < 0) break;
+    let start = index;
+    let end = index + needle.length;
+    const lineStart = result.lastIndexOf("\\n", index - 1) + 1;
+    const prefix = result.slice(lineStart, index).trim();
+    const speakerLabel = String(speaker || "").trim();
+    if (speakerLabel && prefix.toLocaleLowerCase() === speakerLabel.toLocaleLowerCase() + ":") start = lineStart;
+    if (start === index && index > 0 && /[“”‘’\\\"']/.test(result[index - 1])) start -= 1;
+    if (end < result.length && /[“”‘’\\\"']/.test(result[end])) end += 1;
+    result = result.slice(0, start) + " " + result.slice(end);
+    searchFrom = Math.max(0, start);
+  }
+  return result;
 }
 
 // Character speech must be removed from the narrator's TTS input. The approved
@@ -950,52 +973,12 @@ export function buildNarrationOnlyScript(project) {
       removals.push({ spoken, speaker: String(line?.speaker_name || "").trim() });
     }
   }
-  // Longest first prevents a short utterance from partially consuming a longer one.
   removals.sort((a, b) => b.spoken.length - a.spoken.length);
-  for (const item of removals) {
-    const phrase = item.spoken.split(/\s+/u).map((word) => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\export function extractSpokenDialogueText(line, speakerName = "") {
-  let text = String(line?.text || "").trim();
-  if (!text) return "";
-  const speaker = String(line?.speaker_name || speakerName || "").trim();
-  if (speaker && text.toLocaleLowerCase().startsWith(speaker.toLocaleLowerCase())) {
-    const remainder = text.slice(speaker.length);
-    if (/^[:：-]\s*/u.test(remainder)) text = remainder.replace(/^[:：-]\s*/u, "");
-  }
-  // Bracketed production directions belong to acting metadata, not speech.
-  text = text.replace(/\[[^\]]*\]/gu, " ");
-  // Remove clearly marked parenthetical acting cues; retain ordinary spoken asides.
-  text = text.replace(/\((?:whispers?|shouts?|yells?|angrily|sadly|softly|laughs?|sighs?|cries?|gasps?|pauses?|[a-z -]{1,28}pause)[^)]*\)/giu, " ");
-  return text.replace(/\s+/gu, " ").trim();
+  for (const item of removals) narration = removeLiteralDialogue(narration, item.spoken, item.speaker);
+  return narration.split(/\\r?\\n/u).map((line) => line.trim())
+    .filter((line) => line && !/^[A-Za-z][A-Za-z0-9 _-]{0,32}\\s*[:：-]\\s*$/u.test(line))
+    .join(" ").replace(/[“”‘’]/gu, " ").replace(/\\s+/gu, " ").trim();
 }
-")).join("\\s+");
-    const speakerPrefix = item.speaker
-      ? "(?:^|[\\r\\n])\\s*" + item.speaker.replace(/[.*+?^${}()|[\]\\]/gu, "\\export function extractSpokenDialogueText(line, speakerName = "") {
-  let text = String(line?.text || "").trim();
-  if (!text) return "";
-  const speaker = String(line?.speaker_name || speakerName || "").trim();
-  if (speaker && text.toLocaleLowerCase().startsWith(speaker.toLocaleLowerCase())) {
-    const remainder = text.slice(speaker.length);
-    if (/^[:：-]\s*/u.test(remainder)) text = remainder.replace(/^[:：-]\s*/u, "");
-  }
-  // Bracketed production directions belong to acting metadata, not speech.
-  text = text.replace(/\[[^\]]*\]/gu, " ");
-  // Remove clearly marked parenthetical acting cues; retain ordinary spoken asides.
-  text = text.replace(/\((?:whispers?|shouts?|yells?|angrily|sadly|softly|laughs?|sighs?|cries?|gasps?|pauses?|[a-z -]{1,28}pause)[^)]*\)/giu, " ");
-  return text.replace(/\s+/gu, " ").trim();
-}
-") + "\\s*[:：-]\\s*"
-      : "";
-    const pattern = new RegExp(speakerPrefix + "[“”‘’\\\"']?\\s*" + phrase + "[“”‘’\\\"']?", "giu");
-    narration = narration.replace(pattern, " ");
-  }
-  narration = narration.split(/\\r?\\n/u)
-    .filter((line) => !/^\\s*[A-Za-z][A-Za-z0-9 _-]{0,32}\\s*[:：-]\\s*$/u.test(line))
-    .join("\\n")
-    .replace(/[“”‘’]/gu, " ")
-    .replace(/\\s+/gu, " ").trim();
-  return narration;
-}
-
 export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   const characters = Array.isArray(project?.production?.character_bible?.characters)
     ? project.production.character_bible.characters : [];
