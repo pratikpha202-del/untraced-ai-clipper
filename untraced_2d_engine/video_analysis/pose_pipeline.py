@@ -11,6 +11,7 @@ from typing import Any
 from .pose_estimation import PoseExtractionError, extract_pose_sequence
 from .retarget import PoseRetargetError, retarget_pose_sequence
 from .segmentation import SegmentationError, segment_person_sequence
+from .background_reconstruction import BackgroundReconstructionError, reconstruct_background_plate
 
 
 class PosePipelineError(RuntimeError):
@@ -26,6 +27,7 @@ def analyze_video_to_rig_motion(
     target_height: int = 1920,
     min_visibility: float = 0.55,
     pose_detector: Any | None = None,
+    person_segmenter: Any | None = None,
     person_segmenter: Any | None = None,
 ) -> dict[str, Any]:
     """Extract timestamped frames, estimate full-body pose and retarget to rig keys.
@@ -99,13 +101,15 @@ def analyze_video_to_rig_motion(
         mask_paths = segment_person_sequence(
             paths, root / "person_masks", segmenter=person_segmenter
         )
-    except (PoseExtractionError, PoseRetargetError, SegmentationError) as exc:
+        background = reconstruct_background_plate(paths, mask_paths, root / "background")
+    except (PoseExtractionError, PoseRetargetError, SegmentationError, BackgroundReconstructionError) as exc:
         raise PosePipelineError(str(exc)) from exc
 
+    motion["background_reconstruction"] = background
     motion["person_segmentation"] = {
         "mask_paths": mask_paths, "mask_count": len(mask_paths),
         "format": "soft grayscale alpha PNG", "temporal_stabilization": False,
-        "background_reconstruction": False,
+        "background_reconstruction": True,
     }
     motion["source_video"] = {
         "filename": source_path.name,
@@ -116,7 +120,7 @@ def analyze_video_to_rig_motion(
     motion["limitations"].extend([
         "Pose sampling is sparse and does not provide temporal identity tracking.",
         "Person alpha masks are per-frame estimates; no temporal stabilization or source-person removal is performed.",
-        "No background inpainting or reconstruction is performed; hidden pixels remain unavailable.",
+        "Background plate reconstruction uses only unmasked pixels observed in samples; never-observed pixels remain transparent.",
         "Motion must be mapped to the selected rig's actual part IDs and pivots before compositing.",
     ])
     manifest = root / "source_pose_motion.json"
