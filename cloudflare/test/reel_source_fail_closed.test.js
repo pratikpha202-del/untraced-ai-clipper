@@ -21,7 +21,7 @@ test("source Reel intake fails closed instead of dispatching to legacy dubbing/r
 });
 
 test("source Reel setup does not ask for language or duration", () => {
-  assert.match(source, /SOURCE VIDEO — SPEAKER REPLACEMENT/);
+  assert.match(source, /SOURCE VIDEO TO REEL/);
   assert.match(source, /Original duration, framing and audio will be preserved/);
-  assert.doesNotMatch(source, /I will ask language and duration before rendering/);
+  assert.match(source, /Source Reel साठी language\\/duration निवडण्याची गरज नाही/);
 });
