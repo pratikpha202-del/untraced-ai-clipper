@@ -63,7 +63,7 @@ def test_call_gemini_rejects_incomplete_json(monkeypatch, tmp_path: Path):
 
 
 
-def test_free_provider_fallback_uses_groq_after_gemini_failure(monkeypatch, tmp_path: Path):
+def test_free_provider_fallback_uses_optional_gemini_only_after_groq_failure(monkeypatch, tmp_path: Path):
     frame = tmp_path / "frame.jpg"
     frame.write_bytes(b"frame")
     monkeypatch.setenv("GOOGLE_API_KEY", "gemini-test")
@@ -72,25 +72,24 @@ def test_free_provider_fallback_uses_groq_after_gemini_failure(monkeypatch, tmp_
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     calls = []
 
-    def fail_gemini(*args):
-        calls.append("gemini")
-        raise RuntimeError("Gemini quota exceeded")
+    def fail_groq(provider, *args):
+        calls.append(provider)
+        raise RuntimeError("Groq free quota exceeded")
 
-    def succeed_groq(*args):
-        calls.append("groq")
+    def succeed_gemini(*args):
+        calls.append("gemini")
         return {
             "style_guide": {"mood": "cinematic"},
             "original_script": "A new original script.",
             "shot_plan": [{"shot": 1}, {"shot": 2}, {"shot": 3}],
         }
 
-    monkeypatch.setattr(reference, "call_gemini", fail_gemini)
-    monkeypatch.setattr(reference, "call_openai_vision", lambda provider, *args: succeed_groq(*args))
+    monkeypatch.setattr(reference, "call_gemini", succeed_gemini)
+    monkeypatch.setattr(reference, "call_openai_vision", fail_groq)
     result, provider = reference.call_reference_ai_with_fallback("prompt", [frame])
-    assert calls == ["gemini", "groq"]
-    assert provider == "groq"
-    assert result["analysis_provider"] == "groq"
-
+    assert calls == ["groq", "gemini"]
+    assert provider == "gemini"
+    assert result["analysis_provider"] == "gemini"
 
 def test_free_provider_fallback_rejects_paid_only_or_missing_keys(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
