@@ -189,3 +189,15 @@ test("explicit contentMode overrides topic inference when the user clearly reque
   assert.match(fictionalHistory, /FICTION \/ STORY MODE/);
   assert.match(factualStoryLabel, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
 });
+
+test("Devanagari history and science topics are detected as factual documentary content", () => {
+  const prompt = buildScriptPrompt("समुद्राखाली सापडलेलं प्राचीन शहर", "Marathi", 8);
+  assert.match(prompt, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
+  assert.match(prompt, /do not accept that premise as true/i);
+});
+
+test("Devanagari fictional story wording selects fiction mode", () => {
+  const prompt = buildScriptPrompt("एका काल्पनिक राज्याची कथा", "Marathi", 6);
+  assert.match(prompt, /FICTION \/ STORY MODE/);
+  assert.doesNotMatch(prompt, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
+});
