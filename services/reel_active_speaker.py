@@ -60,21 +60,28 @@ def associate_face_observations(
     if not 0 < max_time_gap <= 10:
         raise ValueError("max_time_gap must be in (0, 10].")
     tracks: dict[str, list[dict]] = {}
-    previous: dict[str, tuple[float, float, float]] = {}
+    previous: dict[str, tuple[float, float, float, str]] = {}
     next_id = 1
     for detection in detections:
         t = float(detection["t"])
         cx, cy = float(detection["cx"]), float(detection["cy"])
         mouth_open = max(0.0, min(1.0, float(detection["mouth_open"])))
+        shot_id = str(detection.get("shot_id", "shot-0"))
         choices = []
-        for track_id, (px, py, last_time) in previous.items():
-            if t <= last_time or (t - last_time) > max_time_gap:
+        for track_id, (px, py, last_time, prior_shot_id) in previous.items():
+            # Never carry an identity across a detected cut or a long/invalid gap.
+            if shot_id != prior_shot_id or t <= last_time or (t - last_time) > max_time_gap:
                 continue
             distance = ((cx - px) ** 2 + (cy - py) ** 2) ** 0.5
             if distance <= max_center_distance:
                 choices.append((distance, track_id))
+        choices.sort()
+        # If two prior tracks are almost equally plausible, do not guess which
+        # person this is. Start a fresh track so speaker selection can fail closed.
+        if len(choices) > 1 and (choices[1][0] - choices[0][0]) < 0.025:
+            choices = []
         if choices:
-            _, track_id = min(choices)
+            _, track_id = choices[0]
         else:
             track_id = f"face-{next_id}"
             next_id += 1
@@ -88,7 +95,7 @@ def associate_face_observations(
             "mouth_open": mouth_open,
             "bbox": detection["bbox"],
         })
-        previous[track_id] = (cx, cy, t)
+        previous[track_id] = (cx, cy, t, shot_id)
     return [
         SpeakerCandidate(track_id, tuple(observations))
         for track_id, observations in tracks.items()
@@ -151,10 +158,20 @@ def detect_active_speaker(
             static_image_mode=False, max_num_faces=8, refine_landmarks=False,
             min_detection_confidence=0.5, min_tracking_confidence=0.5,
         ) as face_mesh:
+            previous_thumbnail = None
+            shot_id = 0
             for index, frame_path in enumerate(frames):
                 frame = cv2.imread(str(frame_path))
                 if frame is None:
                     continue
+                # Detect hard cuts from a small grayscale thumbnail. Tracks are
+                # deliberately reset at cuts; no face identity is guessed across shots.
+                thumbnail = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (64, 36))
+                if previous_thumbnail is not None:
+                    cut_delta = float(cv2.absdiff(thumbnail, previous_thumbnail).mean())
+                    if cut_delta >= 42.0:
+                        shot_id += 1
+                previous_thumbnail = thumbnail
                 result = face_mesh.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
                 timestamp = index / float(fps)
                 for face in (getattr(result, "multi_face_landmarks", None) or []):
@@ -162,6 +179,7 @@ def detect_active_speaker(
                     detections.append({
                         "t": timestamp, "cx": cx, "cy": cy,
                         "mouth_open": mouth_open, "bbox": bbox,
+                        "shot_id": f"shot-{shot_id}",
                     })
 
     candidates = associate_face_observations(detections)
