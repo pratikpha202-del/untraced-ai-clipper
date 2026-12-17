@@ -158,8 +158,8 @@ def compose_speaker_replacement(
             "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-i", str(silent_video), "-i", str(src),
             "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac",
-            "-b:a", "192k", "-map_metadata", "1", "-movflags",
-            "-t", f"{source_duration:.6f}", "+faststart", str(dst),
+            "-b:a", "192k", "-map_metadata", "1", "-t",
+            f"{source_duration:.6f}", "-movflags", "+faststart", str(dst),
         ])
     if not dst.is_file() or dst.stat().st_size < 1024:
         raise SpeakerReplacementError("Speaker replacement did not produce a valid MP4.")
