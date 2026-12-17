@@ -126,3 +126,126 @@ def retarget_pose_sequence(
             "Review limb orientation and occlusion before production rendering.",
         ],
     }
+
+
+def retarget_pose_to_character_rig(
+    frames: list[dict[str, Any]], character: dict[str, Any], *,
+    target_width: int = 1080, target_height: int = 1920,
+    min_visibility: float = 0.55,
+) -> dict[str, Any]:
+    """Bind measured source motion to a validated authored 16-part rig.
+
+    Limb rotations are converted from source-world angles into parent-local
+    deltas, then offset from the rig's authored bind rotations. Root translation
+    and relative torso scale are emitted as renderer keyframes. The function
+    deliberately refuses incomplete rigs or limb parts without explicit pivots.
+    """
+    if not isinstance(character, dict) or character.get("identity_lock") is not True:
+        raise PoseRetargetError("character rig must be identity-locked")
+    rig = character.get("rig")
+    if not isinstance(rig, list) or not rig:
+        raise PoseRetargetError("character rig must contain authored parts")
+    parts: dict[str, dict[str, Any]] = {}
+    for entry in rig:
+        if not isinstance(entry, dict):
+            raise PoseRetargetError("every character rig part must be an object")
+        part_id = str(entry.get("id", "")).strip()
+        if not part_id or part_id in parts:
+            raise PoseRetargetError("character rig part IDs must be unique and non-empty")
+        parts[part_id] = entry
+    required = {
+        "head", "torso", "left_upper_arm", "left_lower_arm", "left_hand",
+        "right_upper_arm", "right_lower_arm", "right_hand",
+        "left_upper_leg", "left_lower_leg", "left_foot",
+        "right_upper_leg", "right_lower_leg", "right_foot", "eyes", "mouth",
+    }
+    missing = sorted(required - set(parts))
+    if missing:
+        raise PoseRetargetError("character rig is missing required 16-part IDs: " + ", ".join(missing))
+    limb_ids = sorted(_DEFAULT_PARTS)
+    for part_id in limb_ids:
+        pivot = parts[part_id].get("pivot")
+        if not isinstance(pivot, (list, tuple)) or len(pivot) != 2:
+            raise PoseRetargetError(f"rig part {part_id} requires an authored [x, y] pivot")
+        try:
+            px, py = float(pivot[0]), float(pivot[1])
+            bind = float(parts[part_id].get("rotation", 0))
+        except (TypeError, ValueError) as exc:
+            raise PoseRetargetError(f"rig part {part_id} has an invalid pivot or bind rotation") from exc
+        if not all(math.isfinite(v) for v in (px, py, bind)) or px < 0 or py < 0:
+            raise PoseRetargetError(f"rig part {part_id} has an invalid pivot or bind rotation")
+
+    measured = []
+    previous = -1.0
+    for index, frame in enumerate(frames):
+        if not isinstance(frame, dict) or not isinstance(frame.get("landmarks"), dict):
+            raise PoseRetargetError(f"frame {index} must contain landmarks")
+        try:
+            timestamp = float(frame["time"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PoseRetargetError(f"frame {index} has an invalid timestamp") from exc
+        if not math.isfinite(timestamp) or timestamp < 0 or timestamp <= previous:
+            raise PoseRetargetError("frame timestamps must be finite, non-negative and strictly increasing")
+        previous = timestamp
+        lm = frame["landmarks"]
+        names = _REQUIRED | {"left_shoulder", "right_shoulder", "left_hip", "right_hip"}
+        pts = {name: _point(lm, name, min_visibility) for name in names}
+        shoulder = ((pts["left_shoulder"][0] + pts["right_shoulder"][0]) / 2,
+                    (pts["left_shoulder"][1] + pts["right_shoulder"][1]) / 2)
+        hip = ((pts["left_hip"][0] + pts["right_hip"][0]) / 2,
+               (pts["left_hip"][1] + pts["right_hip"][1]) / 2)
+        torso_len = math.dist(shoulder, hip)
+        if torso_len < 1e-4:
+            raise PoseRetargetError("pose torso landmarks are too close to retarget")
+        torso_angle = _segment_rotation(shoulder, hip)
+        center = ((shoulder[0] + hip[0]) / 2, (shoulder[1] + hip[1]) / 2)
+        angles = {part: _segment_rotation(pts[start], pts[end])
+                  for part, (start, end) in _DEFAULT_PARTS.items()}
+        local_angles = {}
+        for side in ("left", "right"):
+            for limb, parent in (("upper_arm", None), ("lower_arm", "upper_arm"),
+                                 ("upper_leg", None), ("lower_leg", "upper_leg")):
+                part_id = f"{side}_{limb}"
+                world_angle = angles[part_id]
+                parent_angle = torso_angle if parent is None else angles[f"{side}_{parent}"]
+                local_angles[part_id] = world_angle - parent_angle
+        measured.append({
+            "time": timestamp, "x": center[0] * target_width,
+            "y": center[1] * target_height, "torso_len": torso_len,
+            "local_angles": local_angles,
+        })
+
+    first = measured[0]
+    root_keys = []
+    motion = {part_id: {"keyframes": []} for part_id in limb_ids}
+    for frame in measured:
+        root_keys.append({
+            "time": round(frame["time"], 6),
+            "x": round(frame["x"], 3), "y": round(frame["y"], 3),
+            "scale": round(frame["torso_len"] / first["torso_len"], 5),
+        })
+        for part_id in limb_ids:
+            delta = frame["local_angles"][part_id] - first["local_angles"][part_id]
+            bind = float(parts[part_id].get("rotation", 0))
+            motion[part_id]["keyframes"].append({
+                "time": round(frame["time"], 6),
+                "rotation": round(bind + delta, 3),
+            })
+    return {
+        "character_id": str(character.get("character_id") or ""),
+        "sprite": {
+            "x": round(first["x"], 3), "y": round(first["y"], 3),
+            "keyframes": root_keys, "part_motion": motion,
+            "easing": "linear",
+        },
+        "rig_binding": {
+            "part_ids": sorted(parts), "limb_pivots_validated": limb_ids,
+            "root_anchor": "torso_center", "rotation_space": "parent_local",
+            "scale_reference": "first_valid_source_frame",
+        },
+        "limitations": [
+            "Only root position/scale and eight limb rotations are retargeted; hands, feet, head, eyes and mouth remain authored/static.",
+            "Rig pivots are checked for presence and non-negative coordinates, but their visual alignment still requires a rendered review.",
+            "Occlusion order, limb-length IK, temporal identity tracking and per-frame compositing are not solved by this adapter.",
+        ],
+    }
