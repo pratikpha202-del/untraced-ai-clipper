@@ -7,6 +7,7 @@ artifacts; it does not claim to detect/segment multiple people by itself.
 from __future__ import annotations
 
 from pathlib import Path
+import math
 from typing import Iterable, Mapping
 
 
@@ -67,7 +68,9 @@ def validate_multi_speaker_scene(
                 raise MultiSpeakerSceneError(f"Invalid speech interval for {speaker}.")
             start, end = float(interval[0]), float(interval[1])
             duration = int(frame_count) / int(fps)
-            if start < 0 or end < start or end > duration + (1.0 / int(fps)):
+            if (not math.isfinite(start) or not math.isfinite(end)
+                    or start < 0 or end < start
+                    or end > duration + (1.0 / int(fps))):
                 raise MultiSpeakerSceneError(
                     f"Speech interval for {speaker} falls outside the scene duration ({duration:.3f}s): {interval}."
                 )
