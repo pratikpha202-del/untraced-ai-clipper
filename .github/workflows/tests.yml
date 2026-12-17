@@ -3,9 +3,9 @@ name: UNTRACED Studio Tests
 on:
   workflow_dispatch:
   push:
-    branches: [main, studio-foundation, studio/professional-platform-foundation]
+    branches: [main, studio-foundation, studio/professional-platform-foundation, feat/source-reel-speaker-replacement]
   pull_request:
-    branches: [main]
+    branches: [main, feat/source-reel-speaker-replacement]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
