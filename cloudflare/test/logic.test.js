@@ -163,3 +163,29 @@ test("supports multiple story genres and requires hook-first opening without cha
   assert.match(prompt, /Do not add a channel-name sign-off or promotional branding/i);
   assert.doesNotMatch(prompt, /Say UNTRACED exactly once/i);
 });
+
+test("historical and scientific topics use factual documentary standards, not invented plot facts", () => {
+  const history = buildScriptPrompt("An ancient underwater city discovered beneath the sea", "Marathi", 8);
+  const science = buildScriptPrompt("How black holes form", "Hindi", 6);
+  for (const prompt of [history, science]) {
+    assert.match(prompt, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
+    assert.match(prompt, /Never invent people, events, discoveries/);
+    assert.match(prompt, /do not accept that premise as true/i);
+    assert.match(prompt, /never fill evidence gaps with imagination/i);
+  }
+});
+
+test("explicit fictional story mode allows invention without presenting it as real", () => {
+  const prompt = buildScriptPrompt("A fictional story about a lost underwater kingdom", "Marathi", 6);
+  assert.match(prompt, /FICTION \/ STORY MODE/);
+  assert.match(prompt, /You may invent characters, events, dialogue/);
+  assert.match(prompt, /Do not present invented events.*as real-world facts/);
+  assert.doesNotMatch(prompt, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
+});
+
+test("explicit contentMode overrides topic inference when the user clearly requests fiction or documentary", () => {
+  const fictionalHistory = buildScriptPrompt("A fictional story set in ancient Rome", "English", 6, "6", { contentMode: "fiction" });
+  const factualStoryLabel = buildScriptPrompt("Tell the true history of a real kingdom", "English", 6, "6", { contentMode: "documentary" });
+  assert.match(fictionalHistory, /FICTION \/ STORY MODE/);
+  assert.match(factualStoryLabel, /FACTUAL DOCUMENTARY \/ HISTORY \/ SCIENCE MODE/);
+});
