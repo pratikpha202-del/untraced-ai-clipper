@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import math
+import json
 from typing import Iterable, Mapping
 
 
@@ -31,7 +32,8 @@ def validate_multi_speaker_scene(
     """Validate independent speaker-to-rig assignments for one scene.
 
     Each assignment contains speaker_track_id, rig_instance_id, mask_dir,
-    character_frames_dir and speech_intervals (seconds). Simultaneous speech
+    character_frames_dir, tracking_manifest and speech_intervals (seconds).
+    The manifest must attest identity-bound tracking and frame alignment. Simultaneous speech
     is allowed: both rigs remain active and receive their own lip-sync intervals.
     """
     items = list(assignments)
@@ -76,6 +78,32 @@ def validate_multi_speaker_scene(
                 )
             clean_intervals.append([start, end])
 
+        manifest_value = item.get("tracking_manifest")
+        if not manifest_value:
+            raise MultiSpeakerSceneError(
+                f"Speaker {speaker} has no identity-tracking manifest; unverified masks are blocked."
+            )
+        manifest_path = Path(str(manifest_value)).expanduser().resolve()
+        if not manifest_path.is_file():
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest is missing.")
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest is unreadable.") from exc
+        if not isinstance(manifest, dict):
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest must be an object.")
+        if manifest.get("identity_binding_status") != "verified":
+            raise MultiSpeakerSceneError(
+                f"Speaker {speaker} identity binding is not verified; refusing replacement."
+            )
+        if str(manifest.get("speaker_track_id", "")) != speaker:
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest belongs to another track.")
+        if int(manifest.get("fps", 0)) != int(fps) or int(manifest.get("frame_count", 0)) != int(frame_count):
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest FPS/frame count mismatch.")
+        tracker = str(manifest.get("tracker", "")).strip()
+        if not tracker:
+            raise MultiSpeakerSceneError(f"Speaker {speaker} tracking manifest must name its tracker.")
+
         masks = _frames(str(item.get("mask_dir", "")), f"{speaker} mask")
         chars = _frames(str(item.get("character_frames_dir", "")), f"{speaker} character")
         if [p.name for p in masks] != expected_names:
@@ -87,6 +115,7 @@ def validate_multi_speaker_scene(
             "speaker_track_id": speaker,
             "rig_instance_id": rig,
             "speech_intervals": clean_intervals,
+            "tracking_manifest": str(manifest_path),
             "mask_dir": str(Path(item["mask_dir"]).expanduser().resolve()),
             "character_frames_dir": str(Path(item["character_frames_dir"]).expanduser().resolve()),
             "frame_count": int(frame_count),
