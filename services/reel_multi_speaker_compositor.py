@@ -8,6 +8,7 @@ lip-sync must be supplied upstream; this module does not invent them.
 """
 from __future__ import annotations
 
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -16,6 +17,22 @@ from typing import Iterable, Mapping
 from PIL import Image, ImageChops
 
 from services.reel_multi_speaker import validate_multi_speaker_scene
+
+
+def _probe_duration(source: Path) -> float:
+    """Read source container duration for exact-duration final muxing."""
+    try:
+        result = subprocess.run(
+            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+             "-of", "default=noprint_wrappers=1:nokey=1", str(source)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        duration = float(result.stdout.strip())
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, OSError) as exc:
+        raise MultiSpeakerCompositorError(f"Could not read source Reel duration: {exc}") from exc
+    if not math.isfinite(duration) or duration <= 0:
+        raise MultiSpeakerCompositorError("Source Reel has an invalid duration.")
+    return duration
 
 
 class MultiSpeakerCompositorError(RuntimeError):
@@ -93,6 +110,7 @@ def compose_multi_speaker_replacement(
         raise FileNotFoundError("Source Reel is missing or empty.")
     dst.parent.mkdir(parents=True, exist_ok=True)
 
+    source_duration = _probe_duration(src)
     with tempfile.TemporaryDirectory(prefix="untraced-multi-speaker-") as temporary:
         root = Path(temporary)
         frames = root / "frames"
@@ -102,6 +120,7 @@ def compose_multi_speaker_replacement(
         source_frames = sorted(frames.glob("frame_*.png"))
         if not source_frames:
             raise MultiSpeakerCompositorError("No source frames could be decoded.")
+        expected_frames = max(len(source_frames), int(math.ceil(source_duration * int(fps) - 1e-9)))
         validation = validate_multi_speaker_scene(
             items, fps=int(fps), frame_count=len(source_frames)
         )
@@ -127,6 +146,13 @@ def compose_multi_speaker_replacement(
             rendered_frame.save(frame_path, format="PNG")
             rendered += 1
 
+        # Keep the last fully composited frame for any CFR rounding remainder;
+        # final mux is trimmed to the exact source duration.
+        if expected_frames > len(source_frames):
+            last_frame = source_frames[-1]
+            for index in range(len(source_frames) + 1, expected_frames + 1):
+                (frames / f"frame_{index:06d}.png").write_bytes(last_frame.read_bytes())
+
         silent_video = root / "replacement_silent.mp4"
         _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
               "-framerate", str(int(fps)), "-i", str(frames / "frame_%06d.png"),
@@ -135,7 +161,7 @@ def compose_multi_speaker_replacement(
         _run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
               "-i", str(silent_video), "-i", str(src), "-map", "0:v:0",
               "-map", "1:a?", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-              "-map_metadata", "1", "-shortest", "-movflags", "+faststart", str(dst)])
+              "-map_metadata", "1", "-t", f"{source_duration:.6f}", "-movflags", "+faststart", str(dst)])
     if not dst.is_file() or dst.stat().st_size < 1024:
         raise MultiSpeakerCompositorError("Multi-speaker compositor produced no valid MP4.")
     return {
