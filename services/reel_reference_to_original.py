@@ -74,7 +74,7 @@ def call_gemini(prompt: str, frames: list[Path], api_key: str) -> dict:
         },
     }
     request = Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + api_key,
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=" + api_key,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"}, method="POST",
     )
@@ -167,12 +167,13 @@ def call_openai_vision(provider: str, prompt: str, frames: list[Path], api_key: 
 def call_reference_ai_with_fallback(prompt: str, frames: list[Path]) -> tuple[dict, str]:
     """Free-only provider rotation: Gemini -> Groq Vision -> OpenRouter Free."""
     providers = []
-    if os.environ.get("GOOGLE_API_KEY"):
-        providers.append(("gemini", lambda: call_gemini(prompt, frames, os.environ["GOOGLE_API_KEY"])))
     if os.environ.get("GROQ_API_KEY"):
         providers.append(("groq", lambda: call_openai_vision("groq", prompt, frames, os.environ["GROQ_API_KEY"])))
     if os.environ.get("OPENROUTER_API_KEY"):
         providers.append(("openrouter", lambda: call_openai_vision("openrouter", prompt, frames, os.environ["OPENROUTER_API_KEY"])))
+    # Gemini may incur charges when billing is attached. Keep it disabled by default.
+    if os.environ.get("UNTRACED_ALLOW_GEMINI_FREE_TIER") == "1" and os.environ.get("GOOGLE_API_KEY"):
+        providers.append(("gemini", lambda: call_gemini(prompt, frames, os.environ["GOOGLE_API_KEY"])))
     if not providers:
         raise RuntimeError(
             "No free vision provider configured. Add GOOGLE_API_KEY, GROQ_API_KEY, "
