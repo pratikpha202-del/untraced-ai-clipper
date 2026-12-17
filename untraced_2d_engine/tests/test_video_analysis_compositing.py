@@ -44,7 +44,8 @@ class ReplacementCompositingTests(unittest.TestCase):
             source, masks, replacement, plate = self._inputs(root)
             result = composite_replacement_frames(source, masks, plate, replacement, root / "out")
             self.assertEqual(result["frame_count"], 1)
-            self.assertTrue(result["source_actor_removed"])
+            self.assertTrue(result["source_actor_removed_within_supplied_masks"])
+            self.assertFalse(result["mask_quality_verified"])
             with Image.open(result["frames"][0]) as output:
                 self.assertEqual(output.convert("RGB").getpixel((2, 2)), (0, 0, 255))
                 self.assertEqual(output.convert("RGB").getpixel((1, 1)), (0, 255, 0))
