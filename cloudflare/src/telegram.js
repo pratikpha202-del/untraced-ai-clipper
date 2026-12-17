@@ -1538,6 +1538,7 @@ export async function generateApprovedSceneStage(env, update, step) {
           next_scene: nextMissingScene
         };
       }
+    }
 
     const failed = outcomes.find((outcome) => outcome.error);
     if (failed) {
