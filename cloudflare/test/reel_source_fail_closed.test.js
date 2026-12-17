@@ -25,3 +25,14 @@ test("source Reel setup does not ask for language or duration", () => {
   assert.match(source, /Original duration, framing and audio will be preserved/);
   assert.ok(source.includes("Source Reel साठी language/duration निवडण्याची गरज नाही"));
 });
+
+const workflow = await readFile(path.join(here, "../../.github/workflows/reel_swapper.yml"), "utf8");
+
+test("manual source Reel workflow is fail-closed and cannot run legacy dubbing", () => {
+  assert.match(workflow, /production-readiness-gate/);
+  assert.match(workflow, /Source Reel replacement is not production-ready/);
+  assert.match(workflow, /exit 1/);
+  assert.doesNotMatch(workflow, /reel_source_ai/);
+  assert.doesNotMatch(workflow, /reel_repurpose/);
+  assert.doesNotMatch(workflow, /asset-upload/);
+});
