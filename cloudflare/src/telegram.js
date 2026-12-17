@@ -1365,7 +1365,6 @@ export async function generateApprovedSceneStage(env, update, step) {
   const sceneWorkerCount = Math.max(1, Math.min(2, Number.isFinite(configuredSceneWorkers)
     ? Math.floor(configuredSceneWorkers) : 2));
   await updateProductionProgress(env, update, "🎬 Scene Agent: four-scene batches • " + sceneWorkerCount + " parallel workers • each scene saved in its own durable checkpoint.");
-  let pendingImageHandoffs = [];
   const recoverySuffix = update?.scene_recovery_nonce
     ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
     : "";
@@ -1540,48 +1539,12 @@ export async function generateApprovedSceneStage(env, update, step) {
         };
       }
 
-      // No missing prompts remain; the final scene can proceed to the Flow Agent.
-      if (pendingImageHandoffs.length) {
-        const previousResults = await Promise.all(pendingImageHandoffs);
-        const imageFailures = previousResults.filter((item) => item.error);
-        if (imageFailures.length) {
-          await updateProductionProgress(env, update,
-            "🟡 " + imageFailures.length + " early scene image handoff(s) remain pending. Scene prompts are safe; the final Image stage will retry missing frames after the storyboard is complete.");
-        }
-      }
-      pendingImageHandoffs = successful
-        .filter((outcome) => outcome.scene?.image_prompt)
-        .map((outcome) => {
-          const sceneNo = Number(outcome.sceneNo);
-          return step.do(
-            "scene-image-handoff-" + sceneNo + recoverySuffix,
-            { retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" },
-            async () => generateApprovedImagesStage(env, update,
-              update?.production_lock_owner || update?.update_id || ("scene-" + sceneNo),
-              { partialSceneMode: true, sceneNumbers: [sceneNo] })
-          ).then((result) => ({ sceneNo, result }))
-            .catch((error) => ({ sceneNo, error }));
-        });
-    }
     const failed = outcomes.find((outcome) => outcome.error);
     if (failed) {
-      if (pendingImageHandoffs.length) await Promise.all(pendingImageHandoffs);
       throw failed.error;
     }
   }
 
-  if (pendingImageHandoffs.length) {
-    const finalImageResults = await Promise.all(pendingImageHandoffs);
-    const imageFailures = finalImageResults.filter((item) => item.error);
-    if (imageFailures.length) {
-      await updateProductionProgress(env, update,
-        "🟡 Early Image handoff completed with " + imageFailures.length +
-        " pending scene(s). Saved prompt checkpoints are preserved; the final Image Agent will resume missing scenes.");
-    } else {
-      await updateProductionProgress(env, update,
-        "🎨 Early Image handoff finished for the latest scene group. Images were checkpointed while the Scene Agent prepared subsequent prompts.");
-    }
-  }
   context = await approvedProjectContext(env, update);
   if (!context) throw new Error("Approved project is unavailable after Scene Agent completion.");
   project = context.project;
