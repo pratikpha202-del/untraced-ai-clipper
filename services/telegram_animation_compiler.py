@@ -89,10 +89,18 @@ def compile_telegram_project_animation_plan(
         raise TelegramAnimationCompileError("Saved Telegram project has no production checkpoint.")
     bible = production.get("character_bible")
     bible_characters = bible.get("characters") if isinstance(bible, dict) else None
-    if not isinstance(bible_characters, list) or not bible_characters:
-        raise TelegramAnimationCompileError("Approved Character Bible is missing.")
+    environment_only = (
+        isinstance(bible, dict)
+        and isinstance(bible_characters, list)
+        and not bible_characters
+        and production.get("image_generation_mode") == "background_only"
+    )
+    if not isinstance(bible_characters, list) or (not bible_characters and not environment_only):
+        raise TelegramAnimationCompileError("Approved Character Bible is missing or has no declared background-only mode.")
     if not isinstance(character_reference_paths, dict):
-        raise TelegramAnimationCompileError("Canonical character reference paths are required.")
+        raise TelegramAnimationCompileError("Canonical character reference paths must be a dictionary.")
+    if bible_characters and not character_reference_paths:
+        raise TelegramAnimationCompileError("Canonical character reference image paths are required.")
 
     characters: dict[str, dict[str, Any]] = {}
     for item in bible_characters:
@@ -113,7 +121,7 @@ def compile_telegram_project_animation_plan(
             "reference_images": list(dict.fromkeys(references))[:3],
             "continuity_notes": "Preserve canonical face, hair, body proportions, fixed costume and palette.",
         }
-    if not characters:
+    if bible_characters and not characters:
         raise TelegramAnimationCompileError("Character Bible contains no usable character entries.")
     project_era = _text(project.get("era")) or _text(bible.get("era"))
     project_region = _text(project.get("region")) or _text(bible.get("region"))
@@ -324,6 +332,7 @@ def compile_telegram_project_animation_plan(
         "aspect_ratio": aspect_ratio,
         "style_guide": style or "Consistent cinematic 2D anime; preserve the approved Character Bible.",
         "characters": characters,
+        "allow_characterless": environment_only,
         "scenes": scenes,
     }
     try:
@@ -335,7 +344,7 @@ def compile_telegram_project_animation_plan(
         "source_timing": source_timing,
         "render_prerequisites": {
             "scene_backgrounds": "required_per_scene; must be separate background plates, never flattened scene images",
-            "character_rigs": "required_for_each_referenced_character; QC-approved transparent separated parts",
+            "character_rigs": ("not_required_for_background_only_environment_animation" if environment_only else "required_for_each_referenced_character; QC-approved transparent separated parts"),
             "slideshow_fallback": False,
         },
     }

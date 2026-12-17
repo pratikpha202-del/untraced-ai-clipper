@@ -57,6 +57,26 @@ class AnimationPipelineTests(unittest.TestCase):
             ["characters/friend-front.png"],
         )
 
+    def test_explicit_environment_only_project_accepts_empty_character_map(self):
+        project = sample_project()
+        project["characters"] = {}
+        project["allow_characterless"] = True
+        project["scenes"][0]["character_ids"] = []
+        project["scenes"][0]["dialogues"] = []
+        checked = validate_animation_project(project)
+        self.assertEqual(checked["characters"], {})
+        self.assertTrue(checked["allow_characterless"])
+        prompt = compile_animation_prompts(project)[0]["prompt"]
+        self.assertIn("Environment and subject motion", prompt)
+        self.assertIn("Do not invent people", prompt)
+        self.assertNotIn("CHARACTER IDENTITY LOCK", prompt)
+
+    def test_empty_character_map_is_rejected_without_explicit_environment_mode(self):
+        project = sample_project()
+        project["characters"] = {}
+        with self.assertRaisesRegex(AnimationPlanError, "empty object is allowed only"):
+            validate_animation_project(project)
+
     def test_unknown_character_is_rejected(self):
         project = sample_project()
         project["scenes"][0]["character_ids"] = ["missing"]
