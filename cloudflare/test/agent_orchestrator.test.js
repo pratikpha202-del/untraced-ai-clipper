@@ -19,17 +19,16 @@ test("catalog exposes reusable specialist agents for the complete production lif
 
 test("full production plan is generic and preserves specialist dependency order", () => {
   const plan = buildProductionAgentPlan("full");
-  assert.deepEqual(plan.map((task) => task.task_id), ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
   assert.equal(plan[0].agent.id, "character");
   assert.deepEqual(plan[1].depends_on, ["character"]);
-  assert.equal(plan[1].agent.id, "character_references");
+  assert.equal(plan[1].agent.id, "scene");
   assert.equal(plan[1].handler_owns_steps, true);
-  assert.deepEqual(plan[2].depends_on, ["character"]);
-  assert.equal(plan[2].agent.id, "scene");
-  assert.equal(plan[2].depends_on.includes("character_references"), false);
+  assert.deepEqual(plan[2].depends_on, ["character", "scene"]);
+  assert.equal(plan[2].agent.id, "character_references");
   assert.equal(plan[2].handler_owns_steps, true);
-  assert.deepEqual(plan[3].depends_on, []);
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
   assert.equal(plan[3].agent.id, "voice");
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
   assert.equal(plan[4].agent.id, "audio");
@@ -114,7 +113,7 @@ test("render recovery plan runs only Editor/Render and never replays upstream ag
 
 test("narration cooldown recovery retries voice first, then resumes remaining saved checkpoints", () => {
   const plan = buildProductionAgentPlan("narration_resume");
-  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "character_references", "scene", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
   assert.equal(plan[0].agent.id, "voice");
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
