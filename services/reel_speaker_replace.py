@@ -43,6 +43,15 @@ def _probe_duration(source: Path) -> float:
     return duration
 
 
+def _verify_output_duration(source_duration: float, output_duration: float) -> None:
+    """Reject output whose measured duration materially differs from its source."""
+    tolerance = max(0.08, 1.0 / 30.0)
+    if not math.isfinite(output_duration) or abs(source_duration - output_duration) > tolerance:
+        raise SpeakerReplacementError(
+            f"Rendered Reel duration mismatch: source={source_duration:.3f}s, output={output_duration:.3f}s."
+        )
+
+
 def _frame_path(folder: Path, index: int) -> Path:
     return folder / f"frame_{index:06d}.png"
 
@@ -163,4 +172,5 @@ def compose_speaker_replacement(
         ])
     if not dst.is_file() or dst.stat().st_size < 1024:
         raise SpeakerReplacementError("Speaker replacement did not produce a valid MP4.")
+    _verify_output_duration(source_duration, _probe_duration(dst))
     return str(dst)
