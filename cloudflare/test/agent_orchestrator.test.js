@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { AGENT_CATALOG, listProductionAgents, buildProductionAgentPlan, runProductionAgentPlan } from "../src/agent_orchestrator.js";
-import { classifyProductionProgressState, hasCompleteScenePrompts } from "../src/telegram.js";
+import { classifyProductionProgressState, hasCompleteScenePrompts, hasCompletedNarration } from "../src/telegram.js";
 import { createImageResumeWorkflowId } from "../src/telegram.js";
 
 test("catalog exposes reusable specialist agents for the complete production lifecycle", () => {
@@ -316,6 +316,22 @@ test("agent plan rejects missing handlers and invalid dependency order", async (
   );
 });
 
+
+test("Flow Agent trusts the saved narration artifact over a stale top-level project status", () => {
+  const project = {
+    status: "voice_generating",
+    voice: { status: "ready", duration_seconds: 94, file_id: "telegram-audio-file" }
+  };
+  assert.equal(hasCompletedNarration(project), true);
+  project.voice.status = "generating";
+  assert.equal(hasCompletedNarration(project), false);
+  project.voice.status = "ready";
+  project.voice.duration_seconds = 0;
+  assert.equal(hasCompletedNarration(project), false);
+  project.voice.duration_seconds = 94;
+  project.voice.file_id = null;
+  assert.equal(hasCompletedNarration(project), false);
+});
 
 test("Scene Agent only reports complete when every numbered prompt exists", () => {
   const project = { production: {
