@@ -1,5 +1,5 @@
 name: UNTRACED Reference Reel to Original Storyboard
-run-name: Reference Reel analysis \${{ inputs.chat_id }}
+run-name: Reference Reel analysis ${{ inputs.chat_id }}
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: untraced-reference-reel-\${{ inputs.chat_id }}
+  group: untraced-reference-reel-${{ inputs.chat_id }}
   cancel-in-progress: false
 jobs:
   analyze:
@@ -37,9 +37,9 @@ jobs:
           python -m pip install faster-whisper yt-dlp
       - name: Download source Reel
         env:
-          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-          FILE_ID: \${{ inputs.file_id }}
-          SOURCE_URL: \${{ inputs.source_url }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          FILE_ID: ${{ inputs.file_id }}
+          SOURCE_URL: ${{ inputs.source_url }}
         run: |
           set -euo pipefail
           if [ -n "$SOURCE_URL" ]; then
@@ -57,13 +57,13 @@ jobs:
           test "$(stat -c%s /tmp/reference_reel.mp4)" -le 52428800
       - name: Analyze style and create an original script plus shot plan
         env:
-          GOOGLE_API_KEY: \${{ secrets.GOOGLE_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
         run: |
           python -m services.reel_reference_to_original --source /tmp/reference_reel.mp4 --output /tmp/reference_reel_pack.json --language auto --duration 30
       - name: Send reference analysis to Telegram
         env:
-          TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_ID: \${{ inputs.chat_id }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
         run: |
           python - <<'PY'
           import json, os, urllib.parse, urllib.request
