@@ -23,7 +23,7 @@ test("scene normalization keeps dialogue assigned to locked character IDs", () =
       image_prompt: "Two characters at a railway platform.",
       negative_prompt: "no text"
     }]
-  }, 4, 4, "Approved story excerpt.", 8);
+  }, 4, 4, "Approved story excerpt. Are we there?", 8);
   const scene = result.scenes[0];
   assert.equal(scene.scene, 4);
   assert.equal(scene.narration_required, false);

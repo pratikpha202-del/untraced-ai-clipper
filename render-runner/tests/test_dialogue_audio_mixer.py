@@ -30,7 +30,7 @@ class DialogueTimelineMixerTests(unittest.TestCase):
 
             dialogue = [
                 {"character_id": "CHAR_01", "language": "mr", "text": f"line {i}",
-                 "start_seconds": i * 0.01}
+                 "start_seconds": i * 0.01, "scene_end_seconds": 1.75}
                 for i in range(120)
             ]
             with patch("services.dialogue_audio.shutil.which", return_value="/usr/bin/ffmpeg"):
@@ -49,6 +49,7 @@ class DialogueTimelineMixerTests(unittest.TestCase):
                 samples = array("h")
                 samples.frombytes(audio.readframes(audio.getnframes()))
             self.assertEqual(result["segments"][0]["start_seconds"], 0.0)
+            self.assertEqual(result["segments"][0]["scene_end_seconds"], 1.75)
             self.assertGreaterEqual(
                 result["segments"][1]["start_seconds"],
                 result["segments"][0]["end_seconds"] + 0.29,

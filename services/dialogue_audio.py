@@ -109,6 +109,7 @@ class DialogueAudioPipeline:
                 "language": language,
                 "text": text,
                 "source_text": str(item.get("text", "")),
+                "scene_end_seconds": _positive_number(item.get("scene_end_seconds", duration), f"dialogue line {index} scene_end_seconds"),
                 "start_seconds": start,
                 "voice_id": voice,
             })
@@ -223,6 +224,7 @@ class DialogueAudioPipeline:
                     "voice_id": line["voice_id"],
                     "start_seconds": line["start_seconds"],
                     "end_seconds": line["end_seconds"],
+                    "scene_end_seconds": line["scene_end_seconds"],
                     "actual_duration_seconds": line["actual_duration_seconds"],
                     "schedule_adjustment_seconds": line["schedule_adjustment_seconds"],
                     "text": line["text"],

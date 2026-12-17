@@ -457,7 +457,7 @@ export function normalizeSceneBatch(candidate, batchStart, batchEnd, script, tot
         delivery: String(line.delivery || "natural conversational delivery").slice(0, 160),
         lip_sync_required: line.lip_sync_required !== false
       };
-    }) : []);
+    }).filter((line) => isDialogueExplicitlyInApprovedScript(script, line)) : []);
     const soundscape = scene.soundscape && typeof scene.soundscape === "object"
       ? {
           ambience: String(scene.soundscape.ambience || "natural scene ambience").slice(0, 240),
@@ -817,7 +817,7 @@ export function parseTtsRetryDelayMs(value, now = Date.now()) {
 }
 
 export async function generateNarrationAudio(env, project, onProgress = async () => {}) {
-  const script = scriptFor(project);
+  const script = buildNarrationOnlyScript(project);
   if (!env.GOOGLE_API_KEY) throw new Error("Google AI Studio key is not configured. Gemini TTS requires GOOGLE_API_KEY; Groq cannot generate audio.");
   // Shorter requests reduce upstream generation time and make transient 524s less likely.
   const chunks = splitForSpeech(script, 1200);
@@ -921,6 +921,64 @@ export function extractSpokenDialogueText(line, speakerName = "") {
   return text.replace(/\s+/gu, " ").trim();
 }
 
+function normalizeDialogueForMatch(value) {
+  return String(value || "").normalize("NFKC").toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ").replace(/\s+/gu, " ").trim();
+}
+
+export function isDialogueExplicitlyInApprovedScript(script, line) {
+  const spoken = extractSpokenDialogueText(line, line?.speaker_name);
+  const needle = normalizeDialogueForMatch(spoken);
+  const haystack = normalizeDialogueForMatch(script);
+  if (!needle || !haystack) return false;
+  return (" " + haystack + " ").includes(" " + needle + " ");
+}
+
+function removeLiteralDialogue(source, spoken, speaker) {
+  let result = String(source || "");
+  const needle = String(spoken || "").toLocaleLowerCase();
+  if (!needle) return result;
+  let searchFrom = 0;
+  while (searchFrom < result.length) {
+    const lower = result.toLocaleLowerCase();
+    const index = lower.indexOf(needle, searchFrom);
+    if (index < 0) break;
+    let start = index;
+    let end = index + needle.length;
+    const lineStart = result.lastIndexOf("\n", index - 1) + 1;
+    const prefix = result.slice(lineStart, index).trim();
+    const speakerLabel = String(speaker || "").trim();
+    if (speakerLabel && prefix.toLocaleLowerCase() === speakerLabel.toLocaleLowerCase() + ":") start = lineStart;
+    if (start === index && index > 0 && /[“”‘’"']/.test(result[index - 1])) start -= 1;
+    if (end < result.length && /[“”‘’"']/.test(result[end])) end += 1;
+    result = result.slice(0, start) + " " + result.slice(end);
+    searchFrom = Math.max(0, start);
+  }
+  return result;
+}
+
+// Character speech must be removed from the narrator's TTS input. The approved
+// script remains intact for storyboarding; only the narrator audio pass uses
+// this derived, deterministic text.
+export function buildNarrationOnlyScript(project) {
+  const original = String(project?.files?.["scripts/narration.txt"] || "");
+  if (!original.trim()) throw new Error("Approved narration script is missing from this project.");
+  let narration = original;
+  const scenes = Array.isArray(project?.production?.scenes) ? project.production.scenes : [];
+  const removals = [];
+  for (const scene of scenes) {
+    for (const line of (Array.isArray(scene?.dialogues) ? scene.dialogues : [])) {
+      const spoken = extractSpokenDialogueText(line, line?.speaker_name);
+      if (!spoken || !isDialogueExplicitlyInApprovedScript(original, line)) continue;
+      removals.push({ spoken, speaker: String(line?.speaker_name || "").trim() });
+    }
+  }
+  removals.sort((a, b) => b.spoken.length - a.spoken.length);
+  for (const item of removals) narration = removeLiteralDialogue(narration, item.spoken, item.speaker);
+  return narration.split(/\r?\n/u).map((line) => line.trim())
+    .filter((line) => line && !/^[A-Za-z][A-Za-z0-9 _-]{0,32}\s*[:：-]\s*$/u.test(line))
+    .join(" ").replace(/[“”‘’]/gu, " ").replace(/\s+/gu, " ").trim();
+}
 export function buildCharacterDialogueTurns(project, narratorVoice = "Kore") {
   const characters = Array.isArray(project?.production?.character_bible?.characters)
     ? project.production.character_bible.characters : [];

@@ -1365,7 +1365,6 @@ export async function generateApprovedSceneStage(env, update, step) {
   const sceneWorkerCount = Math.max(1, Math.min(2, Number.isFinite(configuredSceneWorkers)
     ? Math.floor(configuredSceneWorkers) : 2));
   await updateProductionProgress(env, update, "🎬 Scene Agent: four-scene batches • " + sceneWorkerCount + " parallel workers • each scene saved in its own durable checkpoint.");
-  let pendingImageHandoffs = [];
   const recoverySuffix = update?.scene_recovery_nonce
     ? "-recovery-" + String(update.scene_recovery_nonce).replace(/[^A-Za-z0-9_-]/g, "").slice(-24)
     : "";
@@ -1539,49 +1538,14 @@ export async function generateApprovedSceneStage(env, update, step) {
           next_scene: nextMissingScene
         };
       }
-
-      // No missing prompts remain; the final scene can proceed to the Flow Agent.
-      if (pendingImageHandoffs.length) {
-        const previousResults = await Promise.all(pendingImageHandoffs);
-        const imageFailures = previousResults.filter((item) => item.error);
-        if (imageFailures.length) {
-          await updateProductionProgress(env, update,
-            "🟡 " + imageFailures.length + " early scene image handoff(s) remain pending. Scene prompts are safe; the final Image stage will retry missing frames after the storyboard is complete.");
-        }
-      }
-      pendingImageHandoffs = successful
-        .filter((outcome) => outcome.scene?.image_prompt)
-        .map((outcome) => {
-          const sceneNo = Number(outcome.sceneNo);
-          return step.do(
-            "scene-image-handoff-" + sceneNo + recoverySuffix,
-            { retries: { limit: 1, delay: "30 seconds", backoff: "exponential" }, timeout: "15 minutes" },
-            async () => generateApprovedImagesStage(env, update,
-              update?.production_lock_owner || update?.update_id || ("scene-" + sceneNo),
-              { partialSceneMode: true, sceneNumbers: [sceneNo] })
-          ).then((result) => ({ sceneNo, result }))
-            .catch((error) => ({ sceneNo, error }));
-        });
     }
+
     const failed = outcomes.find((outcome) => outcome.error);
     if (failed) {
-      if (pendingImageHandoffs.length) await Promise.all(pendingImageHandoffs);
       throw failed.error;
     }
   }
 
-  if (pendingImageHandoffs.length) {
-    const finalImageResults = await Promise.all(pendingImageHandoffs);
-    const imageFailures = finalImageResults.filter((item) => item.error);
-    if (imageFailures.length) {
-      await updateProductionProgress(env, update,
-        "🟡 Early Image handoff completed with " + imageFailures.length +
-        " pending scene(s). Saved prompt checkpoints are preserved; the final Image Agent will resume missing scenes.");
-    } else {
-      await updateProductionProgress(env, update,
-        "🎨 Early Image handoff finished for the latest scene group. Images were checkpointed while the Scene Agent prepared subsequent prompts.");
-    }
-  }
   context = await approvedProjectContext(env, update);
   if (!context) throw new Error("Approved project is unavailable after Scene Agent completion.");
   project = context.project;
@@ -1666,13 +1630,17 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
   );
   const narratorReady = project.voice?.status === "ready" && Number(project.voice?.duration_seconds) > 0 &&
     Boolean(project.voice?.file_id);
+  // Older projects may have a narrator file generated before storyboard dialogue
+  // existed. Never reuse that track once scene dialogue is present.
+  const narratorTrackIsDialogueSafe = project.voice?.narration_mode === "narration_only_v1";
+  const narratorNeedsRefresh = hasSceneDialogue && !narratorTrackIsDialogueSafe;
   const dialogueStatus = String(project.voice?.character_dialogue?.status || "");
   const dialogueReady = (dialogueStatus === "preview_ready" && Boolean(project.voice?.character_dialogue?.file_id)) ||
     (dialogueStatus === "pending_cpu_tts" && project.voice?.character_dialogue?.provider === "Mithi v1 Edge");
 
   // A previously generated narrator track may predate scene extraction. Reuse it,
   // but do not skip the Voice Agent until newly extracted character dialogue exists.
-  if (narratorReady && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
+  if (narratorReady && !narratorNeedsRefresh && (narrationOnly || !hasSceneDialogue || dialogueReady)) {
     if (!savedVoice || savedVoice.status !== "ready") {
       await saveDepartmentCheckpoint(env.DB, {
         projectId: project.project_id, scriptVersion, department: "voice", taskKey: "narration-audio",
@@ -1699,13 +1667,13 @@ export async function generateApprovedVoiceStage(env, update, options = {}) {
     : env;
 
   let narrator = project.voice;
-  if (!narratorReady && !dialogueOnly) {
+  if ((!narratorReady || narratorNeedsRefresh) && !dialogueOnly) {
     const result = await generateNarrationAudio(voiceEnv, project, (message) =>
       updateProductionProgress(env, update, "🎙️ " + message)
     );
     const sentAudio = await sendAudioFile(env, chatId, result.audio, result.filename, "UNTRACED narrator | " + project.topic);
     narrator = {
-      status: "ready", filename: result.filename,
+      status: "ready", narration_mode: "narration_only_v1", filename: result.filename,
       file_id: sentAudio?.audio?.file_id || sentAudio?.document?.file_id || null,
       file_unique_id: sentAudio?.audio?.file_unique_id || null,
       bytes: result.bytes, parts: result.parts, duration_seconds: result.duration_seconds,

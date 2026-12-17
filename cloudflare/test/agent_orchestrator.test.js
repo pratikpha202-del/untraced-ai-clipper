@@ -14,22 +14,25 @@ test("catalog exposes reusable specialist agents for the complete production lif
   assert.ok(agents.some((agent) => agent.id === "qa"));
   assert.ok(agents.some((agent) => agent.id === "image_qc"));
   assert.ok(agents.some((agent) => agent.id === "publish"));
-  assert.equal(AGENT_CATALOG.publish.responsibility.includes("explicit approval"), true);
+  assert.equal(AGENT_CATALOG.publish.scheduled_in_current_plan, false);
+  assert.equal(AGENT_CATALOG.character.scheduled_in_current_plan, true);
+  assert.equal(AGENT_CATALOG.character_references.scheduled_in_current_plan, true);
+  assert.equal(AGENT_CATALOG.qa.scheduled_in_current_plan, false);
+  assert.equal(AGENT_CATALOG.image_qc.scheduled_in_current_plan, true);
 });
 
 test("full production plan is generic and preserves specialist dependency order", () => {
   const plan = buildProductionAgentPlan("full");
-  assert.deepEqual(plan.map((task) => task.task_id), ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
   assert.equal(plan[0].agent.id, "character");
   assert.deepEqual(plan[1].depends_on, ["character"]);
-  assert.equal(plan[1].agent.id, "character_references");
+  assert.equal(plan[1].agent.id, "scene");
   assert.equal(plan[1].handler_owns_steps, true);
-  assert.deepEqual(plan[2].depends_on, ["character"]);
-  assert.equal(plan[2].agent.id, "scene");
-  assert.equal(plan[2].depends_on.includes("character_references"), false);
+  assert.deepEqual(plan[2].depends_on, ["character", "scene"]);
+  assert.equal(plan[2].agent.id, "character_references");
   assert.equal(plan[2].handler_owns_steps, true);
-  assert.deepEqual(plan[3].depends_on, []);
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
   assert.equal(plan[3].agent.id, "voice");
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
   assert.equal(plan[4].agent.id, "audio");
@@ -54,13 +57,13 @@ test("resume plans omit completed upstream agents without breaking dependencies"
   assert.deepEqual(images[1].depends_on, ["character"]);
   assert.deepEqual(images[2].depends_on, []);
   const sceneResume = buildProductionAgentPlan("scene_resume");
-  assert.deepEqual(sceneResume.map((task) => task.task_id), ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(sceneResume.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(sceneResume[0].depends_on, []);
   assert.deepEqual(sceneResume[1].depends_on, ["character"]);
   assert.equal(sceneResume[1].handler_owns_steps, true);
-  assert.deepEqual(sceneResume[2].depends_on, ["character"]);
+  assert.deepEqual(sceneResume[2].depends_on, ["character", "scene"]);
   assert.equal(sceneResume[2].handler_owns_steps, true);
-  assert.deepEqual(sceneResume[3].depends_on, []);
+  assert.deepEqual(sceneResume[3].depends_on, ["scene"]);
   assert.equal(sceneResume[3].agent.id, "voice");
   assert.deepEqual(sceneResume[4].depends_on, ["scene", "voice"]);
   assert.equal(sceneResume[4].agent.id, "audio");
@@ -112,11 +115,15 @@ test("render recovery plan runs only Editor/Render and never replays upstream ag
   assert.deepEqual(called, ["agent-render"]);
 });
 
-test("narration cooldown recovery retries voice first, then resumes remaining saved checkpoints", () => {
+test("narration cooldown recovery reuses storyboard checkpoints before retrying voice", () => {
   const plan = buildProductionAgentPlan("narration_resume");
-  assert.deepEqual(plan.map((task) => task.task_id), ["voice", "character", "character_references", "scene", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(plan.map((task) => task.task_id), ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.deepEqual(plan[0].depends_on, []);
-  assert.equal(plan[0].agent.id, "voice");
+  assert.equal(plan[0].agent.id, "character");
+  assert.deepEqual(plan[1].depends_on, ["character"]);
+  assert.deepEqual(plan[2].depends_on, ["character", "scene"]);
+  assert.deepEqual(plan[3].depends_on, ["scene"]);
+  assert.equal(plan[3].agent.id, "voice");
   assert.deepEqual(plan[4].depends_on, ["scene", "voice"]);
   assert.deepEqual(plan[5].depends_on, ["scene", "dialogue"]);
   assert.deepEqual(plan[6].depends_on, ["flow"]);
@@ -198,7 +205,7 @@ test("Master Agent runs specialist handlers as separately checkpointed durable s
     onAgentStatus: async (event) => statuses.push(event.status + ":" + event.agent.id)
   });
   assert.equal(result.status, "completed");
-  assert.deepEqual(result.completed, ["character", "character_references", "scene", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
+  assert.deepEqual(result.completed, ["character", "scene", "character_references", "voice", "dialogue", "flow", "images", "image_qc", "render"]);
   assert.equal(result.results.render, "render-result");
   const stepNames = events.filter((event) => event[0] === "step").map((event) => event[1]);
   assert.ok(stepNames.includes("agent-character"));

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, minimumNarrationDurationSeconds, buildNarrationTtsPrompt, parseTtsRetryDelayMs, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
+import { buildSceneRetryInstruction, parseJson, pcmToWav, scriptExcerptForScenes, splitForSpeech, cleanSpeakableNarration, buildFlowManifest, buildAnimaticTimeline, estimateSceneCount, allocateSceneTimings, mapWithConcurrency, normalizeSceneBatch, selectNextImageBatch, selectNextScenePromptBatch, buildSceneCheckpointUpdate, buildSceneCharacterContext, buildImageQcResumeWorkflowId, buildImageQcBatchWorkflowId, extractScriptScenes, minimumNarrationDurationSeconds, buildNarrationTtsPrompt, parseTtsRetryDelayMs, buildCharacterDialogueTtsPrompt, buildCharacterDialogueTurns, buildPendingMithiDialogueCheckpoint, extractSpokenDialogueText, buildNarrationOnlyScript, isDialogueExplicitlyInApprovedScript, characterBibleOutputBudget, validateCharacterBible } from "../src/production.js";
 
 test("parses Gemini TTS retry-after hints from provider messages and headers", () => {
   assert.equal(parseTtsRetryDelayMs("Too Many Requests: retry after 48"), 48_000);
@@ -489,4 +489,31 @@ test("narration TTS removes narrator labels and all bracketed production directi
 test("narration TTS preserves spoken words and punctuation when no production cues exist", () => {
   const source = "आजची गोष्ट एका छोट्या गावातून सुरू होते. पण पुढे जे घडले, ते कुणालाच अपेक्षित नव्हते!";
   assert.equal(cleanSpeakableNarration(source), source);
+});
+
+
+test("character dialogue must exist in the approved script and is excluded from narrator TTS", () => {
+  const project = {
+    files: { "scripts/narration.txt": "Asha: कुठे चाललास?\nतो म्हणाला, मी संध्याकाळी परत येईन." },
+    production: { scenes: [{ scene: 1, dialogues: [
+      { speaker_id: "CHAR_01", speaker_name: "Asha", text: "कुठे चाललास?" },
+      { speaker_id: "CHAR_02", speaker_name: "Dev", text: "मी तुझी वाट पाहत होतो." }
+    ] }] }
+  };
+  assert.equal(isDialogueExplicitlyInApprovedScript(project.files["scripts/narration.txt"], project.production.scenes[0].dialogues[0]), true);
+  assert.equal(isDialogueExplicitlyInApprovedScript(project.files["scripts/narration.txt"], project.production.scenes[0].dialogues[1]), false);
+  assert.equal(buildNarrationOnlyScript(project), "तो म्हणाला, मी संध्याकाळी परत येईन.");
+});
+
+test("scene storyboard rejects invented dialogue not present in the approved script", () => {
+  const normalized = normalizeSceneBatch({
+    scenes: [{
+      image_prompt: "Asha waits at the station.",
+      dialogues: [
+        { speaker_id: "CHAR_01", speaker_name: "Asha", text: "मी इथेच थांबेन." },
+        { speaker_id: "CHAR_02", speaker_name: "Dev", text: "मी परत येईन." }
+      ]
+    }]
+  }, 1, 1, "Asha: मी इथेच थांबेन.", 1);
+  assert.deepEqual(normalized.scenes[0].dialogues.map((line) => line.text), ["मी इथेच थांबेन."]);
 });
