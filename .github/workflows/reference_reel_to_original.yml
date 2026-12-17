@@ -61,6 +61,7 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           OPENROUTER_SITE_URL: ${{ secrets.OPENROUTER_SITE_URL }}
+          UNTRACED_ALLOW_GEMINI_FREE_TIER: ${{ secrets.UNTRACED_ALLOW_GEMINI_FREE_TIER }}
         run: |
           python -m services.reel_reference_to_original --source /tmp/reference_reel.mp4 --output /tmp/reference_reel_pack.json --language auto --duration 30
       - name: Send reference analysis to Telegram
