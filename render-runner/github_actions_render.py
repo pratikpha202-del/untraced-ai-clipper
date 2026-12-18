@@ -493,8 +493,8 @@ def main() -> dict:
             try:
                 subprocess.run([
                     "ffmpeg", "-hide_banner", "-y", "-i", str(source),
-                    # Trim a narrow outer safety margin before aspect-fill. Owned 2D scene frames can carry a few pixels of embedded black canvas at an edge; plain scale/crop preserves that strip and final QC correctly rejects it. The 6% center trim removes edge mattes, then aspect-fill guarantees exact output dimensions without letterboxing.
-                    "-vf", f"crop=trunc(iw*0.94/2)*2:trunc(ih*0.94/2)*2,scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1",
+                    # Trim a narrow outer safety margin before aspect-fill. Owned 2D scene frames can carry a few pixels of embedded black canvas at an edge; plain scale/crop preserves that strip and final QC correctly rejects it. The 12% center trim removes thicker edge mattes, then aspect-fill guarantees exact output dimensions without letterboxing.
+                    "-vf", f"crop=trunc(iw*0.88/2)*2:trunc(ih*0.88/2)*2,scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},fps=24,setsar=1",
                     "-c:v", "libx264", "-preset", "superfast", "-crf", "27", "-threads", "0",
                     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(scaled)
                 ], check=True, capture_output=True, text=True, env=_ffmpeg_subprocess_env())
