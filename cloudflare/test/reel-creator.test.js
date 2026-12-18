@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildReelScriptPrompt } from "../src/reel_creator.js";
+import { buildReelScriptPrompt, reelScriptMaxOutputTokens } from "../src/reel_creator.js";
 
 test("Topic-to-Reel prompt requires a hook-first original script in the selected language", () => {
   const prompt = buildReelScriptPrompt({ mode:"topic", topic:"Why the sky changes colour", language:"Marathi", durationSeconds:30 });
@@ -23,4 +23,11 @@ test("Script-to-Reel prompt preserves source meaning and avoids unsupported fact
 test("Reel prompt clamps unsupported durations to the supported 15–60 second range", () => {
   const prompt = buildReelScriptPrompt({ mode:"topic", topic:"Test", language:"English", durationSeconds:180 });
   assert.match(prompt, /60 seconds/);
+});
+
+test("Reel generation reserves enough completion tokens for GPT-OSS reasoning and spoken output", () => {
+  assert.equal(reelScriptMaxOutputTokens(15), 1200);
+  assert.equal(reelScriptMaxOutputTokens(30), 1200);
+  assert.equal(reelScriptMaxOutputTokens(60), 1800);
+  assert.equal(reelScriptMaxOutputTokens(180), 1800);
 });
