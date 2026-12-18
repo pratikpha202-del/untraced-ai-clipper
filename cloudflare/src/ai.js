@@ -6,12 +6,16 @@ const SAMBANOVA_API = "https://api.sambanova.ai/v1/chat/completions";
 const SUPPORTED_PROVIDERS = ["gemini", "groq", "openrouter", "sambanova", "cloudflare"];
 
 export function providerOrder(env = {}) {
-  // Preserve the daily Workers AI Neuron budget for image generation and visual QC.
-  // Cloudflare text inference remains available, but only as the last default fallback.
-  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter")
+  // Respect the configured order first. Then append only providers whose
+  // credentials/bindings actually exist, so a partial provider outage does not
+  // strand a saved Reel when another free fallback is already connected.
+  // Workers AI stays last to preserve its daily budget for visual workloads.
+  const configured = String(env.AI_PROVIDER_ORDER || "gemini,groq,openrouter,sambanova")
     .split(",").map((v) => v.trim().toLowerCase())
     .filter((v) => SUPPORTED_PROVIDERS.includes(v));
-  return [...new Set(configured)];
+  const availableFallbacks = ["openrouter", "sambanova", "cloudflare"]
+    .filter((provider) => isProviderConfigured(env, provider));
+  return [...new Set([...configured, ...availableFallbacks])];
 }
 
 export function requestTimeoutMs(env = {}) {
