@@ -27,6 +27,14 @@ export function buildReelScriptPrompt({ mode, topic, sourceScript, language, dur
   return base.join("\n\n");
 }
 
+export function reelScriptMaxOutputTokens(durationSeconds) {
+  const duration = Math.max(15, Math.min(60, Number(durationSeconds) || 30));
+  // GPT-OSS spends part of its completion budget on internal reasoning. The old
+  // 9 tokens/second budget could be exhausted before it emitted any narration,
+  // which Groq surfaced as a successful HTTP response with empty message.content.
+  return Math.max(1200, Math.round(duration * 30));
+}
+
 export async function generateReelScript(env, input = {}) {
   const mode = input.mode === "script" ? "script" : "topic";
   const prompt = buildReelScriptPrompt({ ...input, mode });
@@ -34,7 +42,7 @@ export async function generateReelScript(env, input = {}) {
   const minWords = Math.max(18, Math.round(duration * 1.1));
   const generated = await generateWithFallback(env, prompt, {
     minWords,
-    maxOutputTokens: Math.max(350, Math.round(duration * 9)),
+    maxOutputTokens: reelScriptMaxOutputTokens(duration),
     jsonMode: false,
     onWait: typeof input.onWait === "function" ? input.onWait : async () => {}
   });
