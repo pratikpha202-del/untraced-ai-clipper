@@ -19,12 +19,20 @@ export function buildReelScriptPrompt({ mode, topic, sourceScript, language, dur
   ];
   if (mode === "script") {
     base.push("MODE: SCRIPT TO REEL. Adapt the supplied script into a short-form Reel while preserving its central meaning and factual claims. Remove repetition and slow introductions; do not add unsupported facts.");
-    base.push("SOURCE SCRIPT:\n" + source);
+    base.push("SOURCE SCRIPT:\\n" + source);
   } else {
     base.push("MODE: TOPIC TO REEL. Create a fresh short script about this topic, using evergreen knowledge only unless source notes are supplied.");
     base.push("TOPIC: " + subject);
   }
-  return base.join("\n\n");
+  return base.join("\\n\\n");
+}
+
+export function reelScriptMaxOutputTokens(durationSeconds) {
+  const duration = Math.max(15, Math.min(60, Number(durationSeconds) || 30));
+  // GPT-OSS spends part of its completion budget on internal reasoning. The old
+  // 9 tokens/second budget could be exhausted before it emitted any narration,
+  // which Groq surfaced as a successful HTTP response with empty message.content.
+  return Math.max(1200, Math.round(duration * 30));
 }
 
 export async function generateReelScript(env, input = {}) {
@@ -34,12 +42,12 @@ export async function generateReelScript(env, input = {}) {
   const minWords = Math.max(18, Math.round(duration * 1.1));
   const generated = await generateWithFallback(env, prompt, {
     minWords,
-    maxOutputTokens: Math.max(350, Math.round(duration * 9)),
+    maxOutputTokens: reelScriptMaxOutputTokens(duration),
     jsonMode: false,
     onWait: typeof input.onWait === "function" ? input.onWait : async () => {}
   });
   const script = String(generated.text || "").trim();
-  const words = script.split(/\s+/).filter(Boolean);
+  const words = script.split(/\\s+/).filter(Boolean);
   if (words.length < minWords) {
     const error = new Error("The generated Reel script is too short for the selected duration.");
     error.provider = generated.provider;
