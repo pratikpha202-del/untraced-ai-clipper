@@ -307,10 +307,16 @@ export async function handleReelSwapperUpdate(env,message,userId){
       const now = new Date().toISOString();
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'analyzing_style','style_reference','mr',15,?,?)")
         .bind(projectId, String(userId), String(chatId), now, now).run();
-      await dispatchReelsStudioWorkflow(env, {
-        mode: "analyze", project_id: projectId, user_id: String(userId),
-        chat_id: String(chatId), language: "mr", script: "", duration_seconds: "15", branding: "off"
-      });
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "analyze", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language: "mr", script: "", duration_seconds: "15", branding: "off"
+        });
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId, String(userId)).run();
+        throw error;
+      }
       await reply(env, chatId, "🎞️ Style analysis queued. मी Reels_Studio/style_reference मधील reference videos तपासून cut pacing, motion/zoom, caption placement आणि audio energy यांचा style_sheet.json तयार करेन.");
       return true;
     }
