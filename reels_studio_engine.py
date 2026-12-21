@@ -402,16 +402,17 @@ def render_reel(
 
 
 def drive_service():
-    from google.oauth2 import service_account
+    """Use the user's existing OAuth grant via the private Worker bridge.
+
+    The short-lived access token is fetched per job and never persisted in GitHub.
+    """
+    from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
     from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
-    raw = os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip()
-    if not raw:
-        raise RuntimeError("Missing GOOGLE_SERVICE_ACCOUNT_JSON GitHub secret.")
-    info = json.loads(raw)
-    creds = service_account.Credentials.from_service_account_info(
-        info, scopes=["https://www.googleapis.com/auth/drive"]
-    )
+    token = os.environ.get("REELS_DRIVE_ACCESS_TOKEN", "").strip()
+    if not token:
+        raise RuntimeError("Private Drive token was not provided by the connected UNTRACED Worker.")
+    creds = Credentials(token=token, scopes=["https://www.googleapis.com/auth/drive"])
     return build("drive", "v3", credentials=creds, cache_discovery=False), MediaFileUpload, MediaIoBaseDownload
 
 
@@ -429,8 +430,8 @@ def _drive_folder(service, name: str, parent: str | None) -> str:
 
 
 def _ensure_drive_structure(service) -> dict[str, str]:
-    root_id = os.environ.get("REELS_DRIVE_ROOT_FOLDER_ID", "").strip() or None
-    base = _drive_folder(service, "Reels_Studio", root_id)
+    private_root = _drive_folder(service, "UNTRACED_PRIVATE_STORAGE", None)
+    base = _drive_folder(service, "Reels_Studio", private_root)
     return {name: _drive_folder(service, name, base) for name in ("raw_videos", "style_reference", "export")}
 
 
