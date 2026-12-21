@@ -1,5 +1,5 @@
 name: UNTRACED CPU Reels Studio
-run-name: Reels Studio \${{ inputs.mode }} — \${{ inputs.project_id }}
+run-name: Reels Studio ${{ inputs.mode }} — ${{ inputs.project_id }}
 on:
   workflow_dispatch:
     inputs:
@@ -34,24 +34,24 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: untraced-reels-studio-\${{ inputs.project_id }}
+  group: untraced-reels-studio-${{ inputs.project_id }}
   cancel-in-progress: false
 jobs:
   reels-studio:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      WORKER_URL: \${{ secrets.RENDER_RUNNER_URL }}
-      TELEGRAM_BOT_TOKEN: \${{ secrets.TELEGRAM_BOT_TOKEN }}
-      GOOGLE_OAUTH_CLIENT_SECRET: \${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-      PROJECT_ID: \${{ inputs.project_id }}
-      USER_ID: \${{ inputs.user_id }}
-      CHAT_ID: \${{ inputs.chat_id }}
-      MODE: \${{ inputs.mode }}
-      LANGUAGE: \${{ inputs.language }}
-      SCRIPT: \${{ inputs.script }}
-      DURATION: \${{ inputs.duration_seconds }}
-      BRANDING: \${{ inputs.branding }}
+      WORKER_URL: ${{ secrets.RENDER_RUNNER_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      PROJECT_ID: ${{ inputs.project_id }}
+      USER_ID: ${{ inputs.user_id }}
+      CHAT_ID: ${{ inputs.chat_id }}
+      MODE: ${{ inputs.mode }}
+      LANGUAGE: ${{ inputs.language }}
+      SCRIPT: ${{ inputs.script }}
+      DURATION: ${{ inputs.duration_seconds }}
+      BRANDING: ${{ inputs.branding }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -71,7 +71,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base="\${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
           test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
           auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           echo "::add-mask::$auth"
@@ -126,7 +126,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base="\${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
           auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
           echo "::add-mask::$auth"
           export WORKER_AUTH="$auth"
@@ -158,7 +158,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$MODE" = "render" ]; then
-            base="\${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+            base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
             auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
             echo "::add-mask::$auth"
             curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $auth" -H "content-type: application/json" \
