@@ -764,9 +764,9 @@ export default {
       const userId = String(body.user_id || "");
       const row = await env.DB.prepare("SELECT user_id, status FROM reel_projects WHERE project_id = ?").bind(projectId).first();
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "Reel project not found." }, { status: 404 });
-      if (["rendering", "awaiting_video_approval", "cancel_requested"].includes(String(row.status))) {
+      if (["rendering", "awaiting_video_approval", "cancel_requested", "analyzing_style"].includes(String(row.status))) {
         const terminal = row.status === "cancel_requested" ? "cancelled" : "failed";
-        await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested')")
+        await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested','analyzing_style')")
           .bind(terminal, String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
         await finishCurrentStudioProjectJob(env.DB, projectId, userId,
           terminal === "cancelled" ? "cancelled" : "failed",
