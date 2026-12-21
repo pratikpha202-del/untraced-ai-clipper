@@ -313,20 +313,22 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     if (makeReel) {
-      const match = text.match(/^\/make_reel(?:@\w+)?\s+(mr|hi|en)\s+([\s\S]+)$/i);
-      if (!match || !match[2].trim()) {
-        await reply(env, chatId, "Usage: /make_reel mr तुझी पूर्ण script किंवा topic\nLanguages: mr, hi, en\nExample: /make_reel mr एका गावात रात्री बारा वाजता...");
+      const match = text.match(/^\/make_reel(?:@\w+)?\s+(mr|hi|en)(?:\s+--duration\s+(15|30|45|60))?(?:\s+--brand\s+(off|untraced|pratik_untraced))?\s+([\s\S]+)$/i);
+      if (!match || !match[4].trim()) {
+        await reply(env, chatId, "Usage: /make_reel mr [--duration 15] [--brand untraced] तुझी पूर्ण script किंवा topic\nLanguages: mr, hi, en\nBrand: off, untraced, pratik_untraced\nExample: /make_reel mr --duration 15 --brand untraced एका गावात रात्री बारा वाजता...");
         return true;
       }
       const language = match[1].toLowerCase();
-      const script = match[2].trim().slice(0, 12000);
+      const durationSeconds = Number(match[2] || 60);
+      const branding = String(match[3] || "off").toLowerCase();
+      const script = match[4].trim().slice(0, 12000);
       const projectId = crypto.randomUUID();
       const now = new Date().toISOString();
-      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering','reels_studio',?,60,?,?)")
-        .bind(projectId, String(userId), String(chatId), language, now, now).run();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering','reels_studio',?,?,?,?)")
+        .bind(projectId, String(userId), String(chatId), language, durationSeconds, now, now).run();
       await dispatchReelsStudioWorkflow(env, {
         mode: "render", project_id: projectId, user_id: String(userId),
-        chat_id: String(chatId), language, script, duration_seconds: "60", branding: "off"
+        chat_id: String(chatId), language, script, duration_seconds: String(durationSeconds), branding
       });
       await reply(env, chatId, "🎬 UNTRACED REELS STUDIO\nCPU render queued. Language: " + language.toUpperCase() +
         "\nSource clips: Google Drive → Reels_Studio/raw_videos\nStyle: Google Drive → Reels_Studio/style_reference\nOutput: 9:16 → Reels_Studio/export\nPreview येईल; तुझ्या approval शिवाय publish होणार नाही.\nProject: " + projectId);
