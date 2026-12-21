@@ -1,6 +1,6 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleNewsAssetUpload, handleNewsRenderStatus } from "./news_upload.js";
-import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, getPrivateDriveAccessToken } from "./youtube_publishing.js";
 import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
@@ -722,6 +722,42 @@ export default {
     if (request.method === "POST" && url.pathname === "/news/asset-upload") return handleNewsAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/news/render-status") return handleNewsRenderStatus(request, env);
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/drive-token") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const userId = String(body.user_id || "");
+      try {
+        const accessToken = await getPrivateDriveAccessToken(env, userId);
+        return Response.json({ access_token: accessToken, expires_in: 300 }, {
+          headers: { "cache-control": "no-store" }
+        });
+      } catch (error) {
+        return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 409 });
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/reels/complete") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const projectId = String(body.project_id || "");
+      const userId = String(body.user_id || "");
+      const fileId = String(body.drive_file_id || "");
+      const fileName = String(body.drive_file_name || "UNTRACED_REEL.mp4").slice(0, 180);
+      const analysis = body.mode === "analyze";
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !fileId) {
+        return Response.json({ error: "Invalid Reel completion payload." }, { status: 400 });
+      }
+      const nextStatus = analysis ? "style_analyzed" : "awaiting_video_approval";
+      const expectedStatus = analysis ? "analyzing_style" : "rendering";
+      const updated = await env.DB.prepare(
+        "UPDATE reel_projects SET status = ?, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = ?"
+      ).bind(nextStatus, fileId, fileName, new Date().toISOString(), projectId, userId, expectedStatus).run();
+      if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project is no longer at its expected completion stage or does not belong to this user." }, { status: 409 });
+      return Response.json({ ok: true, status: nextStatus, project_id: projectId });
+    }
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -731,9 +767,9 @@ export default {
       const userId = String(body.user_id || "");
       const row = await env.DB.prepare("SELECT user_id, status FROM reel_projects WHERE project_id = ?").bind(projectId).first();
       if (!row || String(row.user_id) !== userId) return Response.json({ error: "Reel project not found." }, { status: 404 });
-      if (["rendering", "awaiting_video_approval", "cancel_requested"].includes(String(row.status))) {
+      if (["rendering", "awaiting_video_approval", "cancel_requested", "analyzing_style"].includes(String(row.status))) {
         const terminal = row.status === "cancel_requested" ? "cancelled" : "failed";
-        await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested')")
+        await env.DB.prepare("UPDATE reel_projects SET status = ?, error = ?, updated_at = ? WHERE project_id = ? AND status IN ('rendering','awaiting_video_approval','cancel_requested','analyzing_style')")
           .bind(terminal, String(body.error || "Reel workflow failed").slice(0, 500), new Date().toISOString(), projectId).run();
         await finishCurrentStudioProjectJob(env.DB, projectId, userId,
           terminal === "cancelled" ? "cancelled" : "failed",

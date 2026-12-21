@@ -220,6 +220,25 @@ async function dispatchTrackedReel(env, projectId, userId, inputs) {
   return job.job.job_id;
 }
 
+async function dispatchReelsStudioWorkflow(env, inputs) {
+  const token = String(env.GITHUB_ACTIONS_TOKEN || "");
+  if (!token) throw new Error("GitHub Actions token is not configured on the Telegram Worker.");
+  const repo = String(env.GITHUB_REPOSITORY || "pratikpha202-del/untraced-ai-clipper");
+  const ref = String(env.GITHUB_WORKFLOW_REF || "main");
+  const response = await fetch("https://api.github.com/repos/" + repo + "/actions/workflows/reels_studio.yml/dispatches", {
+    method: "POST",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: "Bearer " + token,
+      "x-github-api-version": "2022-11-28",
+      "content-type": "application/json",
+      "user-agent": "UNTRACED-Cloudflare-Worker"
+    },
+    body: JSON.stringify({ ref, inputs })
+  });
+  if (!response.ok) throw new Error("Reels Studio workflow dispatch failed (" + response.status + "): " + (await response.text()).slice(0, 240));
+}
+
 async function dispatch(env, inputs) {
   const token=String(env.GITHUB_ACTIONS_TOKEN||"");
   if(!token) throw new Error("Worker secret GITHUB_ACTIONS_TOKEN is missing (Actions: write required).");
@@ -272,13 +291,63 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const sourceUrl=instagramMatch?instagramMatch[0].replace(/[),.!?]+$/,""):"";
   const creatorPending=setupState?.kind==="reel_creator";
   const reelsMenuPending=setupState?.kind==="reels"&&setupState?.step==="awaiting_video";
-  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending||reelsMenuPending;
+  const analyzeStyle = command(text) === "/analyze_style";
+  const makeReel = command(text) === "/make_reel" || command(caption) === "/make_reel";
+  const makeReelText = text || caption;
+  const audioFileId = String(message?.audio?.file_id || message?.voice?.file_id || (message?.document && String(message.document.mime_type || "").startsWith("audio/") ? message.document.file_id : "") || "");
+  const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending||reelsMenuPending||analyzeStyle||makeReel;
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
   // Topic/Script Reel Creator inherits the normal Studio access check; source-video
   // swapping and private asset/voice management remain admin-only.
   if(!chatId||(!isAdmin(env,String(userId||""))&&!creatorPending&&!reelsMenuPending)||((setcharacter||rigparts||setvoice)&&String(message?.chat?.type||"")!=="private")){if(chatId) await reply(env,chatId,"Reel Swapper आणि private character photo upload फक्त Admin च्या private chat मध्ये उपलब्ध आहे.");return true;}
   try{
+    if (analyzeStyle) {
+      const projectId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'analyzing_style','style_reference','mr',15,?,?)")
+        .bind(projectId, String(userId), String(chatId), now, now).run();
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "analyze", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language: "mr", script: "", duration_seconds: "15", branding: "off"
+        });
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=?")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId, String(userId)).run();
+        throw error;
+      }
+      await reply(env, chatId, "🎞️ Style analysis queued. मी Reels_Studio/style_reference मधील reference videos तपासून cut pacing, motion/zoom, caption placement आणि audio energy यांचा style_sheet.json तयार करेन.");
+      return true;
+    }
+    if (makeReel) {
+      const match = makeReelText.match(/^\/make_reel(?:@\w+)?\s+(mr|hi|en)(?:\s+--duration\s+(15|30|45|60))?(?:\s+--brand\s+(off|untraced|pratik_untraced))?(?:\s+([\s\S]+))?$/i);
+      if (!match || (!String(match[4] || "").trim() && !audioFileId)) {
+        await reply(env, chatId, "Usage: /make_reel mr [--duration 15] [--brand untraced] script\nOr attach audio and use caption: /make_reel mr\nLanguages: mr, hi, en · Brand: off, untraced, pratik_untraced");
+        return true;
+      }
+      const language = match[1].toLowerCase();
+      const durationSeconds = Number(match[2] || 60);
+      const branding = String(match[3] || "off").toLowerCase();
+      const script = String(match[4] || "").trim().slice(0, 12000);
+      const projectId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?, ?,?)")
+        .bind(projectId, String(userId), String(chatId), audioFileId ? 'audio:' + audioFileId : 'reels_studio', language, durationSeconds, now, now).run();
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "render", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language, script, audio_file_id: audioFileId, duration_seconds: String(durationSeconds), branding
+        });
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=? AND status='rendering'")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId, String(userId)).run();
+        throw error;
+      }
+      await reply(env, chatId, "🎬 UNTRACED REELS STUDIO\nCPU render queued. Language: " + language.toUpperCase() + " · " + durationSeconds + " sec · brand: " + branding +
+        "\nSource clips: Google Drive → Reels_Studio/raw_videos\nStyle: Google Drive → Reels_Studio/style_reference\nOutput: 9:16 → Reels_Studio/export\nPreview येईल; तुझ्या approval शिवाय publish होणार नाही.\nProject: " + projectId);
+      return true;
+    }
     if(reelsMenuPending&&!creatorPending&&!hasVideo&&!sourceUrl&&command(text)!=="/reels"){
       await reply(env,chatId,"तू Reels Studio निवडलं आहेस. कृपया आधी Topic → Reel, Script → Reel किंवा Source Video → Reel बटण निवड. Topic थेट Story Engine मध्ये पाठवला जाणार नाही.");
       return true;
@@ -390,7 +459,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
           .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
         await reply(env,chatId,"🎬 UNTRACED REELS STUDIO\nChoose how to create your Reel:",{inline_keyboard:[
           [{text:"Topic → Reel",callback_data:"reelmode:topic"},{text:"Script → Reel",callback_data:"reelmode:script"}],
-          [{text:"Source Video → Reel",callback_data:"reelmode:source"}]
+          [{text:"Source Video → Reel",callback_data:"reelmode:source"},{text:"Analyze Style",callback_data:"reelmode:analyze"}]
         ]});
       }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
       return true;
@@ -425,6 +494,26 @@ export async function handleReelSetupCallback(env, callback) {
 
   if (data.startsWith("reelmode:")) {
     const mode = data.split(":")[1];
+    if (mode === "analyze") {
+      const projectId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'analyzing_style','style_reference','mr',15,?,?)")
+        .bind(projectId, String(userId), String(chatId), now, now).run();
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "analyze", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language: "mr", script: "", duration_seconds: "15", branding: "off"
+        });
+        await answer("Style analysis queued");
+        await reply(env, chatId, "🎞️ Style analysis queued. Reference videos Reels_Studio/style_reference मधून analyze होतील आणि style_sheet.json तिथे save होईल.");
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=?")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId).run();
+        await answer("Could not start analysis");
+        await reply(env, chatId, "🔴 Style analysis dispatch failed: " + String(error?.message || error).slice(0, 220));
+      }
+      return true;
+    }
     if (mode === "source") {
       state = { kind: "reels", step: "awaiting_video", chat_id: chatId };
       await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")

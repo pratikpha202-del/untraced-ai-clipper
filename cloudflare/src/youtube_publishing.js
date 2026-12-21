@@ -78,6 +78,11 @@ export async function createGoogleDriveAuthorizationUrl(env, userId) {
   url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: config.redirect_uri, response_type: "code", scope: DRIVE_FILE_SCOPE + " " + DRIVE_READONLY_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "false", state }).toString();
   return url.toString();
 }
+export async function getPrivateDriveAccessToken(env, userId) {
+  if (!/^\d{1,20}$/.test(String(userId || ""))) throw new Error("Invalid Telegram user ID.");
+  return getDriveAccessToken(env, userId);
+}
+
 async function getDriveAccessToken(env, userId, { forceRefresh = false } = {}) {
   const row = await env.DB.prepare("SELECT ciphertext FROM google_drive_tokens WHERE user_id = ?").bind(String(userId)).first();
   if (!row?.ciphertext) throw new Error("Connect private Google Drive first with /connectdrive.");

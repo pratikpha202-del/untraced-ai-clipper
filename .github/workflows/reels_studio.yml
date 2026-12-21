@@ -1,0 +1,192 @@
+name: UNTRACED CPU Reels Studio
+run-name: Reels Studio ${{ inputs.mode }} — ${{ inputs.project_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        required: true
+        type: choice
+        options: [analyze, render]
+      project_id:
+        required: true
+        type: string
+      user_id:
+        required: true
+        type: string
+      chat_id:
+        required: true
+        type: string
+      language:
+        required: true
+        type: choice
+        options: [mr, hi, en]
+      script:
+        required: false
+        type: string
+      audio_file_id:
+        required: false
+        type: string
+      duration_seconds:
+        required: true
+        type: choice
+        options: ["15", "30", "45", "60"]
+      branding:
+        required: true
+        type: choice
+        options: [off, untraced, pratik_untraced]
+permissions:
+  contents: read
+concurrency:
+  group: untraced-reels-studio-${{ inputs.project_id }}
+  cancel-in-progress: false
+jobs:
+  reels-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      WORKER_URL: ${{ secrets.RENDER_RUNNER_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      PROJECT_ID: ${{ inputs.project_id }}
+      USER_ID: ${{ inputs.user_id }}
+      CHAT_ID: ${{ inputs.chat_id }}
+      MODE: ${{ inputs.mode }}
+      LANGUAGE: ${{ inputs.language }}
+      SCRIPT: ${{ inputs.script }}
+      AUDIO_FILE_ID: ${{ inputs.audio_file_id }}
+      DURATION: ${{ inputs.duration_seconds }}
+      BRANDING: ${{ inputs.branding }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install CPU-only media dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra espeak-ng libraqm-dev libharfbuzz-dev libfribidi-dev
+          python -m pip install --upgrade pip
+          python -m pip install "numpy<2.3" opencv-python-headless Pillow edge-tts faster-whisper google-api-python-client "google-auth>=2.35,<3"
+          python -c 'import cv2,numpy,PIL,googleapiclient; print("CPU media dependencies OK")'
+          ffmpeg -version | head -n 1
+      - name: Get short-lived access to existing private Google Drive
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          response="$(curl -fsS -X POST "$base/reels/drive-token" -H "Authorization: Bearer $auth" -H "content-type: application/json" -d "{\"user_id\":\"$USER_ID\"}")"
+          token="$(python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<< "$response")"
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "REELS_DRIVE_ACCESS_TOKEN=$token" >> "$GITHUB_ENV"
+      - name: Analyze reference editing style
+        if: inputs.mode == 'analyze'
+        run: |
+          set -euo pipefail
+          python reels_studio_engine.py --mode analyze > /tmp/reels_result.json
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          export WORKER_AUTH="$auth"
+          python - <<'PY'
+          import json, os, urllib.request
+          d=json.load(open("/tmp/reels_result.json",encoding="utf-8"))
+          file_ids=d.get("drive_file_ids") or []
+          if not file_ids: raise SystemExit("Drive style_sheet upload was not confirmed.")
+          worker=os.environ.get("WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev"
+          completion={"mode":"analyze","project_id":os.environ["PROJECT_ID"],"user_id":os.environ["USER_ID"],
+                      "drive_file_id":file_ids[0],"drive_file_name":"style_sheet.json"}
+          req=urllib.request.Request(worker+"/reels/complete",data=json.dumps(completion).encode(),
+              headers={"content-type":"application/json","authorization":"Bearer "+os.environ["WORKER_AUTH"]})
+          urllib.request.urlopen(req,timeout=45).read()
+          s=d.get("style_sheet",{})
+          msg=("🎞️ STYLE ANALYSIS COMPLETE\n"
+               f"Reference reels: {s.get('reference_count',0)}\n"
+               f"Cut interval: {s.get('estimated_cut_interval_seconds',0)} sec\n"
+               f"Cuts/minute: {s.get('cuts_per_minute',0)}\n"
+               f"Motion/zoom: {s.get('motion_profile',{})}\n"
+               f"Caption region estimate: {s.get('caption_placement','lower_third')}\n"
+               f"Audio energy: {s.get('audio_energy',{})}\n"
+               "Saved: Reels_Studio/style_reference/style_sheet.json")
+          req=urllib.request.Request(
+            f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage",
+            data=json.dumps({"chat_id":os.environ["CHAT_ID"],"text":msg}).encode(),
+            headers={"content-type":"application/json"})
+          urllib.request.urlopen(req,timeout=30).read()
+          PY
+      - name: Render 9:16 video and sync to Drive export
+        if: inputs.mode == 'render'
+        run: |
+          set -euo pipefail
+          test -n "$SCRIPT" || test -n "$AUDIO_FILE_ID"
+          audio_args=()
+          if [ -n "$AUDIO_FILE_ID" ]; then
+            info="$(curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getFile?file_id=$AUDIO_FILE_ID")"
+            file_path="$(python -c 'import json,sys; print(json.load(sys.stdin)["result"]["file_path"])' <<< "$info")"
+            extension="${file_path##*.}"
+            audio_path="/tmp/reel_narration.${extension}"
+            curl -fsSL "https://api.telegram.org/file/bot$TELEGRAM_BOT_TOKEN/$file_path" -o "$audio_path"
+            test -s "$audio_path"
+            audio_args+=(--audio "$audio_path")
+          fi
+          python reels_studio_engine.py --mode render --language "$LANGUAGE" --script "$SCRIPT" --duration "$DURATION" --branding "$BRANDING" "${audio_args[@]}" > /tmp/reels_result.json
+          python - <<'PY'
+          import json, pathlib
+          d=json.load(open("/tmp/reels_result.json",encoding="utf-8"))
+          p=pathlib.Path(d["output"])
+          ids=d.get("drive_file_ids") or []
+          if not p.is_file() or p.stat().st_size < 100000: raise SystemExit("MP4 missing or invalid")
+          if p.stat().st_size > 49*1024*1024: raise SystemExit("MP4 exceeds Telegram 49 MB limit")
+          if not ids: raise SystemExit("Drive export upload was not confirmed")
+          pathlib.Path("/tmp/reel_path").write_text(str(p))
+          pathlib.Path("/tmp/reel_drive_id").write_text(str(ids[0]))
+          pathlib.Path("/tmp/reel_drive_name").write_text(p.name)
+          PY
+      - name: Mark the existing Reel project ready for approval
+        if: inputs.mode == 'render'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          export WORKER_AUTH="$auth"
+          python - <<'PY'
+          import json, os, pathlib, urllib.request
+          body={"project_id":os.environ["PROJECT_ID"],"user_id":os.environ["USER_ID"],
+                "drive_file_id":pathlib.Path("/tmp/reel_drive_id").read_text(),
+                "drive_file_name":pathlib.Path("/tmp/reel_drive_name").read_text()}
+          req=urllib.request.Request(
+            (os.environ.get("WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev")+"/reels/complete",
+            data=json.dumps(body).encode(),
+            headers={"content-type":"application/json","authorization":"Bearer "+os.environ["WORKER_AUTH"]})
+          urllib.request.urlopen(req,timeout=45).read()
+          PY
+      - name: Send MP4 preview with approve/reject buttons
+        if: inputs.mode == 'render'
+        shell: bash
+        run: |
+          set -euo pipefail
+          keyboard="$(python -c 'import json,os; p=os.environ["PROJECT_ID"]; print(json.dumps({"inline_keyboard":[[{"text":"Approve Reel","callback_data":"reel_approve:"+p},{"text":"Reject Reel","callback_data":"reel_reject:"+p}]]}))')"
+          curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendVideo" \
+            -F "chat_id=$CHAT_ID" -F "video=@$(cat /tmp/reel_path);type=video/mp4" \
+            -F "caption=🎬 UNTRACED Reel preview ready. Saved in Reels_Studio/export. Review below; nothing is published automatically." \
+            --form-string "reply_markup=$keyboard" > /tmp/telegram_result.json
+          python -c 'import json; assert json.load(open("/tmp/telegram_result.json")).get("ok"), "Telegram delivery not confirmed"'
+      - name: Report failure without leaking secrets
+        if: failure()
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $auth" -H "content-type: application/json" \
+            -d "{\"project_id\":\"$PROJECT_ID\",\"user_id\":\"$USER_ID\",\"error\":\"CPU Reels Studio failed; inspect Actions logs.\"}" || true
+          curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+            -d "chat_id=$CHAT_ID" --data-urlencode "text=🔴 Reels Studio failed. No publishing occurred and original Drive assets were not deleted." || true
