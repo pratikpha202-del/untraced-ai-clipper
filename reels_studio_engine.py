@@ -550,7 +550,7 @@ def main() -> int:
     if not script and not args.audio:
         raise RuntimeError("Render mode needs --script or --audio.")
     if not script and args.audio:
-        script = " ".join(Path(args.audio).stem.replace("_", " ").split())
+        script = ""  # Uploaded narration is transcribed for captions; do not speak its filename.
     audio = Path(args.audio) if args.audio else None
     brand = {"off": "", "untraced": "UNTRACED", "pratik_untraced": "PRATIK UNTRACED"}[args.branding]
     output = render_reel(script, args.language, audio_path=audio, duration_seconds=args.duration, branding=brand)
