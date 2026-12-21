@@ -458,8 +458,9 @@ export async function handleGoogleDriveOAuthCallback(request, env) {
     const response = await fetch(GOOGLE_TOKEN, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: config.client_id, client_secret: config.client_secret, redirect_uri: config.redirect_uri, grant_type: "authorization_code" }) });
     const payload = await response.json();
     if (!response.ok || !payload.access_token || !payload.refresh_token) throw new Error(payload.error_description || payload.error || "Google did not return an offline Drive refresh token.");
-    if (!new Set(String(payload.scope || "").split(/\s+/)).has(DRIVE_FILE_SCOPE)) throw new Error("Google did not grant private Drive file permission.");
-    const ciphertext = await encryptYoutubeToken(env, { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: DRIVE_FILE_SCOPE });
+    const grantedScopes = new Set(String(payload.scope || "").split(/\s+/));
+    if (!grantedScopes.has(DRIVE_FILE_SCOPE) || !grantedScopes.has(DRIVE_READONLY_SCOPE)) throw new Error("Google did not grant both private Drive file and read-only library permissions. Reconnect with /connectdrive.");
+    const ciphertext = await encryptYoutubeToken(env, { access_token: payload.access_token, refresh_token: payload.refresh_token, expires_at: Date.now() + Number(payload.expires_in || 3600) * 1000, scope: DRIVE_FILE_SCOPE + " " + DRIVE_READONLY_SCOPE });
     await env.DB.prepare("INSERT INTO google_drive_tokens (user_id, ciphertext, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET ciphertext=excluded.ciphertext, updated_at=excluded.updated_at").bind(userId, ciphertext, new Date().toISOString()).run();
     const youtubeConnection = await env.DB.prepare("SELECT user_id FROM youtube_publish_tokens WHERE user_id = ?").bind(userId).first();
     await notifyTelegram(env, userId, youtubeConnection
