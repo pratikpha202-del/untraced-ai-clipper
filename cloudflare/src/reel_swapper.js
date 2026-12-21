@@ -443,7 +443,7 @@ export async function handleReelSwapperUpdate(env,message,userId){
           .bind(setupKey,JSON.stringify(state),new Date().toISOString()).run();
         await reply(env,chatId,"🎬 UNTRACED REELS STUDIO\nChoose how to create your Reel:",{inline_keyboard:[
           [{text:"Topic → Reel",callback_data:"reelmode:topic"},{text:"Script → Reel",callback_data:"reelmode:script"}],
-          [{text:"Source Video → Reel",callback_data:"reelmode:source"}]
+          [{text:"Source Video → Reel",callback_data:"reelmode:source"},{text:"Analyze Style",callback_data:"reelmode:analyze"}]
         ]});
       }else await reply(env,chatId,"Video पाठव आणि caption मध्ये /reels लिही. त्यानंतर language आणि duration निवडता येईल.");
       return true;
@@ -478,6 +478,26 @@ export async function handleReelSetupCallback(env, callback) {
 
   if (data.startsWith("reelmode:")) {
     const mode = data.split(":")[1];
+    if (mode === "analyze") {
+      const projectId = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'analyzing_style','style_reference','mr',15,?,?)")
+        .bind(projectId, String(userId), String(chatId), now, now).run();
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "analyze", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language: "mr", script: "", duration_seconds: "15", branding: "off"
+        });
+        await answer("Style analysis queued");
+        await reply(env, chatId, "🎞️ Style analysis queued. Reference videos Reels_Studio/style_reference मधून analyze होतील आणि style_sheet.json तिथे save होईल.");
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=?")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId).run();
+        await answer("Could not start analysis");
+        await reply(env, chatId, "🔴 Style analysis dispatch failed: " + String(error?.message || error).slice(0, 220));
+      }
+      return true;
+    }
     if (mode === "source") {
       state = { kind: "reels", step: "awaiting_video", chat_id: chatId };
       await env.DB.prepare("INSERT INTO telegram_wizard_states (user_id,state_json,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET state_json=excluded.state_json,updated_at=excluded.updated_at")
