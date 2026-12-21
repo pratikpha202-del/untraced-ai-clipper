@@ -353,6 +353,22 @@ def _fit_zoom(frame: np.ndarray, t: float, zoom_strength: float) -> np.ndarray:
     return cv2.resize(crop, (WIDTH, HEIGHT), interpolation=cv2.INTER_LINEAR)
 
 
+def _cinematic_grade(frame: np.ndarray) -> np.ndarray:
+    """Subtle contrast, restrained saturation and edge vignette for a cinematic look."""
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1].astype(np.float32) * 0.82, 0, 255).astype(np.uint8)
+    value = hsv[:, :, 2].astype(np.float32)
+    hsv[:, :, 2] = np.clip((value - 118.0) * 1.08 + 112.0, 0, 255).astype(np.uint8)
+    graded = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+    h, w = graded.shape[:2]
+    yy, xx = np.ogrid[:h, :w]
+    nx = (xx - (w - 1) / 2) / max(w / 2, 1)
+    ny = (yy - (h - 1) / 2) / max(h / 2, 1)
+    radius = np.sqrt(nx * nx + ny * ny)
+    vignette = np.clip(1.0 - 0.20 * np.maximum(0.0, radius - 0.28), 0.76, 1.0)
+    return np.clip(graded.astype(np.float32) * vignette[:, :, None], 0, 255).astype(np.uint8)
+
+
 def render_reel(
     script: str,
     language: str = "mr",
@@ -419,7 +435,7 @@ def render_reel(
                     ok, frame = cap.read()
                 if not ok:
                     frame = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
-                canvas = _fit_zoom(frame, t, zoom_strength)
+                canvas = _cinematic_grade(_fit_zoom(frame, t, zoom_strength))
                 phrase = next((c["text"] for c in captions if c["start"] <= t < c["end"]), "")
                 canvas = _caption_frame(canvas, phrase, placement, branding or None)
                 encoder.stdin.write(canvas.tobytes())
