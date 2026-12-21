@@ -157,12 +157,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$MODE" = "render" ]; then
-            base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
-            auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
-            echo "::add-mask::$auth"
-            curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $auth" -H "content-type: application/json" \
-              -d "{\"project_id\":\"$PROJECT_ID\",\"user_id\":\"$USER_ID\",\"error\":\"CPU Reels Studio failed; inspect Actions logs.\"}" || true
-          fi
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          curl -fsS -X POST "$base/reels/fail" -H "Authorization: Bearer $auth" -H "content-type: application/json" \
+            -d "{\"project_id\":\"$PROJECT_ID\",\"user_id\":\"$USER_ID\",\"error\":\"CPU Reels Studio failed; inspect Actions logs.\"}" || true
           curl -fsS -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
             -d "chat_id=$CHAT_ID" --data-urlencode "text=🔴 Reels Studio failed. No publishing occurred and original Drive assets were not deleted." || true
