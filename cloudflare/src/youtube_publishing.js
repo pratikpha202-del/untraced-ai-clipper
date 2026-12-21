@@ -79,7 +79,7 @@ export async function createGoogleDriveAuthorizationUrl(env, userId) {
   return url.toString();
 }
 export async function getPrivateDriveAccessToken(env, userId) {
-  if (!/^\\d{1,20}$/.test(String(userId || ""))) throw new Error("Invalid Telegram user ID.");
+  if (!/^\d{1,20}$/.test(String(userId || ""))) throw new Error("Invalid Telegram user ID.");
   return getDriveAccessToken(env, userId);
 }
 
