@@ -326,11 +326,17 @@ export async function handleReelSwapperUpdate(env,message,userId){
       const now = new Date().toISOString();
       await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering','reels_studio',?,?,?,?)")
         .bind(projectId, String(userId), String(chatId), language, durationSeconds, now, now).run();
-      await dispatchReelsStudioWorkflow(env, {
-        mode: "render", project_id: projectId, user_id: String(userId),
-        chat_id: String(chatId), language, script, duration_seconds: String(durationSeconds), branding
-      });
-      await reply(env, chatId, "🎬 UNTRACED REELS STUDIO\nCPU render queued. Language: " + language.toUpperCase() +
+      try {
+        await dispatchReelsStudioWorkflow(env, {
+          mode: "render", project_id: projectId, user_id: String(userId),
+          chat_id: String(chatId), language, script, duration_seconds: String(durationSeconds), branding
+        });
+      } catch (error) {
+        await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=? AND status='rendering'")
+          .bind(String(error?.message || error).slice(0, 500), new Date().toISOString(), projectId, String(userId)).run();
+        throw error;
+      }
+      await reply(env, chatId, "🎬 UNTRACED REELS STUDIO\nCPU render queued. Language: " + language.toUpperCase() + " · " + durationSeconds + " sec · brand: " + branding +
         "\nSource clips: Google Drive → Reels_Studio/raw_videos\nStyle: Google Drive → Reels_Studio/style_reference\nOutput: 9:16 → Reels_Studio/export\nPreview येईल; तुझ्या approval शिवाय publish होणार नाही.\nProject: " + projectId);
       return true;
     }
