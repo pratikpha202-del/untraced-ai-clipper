@@ -23,6 +23,9 @@ on:
       script:
         required: false
         type: string
+      audio_file_id:
+        required: false
+        type: string
       duration_seconds:
         required: true
         type: choice
@@ -50,6 +53,7 @@ jobs:
       MODE: ${{ inputs.mode }}
       LANGUAGE: ${{ inputs.language }}
       SCRIPT: ${{ inputs.script }}
+      AUDIO_FILE_ID: ${{ inputs.audio_file_id }}
       DURATION: ${{ inputs.duration_seconds }}
       BRANDING: ${{ inputs.branding }}
     steps:
@@ -107,8 +111,18 @@ jobs:
         if: inputs.mode == 'render'
         run: |
           set -euo pipefail
-          test -n "$SCRIPT"
-          python reels_studio_engine.py --mode render --language "$LANGUAGE" --script "$SCRIPT" --duration "$DURATION" --branding "$BRANDING" > /tmp/reels_result.json
+          test -n "$SCRIPT" || test -n "$AUDIO_FILE_ID"
+          audio_args=()
+          if [ -n "$AUDIO_FILE_ID" ]; then
+            info="$(curl -fsS "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getFile?file_id=$AUDIO_FILE_ID")"
+            file_path="$(python -c 'import json,sys; print(json.load(sys.stdin)["result"]["file_path"])' <<< "$info")"
+            extension="${file_path##*.}"
+            audio_path="/tmp/reel_narration.${extension}"
+            curl -fsSL "https://api.telegram.org/file/bot$TELEGRAM_BOT_TOKEN/$file_path" -o "$audio_path"
+            test -s "$audio_path"
+            audio_args+=(--audio "$audio_path")
+          fi
+          python reels_studio_engine.py --mode render --language "$LANGUAGE" --script "$SCRIPT" --duration "$DURATION" --branding "$BRANDING" "${audio_args[@]}" > /tmp/reels_result.json
           python - <<'PY'
           import json, pathlib
           d=json.load(open("/tmp/reels_result.json",encoding="utf-8"))
