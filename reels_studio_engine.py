@@ -213,9 +213,14 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     ]
+    try:
+        from PIL import features
+        layout = ImageFont.Layout.RAQM if features.check_feature("raqm") else ImageFont.Layout.BASIC
+    except Exception:
+        layout = ImageFont.Layout.BASIC
     for candidate in candidates:
         if Path(candidate).exists():
-            return ImageFont.truetype(candidate, size=size)
+            return ImageFont.truetype(candidate, size=size, layout_engine=layout)
     return ImageFont.load_default()
 
 
@@ -232,6 +237,39 @@ def _phrases(script: str, duration: float) -> list[dict[str, Any]]:
         out.append({"start": cursor, "end": min(duration, cursor + span), "text": chunk})
         cursor += span
     return out
+
+
+def _timed_phrases(script: str, audio_path: Path, duration: float, language: str) -> list[dict[str, Any]]:
+    """Prefer real word timestamps from local CPU Whisper; retain a deterministic fallback."""
+    try:
+        from faster_whisper import WhisperModel
+        model = WhisperModel("tiny", device="cpu", compute_type="int8")
+        segments, _ = model.transcribe(
+            str(audio_path), language={"mr": "mr", "hi": "hi", "en": "en"}.get(language, "mr"),
+            word_timestamps=True, vad_filter=True, beam_size=1
+        )
+        words = []
+        for segment in segments:
+            for word in (segment.words or []):
+                token = str(word.word or "").strip()
+                if token:
+                    words.append({"start": max(0.0, float(word.start)),
+                                  "end": min(duration, float(word.end)), "text": token})
+        if words:
+            phrases, group = [], []
+            for word in words:
+                group.append(word)
+                if len(group) >= 5 or re.search(r"[.!?।,]$", word["text"]):
+                    phrases.append({"start": group[0]["start"], "end": group[-1]["end"],
+                                    "text": "".join(w["text"] for w in group).strip()})
+                    group = []
+            if group:
+                phrases.append({"start": group[0]["start"], "end": group[-1]["end"],
+                                "text": "".join(w["text"] for w in group).strip()})
+            return [p for p in phrases if p["text"] and p["end"] > p["start"]]
+    except Exception as error:
+        print("Whisper timing unavailable; using subtitle timing fallback:", str(error)[:160], file=sys.stderr)
+    return _phrases(script, duration)
 
 
 def _edge_tts(text: str, language: str, output: Path) -> bool:
@@ -351,7 +389,7 @@ def render_reel(
                       "-of", "default=noprint_wrappers=1:nokey=1", str(narration)])
     audio_duration = float(audio_meta.stdout.strip() or target)
     final_duration = min(float(target), max(5.0, audio_duration))
-    captions = _phrases(script, final_duration)
+    captions = _timed_phrases(script, narration, final_duration, language)
     with tempfile.TemporaryDirectory(prefix="untraced-reel-") as temp_dir:
         silent = Path(temp_dir) / "video.mp4"
         command = ["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
