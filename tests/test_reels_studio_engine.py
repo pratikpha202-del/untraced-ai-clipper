@@ -4,11 +4,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import numpy as np
+try:
+    import numpy as np
+    from reels_studio_engine import _fit_zoom, _fraction, _phrases, analyze_style, render_reel
+    MEDIA_DEPS_AVAILABLE = True
+except ImportError:
+    np = None
+    MEDIA_DEPS_AVAILABLE = False
 
-from reels_studio_engine import _fit_zoom, _fraction, _phrases, analyze_style, render_reel
 
-
+@unittest.skipUnless(MEDIA_DEPS_AVAILABLE, "CPU media dependencies are installed by the dedicated Reels Studio CI job")
 class ReelsStudioEngineTests(unittest.TestCase):
     def test_fraction_and_phrase_fallback(self):
         self.assertAlmostEqual(_fraction("30000/1001"), 29.97002997, places=5)
