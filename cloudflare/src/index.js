@@ -724,7 +724,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/reels/drive-token") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const body = await request.json().catch(() => ({}));
       const userId = String(body.user_id || "");
@@ -739,14 +739,14 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/reels/complete") {
       const expected = await deriveRenderUploadToken(env);
-      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
       if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
       const body = await request.json().catch(() => ({}));
       const projectId = String(body.project_id || "");
       const userId = String(body.user_id || "");
       const fileId = String(body.drive_file_id || "");
       const fileName = String(body.drive_file_name || "UNTRACED_REEL.mp4").slice(0, 180);
-      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !fileId) {
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !fileId) {
         return Response.json({ error: "Invalid Reel completion payload." }, { status: 400 });
       }
       const updated = await env.DB.prepare(
