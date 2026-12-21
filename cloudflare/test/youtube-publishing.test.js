@@ -29,10 +29,10 @@ test("YouTube OAuth requests only the YouTube upload scope and stores a state ha
   assert.notEqual(statements[0].values[0], url.searchParams.get("state"));
   assert.equal(statements[0].values[1], "12345");
 });
-test("Google Drive OAuth requests only the Drive file scope and stores a separate state hash", async () => {
+test("Google Drive OAuth requests private file and read-only library scopes and stores a separate state hash", async () => {
   const statements = [];
   const url = new URL(await createGoogleDriveAuthorizationUrl(oauthEnv(statements), "12345"));
-  assert.equal(url.searchParams.get("scope"), "https://www.googleapis.com/auth/drive.file");
+  assert.deepEqual(new Set(url.searchParams.get("scope").split(" ")), new Set(["https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/drive.readonly"]));
   assert.equal(url.searchParams.get("access_type"), "offline");
   assert.equal(statements.length, 1);
   assert.match(statements[0].sql, /google_drive_oauth_states/);
