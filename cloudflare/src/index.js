@@ -746,14 +746,17 @@ export default {
       const userId = String(body.user_id || "");
       const fileId = String(body.drive_file_id || "");
       const fileName = String(body.drive_file_name || "UNTRACED_REEL.mp4").slice(0, 180);
+      const analysis = body.mode === "analyze";
       if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\d{1,20}$/.test(userId) || !fileId) {
         return Response.json({ error: "Invalid Reel completion payload." }, { status: 400 });
       }
+      const nextStatus = analysis ? "style_analyzed" : "awaiting_video_approval";
+      const expectedStatus = analysis ? "analyzing_style" : "rendering";
       const updated = await env.DB.prepare(
-        "UPDATE reel_projects SET status = 'awaiting_video_approval', drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'rendering'"
-      ).bind(fileId, fileName, new Date().toISOString(), projectId, userId).run();
-      if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project is no longer rendering or does not belong to this user." }, { status: 409 });
-      return Response.json({ ok: true, status: "awaiting_video_approval", project_id: projectId });
+        "UPDATE reel_projects SET status = ?, drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = ?"
+      ).bind(nextStatus, fileId, fileName, new Date().toISOString(), projectId, userId, expectedStatus).run();
+      if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project is no longer at its expected completion stage or does not belong to this user." }, { status: 409 });
+      return Response.json({ ok: true, status: nextStatus, project_id: projectId });
     }
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
