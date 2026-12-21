@@ -3,6 +3,7 @@ const GOOGLE_AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 const YOUTUBE_UPLOAD_SCOPE = "https://www.googleapis.com/auth/youtube.upload";
 const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+const DRIVE_READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly";
 const YOUTUBE_UPLOAD_URL = "https://www.googleapis.com/upload/youtube/v3/videos";
 
 function base64(bytes) {
@@ -74,7 +75,7 @@ export async function createGoogleDriveAuthorizationUrl(env, userId) {
   const now = new Date();
   await env.DB.prepare("INSERT INTO google_drive_oauth_states (state_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)").bind(await sha256(state), String(userId), now.toISOString(), new Date(now.getTime() + 10 * 60 * 1000).toISOString()).run();
   const url = new URL(GOOGLE_AUTHORIZE);
-  url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: config.redirect_uri, response_type: "code", scope: DRIVE_FILE_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "false", state }).toString();
+  url.search = new URLSearchParams({ client_id: config.client_id, redirect_uri: config.redirect_uri, response_type: "code", scope: DRIVE_FILE_SCOPE + " " + DRIVE_READONLY_SCOPE, access_type: "offline", prompt: "consent", include_granted_scopes: "false", state }).toString();
   return url.toString();
 }
 async function getDriveAccessToken(env, userId, { forceRefresh = false } = {}) {
