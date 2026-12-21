@@ -6,7 +6,7 @@ from pathlib import Path
 
 try:
     import numpy as np
-    from reels_studio_engine import _fit_zoom, _fraction, _phrases, analyze_style, render_reel
+    from reels_studio_engine import _caption_frame, _fit_zoom, _fraction, _phrases, analyze_style, render_reel
     MEDIA_DEPS_AVAILABLE = True
 except ImportError:
     np = None
@@ -21,6 +21,11 @@ class ReelsStudioEngineTests(unittest.TestCase):
         self.assertEqual(len(phrases), 2)
         self.assertEqual(phrases[0]["start"], 0.0)
         self.assertAlmostEqual(phrases[-1]["end"], 8.0)
+
+    def test_empty_caption_does_not_draw_an_overlay(self):
+        frame = np.full((1920, 1080, 3), 80, dtype=np.uint8)
+        result = _caption_frame(frame, "", "lower_third", None)
+        self.assertTrue(np.array_equal(result, frame))
 
     def test_zoom_always_outputs_vertical_canvas(self):
         source = np.zeros((720, 1280, 3), dtype=np.uint8)
