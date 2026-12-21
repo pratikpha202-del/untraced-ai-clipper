@@ -89,9 +89,21 @@ jobs:
         run: |
           set -euo pipefail
           python reels_studio_engine.py --mode analyze > /tmp/reels_result.json
+          base="${WORKER_URL:-https://untraced-telegram-control.pratikpha202.workers.dev}"
+          auth="$(printf '%s' "UNTRACED_RENDER_UPLOAD_V2:$GOOGLE_OAUTH_CLIENT_SECRET" | sha256sum | awk '{print $1}')"
+          echo "::add-mask::$auth"
+          export WORKER_AUTH="$auth"
           python - <<'PY'
           import json, os, urllib.request
           d=json.load(open("/tmp/reels_result.json",encoding="utf-8"))
+          file_ids=d.get("drive_file_ids") or []
+          if not file_ids: raise SystemExit("Drive style_sheet upload was not confirmed.")
+          worker=os.environ.get("WORKER_URL") or "https://untraced-telegram-control.pratikpha202.workers.dev"
+          completion={"mode":"analyze","project_id":os.environ["PROJECT_ID"],"user_id":os.environ["USER_ID"],
+                      "drive_file_id":file_ids[0],"drive_file_name":"style_sheet.json"}
+          req=urllib.request.Request(worker+"/reels/complete",data=json.dumps(completion).encode(),
+              headers={"content-type":"application/json","authorization":"Bearer "+os.environ["WORKER_AUTH"]})
+          urllib.request.urlopen(req,timeout=45).read()
           s=d.get("style_sheet",{})
           msg=("🎞️ STYLE ANALYSIS COMPLETE\n"
                f"Reference reels: {s.get('reference_count',0)}\n"
