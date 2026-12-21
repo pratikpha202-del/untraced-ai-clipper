@@ -1,6 +1,6 @@
 import { TelegramUpdateWorkflow } from "./workflow.js";
 import { handleNewsAssetUpload, handleNewsRenderStatus } from "./news_upload.js";
-import { deriveRenderUploadToken } from "./youtube_publishing.js";
+import { deriveRenderUploadToken, getPrivateDriveAccessToken } from "./youtube_publishing.js";
 import { finishCurrentStudioProjectJob } from "./studio_jobs.js";
 import { providerOrder, isProviderConfigured } from "./ai.js";
 import { buildImageQcResumeWorkflowId } from "./production.js";
@@ -722,6 +722,39 @@ export default {
     if (request.method === "POST" && url.pathname === "/news/asset-upload") return handleNewsAssetUpload(request, env);
     if (request.method === "POST" && url.pathname === "/news/render-status") return handleNewsRenderStatus(request, env);
     if (request.method === "POST" && url.pathname === "/reels/asset-upload") return handleReelAssetUpload(request, env);
+    if (request.method === "POST" && url.pathname === "/reels/drive-token") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const userId = String(body.user_id || "");
+      try {
+        const accessToken = await getPrivateDriveAccessToken(env, userId);
+        return Response.json({ access_token: accessToken, expires_in: 300 }, {
+          headers: { "cache-control": "no-store" }
+        });
+      } catch (error) {
+        return Response.json({ error: String(error?.message || error).slice(0, 300) }, { status: 409 });
+      }
+    }
+    if (request.method === "POST" && url.pathname === "/reels/complete") {
+      const expected = await deriveRenderUploadToken(env);
+      const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\\s+/i, "");
+      if (!expected || !supplied || supplied !== expected) return Response.json({ error: "Unauthorized" }, { status: 401 });
+      const body = await request.json().catch(() => ({}));
+      const projectId = String(body.project_id || "");
+      const userId = String(body.user_id || "");
+      const fileId = String(body.drive_file_id || "");
+      const fileName = String(body.drive_file_name || "UNTRACED_REEL.mp4").slice(0, 180);
+      if (!/^[A-Za-z0-9_-]{16,100}$/.test(projectId) || !/^\\d{1,20}$/.test(userId) || !fileId) {
+        return Response.json({ error: "Invalid Reel completion payload." }, { status: 400 });
+      }
+      const updated = await env.DB.prepare(
+        "UPDATE reel_projects SET status = 'awaiting_video_approval', drive_file_id = ?, drive_file_name = ?, updated_at = ? WHERE project_id = ? AND user_id = ? AND status = 'rendering'"
+      ).bind(fileId, fileName, new Date().toISOString(), projectId, userId).run();
+      if (!Number(updated?.meta?.changes || 0)) return Response.json({ error: "Reel project is no longer rendering or does not belong to this user." }, { status: 409 });
+      return Response.json({ ok: true, status: "awaiting_video_approval", project_id: projectId });
+    }
     if (request.method === "POST" && url.pathname === "/reels/fail") {
       const expected = await deriveRenderUploadToken(env);
       const supplied = String(request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
