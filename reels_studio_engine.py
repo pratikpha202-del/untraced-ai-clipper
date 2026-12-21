@@ -345,7 +345,7 @@ def _fit_zoom(frame: np.ndarray, t: float, zoom_strength: float) -> np.ndarray:
     resized = cv2.resize(frame, (base_w, base_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
     extra = min(0.10, max(0.025, zoom_strength * 0.10))
     zoom = 1.0 + extra * (0.5 + 0.5 * math.sin(t * 1.7))
-    crop_w, crop_h = max(1, int(base_w / zoom)), max(1, int(base_h / zoom))
+    crop_w, crop_h = max(1, int(WIDTH / zoom)), max(1, int(HEIGHT / zoom))
     x_max, y_max = max(0, base_w - crop_w), max(0, base_h - crop_h)
     x = int(x_max * (0.5 + 0.32 * math.sin(t * 0.55)))
     y = int(y_max * (0.5 + 0.24 * math.cos(t * 0.43)))
@@ -543,7 +543,7 @@ def main() -> int:
     folders = sync_from_drive()
     if args.mode == "analyze":
         sheet = analyze_style()
-        uploaded = sync_to_drive([DRIVE_ROOT / "style_sheet.json"])
+        uploaded = sync_to_drive([STYLE / "style_sheet.json"])
         print(json.dumps({"status": "success", "style_sheet": sheet, "drive_file_ids": uploaded}, ensure_ascii=False))
         return 0
     script = args.script.strip()
