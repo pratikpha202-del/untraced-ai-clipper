@@ -62,9 +62,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra espeak-ng
+          sudo apt-get install -y ffmpeg fonts-noto-core fonts-noto-extra espeak-ng libraqm-dev libharfbuzz-dev libfribidi-dev
           python -m pip install --upgrade pip
-          python -m pip install "numpy<2.3" opencv-python-headless Pillow edge-tts google-api-python-client "google-auth>=2.35,<3"
+          python -m pip install "numpy<2.3" opencv-python-headless Pillow edge-tts faster-whisper google-api-python-client "google-auth>=2.35,<3"
           python -c 'import cv2,numpy,PIL,googleapiclient; print("CPU media dependencies OK")'
           ffmpeg -version | head -n 1
       - name: Get short-lived access to existing private Google Drive
