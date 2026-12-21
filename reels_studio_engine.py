@@ -297,37 +297,41 @@ def _fallback_tts(text: str, language: str, output: Path) -> None:
 
 
 def _caption_frame(frame: np.ndarray, text: str, placement: str, mark: str | None) -> np.ndarray:
+    # No caption should mean no empty translucent caption panel.
+    if not text and not mark:
+        return frame
     image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).convert("RGBA")
     overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    font = _font(62)
-    # Wrap into at most two centered lines, preserving Devanagari grapheme clusters.
-    words = text.split()
-    lines, current = [], ""
-    for word in words:
-        candidate = (current + " " + word).strip()
-        if draw.textbbox((0, 0), candidate, font=font)[2] > WIDTH - 100 and current:
+    if text:
+        font = _font(62)
+        # Wrap into at most two centered lines, preserving Devanagari grapheme clusters.
+        words = text.split()
+        lines, current = [], ""
+        for word in words:
+            candidate = (current + " " + word).strip()
+            if draw.textbbox((0, 0), candidate, font=font)[2] > WIDTH - 100 and current:
+                lines.append(current)
+                current = word
+            else:
+                current = candidate
+        if current:
             lines.append(current)
-            current = word
-        else:
-            current = candidate
-    if current:
-        lines.append(current)
-    lines = lines[-2:]
-    heights = [draw.textbbox((0, 0), line, font=font)[3] for line in lines]
-    block_h = sum(heights) + max(0, len(lines) - 1) * 12 + 42
-    y = 1350 if placement == "lower_third" else (260 if placement == "upper" else 850)
-    if y + block_h > HEIGHT - 80:
-        y = HEIGHT - block_h - 110
-    draw.rounded_rectangle((36, y - 20, WIDTH - 36, y + block_h),
-                           radius=28, fill=(0, 0, 0, 178), outline=(210, 25, 35, 220), width=3)
-    yy = y
-    for line, h in zip(lines, heights):
-        box = draw.textbbox((0, 0), line, font=font, stroke_width=2)
-        x = (WIDTH - (box[2] - box[0])) // 2
-        draw.text((x, yy), line, font=font, fill=(255, 255, 255, 255),
-                  stroke_width=2, stroke_fill=(0, 0, 0, 255))
-        yy += h + 12
+        lines = lines[-2:]
+        heights = [draw.textbbox((0, 0), line, font=font)[3] for line in lines]
+        block_h = sum(heights) + max(0, len(lines) - 1) * 12 + 42
+        y = 1350 if placement == "lower_third" else (260 if placement == "upper" else 850)
+        if y + block_h > HEIGHT - 80:
+            y = HEIGHT - block_h - 110
+        draw.rounded_rectangle((36, y - 20, WIDTH - 36, y + block_h),
+                               radius=28, fill=(0, 0, 0, 178), outline=(210, 25, 35, 220), width=3)
+        yy = y
+        for line, h in zip(lines, heights):
+            box = draw.textbbox((0, 0), line, font=font, stroke_width=2)
+            x = (WIDTH - (box[2] - box[0])) // 2
+            draw.text((x, yy), line, font=font, fill=(255, 255, 255, 255),
+                      stroke_width=2, stroke_fill=(0, 0, 0, 255))
+            yy += h + 12
     if mark:
         mf = _font(30)
         label = mark[:42]
