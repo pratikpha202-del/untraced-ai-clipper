@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -200,7 +201,7 @@ def analyze_style(reference_dir: Path = STYLE, output: Path | None = None) -> di
         },
         "analysis_note": "Computer-vision estimates; caption placement is heuristic and can be edited.",
     }
-    target = output or DRIVE_ROOT / "style_sheet.json"
+    target = output or STYLE / "style_sheet.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     return result
@@ -329,7 +330,7 @@ def render_reel(
     if not clips:
         raise RuntimeError("No raw clips found. Upload a clip to Telegram or add videos to raw_videos/.")
     target = max(8, min(180, int(duration_seconds)))
-    sheet_path = style_sheet or DRIVE_ROOT / "style_sheet.json"
+    sheet_path = style_sheet or STYLE / "style_sheet.json"
     style = json.loads(sheet_path.read_text(encoding="utf-8")) if sheet_path.exists() else {}
     cut_interval = float(style.get("estimated_cut_interval_seconds", 3.0))
     cut_interval = max(1.5, min(7.0, cut_interval))
@@ -337,7 +338,7 @@ def render_reel(
     zoom_strength = float(style.get("motion_profile", {}).get("zoom_change", 0.35))
     output_dir.mkdir(parents=True, exist_ok=True)
     safe = re.sub(r"[^a-zA-Z0-9_-]+", "-", (script.splitlines()[0][:40] if script else "reel")).strip("-") or "reel"
-    output = output_dir / f"untraced_{safe}_{target}s.mp4"
+    output = output_dir / f"untraced_{safe}_{target}s_{int(time.time())}.mp4"
     voice_tmp = output_dir / "voiceover.mp3"
     if audio_path and audio_path.exists():
         narration = audio_path
@@ -421,6 +422,8 @@ def _drive_folder(service, name: str, parent: str | None) -> str:
     if parent:
         q += " and '" + parent + "' in parents"
     found = service.files().list(q=q, pageSize=10, fields="files(id,name)").execute().get("files", [])
+    if len(found) > 1:
+        raise RuntimeError(f"Duplicate Google Drive folders named {name!r}; refusing ambiguous sync.")
     if found:
         return found[0]["id"]
     body = {"name": name, "mimeType": "application/vnd.google-apps.folder"}
@@ -449,7 +452,10 @@ def _download_folder(service, folder_id: str, target: Path, downloader) -> None:
             path = target / item["name"]
             request = service.files().get_media(fileId=item["id"])
             with FileIO(str(path), "wb") as fh:
-                downloader(request, fh).next_chunk()
+                transfer = downloader(request, fh)
+                done = False
+                while not done:
+                    _, done = transfer.next_chunk()
         page = result.get("nextPageToken")
         if not page:
             break
@@ -471,10 +477,18 @@ def sync_to_drive(paths: list[Path]) -> list[str]:
         if not path.exists():
             continue
         parent = folders["export"] if path.suffix.lower() == ".mp4" else folders["style_reference"]
-        metadata = {"name": path.name, "parents": [parent]}
+        escaped = path.name.replace("\\", "\\\\").replace("'", "\\'")
+        query = f"'{parent}' in parents and name = '{escaped}' and trashed = false"
+        matches = service.files().list(q=query, pageSize=10, fields="files(id,name)").execute().get("files", [])
+        if len(matches) > 1:
+            raise RuntimeError(f"Duplicate Drive file checkpoints for {path.name!r}; refusing overwrite.")
         media = uploader(str(path), resumable=True)
-        created = service.files().create(body=metadata, media_body=media, fields="id,name").execute()
-        ids.append(created["id"])
+        if matches:
+            saved = service.files().update(fileId=matches[0]["id"], media_body=media, fields="id,name").execute()
+        else:
+            metadata = {"name": path.name, "parents": [parent]}
+            saved = service.files().create(body=metadata, media_body=media, fields="id,name").execute()
+        ids.append(saved["id"])
     return ids
 
 
