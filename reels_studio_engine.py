@@ -251,8 +251,8 @@ def _timed_phrases(script: str, audio_path: Path, duration: float, language: str
         words = []
         for segment in segments:
             for word in (segment.words or []):
-                token = str(word.word or "").strip()
-                if token:
+                token = str(word.word or "")
+                if token.strip():
                     words.append({"start": max(0.0, float(word.start)),
                                   "end": min(duration, float(word.end)), "text": token})
         if words:
@@ -345,7 +345,7 @@ def _fit_zoom(frame: np.ndarray, t: float, zoom_strength: float) -> np.ndarray:
     resized = cv2.resize(frame, (base_w, base_h), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
     extra = min(0.10, max(0.025, zoom_strength * 0.10))
     zoom = 1.0 + extra * (0.5 + 0.5 * math.sin(t * 1.7))
-    crop_w, crop_h = max(WIDTH, int(WIDTH / zoom)), max(HEIGHT, int(HEIGHT / zoom))
+    crop_w, crop_h = max(1, int(base_w / zoom)), max(1, int(base_h / zoom))
     x_max, y_max = max(0, base_w - crop_w), max(0, base_h - crop_h)
     x = int(x_max * (0.5 + 0.32 * math.sin(t * 0.55)))
     y = int(y_max * (0.5 + 0.24 * math.cos(t * 0.43)))
@@ -403,9 +403,9 @@ def render_reel(
         valid = [(c, m) for c, m in zip(caps, metas) if m["duration"] > 0 and m["width"] > 0]
         if not valid:
             raise RuntimeError("All raw clips were unreadable.")
-        for c, _ in caps:
-            if all(c is not vc for vc, _ in valid):
-                c.release()
+        for cap in caps:
+            if all(cap is not valid_cap for valid_cap, _ in valid):
+                cap.release()
         try:
             for frame_no in range(frame_count):
                 t = frame_no / FPS
