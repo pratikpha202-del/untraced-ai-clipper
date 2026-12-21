@@ -427,7 +427,7 @@ def render_reel(
                 t = frame_no / FPS
                 clip_index = min(len(valid) - 1, int(t / cut_interval) % len(valid))
                 cap, meta = valid[clip_index]
-                local_t = (t % cut_interval) % max(0.2, meta["duration"])
+                local_t = (t % max(0.2, meta["duration"])) if len(valid) == 1 else ((t % cut_interval) % max(0.2, meta["duration"]))
                 cap.set(cv2.CAP_PROP_POS_MSEC, local_t * 1000)
                 ok, frame = cap.read()
                 if not ok:
