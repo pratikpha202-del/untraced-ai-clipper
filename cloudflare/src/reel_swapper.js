@@ -292,7 +292,9 @@ export async function handleReelSwapperUpdate(env,message,userId){
   const creatorPending=setupState?.kind==="reel_creator";
   const reelsMenuPending=setupState?.kind==="reels"&&setupState?.step==="awaiting_video";
   const analyzeStyle = command(text) === "/analyze_style";
-  const makeReel = command(text) === "/make_reel";
+  const makeReel = command(text) === "/make_reel" || command(caption) === "/make_reel";
+  const makeReelText = text || caption;
+  const audioFileId = String(message?.audio?.file_id || message?.voice?.file_id || (message?.document && String(message.document.mime_type || "").startsWith("audio/") ? message.document.file_id : "") || "");
   const swap=command(text)==="/reels"||command(caption)==="/reels"||command(caption)==="/swap"||hasVideo||Boolean(sourceUrl)||creatorPending||reelsMenuPending||analyzeStyle||makeReel;
   if(!setcharacter&&!rigparts&&!setvoice&&!swap) return false;
   const chatId=Number(message?.chat?.id||0);
@@ -313,23 +315,23 @@ export async function handleReelSwapperUpdate(env,message,userId){
       return true;
     }
     if (makeReel) {
-      const match = text.match(/^\/make_reel(?:@\w+)?\s+(mr|hi|en)(?:\s+--duration\s+(15|30|45|60))?(?:\s+--brand\s+(off|untraced|pratik_untraced))?\s+([\s\S]+)$/i);
-      if (!match || !match[4].trim()) {
-        await reply(env, chatId, "Usage: /make_reel mr [--duration 15] [--brand untraced] तुझी पूर्ण script किंवा topic\nLanguages: mr, hi, en\nBrand: off, untraced, pratik_untraced\nExample: /make_reel mr --duration 15 --brand untraced एका गावात रात्री बारा वाजता...");
+      const match = makeReelText.match(/^\/make_reel(?:@\w+)?\s+(mr|hi|en)(?:\s+--duration\s+(15|30|45|60))?(?:\s+--brand\s+(off|untraced|pratik_untraced))?(?:\s+([\s\S]+))?$/i);
+      if (!match || (!String(match[4] || "").trim() && !audioFileId)) {
+        await reply(env, chatId, "Usage: /make_reel mr [--duration 15] [--brand untraced] script\nOr attach audio and use caption: /make_reel mr\nLanguages: mr, hi, en · Brand: off, untraced, pratik_untraced");
         return true;
       }
       const language = match[1].toLowerCase();
       const durationSeconds = Number(match[2] || 60);
       const branding = String(match[3] || "off").toLowerCase();
-      const script = match[4].trim().slice(0, 12000);
+      const script = String(match[4] || "").trim().slice(0, 12000);
       const projectId = crypto.randomUUID();
       const now = new Date().toISOString();
-      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering','reels_studio',?,?,?,?)")
-        .bind(projectId, String(userId), String(chatId), language, durationSeconds, now, now).run();
+      await env.DB.prepare("INSERT INTO reel_projects (project_id,user_id,chat_id,status,source_file_id,language,duration_seconds,created_at,updated_at) VALUES (?,?,?,'rendering',?,?,?, ?,?)")
+        .bind(projectId, String(userId), String(chatId), audioFileId ? 'audio:' + audioFileId : 'reels_studio', language, durationSeconds, now, now).run();
       try {
         await dispatchReelsStudioWorkflow(env, {
           mode: "render", project_id: projectId, user_id: String(userId),
-          chat_id: String(chatId), language, script, duration_seconds: String(durationSeconds), branding
+          chat_id: String(chatId), language, script, audio_file_id: audioFileId, duration_seconds: String(durationSeconds), branding
         });
       } catch (error) {
         await env.DB.prepare("UPDATE reel_projects SET status='failed',error=?,updated_at=? WHERE project_id=? AND user_id=? AND status='rendering'")
